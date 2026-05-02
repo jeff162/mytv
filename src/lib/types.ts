@@ -1,0 +1,406 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+// Domain types for MyTV.
+//
+// These mirror the SQLite schema declared at the top of `server.ts`
+// and the JSON shapes returned by the API handlers. Keep them in
+// sync when the schema changes (the SHOW_UPDATABLE_COLUMNS /
+// SOURCE_UPDATABLE_COLUMNS allow-lists in `server.ts` are the other
+// place that must be updated alongside new columns).
+//
+// SQLite quirks worth noting up front:
+//   - BOOLEAN columns are stored as 0/1 integers and surface that way
+//     over the JSON API. We type them as `0 | 1` instead of `boolean`
+//     so callers don't write `if (show.isArchived === true)` and
+//     silently miss the value.
+//   - DATETIME columns surface as ISO strings.
+//   - `tmdbData` is stored as JSON-encoded TEXT. Server reads return
+//     it as a string; the TMDB search/details endpoints return the
+//     parsed object inline. Several utils.ts helpers tolerate both
+//     forms — see `Show.tmdbData` and `RawTmdbData`.
+
+// --- Identity ---
+
+// Top-level account scope. Firebase mode: Google user UID.
+// Local mode: the literal string `'local'`.
+export type AccountId = string;
+
+// Per-user identifier within an account. UUID.
+export type ProfileId = string;
+
+// --- Profile ---
+
+export interface Profile {
+  id: ProfileId;
+  accountId: AccountId;
+  name: string;
+  avatar: string | null;
+  createdAt?: string;
+}
+
+export interface ProfileInput {
+  name: string;
+  avatar?: string;
+}
+
+export interface ProfileUpdate {
+  name?: string;
+  avatar?: string;
+  initials?: string;
+}
+
+// --- Show ---
+
+export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
+
+export interface Show {
+  id: string;
+  userId: AccountId;
+  profileId: ProfileId;
+  title: string;
+  service: string | null;
+  tmdbId: number | null;
+  currentSeason: number;
+  currentEpisode: number;
+  status: ShowStatus;
+  posterUrl: string | null;
+  nextEpisodeReleaseDate: string | null;
+  lastAiredDate: string | null;
+  totalSeasons: number | null;
+  totalEpisodes: number | null;
+  // JSON-encoded TmdbShowData when read straight from the DB; the
+  // search/details endpoints return the parsed object. Helpers in
+  // `utils.ts` tolerate both shapes.
+  tmdbData: string | TmdbShowData | null;
+  isArchived: 0 | 1;
+  lastAcknowledgedEpisode: string | null;
+  rating: number | null;
+  comments: string | null;
+  lastWatchedAt: string | null;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// Shape accepted by `POST /api/shows`. Aligns with `addShow` callers.
+export interface ShowInput {
+  title: string;
+  service?: string | null;
+  tmdbId?: number | null;
+  currentSeason?: number;
+  currentEpisode?: number;
+  status?: ShowStatus;
+  posterUrl?: string | null;
+  nextEpisodeReleaseDate?: string | null;
+  lastAiredDate?: string | null;
+  totalSeasons?: number | null;
+  totalEpisodes?: number | null;
+  tmdbData?: TmdbShowData | string | null;
+  isArchived?: 0 | 1;
+  lastAcknowledgedEpisode?: string | null;
+  rating?: number | null;
+  comments?: string | null;
+}
+
+// Subset of columns the server allow-lists for PATCH /api/shows/:id
+// (mirrors SHOW_UPDATABLE_COLUMNS in server.ts).
+export type ShowUpdate = Partial<Pick<Show,
+  | 'title'
+  | 'service'
+  | 'tmdbId'
+  | 'currentSeason'
+  | 'currentEpisode'
+  | 'status'
+  | 'posterUrl'
+  | 'nextEpisodeReleaseDate'
+  | 'lastAiredDate'
+  | 'totalSeasons'
+  | 'totalEpisodes'
+  | 'tmdbData'
+  | 'isArchived'
+  | 'lastAcknowledgedEpisode'
+  | 'rating'
+  | 'comments'
+  | 'lastWatchedAt'
+>>;
+
+// --- Source ---
+
+export type SourceType = 'streaming' | 'ota';
+
+export interface Source {
+  id: string;
+  userId: AccountId;
+  profileId?: ProfileId;
+  name: string;
+  type: SourceType;
+  isActive: 0 | 1;
+  networkName: string | null;
+  updatedAt?: string;
+}
+
+export interface SourceInput {
+  name: string;
+  type: SourceType;
+  isActive?: 0 | 1;
+  networkName?: string | null;
+}
+
+export type SourceUpdate = Partial<Pick<Source,
+  | 'name'
+  | 'type'
+  | 'isActive'
+  | 'networkName'
+>>;
+
+// --- Recommendation ---
+
+export interface Recommendation {
+  id: string;
+  userId: AccountId;
+  profileId: ProfileId;
+  title: string;
+  // Comma-separated list of recommender names (free text plus contact
+  // names appended on share-bundle import).
+  recommender: string | null;
+  notes: string | null;
+  service: string | null;
+  tmdbId: number | null;
+  posterUrl: string | null;
+  createdAt?: string;
+}
+
+export interface RecommendationInput {
+  title: string;
+  recommender?: string | null;
+  notes?: string | null;
+  service?: string | null;
+  tmdbId?: number | null;
+  posterUrl?: string | null;
+}
+
+// --- Contact ---
+
+// Note: `contacts.profileId` is the *friend's* profile id (the sender
+// when a share bundle arrives), not the owning user's profile id.
+// This overload is documented in `docs/code-review-2026-05.md` (item
+// #7) and is slated for a rename in a future migration.
+export interface Contact {
+  id: string;
+  userId: AccountId;
+  name: string;
+  profileId: ProfileId | null;
+  secret: string | null;
+  updatedAt?: string;
+}
+
+export interface ContactInput {
+  name: string;
+  profileId?: ProfileId | null;
+  secret?: string | null;
+}
+
+// --- Network preferences ---
+
+export interface NetworkPreference {
+  userId: AccountId;
+  profileId: ProfileId;
+  networkName: string;
+  serviceName: string;
+  updatedAt?: string;
+}
+
+// --- TMDB ---
+
+// What gets persisted into `shows.tmdbData`. This is the raw TMDB
+// `/tv/:id` response (snake_case fields) with our injected `service`
+// suggestion field added at the top level. Older rows may have been
+// written with camelCase season fields, which is why utils.ts
+// helpers fall back via `season_number ?? seasonNumber`.
+export interface TmdbShowData {
+  id?: number;
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  status?: string; // 'Returning Series' | 'Ended' | 'Canceled' | 'In Production' | ...
+  number_of_seasons?: number;
+  number_of_episodes?: number;
+  first_air_date?: string;
+  vote_average?: number;
+  networks?: Array<{ id?: number; name: string }>;
+  next_episode_to_air?: TmdbEpisodeRef | null;
+  last_episode_to_air?: TmdbEpisodeRef | null;
+  seasons?: TmdbSeason[];
+  // Server-injected suggestion based on `networks[0].name`.
+  service?: string | null;
+}
+
+export interface TmdbEpisodeRef {
+  air_date?: string | null;
+  season_number?: number;
+  episode_number?: number;
+  name?: string;
+}
+
+// Canonical (snake_case) season shape from TMDB. Older cached rows
+// may carry camelCase aliases (`seasonNumber`, `episodeCount`,
+// `airDate`); helpers must tolerate both.
+export interface TmdbSeason {
+  season_number?: number;
+  episode_count?: number;
+  air_date?: string | null;
+  name?: string;
+  // camelCase aliases observed in older cached rows
+  seasonNumber?: number;
+  episodeCount?: number;
+  airDate?: string | null;
+}
+
+// `/api/tmdb/search` results.
+export interface TmdbSearchSuggestion {
+  tmdbId: number;
+  title: string;
+  year: string;
+  posterUrl: string | null;
+}
+
+// `/api/tmdb/show/:id` response (camelCase, server-mapped).
+export interface TmdbShowDetails {
+  title: string;
+  tmdbId: number;
+  year: string;
+  rating: number | null;
+  seasonsCount: number;
+  seasons: Array<{
+    seasonNumber: number;
+    episodeCount: number;
+    name: string;
+    airDate: string | null;
+  }>;
+}
+
+// `/api/tmdb/show/:id/season/:season` response.
+export interface TmdbSeasonDetails {
+  episodes: Array<{
+    episodeNumber: number;
+    name: string;
+    airDate: string | null;
+  }>;
+}
+
+// `/api/search` response. The `source` field distinguishes TMDB-backed
+// hits from the Gemini fallback used when no TMDB key is configured.
+export interface SearchResult {
+  title: string;
+  tmdbId?: number;
+  service?: string;
+  posterUrl?: string;
+  nextEpisodeReleaseDate?: string | null;
+  lastAiredDate?: string | null;
+  totalSeasons?: number;
+  totalEpisodes?: number;
+  tmdbData?: TmdbShowData;
+  description?: string;
+  seasons?: Array<{
+    seasonNumber: number;
+    episodeCount: number;
+    name: string;
+    airDate: string | null;
+  }>;
+  source: 'tmdb' | 'ai';
+}
+
+// --- Share / import ---
+
+export interface ShareBundleResponse {
+  payload: string;
+}
+
+// `importShareBundle` returns either a dry-run preview, a committed
+// import result, or — if the request was queued offline — an offline
+// envelope. The fields are merged into one interface (all optional)
+// so consumers can branch on `offline` / `preview` without narrowing.
+// A discriminated union would be tighter, but it would require each
+// consumer to add `'preview' in res` checks; that cleanup is deferred
+// until strict mode lands (see `docs/code-review-2026-05.md` item #3).
+export interface ShareImportResponse {
+  success?: true;
+  offline?: boolean;
+  preview?: boolean;
+  showsCount?: number;
+  newCount?: number;
+  duplicateCount?: number;
+  shows?: Array<{ title: string; posterUrl: string | null }>;
+  count?: number;
+  from?: string;
+}
+
+// Thrown by the API client (as a populated Error) when the server
+// rejects an inbound bundle because the sender's profile id isn't in
+// the recipient's contacts. The client uses these fields to prompt
+// the user to add the contact and retry.
+export interface UnrecognizedSenderError {
+  error: string;
+  unrecognizedProfileId: ProfileId;
+  senderName: string;
+}
+
+// `importData` returns either a success envelope or an error message
+// (and may carry the offline-queued shape too). Loosely typed for the
+// same staging reason as `ShareImportResponse`.
+export interface ImportDataResponse {
+  success?: true;
+  offline?: boolean;
+  error?: string;
+  counts?: Record<string, number>;
+}
+
+// `deleteSource` returns the SQLite changes count (or the offline
+// envelope on a queued request).
+export interface DeleteSourceResponse {
+  status?: string;
+  changes?: number;
+  offline?: boolean;
+}
+
+// --- Export / import ---
+
+export interface ExportPayload {
+  type: 'mytv-backup-shows' | 'mytv-backup-all';
+  userId: string;
+  accountId: AccountId;
+  profileId: ProfileId;
+  shows: Show[];
+  sources: Source[];
+  recommendations: Recommendation[];
+  contacts: Contact[];
+  networkPrefs: NetworkPreference[];
+  profile: Profile | null;
+}
+
+// --- App config ---
+
+// `/api/config` response. Used by AuthContext to decide local vs
+// firebase mode and whether to surface TMDB-dependent features.
+export interface AppConfig {
+  localDbMode: boolean;
+  hasTmdb: boolean;
+}
+
+// --- API client envelopes ---
+
+// What `fetchWithAuth` returns when an offline write is queued
+// instead of sent. Callers that distinguish optimistic vs confirmed
+// writes can narrow on `offline === true`.
+export interface OfflineQueuedResponse {
+  success: true;
+  offline: true;
+  id: string;
+}
+
+// Generic acknowledgement returned by mutation endpoints.
+export interface ApiSuccess {
+  success: true;
+}
