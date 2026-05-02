@@ -10,6 +10,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { api } from '../lib/api';
+import type { ShowStatus } from '../lib/types';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { formatDate, getLatestEpisode, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced } from '../lib/utils';
@@ -97,7 +98,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     try {
       let nextEpisode = (show.currentEpisode || 0) + 1;
       let nextSeason = show.currentSeason || 1;
-      let nextStatus = 'watching';
+      let nextStatus: ShowStatus = 'watching';
 
       if (show.tmdbData) {
         try {

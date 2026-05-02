@@ -3,6 +3,30 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 import _firebaseConfig from '../../firebase-applet-config.json';
+import type {
+  ApiSuccess,
+  AppConfig,
+  Contact,
+  ContactInput,
+  DeleteSourceResponse,
+  ExportPayload,
+  ImportDataResponse,
+  NetworkPreference,
+  Recommendation,
+  RecommendationInput,
+  SearchResult,
+  ShareBundleResponse,
+  ShareImportResponse,
+  Show,
+  ShowInput,
+  ShowUpdate,
+  Source,
+  SourceInput,
+  SourceUpdate,
+  TmdbSearchSuggestion,
+  TmdbSeasonDetails,
+  TmdbShowDetails,
+} from './types';
 const firebaseConfig = _firebaseConfig as any;
 
 // --- API Client Strategy ---
@@ -237,150 +261,160 @@ export const api = {
       console.error("Error processing sync queue", e);
     }
   },
-  async getShows() {
+  async getShows(): Promise<Show[]> {
     return fetchWithAuth(`/api/shows?t=${Date.now()}`);
   },
-  async addShow(show: any) {
+  async addShow(show: ShowInput): Promise<Show> {
     return fetchWithAuth('/api/shows', {
       method: 'POST',
       body: JSON.stringify(show),
     });
   },
-  async updateShow(id: string, updates: any) {
+  async updateShow(id: string, updates: ShowUpdate): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/shows/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(updates),
     });
   },
-  async deleteShow(id: string) {
+  async deleteShow(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/shows/${id}`, {
       method: 'DELETE',
     });
   },
-  async getRecommendations() {
+  async getRecommendations(): Promise<Recommendation[]> {
     return fetchWithAuth(`/api/recommendations?t=${Date.now()}`);
   },
-  async addRecommendation(rec: any) {
+  async addRecommendation(rec: RecommendationInput): Promise<Recommendation> {
     return fetchWithAuth('/api/recommendations', {
       method: 'POST',
       body: JSON.stringify(rec),
     });
   },
-  async deleteRecommendation(id: string) {
+  async deleteRecommendation(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/recommendations/${id}`, {
       method: 'DELETE',
     });
   },
-  async acceptRecommendation(id: string) {
+  async acceptRecommendation(id: string): Promise<{ success: true; show: Show }> {
     return fetchWithAuth(`/api/recommendations/${id}/accept`, {
       method: 'POST',
     });
   },
-  async searchShow(title: string) {
+  async searchShow(title: string): Promise<SearchResult> {
     return fetchWithAuth('/api/search', {
       method: 'POST',
       body: JSON.stringify({ title }),
     });
   },
-  async searchSuggestions(query: string) {
+  async searchSuggestions(query: string): Promise<{ results: TmdbSearchSuggestion[] }> {
     return fetchWithAuth(`/api/tmdb/search?q=${encodeURIComponent(query)}`);
   },
-  async refreshShows() {
+  async refreshShows(): Promise<{ success: true; updatedCount: number }> {
     return fetchWithAuth('/api/shows/refresh', { method: 'POST' });
   },
-  async getSeasonDetails(tmdbId: number | string, seasonNumber: number | string) {
+  async getSeasonDetails(tmdbId: number | string, seasonNumber: number | string): Promise<TmdbSeasonDetails> {
     return fetchWithAuth(`/api/tmdb/show/${tmdbId}/season/${seasonNumber}`);
   },
-  async getShowDetails(tmdbId: number | string) {
+  async getShowDetails(tmdbId: number | string): Promise<TmdbShowDetails> {
     return fetchWithAuth(`/api/tmdb/show/${tmdbId}`);
   },
-  
-  async getSources() {
+
+  async getSources(): Promise<Source[]> {
     return fetchWithAuth(`/api/sources?t=${Date.now()}`);
   },
-  async addSource(source: any) {
+  async addSource(source: SourceInput): Promise<Source> {
     return fetchWithAuth('/api/sources', {
       method: 'POST',
       body: JSON.stringify(source)
     });
   },
-  async updateSource(id: string, updates: any) {
+  async updateSource(id: string, updates: SourceUpdate): Promise<ApiSuccess | { status: string }> {
     return fetchWithAuth(`/api/sources/${id}`, {
       method: 'PATCH',
       body: JSON.stringify(updates)
     });
   },
-  async deleteSource(id: string) {
+  async deleteSource(id: string): Promise<DeleteSourceResponse> {
     return fetchWithAuth(`/api/sources/${id}`, {
       method: 'DELETE'
     });
   },
-  
-  async getNetworkPreferences() {
+
+  async getNetworkPreferences(): Promise<NetworkPreference[]> {
     return fetchWithAuth(`/api/network-preferences?t=${Date.now()}`);
   },
-  async saveNetworkPreference(networkName: string, serviceName: string) {
+  async saveNetworkPreference(networkName: string, serviceName: string): Promise<ApiSuccess> {
     return fetchWithAuth('/api/network-preferences', {
       method: 'POST',
       body: JSON.stringify({ networkName, serviceName })
     });
   },
 
-  async getContactSuggestions() {
+  async getContactSuggestions(): Promise<string[]> {
     return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
   },
-  async getContacts() {
+  async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);
   },
-  async addContact(contact: any) {
+  async addContact(contact: ContactInput): Promise<Contact> {
     return fetchWithAuth('/api/contacts', {
       method: 'POST',
       body: JSON.stringify(contact)
     });
   },
-  async deleteContact(id: string) {
+  async deleteContact(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/contacts/${id}`, {
       method: 'DELETE'
     });
   },
-  async generateShareBundle(showIds: string[], mySecret: string, senderName: string) {
+  async generateShareBundle(showIds: string[], mySecret: string, senderName: string): Promise<ShareBundleResponse> {
     return fetchWithAuth('/api/share/bundle', {
       method: 'POST',
       body: JSON.stringify({ showIds, mySecret, senderName })
     });
   },
-  async importShareBundle(payload: any, mySecret?: string, dryRun?: boolean) {
+  async importShareBundle(
+    payload: string | object,
+    mySecret?: string,
+    dryRun?: boolean,
+  ): Promise<ShareImportResponse> {
     return fetchWithAuth('/api/share/import', {
       method: 'POST',
       body: JSON.stringify({ payload, mySecret, dryRun })
     });
   },
-  
-  async exportData(type: 'all' | 'shows' = 'all') {
+
+  async exportData(type: 'all' | 'shows' = 'all'): Promise<ExportPayload> {
     return fetchWithAuth(`/api/export?type=${type}`);
   },
-  
-  async exportRecommendations(mySecret: string) {
+
+  async exportRecommendations(mySecret: string): Promise<ShareBundleResponse> {
     return fetchWithAuth('/api/export/recommendations', {
       method: 'POST',
       body: JSON.stringify({ mySecret })
     });
   },
-  
-  async importData(data: any) {
+
+  async importData(data: ExportPayload): Promise<ImportDataResponse> {
     return fetchWithAuth('/api/import', {
       method: 'POST',
       body: JSON.stringify(data)
     });
   },
-  
-  async clearData() {
+
+  async clearData(): Promise<ApiSuccess> {
     return fetchWithAuth('/api/data', {
       method: 'DELETE'
     });
   },
-  
-  isServerReachable() {
+
+  isServerReachable(): boolean {
     return isServerReachable;
   }
 };
+
+// `AppConfig` is consumed by `AuthContext`, but `AuthContext` does
+// not yet route through this module (see code review item #5). The
+// config response shape is exported here so that future migration
+// has a single source of truth.
+export type { AppConfig };
