@@ -1,7 +1,7 @@
 {
   "name": "MyTV",
   "short_name": "MyTV",
-  "description": "Your offline-capable watchlist and recommendation app.",
+  "description": "TV watchlist and recommendation manager app.",
   "theme_color": "#4f46e5",
   "background_color": "#fafafa",
   "display": "standalone",

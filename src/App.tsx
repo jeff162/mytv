@@ -5,7 +5,6 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
-import { firebaseConfig } from './lib/firebase';
 import Navigation from './components/Navigation';
 import WatchNow from './components/WatchNow';
 import ShowList from './components/ShowList';

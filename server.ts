@@ -127,9 +127,21 @@ db.exec(`
     id TEXT PRIMARY KEY,
     userId TEXT NOT NULL,
     name TEXT NOT NULL,
-    profileId TEXT NOT NULL,
-    secret TEXT NOT NULL,
+    profileId TEXT,
+    secret TEXT,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+  );
+
+  CREATE TABLE IF NOT EXISTS show_recommenders (
+    showId TEXT NOT NULL,
+    contactId TEXT NOT NULL,
+    PRIMARY KEY (showId, contactId)
+  );
+
+  CREATE TABLE IF NOT EXISTS recommendation_recommenders (
+    recommendationId TEXT NOT NULL,
+    contactId TEXT NOT NULL,
+    PRIMARY KEY (recommendationId, contactId)
   );
 
   CREATE TABLE IF NOT EXISTS network_preferences (
@@ -147,6 +159,87 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_contacts_user ON contacts (userId);
   CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
 `);
+
+function cleanupCachedImage(imageUrl?: string | null) {
+  if (!imageUrl || !imageUrl.includes('/api/image-proxy')) return;
+  // wait short time to ensure db transactions complete
+  setTimeout(() => {
+    try {
+      const urlParam = new URLSearchParams(imageUrl.split('?')[1]).get('url');
+      if (!urlParam) return;
+      const hash = crypto.createHash('md5').update(urlParam).digest('hex');
+      const ext = urlParam.split('.').pop()?.split('?')[0] || 'jpg';
+      const fileName = `${hash}.${ext}`;
+      const filePath = path.join(CACHE_DIR, fileName);
+        
+      if (!fs.existsSync(filePath)) return;
+
+      const profileCnt = db.prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?").get(imageUrl) as any;
+      if (profileCnt && profileCnt.count > 0) return;
+      const showCnt = db.prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?").get(imageUrl) as any;
+      if (showCnt && showCnt.count > 0) return;
+      const recCnt = db.prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?").get(imageUrl) as any;
+      if (recCnt && recCnt.count > 0) return;
+
+      fs.unlinkSync(filePath);
+    } catch (e) {
+      console.error("Failed to cleanup image", imageUrl, e);
+    }
+  }, 100);
+}
+
+function runCacheSweep() {
+  try {
+    if (!fs.existsSync(CACHE_DIR)) return;
+    const files = fs.readdirSync(CACHE_DIR);
+    if (files.length === 0) return;
+
+    // Get all valid image filenames based on the db
+    const validFileNames = new Set<string>();
+
+    const extractFileName = (url?: string | null) => {
+      if (!url || !url.includes('/api/image-proxy')) return null;
+      try {
+        const urlParam = new URLSearchParams(url.split('?')[1]).get('url');
+        if (!urlParam) return null;
+        const hash = crypto.createHash('md5').update(urlParam).digest('hex');
+        const ext = urlParam.split('.').pop()?.split('?')[0] || 'jpg';
+        return `${hash}.${ext}`;
+      } catch {
+        return null;
+      }
+    };
+
+    const shows: any[] = db.prepare("SELECT posterUrl FROM shows").all();
+    const recs: any[] = db.prepare("SELECT posterUrl FROM recommendations").all();
+    const profiles: any[] = db.prepare("SELECT avatar FROM profiles").all();
+    
+    shows.forEach(s => { const f = extractFileName(s.posterUrl); if (f) validFileNames.add(f); });
+    recs.forEach(r => { const f = extractFileName(r.posterUrl); if (f) validFileNames.add(f); });
+    profiles.forEach(p => { const f = extractFileName(p.avatar); if (f) validFileNames.add(f); });
+
+    let deletedCount = 0;
+    for (const file of files) {
+      if (file.startsWith('.')) continue;
+
+      if (!validFileNames.has(file)) {
+        try {
+          fs.unlinkSync(path.join(CACHE_DIR, file));
+          deletedCount++;
+        } catch (e) { }
+      }
+    }
+    
+    if (deletedCount > 0) {
+      console.log(`🧹 Cache sweep removed ${deletedCount} orphaned images.`);
+    }
+  } catch (e) {
+    console.error("Cache sweep failed", e);
+  }
+}
+
+// Run sweep on startup for good measure
+setTimeout(runCacheSweep, 5000);
 
 if (process.env.LOCAL_DB_MODE === 'true') {
   const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as any;
@@ -292,6 +385,14 @@ async function startServer() {
     const keys = Object.keys(updates);
     if (keys.length === 0) return res.json({ status: "no updates" });
     
+    if (updates.name) {
+      const existing = db.prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?").get(req.profileId, updates.name.trim(), id);
+      if (existing) {
+        return res.status(400).json({ error: `Source "${updates.name}" already exists.` });
+      }
+      updates.name = updates.name.trim();
+    }
+    
     try {
       const setClause = keys.map(k => `${k} = ?`).join(", ");
       const stmt = db.prepare(`UPDATE sources SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
@@ -400,14 +501,20 @@ async function startServer() {
   app.post("/api/profiles", (req: any, res) => {
     const accountId = req.headers['x-account-id'] || 'local';
     const { name, avatar } = req.body;
+    
+    const existing = db.prepare("SELECT id FROM profiles WHERE accountId = ? AND LOWER(name) = LOWER(?)").get(accountId, name.trim());
+    if (existing) {
+      return res.status(400).json({ error: `Profile "${name}" already exists.` });
+    }
+
     const id = crypto.randomUUID();
     const bgColors = ["ad1457", "6a1b9a", "283593", "0277bd", "00695c", "2e7d32", "ef6c00", "37474f"];
     const randomColor = bgColors[Math.floor(Math.random() * bgColors.length)];
     const initials = getInitials(name);
     const avatarUrl = avatar || `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(initials)}&backgroundColor=${randomColor}`;
     const avatarProxy = avatarUrl.includes('/api/image-proxy') ? avatarUrl : `/api/image-proxy?url=${encodeURIComponent(avatarUrl)}`;
-    db.prepare("INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)").run(id, accountId, name, avatarProxy);
-    res.json({ id, name, avatar: avatarProxy });
+    db.prepare("INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)").run(id, accountId, name.trim(), avatarProxy);
+    res.json({ id, name: name.trim(), avatar: avatarProxy });
   });
 
   app.patch("/api/profiles/:id", authMiddleware, (req: any, res) => {
@@ -415,7 +522,7 @@ async function startServer() {
     const { id } = req.params;
     
     // Only verify account owner:
-    const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as any;
+    const profile = db.prepare("SELECT accountId, name, avatar FROM profiles WHERE id = ?").get(id) as any;
     if (!profile || profile.accountId !== req.accountId) {
       return res.status(403).json({ error: "Forbidden" });
     }
@@ -424,15 +531,20 @@ async function startServer() {
     const fields: string[] = [];
     
     if (name) {
+      const existing = db.prepare("SELECT id FROM profiles WHERE accountId = ? AND LOWER(name) = LOWER(?) AND id != ?").get(profile.accountId, name.trim(), id);
+      if (existing) {
+        return res.status(400).json({ error: `Profile "${name}" already exists.` });
+      }
       fields.push("name = ?");
-      updates.push(name);
+      updates.push(name.trim());
     }
     
+    let newAvatarProxy: string | null = null;
     if (avatar) {
-      const avatarUrl = avatar.includes('/api/image-proxy') ? avatar : `/api/image-proxy?url=${encodeURIComponent(avatar)}`;
+      newAvatarProxy = avatar.includes('/api/image-proxy') ? avatar : `/api/image-proxy?url=${encodeURIComponent(avatar)}`;
       fields.push("avatar = ?");
-      updates.push(avatarUrl);
-    } else if (initials || name) {
+      updates.push(newAvatarProxy);
+    } else if (initials || (name && name !== profile.name)) {
       // If initials provided OR name changed without specific initials, update the avatar
       const bgColors = ["ad1457", "6a1b9a", "283593", "0277bd", "00695c", "2e7d32", "ef6c00", "37474f"];
       const color = bgColors[Math.floor(Math.random() * bgColors.length)];
@@ -445,9 +557,9 @@ async function startServer() {
       
       if (finalInitials) {
         const avatarUrl = `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(finalInitials)}&backgroundColor=${color}`;
-        const avatarProxy = `/api/image-proxy?url=${encodeURIComponent(avatarUrl)}`;
+        newAvatarProxy = `/api/image-proxy?url=${encodeURIComponent(avatarUrl)}`;
         fields.push("avatar = ?");
-        updates.push(avatarProxy);
+        updates.push(newAvatarProxy);
       }
     }
     
@@ -456,20 +568,31 @@ async function startServer() {
     const stmt = db.prepare(`UPDATE profiles SET ${fields.join(", ")} WHERE id = ?`);
     stmt.run(...updates, id);
     
+    if (newAvatarProxy && profile.avatar && profile.avatar !== newAvatarProxy) {
+      cleanupCachedImage(profile.avatar);
+    }
+    
     const updated = db.prepare("SELECT * FROM profiles WHERE id = ?").get(id);
     res.json(updated);
   });
 
   app.delete("/api/profiles/:id", authMiddleware, (req: any, res) => {
     const { id } = req.params;
-    const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as any;
+    const profile = db.prepare("SELECT accountId, avatar FROM profiles WHERE id = ?").get(id) as any;
     if (!profile || profile.accountId !== req.accountId) {
       return res.status(403).json({ error: "Forbidden" });
     }
 
+    const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(id) as any[];
+    const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(id) as any[];
+    const imagesToClean = [profile.avatar, ...shows.map(s => s.posterUrl), ...recs.map(r => r.posterUrl)].filter(Boolean);
+
     db.prepare("DELETE FROM shows WHERE profileId = ?").run(id);
     db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(id);
     db.prepare("DELETE FROM profiles WHERE id = ?").run(id);
+    
+    imagesToClean.forEach(cleanupCachedImage);
+    
     res.json({ success: true });
   });
 
@@ -559,27 +682,11 @@ async function startServer() {
   });
 
   app.delete("/api/shows/:id", authMiddleware, (req: any, res) => {
-    // Cleanup cached image if not used elsewhere
     const show: any = db.prepare("SELECT posterUrl FROM shows WHERE id = ?").get(req.params.id);
-    
     db.prepare("DELETE FROM shows WHERE id = ? AND profileId = ?").run(req.params.id, req.profileId);
     
-    if (show && show.posterUrl && show.posterUrl.includes('/api/image-proxy')) {
-      const urlParam = new URLSearchParams(show.posterUrl.split('?')[1]).get('url');
-      if (urlParam) {
-        const hash = crypto.createHash('md5').update(urlParam).digest('hex');
-        const ext = urlParam.split('.').pop()?.split('?')[0] || 'jpg';
-        const fileName = `${hash}.${ext}`;
-        const filePath = path.join(CACHE_DIR, fileName);
-        
-        // Check if other shows use this same poster
-        const count: any = db.prepare("SELECT COUNT(*) as cnt FROM shows WHERE posterUrl = ?").get(show.posterUrl);
-        const profileCount: any = db.prepare("SELECT COUNT(*) as cnt FROM profiles WHERE avatar = ?").get(show.posterUrl);
-        
-        if (count.cnt === 0 && profileCount.cnt === 0 && fs.existsSync(filePath)) {
-          fs.unlinkSync(filePath);
-        }
-      }
+    if (show && show.posterUrl) {
+      cleanupCachedImage(show.posterUrl);
     }
     
     res.json({ success: true });
@@ -602,8 +709,33 @@ async function startServer() {
   });
 
   app.delete("/api/recommendations/:id", authMiddleware, (req: any, res) => {
+    const rec: any = db.prepare("SELECT posterUrl FROM recommendations WHERE id = ?").get(req.params.id);
     db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(req.params.id, req.profileId);
+    if (rec && rec.posterUrl) {
+      cleanupCachedImage(rec.posterUrl);
+    }
     res.json({ success: true });
+  });
+
+  app.get("/api/contacts/suggestions", authMiddleware, (req: any, res) => {
+    // Collect specific comma-separated names from recommendations' recommender column
+    // that don't match any existing contact
+    const recs = db.prepare("SELECT recommender FROM recommendations WHERE profileId = ? AND recommender IS NOT NULL AND recommender != ''").all(req.profileId) as any[];
+    const contacts = db.prepare("SELECT name FROM contacts WHERE userId = ?").all(req.accountId) as any[];
+    
+    const existingNames = new Set(contacts.map(c => c.name.toLowerCase().trim()));
+    const suggestions = new Set<string>();
+
+    recs.forEach(r => {
+      const names = r.recommender.split(',').map((n: string) => n.trim()).filter((n: string) => n);
+      names.forEach((name: string) => {
+        if (name && !existingNames.has(name.toLowerCase())) {
+          suggestions.add(name);
+        }
+      });
+    });
+
+    res.json(Array.from(suggestions).sort());
   });
 
   app.get("/api/contacts", authMiddleware, (req: any, res) => {
@@ -626,14 +758,10 @@ async function startServer() {
 
   // Sharing Logic
   app.post("/api/share/bundle", authMiddleware, (req: any, res) => {
-    const { showIds, contactId, mySecret } = req.body;
+    const { showIds, mySecret } = req.body;
     
     try {
-      const contact = db.prepare("SELECT * FROM contacts WHERE id = ? AND userId = ?").get(contactId, req.accountId) as any;
-      if (!contact) return res.status(404).json({ error: "Contact not found" });
-
-      const sharedSecret = mySecret || contact.secret;
-      if (!sharedSecret) {
+      if (!mySecret) {
         return res.status(400).json({ error: "No shared secret available to generate bundle." });
       }
 
@@ -656,7 +784,7 @@ async function startServer() {
       };
 
       const bundleStr = JSON.stringify(bundle);
-      const key = crypto.createHash('sha256').update(sharedSecret).digest();
+      const key = crypto.createHash('sha256').update(mySecret).digest();
       const iv = crypto.randomBytes(12);
       const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
       
@@ -665,8 +793,10 @@ async function startServer() {
       const authTag = cipher.getAuthTag().toString('base64');
 
       const payloadData = {
+        type: 'mytv-recommendations-file',
         v: 1,
         senderId: req.profileId,
+        senderName: senderName,
         iv: iv.toString('base64'),
         data: encrypted,
         tag: authTag
@@ -682,31 +812,44 @@ async function startServer() {
   });
 
   app.post("/api/share/import", authMiddleware, (req: any, res) => {
-    const { payload, mySecret } = req.body;
-    
     try {
-      const match = payload.match(/[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*[-—–]{5}END MYTV BUNDLE[-—–]{5}/);
-      if (!match) {
-        return res.status(400).json({ error: "Invalid share bundle format." });
+      let payloadData;
+      if (typeof req.body.payload === 'object') {
+        payloadData = req.body.payload;
+      } else if (typeof req.body.payload === 'string') {
+        const { payload } = req.body;
+        const match = payload.match(/[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*[-—–]{5}END MYTV BUNDLE[-—–]{5}/);
+        if (!match) {
+          return res.status(400).json({ error: "Invalid share bundle format." });
+        }
+        
+        const base64 = match[1].replace(/\s+/g, '');
+        payloadData = JSON.parse(Buffer.from(base64, 'base64').toString('utf-8'));
+      } else {
+        return res.status(400).json({ error: "Invalid payload format." });
       }
-      
-      const base64 = match[1].replace(/\s+/g, '');
-      const payloadData = JSON.parse(Buffer.from(base64, 'base64').toString('utf-8'));
       
       if (payloadData.v !== 1 || !payloadData.senderId || !payloadData.iv || !payloadData.data || !payloadData.tag) {
          return res.status(400).json({ error: "Invalid or unsupported share bundle format." });
       }
+
+      const isDryRun = req.body.dryRun === true;
 
       // Lookup contact by senderId in the plaintext envelope
       let contact = db.prepare("SELECT * FROM contacts WHERE userId = ? AND profileId = ?")
         .get(req.accountId, payloadData.senderId) as any;
 
       if (!contact) {
-        return res.status(401).json({ error: "Unauthorized recommendation: Friend ID not recognized." });
+        return res.status(401).json({ 
+          error: "Friend ID not recognized", 
+          unrecognizedProfileId: payloadData.senderId,
+          senderName: payloadData.senderName || 'A Friend'
+        });
       }
 
       // Gather candidate keys
       const candidateSecrets = new Set<string>();
+      const mySecret = req.body.mySecret;
       if (mySecret) {
           candidateSecrets.add(mySecret);
           candidateSecrets.add(mySecret.trim());
@@ -746,6 +889,25 @@ async function startServer() {
       const bundle = JSON.parse(bundleStr);
       const { shows, senderName } = bundle;
 
+      if (isDryRun) {
+        let newCount = 0;
+        let duplicateCount = 0;
+        for (const show of shows) {
+           const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as any;
+           if (existing) duplicateCount++;
+           else newCount++;
+        }
+        return res.json({
+          success: true,
+          preview: true,
+          showsCount: shows.length,
+          newCount,
+          duplicateCount,
+          shows: shows.map((s: any) => ({ title: s.title, posterUrl: s.posterUrl })),
+          from: contact.name
+        });
+      }
+
       let importedCount = 0;
       const insert = db.prepare(`
         INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
@@ -753,7 +915,7 @@ async function startServer() {
       `);
 
       for (const show of shows) {
-        const existing = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+        const existing = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as any;
         if (existing) {
           if (existing.recommender && !existing.recommender.includes(contact.name)) {
             const newRecommender = existing.recommender + ', ' + contact.name;
@@ -940,10 +1102,28 @@ async function startServer() {
   // Export data
   app.get("/api/export", authMiddleware, (req: any, res) => {
     try {
+      const type = req.query.type; // can be 'shows' or 'all'
       const shows = db.prepare("SELECT * FROM shows WHERE profileId = ?").all(req.profileId);
+      
+      if (type === 'shows') {
+        const payloadId = req.accountId === 'local' ? req.profileId : req.accountId;
+        res.json({
+          type: 'mytv-backup-shows',
+          userId: payloadId,
+          accountId: req.accountId,
+          profileId: req.profileId,
+          shows,
+          sources: [],
+          recommendations: [],
+          contacts: [],
+          networkPrefs: [],
+          profile: null
+        });
+        return;
+      }
+      
       const sources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(req.profileId);
       const recommendations = db.prepare("SELECT * FROM recommendations WHERE profileId = ?").all(req.profileId);
-      // Export all contacts for the account so that shared secrets persist
       const contacts = db.prepare("SELECT * FROM contacts WHERE userId = ?").all(req.accountId);
       const networkPrefs = db.prepare("SELECT * FROM network_preferences WHERE profileId = ?").all(req.profileId);
       
@@ -956,6 +1136,7 @@ async function startServer() {
       const payloadId = req.accountId === 'local' ? req.profileId : req.accountId;
 
       res.json({
+        type: 'mytv-backup-all',
         userId: payloadId,
         accountId: req.accountId,
         profileId: req.profileId,
@@ -972,51 +1153,177 @@ async function startServer() {
     }
   });
 
+  app.post("/api/export/recommendations", authMiddleware, (req: any, res) => {
+    try {
+      const { mySecret } = req.body;
+      if (!mySecret) return res.status(400).json({ error: "No shared secret available." });
+
+      const shows = db.prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?").all(req.profileId) as any[];
+      const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as any;
+      const senderName = req.body.senderName || (user ? user.name : "A Friend");
+
+      const bundle = {
+        senderName: senderName,
+        shows: shows.map(s => ({
+          title: s.title,
+          service: s.service,
+          tmdbId: s.tmdbId,
+          posterUrl: s.posterUrl
+        })),
+        timestamp: Date.now()
+      };
+
+      const bundleStr = JSON.stringify(bundle);
+      const key = crypto.createHash('sha256').update(mySecret).digest();
+      const iv = crypto.randomBytes(12);
+      const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+      
+      let encrypted = cipher.update(bundleStr, 'utf8', 'base64');
+      encrypted += cipher.final('base64');
+      const authTag = cipher.getAuthTag().toString('base64');
+
+      const payloadData = {
+        type: 'mytv-recommendations-file',
+        v: 1,
+        senderId: req.profileId,
+        senderName: senderName,
+        iv: iv.toString('base64'),
+        data: encrypted,
+        tag: authTag
+      };
+
+      res.json(payloadData);
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // Import data
   app.post("/api/import", authMiddleware, (req: any, res) => {
-    const { shows = [], sources = [], recommendations = [], contacts = [], networkPrefs = [], profile } = req.body;
+    const { shows = [], sources = [], recommendations = [], contacts = [], networkPrefs = [], profile, strategy = 'additive', recommenderName = 'Backup Import' } = req.body;
     
     try {
       db.transaction(() => {
         const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
 
-        // Migrate shows
+        if (strategy === 'replace') {
+          db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
+          db.prepare("DELETE FROM sources WHERE profileId = ?").run(req.profileId);
+          db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
+          db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
+        }
+
+        if (strategy === 'recommendations') {
+          const insertRec = db.prepare(`
+            INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `);
+
+          for (const show of shows) {
+            if (!show.tmdbId) continue;
+            const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+            if (existingShow) continue;
+
+            const existingRec = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+            if (existingRec) {
+              if (existingRec.recommender && !existingRec.recommender.includes(recommenderName)) {
+                const newRecommender = existingRec.recommender ? existingRec.recommender + ', ' + recommenderName : recommenderName;
+                db.prepare("UPDATE recommendations SET recommender = ? WHERE id = ?").run(newRecommender, existingRec.id);
+              }
+              continue;
+            }
+
+            insertRec.run(
+              crypto.randomUUID(), req.accountId, req.profileId, show.title, recommenderName, show.comments || '', show.service, show.tmdbId, show.posterUrl, new Date().toISOString()
+            );
+          }
+          return; // Stop here, don't import the rest
+        }
+
+        // Migrate shows (additive or replace)
         for (const show of shows) {
+          if (strategy === 'additive') {
+            // Check if show exists by tmdbId
+            const existing = db.prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+            if (existing) {
+              // Ensure we use timestamps for comparison. If backup is older, skip.
+              const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+              const newTime = show.updatedAt ? new Date(show.updatedAt).getTime() : Date.now();
+              
+              if (newTime > existingTime) {
+                const updateStmt = db.prepare(`
+                  UPDATE shows
+                  SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
+                      totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
+                  WHERE id = ?
+                `);
+                updateStmt.run(
+                  show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.rating, show.comments, show.lastWatchedAt, show.updatedAt || new Date().toISOString(),
+                  show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, existing.id
+                );
+              }
+              continue;
+            }
+          }
+
+          // If replace, or additive and it's missing:
           const insertStmt = db.prepare(`
             INSERT OR REPLACE INTO shows 
             (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments, lastWatchedAt, createdAt, updatedAt) 
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           `);
           insertStmt.run(
-            show.id, req.accountId, req.profileId, show.title, show.service, show.tmdbId, show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.nextEpisodeReleaseDate, show.lastAiredDate, show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, show.rating, show.comments, show.lastWatchedAt, show.createdAt, show.updatedAt
+            crypto.randomUUID(), req.accountId, req.profileId, show.title, show.service, show.tmdbId, show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.nextEpisodeReleaseDate, show.lastAiredDate, show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, show.rating, show.comments, show.lastWatchedAt, show.createdAt, show.updatedAt || new Date().toISOString()
           );
         }
 
         // Migrate sources
         for (const src of sources) {
+          if (strategy === 'additive') {
+            const existing = db.prepare("SELECT id, updatedAt FROM sources WHERE profileId = ? AND LOWER(name) = ?").get(req.profileId, src.name.toLowerCase()) as any;
+            if (existing) {
+              const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
+              const newTime = src.updatedAt ? new Date(src.updatedAt).getTime() : Date.now();
+              if (newTime > existingTime) {
+                db.prepare("UPDATE sources SET type = ?, isActive = ?, networkName = ?, updatedAt = ? WHERE id = ?").run(
+                  src.type, src.isActive, src.networkName, src.updatedAt || new Date().toISOString(), existing.id
+                );
+              }
+              continue;
+            }
+          }
+
           db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-            src.id, req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.updatedAt
+            crypto.randomUUID(), req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.updatedAt || new Date().toISOString()
           );
         }
 
         // Migrate recommendations
         for (const rec of recommendations) {
+          if (strategy === 'additive') {
+            const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, rec.tmdbId) as any;
+            if (existing) continue; // Basic additive for recommendations
+          }
           db.prepare("INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-            rec.id, req.accountId, req.profileId, rec.title, rec.recommender, rec.notes, rec.service, rec.tmdbId, rec.posterUrl, rec.createdAt
+            crypto.randomUUID(), req.accountId, req.profileId, rec.title, rec.recommender, rec.notes, rec.service, rec.tmdbId, rec.posterUrl, rec.createdAt
           );
         }
 
         // Migrate contacts
         for (const contact of contacts) {
+          if (strategy === 'additive') {
+            const existing = db.prepare("SELECT id FROM contacts WHERE userId = ? AND LOWER(name) = ?").get(req.accountId, contact.name.toLowerCase()) as any;
+            if (existing) continue; // Assume name is unique enough per user
+          }
           db.prepare("INSERT OR REPLACE INTO contacts (id, userId, name, profileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?)").run(
-            contact.id, req.accountId, contact.name, contact.profileId, contact.secret, contact.updatedAt
+            crypto.randomUUID(), req.accountId, contact.name, contact.profileId, contact.secret, contact.updatedAt || new Date().toISOString()
           );
         }
 
         // Migrate network prefs
         for (const pref of networkPrefs) {
           db.prepare("INSERT OR REPLACE INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES (?, ?, ?, ?, ?)").run(
-            req.accountId, req.profileId, pref.networkName, pref.serviceName, pref.updatedAt
+            req.accountId, req.profileId, pref.networkName, pref.serviceName, pref.updatedAt || new Date().toISOString()
           );
         }
         
@@ -1036,6 +1343,10 @@ async function startServer() {
   // Delete all user data
   app.delete("/api/data", authMiddleware, (req: any, res) => {
     try {
+      const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(req.profileId) as any[];
+      const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(req.profileId) as any[];
+      const imagesToClean = [...shows.map(s => s.posterUrl), ...recs.map(r => r.posterUrl)].filter(Boolean);
+
       db.transaction(() => {
         db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
         db.prepare("DELETE FROM sources WHERE profileId = ?").run(req.profileId);
@@ -1043,6 +1354,9 @@ async function startServer() {
         db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
         // Leave contacts, as they are account-level.
       })();
+
+      imagesToClean.forEach(cleanupCachedImage);
+
       res.json({ success: true });
     } catch (e: any) {
       console.error("[ERROR] Delete Data:", e);

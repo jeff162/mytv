@@ -12,7 +12,7 @@ import { useAuth } from '../lib/AuthContext';
 import { api } from '../lib/api';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, getLatestEpisode, hasNewContent } from '../lib/utils';
+import { formatDate, getLatestEpisode, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced } from '../lib/utils';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
@@ -160,7 +160,25 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     .filter(s => {
       if (s.isArchived) return false;
       if (s.isSuspended) return false;
-      return s.status === 'watching';
+      if (s.status !== 'watching') return false;
+      
+      const unwatched = getUnwatchedCount(s);
+      let airedData = false;
+      if (s.tmdbData) {
+         try {
+            const d = typeof s.tmdbData === 'string' ? JSON.parse(s.tmdbData) : s.tmdbData;
+            const seasons = d.seasons || [];
+            if (seasons.some((sea: any) => sea.season_number > 0 && (sea.air_date && new Date(sea.air_date) <= new Date()))) {
+               airedData = true;
+            }
+         } catch(e) {}
+      } else {
+         airedData = true; 
+      }
+      
+      if (unwatched === 0 && airedData) return false;
+
+      return true;
     })
     .sort((a, b) => {
       const timeA = new Date(a.lastWatchedAt || a.createdAt || 0).getTime();
@@ -176,12 +194,27 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     return hasNewContent(s);
   }), [shows]);
 
-  const upcoming = useMemo(() => shows.filter(s => 
-    !s.isArchived && 
-    !s.isSuspended && 
-    s.status === 'caught-up' && 
-    !hasNewContent(s)
-  ), [shows]);
+  const upcoming = useMemo(() => shows.filter(s => {
+    if (s.isArchived || s.isSuspended || hasNewContent(s)) return false;
+    if (s.status === 'caught-up') return true;
+    if (s.status === 'watching') {
+      const unwatched = getUnwatchedCount(s);
+      let airedData = false;
+      if (s.tmdbData) {
+         try {
+            const d = typeof s.tmdbData === 'string' ? JSON.parse(s.tmdbData) : s.tmdbData;
+            const seasons = d.seasons || [];
+            if (seasons.some((sea: any) => sea.season_number > 0 && (sea.air_date && new Date(sea.air_date) <= new Date()))) {
+               airedData = true;
+            }
+         } catch(e) {}
+      } else {
+         airedData = true;
+      }
+      if (unwatched === 0 && airedData) return true;
+    }
+    return false;
+  }), [shows]);
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
@@ -233,9 +266,14 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                       <div className="flex justify-between items-start">
                         <div className="min-w-0">
                           <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{show.title}</h3>
-                          <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase mt-0.5">
-                            Season {latest.season} available
-                          </p>
+                          <div className="flex items-center gap-2 mt-0.5">
+                            <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
+                              Season {latest.season} available
+                            </p>
+                            {show.currentSeason < latest.season && (
+                              <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">New Season</span>
+                            )}
+                          </div>
                         </div>
                         <button 
                           onClick={() => dismissNotification(show, latest.season, latest.episode)}
@@ -280,26 +318,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
             {availableNow.length > 0 ? (
               availableNow.map((show) => {
                 const isNew = show.lastAiredDate && (new Date().getTime() - new Date(show.lastAiredDate).getTime()) < 7 * 24 * 60 * 60 * 1000;
-                
-                let unwatchedCount = null;
-                if (show.tmdbData) {
-                  try {
-                    const data = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
-                    const seasons = data.seasons || [];
-                    let totalWatched = 0;
-                    seasons.forEach((s: any) => {
-                      if (s.season_number < show.currentSeason) {
-                        totalWatched += s.episode_count;
-                      } else if (s.season_number === show.currentSeason) {
-                        totalWatched += Math.min(show.currentEpisode, s.episode_count);
-                      }
-                    });
-                    if (show.totalEpisodes) {
-                      unwatchedCount = Math.max(0, show.totalEpisodes - totalWatched);
-                    }
-                  } catch (e) {
-                  }
-                }
+                const unwatchedCount = getUnwatchedCount(show);
 
                 return (
                   <motion.div
@@ -344,7 +363,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p className="text-xs text-indigo-600 dark:text-indigo-400 font-black">
-                            S{show.currentSeason} E{show.currentEpisode + 1}
+                            Up Next: {getNextEpisodeString(show)}
                           </p>
                           <div className="flex items-center gap-2 text-[9px] text-zinc-400 font-bold uppercase tracking-tight">
                             {show.totalSeasons && (
@@ -381,7 +400,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         </div>
         <div className="grid gap-3 px-1">
           {upcoming.length > 0 ? (
-            upcoming.map((show) => (
+            upcoming.map((show) => {
+              const announcedSeason = hasNewSeasonAnnounced(show);
+              return (
               <div 
                 key={show.id}
                 className="group flex items-center gap-4 p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700"
@@ -392,15 +413,20 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <h3 className="font-bold text-zinc-800 dark:text-zinc-200 text-sm truncate">{show.title}</h3>
+                    {announcedSeason && (
+                      <span className="text-[8px] bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded font-black uppercase tracking-wider whitespace-nowrap hidden sm:inline-block">
+                        S{announcedSeason} Announced
+                      </span>
+                    )}
                     <button 
                       onClick={() => setShowUpdateModal(show)}
-                      className="p-1 text-zinc-400 hover:text-indigo-500 transition-all"
+                      className="p-1 text-zinc-400 hover:text-indigo-500 transition-all ml-auto sm:ml-0"
                       title="Edit show details"
                     >
                       <Edit3 size={12} />
                     </button>
                   </div>
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-medium">
+                  <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-medium mt-0.5">
                     <Calendar size={12} />
                     {show.nextEpisodeReleaseDate ? (
                       <span>Next: {formatDate(show.nextEpisodeReleaseDate)}</span>
@@ -411,13 +437,13 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                 </div>
                 <button 
                   onClick={() => setShowArchiveModal(show)}
-                  className="p-2 text-zinc-400 hover:text-indigo-500 transition-opacity"
+                  className="p-2 text-zinc-400 hover:text-indigo-500 transition-opacity ml-auto shrink-0"
                   title="Archive completed show"
                 >
                   <Archive size={16} />
                 </button>
               </div>
-            ))
+            )})
           ) : (
             <p className="text-sm text-zinc-400 italic text-center py-4">No upcoming shows tracked.</p>
           )}

@@ -92,14 +92,13 @@ For MyTV running on a local SQLite database storing the data in the `mytv.db` fi
 
 - **To Backup**: Shut down the server and copy the `mytv.db` file to a safe location or cloud drive.
 - **To Restore**: Shut down the server and put the new `mytv.db` file in the project root.
-- Import/Export in Manage Data on the Settings page can also be used to create and
-restore backups. Unlike copying/replacing `mytv.db`, importing a backup does a merge
-with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
+- **Export Data**: The "Export Data" button in Settings > Manage Data creates backups of your library. You can choose a **Complete Backup** (migrating to a new system or restoring all data including profiles and sources) or a **Shows-Only Backup** (useful if two systems which use different sources might want to just share show data).
+- **Import Data**: Data exported from another MyTV instance can be imported here safely. Unlike copying/replacing `mytv.db`, importing a backup does a merge with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
 - **Images**: TMDB posters are cached in the `/cache` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
 
 For MyTV running in Firebase:
-- **To Backup**: Use the Export function in Manage Data on the Settings page.
-- **To Restore**: Use the Import function in Manage Data on the Setting page. Imported backups are merged into the existing database.
+- **To Backup**: Use the "Export Data" function in Manage Data on the Settings page to create a Complete or Shows-Only backup.
+- **To Restore**: Use the "Import Data" function in Manage Data on the Setting page. Imported backups are merged into the existing database.
 
 - The Import/Export functions are also useful for moving between a Firebase hosted and a locally hosted database.
 
@@ -180,5 +179,5 @@ The application supports a **Local Mode** for private self-hosting when a local 
 1.  **Firebase (Auth)**: For `LOCAL_DB_MODE=false` in `.env` provide `firebase-applet-config.json` in the project root and the app will use Google Login for multi-user sync. This can be generated from the Firebase Console. This file is listed in .gitignore as it is best not to add it to the repo.
 2.  **Local Mode**:  When `LOCAL_DB_MODE=true` in `.env` the app runs in local mode and supports **Local Profiles** for other people on the local network.
 
-## Sharing Recomendations
-Friends can share recommendations via text. Friends are registred by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations.
+## Sharing Recommendations
+Friends can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates an encrypted file containing all your shows that can be sent to friends in your network.

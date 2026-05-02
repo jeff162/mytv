@@ -12,13 +12,12 @@ export default function ProfileButton() {
   if (!activeProfile && !account) return null;
 
   const isLocalMap = (!firebaseConfig?.apiKey || serverConfig?.localDbMode);
-  const hasNoActions = isLocalMap && (!profiles || profiles.length <= 1);
 
   return (
     <>
       <button 
-        onClick={hasNoActions ? undefined : () => setIsOpen(true)}
-        className={`w-8 h-8 shrink-0 rounded-full overflow-hidden shadow-sm transition-transform bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 ${hasNoActions ? '' : 'active:scale-95 cursor-pointer'}`}
+        onClick={() => setIsOpen(true)}
+        className={`w-8 h-8 shrink-0 rounded-full overflow-hidden shadow-sm transition-transform bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 active:scale-95 cursor-pointer`}
       >
         {activeProfile?.avatar || account?.photoURL ? (
           <img src={activeProfile?.avatar || account?.photoURL} alt={activeProfile?.name || account?.displayName || ''} className="w-full h-full object-cover" />

@@ -1,12 +1,15 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { api } from '../lib/api';
-import { Plus, MessageSquare, Trash2, User, Download, Users, Check, Star } from 'lucide-react';
+import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { ContactSheet } from './ContactSheet';
+import { ShareModal } from './ShareModal';
+import Portal from './Portal';
 import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
+import { parseImportBundle } from '../lib/bundleUtils';
 
 function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key, rec: any, userShows?: any[], onDelete: (id: string) => void | Promise<void>, onAccept: (id: string) => void | Promise<void> }) {
   const [details, setDetails] = useState<any>(null);
@@ -135,17 +138,46 @@ export default function RecList() {
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
   const [importPayload, setImportPayload] = useState('');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [showContacts, setShowContacts] = useState(false);
+  const [contactAddContext, setContactAddContext] = useState<{name: string, profileId: string, secret?: string} | undefined>(undefined);
   const [newRec, setNewRec] = useState({ title: '', recommender: '', notes: '', service: '' });
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [contacts, setContacts] = useState<any[] | null>(null);
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const disableSuggestions = useRef(false);
+
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (disableSuggestions.current) return;
+      if (newRec.title.trim().length >= 3 && isAdding) {
+        try {
+          const data = await api.searchSuggestions(newRec.title);
+          setSuggestions(data.results || []);
+          setShowSuggestions(true);
+        } catch (error) {
+          console.error("Suggestion fetch failed", error);
+        }
+      } else {
+        setSuggestions([]);
+        setShowSuggestions(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [newRec.title, isAdding]);
 
   const fetchRecsAndShows = useCallback(async () => {
     if (!activeProfile) return;
     try {
-      const [recsData, showsData] = await Promise.all([
+      const [recsData, showsData, contactsData] = await Promise.all([
         api.getRecommendations(),
-        api.getShows()
+        api.getShows(),
+        api.getContacts()
       ]);
       
       if (Array.isArray(recsData)) {
@@ -160,10 +192,17 @@ export default function RecList() {
       } else {
         setShows([]);
       }
+
+      if (Array.isArray(contactsData)) {
+        setContacts(contactsData);
+      } else {
+        setContacts([]);
+      }
     } catch (error) {
       console.error(error);
       setRecs([]);
       setShows([]);
+      setContacts([]);
     } finally {
       setLoading(false);
     }
@@ -184,6 +223,7 @@ export default function RecList() {
     try {
       await api.addRecommendation(newRec);
       setNewRec({ title: '', recommender: '', notes: '', service: '' });
+      disableSuggestions.current = false;
       setIsAdding(false);
       fetchRecsAndShows();
     } catch (error) {
@@ -194,15 +234,75 @@ export default function RecList() {
   const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!importPayload.trim()) return;
+    setImportError(null);
+    setImportSuccess(null);
     try {
+      const parsedData = parseImportBundle(importPayload.trim());
+      if (!parsedData) {
+        setImportError("Invalid format. Paste a valid MyTV bundle.");
+        return;
+      }
+      
+      if (parsedData.type === 'mytv-friend-invite') {
+         setContactAddContext({
+            name: parsedData.name || '',
+            profileId: parsedData.profileId || '',
+            secret: parsedData.secret || ''
+         });
+         setImportPayload('');
+         setIsImporting(false);
+         setShowContacts(true);
+         return;
+      } else if (parsedData.type === 'mytv-backup-shows' || parsedData.type === 'mytv-backup-all') {
+         setImportError("This is a backup file. To import backups, please go to Settings > Manage Data.");
+         return;
+      }
+      
+      // Assume recommendation bundle
       const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-      const res = await api.importShareBundle(importPayload.trim(), mySecret);
-      alert(`Imported ${res.count} shows from ${res.from}!`);
-      setImportPayload('');
-      setIsImporting(false);
-      fetchRecsAndShows();
-    } catch (e) {
-      alert(e instanceof Error ? e.message : "Import failed");
+      const payloadToImport = parsedData.v === 1 ? parsedData : importPayload.trim();
+      
+      try {
+         const res = await api.importShareBundle(payloadToImport, mySecret, true);
+         if (res.offline) {
+             setImportError("Network is slow or offline. Could not analyze bundle.");
+             return;
+         }
+         if (res.preview) {
+             let msgParts = [];
+             if (res.newCount > 0) msgParts.push(`${res.newCount} new`);
+             if (res.duplicateCount > 0) msgParts.push(`${res.duplicateCount} duplicate`);
+             let typeStr = msgParts.join(' and ') + " recommendations";
+             if (msgParts.length === 0) typeStr = "0 new recommendations";
+             const msg = `${typeStr} from ${res.from || 'a friend'}.\n\nImport now?`;
+
+             if (window.confirm(msg)) {
+               const finalRes = await api.importShareBundle(payloadToImport, mySecret, false);
+               setImportSuccess(`Imported ${finalRes.count || 0} show${finalRes.count === 1 ? '' : 's'} from ${finalRes.from || 'friend'}!`);
+               setImportPayload('');
+               setTimeout(() => { setIsImporting(false); setImportSuccess(null); }, 2000);
+               fetchRecsAndShows();
+             }
+         } else {
+             setImportError("Failed to analyze bundle.");
+         }
+      } catch (e: any) {
+         if (e.message && e.message.includes('Friend ID not recognized') || e.unrecognizedProfileId) {
+             const friendName = e.senderName || parsedData.senderName || 'Anonymous';
+             const wantToAdd = window.confirm(`This recommendation is from an unrecognized friend (${friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`);
+             if (wantToAdd) {
+                 setContactAddContext({
+                     name: friendName,
+                     profileId: e.unrecognizedProfileId || parsedData.senderId || ''
+                 });
+                 setShowContacts(true);
+             }
+         } else {
+             setImportError(e.message || "Import failed");
+         }
+      }
+    } catch (e: any) {
+        setImportError(e.message || "Import failed");
     }
   };
 
@@ -233,6 +333,13 @@ export default function RecList() {
               <Users size={18} />
             </button>
             <button 
+              onClick={() => setShowShareModal(true)}
+              className="p-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-100"
+              title="Share Recommendations"
+            >
+              <Upload size={18} />
+            </button>
+            <button 
               onClick={() => {
                 setIsImporting(true);
                 setIsAdding(false);
@@ -244,10 +351,14 @@ export default function RecList() {
             </button>
             <button 
               onClick={() => {
+                if (isAdding) {
+                  setNewRec({ title: '', recommender: '', notes: '', service: '' });
+                  disableSuggestions.current = false;
+                }
                 setIsAdding(!isAdding);
                 setIsImporting(false);
               }}
-              className="p-1.5 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 shadow-sm"
+              className={cn("p-1.5 rounded-lg transition-colors shadow-sm", isAdding ? "bg-indigo-600 text-white hover:bg-indigo-700" : "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100")}
               title={isAdding ? "Cancel" : "Add Recommendation"}
             >
               {isAdding ? <Trash2 size={18} className="rotate-45" /> : <Plus size={18} />}
@@ -263,22 +374,73 @@ export default function RecList() {
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             onSubmit={handleAdd}
-            className="mb-8 overflow-hidden bg-zinc-50 dark:bg-zinc-800/80 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-700 space-y-3"
+            className="mb-8 overflow-visible bg-zinc-50 dark:bg-zinc-800/80 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-700 space-y-3"
           >
-            <input 
-              required
-              placeholder="Show Title"
-              className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
-              value={newRec.title}
-              onChange={e => setNewRec({...newRec, title: e.target.value})}
-            />
+            <div className="relative z-20">
+              <input 
+                required
+                placeholder="Show Title"
+                className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
+                value={newRec.title}
+                onChange={e => {
+                  disableSuggestions.current = false;
+                  setNewRec({...newRec, title: e.target.value});
+                }}
+                onFocus={() => {
+                  if (newRec.title.trim().length >= 3 && !disableSuggestions.current) setShowSuggestions(true);
+                }}
+                onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
+              />
+              <AnimatePresence>
+                {showSuggestions && suggestions.length > 0 && (
+                  <motion.div 
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: 'auto' }}
+                    exit={{ opacity: 0, height: 0 }}
+                    className="absolute top-full left-0 right-0 z-[60] mt-2 bg-white dark:bg-zinc-800 rounded-2xl shadow-xl border border-zinc-100 dark:border-zinc-700 overflow-hidden"
+                    onMouseDown={(e) => e.preventDefault()}
+                  >
+                    <div className="max-h-[220px] overflow-y-auto">
+                      {suggestions.slice(0, 5).map((s) => (
+                        <button
+                          key={s.tmdbId}
+                          type="button"
+                          onClick={() => {
+                             disableSuggestions.current = true;
+                             setNewRec({...newRec, title: s.title});
+                             setShowSuggestions(false);
+                          }}
+                          className="w-full flex items-center gap-3 p-3 transition-colors text-left hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer border-b border-zinc-50 dark:border-zinc-700 last:border-0"
+                        >
+                          <div className="w-8 h-12 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
+                            {s.posterUrl && <img src={s.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate text-sm">
+                              {s.title}
+                            </p>
+                            <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
             <div className="flex gap-2">
               <input 
                 placeholder="Recommended by"
-                className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
+                list="recommenders-list"
+                className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base flex-min focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.recommender}
                 onChange={e => setNewRec({...newRec, recommender: e.target.value})}
               />
+              <datalist id="recommenders-list">
+                {contacts?.map(c => (
+                  <option key={c.id} value={c.name} />
+                ))}
+              </datalist>
               <input 
                 placeholder="Service (optional)"
                 className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -309,6 +471,20 @@ export default function RecList() {
             onSubmit={handleImport}
             className="mb-8 overflow-hidden bg-indigo-50 dark:bg-indigo-950/20 rounded-2xl p-4 border border-indigo-100 dark:border-indigo-900/50 space-y-3"
           >
+            {importError && (
+              <div className="bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 p-3 rounded-xl text-xs font-medium border border-red-200 dark:border-red-900/50 flex items-start gap-2">
+                <Info size={14} className="mt-0.5 shrink-0" />
+                <p>{importError}</p>
+              </div>
+            )}
+            
+            {importSuccess && (
+              <div className="bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 p-3 rounded-xl text-xs font-medium border border-green-200 dark:border-green-900/50 flex items-start gap-2">
+                <Check size={14} className="mt-0.5 shrink-0" />
+                <p>{importSuccess}</p>
+              </div>
+            )}
+
             <div className="flex justify-between items-center mb-1">
               <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Paste recommendation message</h3>
               <button type="button" onClick={() => setIsImporting(false)} className="text-[10px] font-bold text-zinc-400 uppercase">Cancel</button>
@@ -361,7 +537,23 @@ export default function RecList() {
         )}
       </div>
 
-      <ContactSheet isOpen={showContacts} onClose={() => setShowContacts(false)} />
+      <ContactSheet isOpen={showContacts} initialAddContext={contactAddContext} onClose={() => {
+        setShowContacts(false);
+        setContactAddContext(undefined);
+        fetchRecsAndShows();
+      }} />
+      
+      <AnimatePresence>
+        {showShareModal && (
+          <Portal>
+            <ShareModal 
+              isOpen={showShareModal} 
+              onClose={() => setShowShareModal(false)} 
+              initialShowIds={[]}
+            />
+          </Portal>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

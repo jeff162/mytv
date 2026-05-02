@@ -2,7 +2,8 @@
  * SPDX-License-Identifier: MIT
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
-import { firebaseConfig } from './firebase';
+import _firebaseConfig from '../../firebase-applet-config.json';
+const firebaseConfig = _firebaseConfig as any;
 
 // --- API Client Strategy ---
 // Because the app operates in either Local or Firebase mode, this function
@@ -109,7 +110,7 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 
   let response;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2500); // 2.5s timeout
+  const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
 
   try {
     response = await fetch(url, { ...options, headers, signal: controller.signal });
@@ -160,8 +161,11 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
     }
     try {
       const error = JSON.parse(text);
-      throw new Error(error.error || "Request failed");
-    } catch (e) {
+      const err = new Error(error.error || "Request failed") as any;
+      Object.assign(err, error);
+      throw err;
+    } catch (e: any) {
+      if (e.unrecognizedProfileId || e.senderName) throw e;
       console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
       throw new Error(`Server returned ${response.status}: ${text.slice(0, 50) || 'Check console'}`);
     }
@@ -322,6 +326,9 @@ export const api = {
     });
   },
 
+  async getContactSuggestions() {
+    return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
+  },
   async getContacts() {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);
   },
@@ -336,21 +343,28 @@ export const api = {
       method: 'DELETE'
     });
   },
-  async generateShareBundle(showIds: string[], contactId: string, mySecret: string, senderName: string) {
+  async generateShareBundle(showIds: string[], mySecret: string, senderName: string) {
     return fetchWithAuth('/api/share/bundle', {
       method: 'POST',
-      body: JSON.stringify({ showIds, contactId, mySecret, senderName })
+      body: JSON.stringify({ showIds, mySecret, senderName })
     });
   },
-  async importShareBundle(payload: string, mySecret?: string) {
+  async importShareBundle(payload: any, mySecret?: string, dryRun?: boolean) {
     return fetchWithAuth('/api/share/import', {
       method: 'POST',
-      body: JSON.stringify({ payload, mySecret })
+      body: JSON.stringify({ payload, mySecret, dryRun })
     });
   },
   
-  async exportData() {
-    return fetchWithAuth('/api/export');
+  async exportData(type: 'all' | 'shows' = 'all') {
+    return fetchWithAuth(`/api/export?type=${type}`);
+  },
+  
+  async exportRecommendations(mySecret: string) {
+    return fetchWithAuth('/api/export/recommendations', {
+      method: 'POST',
+      body: JSON.stringify({ mySecret })
+    });
   },
   
   async importData(data: any) {

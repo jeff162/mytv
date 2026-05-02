@@ -40,12 +40,17 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
           const data = await api.searchSuggestions(titleInput);
           const results = data.results || [];
           
-          // Filter out shows already in the library by TMDB ID
-          const filtered = results.filter((s: any) => 
-            !existingShows.some(existing => existing.tmdbId === s.tmdbId)
-          );
+          // Map shows and mark if they are already in the library
+          const mapped = results.map((s: any) => {
+            const existing = existingShows.find(existing => existing.tmdbId === s.tmdbId);
+            return {
+              ...s,
+              isTracking: !!existing,
+              existingStatus: existing?.status
+            };
+          });
           
-          setSuggestions(filtered);
+          setSuggestions(mapped);
           setShowSuggestions(true);
         } catch (error) {
           console.error("Suggestion fetch failed", error);
@@ -229,6 +234,15 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
 
   if (!isOpen) return null;
 
+  const nonTrackingCount = suggestions.filter(s => !s.isTracking).length;
+  const visibleSuggestions = showAllResults 
+    ? suggestions 
+    : (nonTrackingCount === 0 || suggestions.length === 1 
+      ? suggestions.slice(0, 3) 
+      : suggestions.filter(s => !s.isTracking).slice(0, 3));
+  
+  const hasHiddenSuggestions = !showAllResults && suggestions.length > visibleSuggestions.length;
+
   return (
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
       <motion.div 
@@ -290,26 +304,39 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                         "overflow-y-auto",
                         showAllResults ? "max-h-[220px] sm:max-h-[320px]" : "max-h-[140px] sm:max-h-[220px]"
                       )}>
-                        {(showAllResults ? suggestions : suggestions.slice(0, 3)).map((s) => (
+                        {visibleSuggestions.map((s) => (
                           <button
                             key={s.tmdbId}
-                            onClick={() => handleSuggestionClick(s)}
-                            className="w-full flex items-center gap-3 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-700/50 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0"
+                            onClick={() => !s.isTracking && handleSuggestionClick(s)}
+                            className={cn(
+                              "w-full flex items-center gap-3 p-3 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0",
+                              s.isTracking ? "opacity-60 cursor-default bg-zinc-50/50 dark:bg-zinc-800/50" : "hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer"
+                            )}
                           >
                             <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
                               {s.posterUrl && <img src={s.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <p className="font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-indigo-600 transition-colors truncate text-sm">
+                              <p className={cn(
+                                "font-bold text-zinc-900 dark:text-zinc-100 transition-colors truncate text-sm",
+                                !s.isTracking && "group-hover:text-indigo-600"
+                              )}>
                                 {s.title}
                               </p>
-                              <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                              <div className="flex items-center gap-2">
+                                <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                                {s.isTracking && (
+                                  <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
+                                    {s.existingStatus === 'caught-up' ? 'Caught Up' : s.existingStatus === 'archived' ? 'Archived' : 'Tracking'}
+                                  </span>
+                                )}
+                              </div>
                             </div>
                           </button>
                         ))}
                       </div>
                       
-                      {!showAllResults && suggestions.length > 3 && (
+                      {hasHiddenSuggestions && (
                         <button 
                           onMouseDown={(e) => {
                             e.preventDefault();

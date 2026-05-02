@@ -9,7 +9,7 @@ import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { api } from '../lib/api';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X } from 'lucide-react';
-import { cn, formatDate, hasNewContent } from '../lib/utils';
+import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, hasNewSeasonAnnounced, hasUnacknowledgedContent } from '../lib/utils';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
@@ -67,21 +67,27 @@ const ShowCard = memo(({
               <button 
                 onClick={() => setShowUpdateModal(show)}
                 className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
+                title="Update Progress"
               >
-                S{show.currentSeason} E{show.currentEpisode}
+                Up Next: {getNextEpisodeString(show)}
               </button>
             </div>
           </div>
           <div className="flex flex-col items-end gap-1">
+            {hasNewSeasonAnnounced(show) && (
+              <span className="text-[8px] bg-indigo-100/50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-1.5 py-0.5 border border-indigo-200 dark:border-indigo-800 rounded-full font-bold uppercase tracking-tighter shrink-0 mb-[1px]">
+                S{hasNewSeasonAnnounced(show)} Announced
+              </span>
+            )}
             <span className={cn(
               "text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tighter shrink-0",
-              hasNewContent(show) ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
+              hasUnacknowledgedContent(show) ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
               show.status === 'watching' ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
               show.status === 'caught-up' ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" :
               show.status === 'completed' ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400" :
               "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
             )}>
-              {hasNewContent(show) ? 'New Episodes' : show.isArchived && !isFullyWatched(show) ? 'Archived' : show.status.replace('-', ' ')}
+              {hasUnacknowledgedContent(show) ? 'New Episodes' : show.isArchived && !isFullyWatched(show) ? 'Archived' : show.status.replace('-', ' ')}
             </span>
           </div>
         </div>
@@ -190,6 +196,7 @@ export default function ShowList() {
   const [sources, setSources] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<'active' | 'archived' | 'suspended'>('active');
+  const [filterNewOnly, setFilterNewOnly] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<any>(null);
   const [archiveMode, setArchiveMode] = useState<'archive' | 'review'>('archive');
   const [showUpdateModal, setShowUpdateModal] = useState<any>(null);
@@ -272,23 +279,6 @@ export default function ShowList() {
     }
   };
 
-  const isFullyWatched = (show: any) => {
-    if (!show.totalSeasons) return false;
-    if (show.currentSeason < show.totalSeasons) return false;
-    
-    try {
-      const metadata = show.tmdbData ? (typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData) : null;
-      if (metadata && metadata.seasons) {
-        const lastSeason = metadata.seasons.find((s: any) => s.season_number === show.totalSeasons);
-        if (lastSeason) {
-          return show.currentEpisode >= lastSeason.episode_count;
-        }
-      }
-    } catch (e) {}
-    
-    return show.currentSeason >= show.totalSeasons;
-  };
-
   const archivedShows = useMemo(() => shows.filter(s => !!s.isArchived), [shows]);
   
   const suspendedShows = useMemo(() => shows.filter(s => {
@@ -304,13 +294,23 @@ export default function ShowList() {
   }), [shows, sources]);
 
   const filteredShows = useMemo(() => {
-    if (activeTab === 'archived') return [...archivedShows].sort((a, b) => a.title.localeCompare(b.title));
-    if (activeTab === 'suspended') return suspendedShows; 
-    return [...activeShows].sort((a, b) => a.title.localeCompare(b.title));
-  }, [activeTab, archivedShows, suspendedShows, activeShows]);
+    let source = [...activeShows];
+    if (activeTab === 'archived') source = [...archivedShows];
+    else if (activeTab === 'suspended') source = suspendedShows;
+    
+    if (filterNewOnly) {
+      source = source.filter(hasUnacknowledgedContent);
+    }
+    
+    if (activeTab !== 'suspended') {
+      source.sort((a, b) => a.title.localeCompare(b.title));
+    }
+    return source;
+  }, [activeTab, archivedShows, suspendedShows, activeShows, filterNewOnly]);
 
   const suspendedGroups = useMemo(() => {
-    const groups = suspendedShows.reduce((acc: any, show) => {
+    const showsToGroup = filterNewOnly ? suspendedShows.filter(hasUnacknowledgedContent) : suspendedShows;
+    const groups = showsToGroup.reduce((acc: any, show) => {
       const service = show.service || 'Other';
       if (!acc[service]) acc[service] = [];
       acc[service].push(show);
@@ -327,16 +327,18 @@ export default function ShowList() {
     });
 
     return groups;
-  }, [suspendedShows]);
+  }, [suspendedShows, filterNewOnly]);
 
   const archivedGroups = useMemo(() => {
-    const early = archivedShows.filter(s => s.status === 'archived').sort((a, b) => {
+    const showsToGroup = filterNewOnly ? archivedShows.filter(hasUnacknowledgedContent) : archivedShows;
+    
+    const early = showsToGroup.filter(s => s.status === 'archived').sort((a, b) => {
       const aTime = new Date(a.lastWatchedAt || 0).getTime();
       const bTime = new Date(b.lastWatchedAt || 0).getTime();
       return bTime - aTime;
     });
     
-    const completed = archivedShows.filter(s => s.status === 'completed').sort((a, b) => {
+    const completed = showsToGroup.filter(s => s.status === 'completed').sort((a, b) => {
       return a.title.localeCompare(b.title);
     });
 
@@ -344,23 +346,12 @@ export default function ShowList() {
       "Finished Early": early,
       "Completed": completed
     };
-  }, [archivedShows]);
+  }, [archivedShows, filterNewOnly]);
 
   const sortedServices = useMemo(() => Object.keys(suspendedGroups).sort(), [suspendedGroups]);
 
   const getNewCount = (showsList: any[]) => {
-    return showsList.filter(s => {
-      if (!s.tmdbData) return false;
-      try {
-        const data = typeof s.tmdbData === 'string' ? JSON.parse(s.tmdbData) : s.tmdbData;
-        const seasons = data.seasons?.filter((season: any) => season.season_number > 0 && (!season.air_date || new Date(season.air_date) <= new Date())) || [];
-        if (seasons.length === 0) return false;
-        const latest = seasons[seasons.length - 1];
-        
-        const isAhead = latest.season_number > s.currentSeason || (latest.season_number === s.currentSeason && latest.episode_count > s.currentEpisode);
-        return isAhead && s.lastAcknowledgedEpisode !== `S${latest.season_number}E${latest.episode_count}`;
-      } catch (e) { return false; }
-    }).length;
+    return showsList.filter(s => hasUnacknowledgedContent(s)).length;
   };
 
   const activeNewCount = useMemo(() => getNewCount(activeShows), [activeShows]);
@@ -422,45 +413,72 @@ export default function ShowList() {
             
             <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl shrink-0">
               <button 
-                onClick={() => setActiveTab('active')}
+                onClick={() => {
+                  if (activeTab === 'active' && activeNewCount > 0) setFilterNewOnly(!filterNewOnly);
+                  else { setActiveTab('active'); setFilterNewOnly(false); }
+                }}
                 className={cn(
                   "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                  activeTab === 'active' ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100" : "text-zinc-500"
+                  activeTab === 'active' 
+                    ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
+                    : "text-zinc-500",
+                  activeNewCount > 0 && activeTab !== 'active' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
                 )}
               >
                 Active
                 {activeNewCount > 0 && (
-                  <span className="w-4 h-4 flex items-center justify-center bg-indigo-600 text-white rounded-full text-[8px] font-black">
+                  <span className={cn(
+                    "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                    activeTab === 'active' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
+                  )}> 
                     {activeNewCount}
                   </span>
                 )}
               </button>
               {suspendedShows.length > 0 && (
                 <button 
-                  onClick={() => setActiveTab('suspended')}
+                  onClick={() => {
+                    if (activeTab === 'suspended' && suspendedNewCount > 0) setFilterNewOnly(!filterNewOnly);
+                    else { setActiveTab('suspended'); setFilterNewOnly(false); }
+                  }}
                   className={cn(
                     "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                    activeTab === 'suspended' ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100" : "text-zinc-500"
+                    activeTab === 'suspended' 
+                      ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
+                      : "text-zinc-500",
+                    suspendedNewCount > 0 && activeTab !== 'suspended' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
                   )}
                 >
                   Suspended
                   {suspendedNewCount > 0 && (
-                    <span className="w-4 h-4 flex items-center justify-center bg-indigo-600 text-white rounded-full text-[8px] font-black">
+                    <span className={cn(
+                      "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                      activeTab === 'suspended' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
+                    )}> 
                       {suspendedNewCount}
                     </span>
                   )}
                 </button>
               )}
               <button 
-                onClick={() => setActiveTab('archived')}
+                onClick={() => {
+                  if (activeTab === 'archived' && archivedNewCount > 0) setFilterNewOnly(!filterNewOnly);
+                  else { setActiveTab('archived'); setFilterNewOnly(false); }
+                }}
                 className={cn(
                   "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                  activeTab === 'archived' ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100" : "text-zinc-500"
+                  activeTab === 'archived' 
+                    ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
+                    : "text-zinc-500",
+                  archivedNewCount > 0 && activeTab !== 'archived' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
                 )}
               >
                 Archive
                 {archivedNewCount > 0 && (
-                  <span className="w-4 h-4 flex items-center justify-center bg-indigo-600 text-white rounded-full text-[8px] font-black">
+                  <span className={cn(
+                    "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                    activeTab === 'archived' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
+                  )}> 
                     {archivedNewCount}
                   </span>
                 )}

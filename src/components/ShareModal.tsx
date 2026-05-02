@@ -16,9 +16,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 }) => {
   const { activeProfile } = useAuth();
   const [shows, setShows] = useState<any[]>([]);
-  const [contacts, setContacts] = useState<any[]>([]);
   const [selectedShows, setSelectedShows] = useState<string[]>(initialShowIds);
-  const [selectedContact, setSelectedContact] = useState<string>('');
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'pick' | 'result'>('pick');
   const [payload, setPayload] = useState('');
@@ -35,10 +33,8 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 
   const fetchData = async () => {
     try {
-      const [s, c] = await Promise.all([api.getShows(), api.getContacts()]);
+      const s = await api.getShows();
       setShows(s);
-      setContacts(c);
-      if (c.length > 0) setSelectedContact(c[0].id);
     } catch (e) {}
   };
 
@@ -49,15 +45,12 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
   };
 
   const handleShare = async () => {
-    if (selectedShows.length === 0 || !selectedContact) return;
+    if (selectedShows.length === 0) return;
     setLoading(true);
     try {
       const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-      const { payload } = await api.generateShareBundle(selectedShows, selectedContact, mySecret, activeProfile?.name || 'A Friend');
+      const { payload } = await api.generateShareBundle(selectedShows, mySecret, activeProfile?.name || 'A Friend');
       setPayload(payload);
-      
-      const friend = contacts.find(c => c.id === selectedContact);
-      const text = `Hey! Here are some TV recommendations for you in MyTV:\n\n${payload}\n\n(Copy this code and click 'Import' in your MyTV app)`;
       
       setStep('result');
     } catch (e) {
@@ -106,7 +99,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
         initial={{ y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[85vh] flex flex-col overflow-hidden"
+        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-t-3xl sm:rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 h-[85vh] sm:h-auto max-h-[85vh] flex flex-col overflow-hidden"
       >
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
           <header className="flex justify-between items-center mb-6 shrink-0">
@@ -123,49 +116,17 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 
           <div className="flex-1 overflow-y-auto min-h-0 pr-1">
             {step === 'pick' ? (
-              <div className="space-y-6">
-                {/* 1. Pick Friend */}
-                <section>
-                  <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest mb-3 flex items-center gap-2">
-                    <User size={12} />
-                    Choose recipient
-                  </label>
-                  {contacts.length === 0 ? (
-                    <div className="p-4 bg-amber-50 dark:bg-amber-950/20 rounded-2xl border border-amber-100 dark:border-amber-900/50">
-                      <p className="text-xs text-amber-700 dark:text-amber-400 font-medium">You need to add a friend in the "Friend Network" first!</p>
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-2">
-                      {contacts.map(c => (
-                        <button
-                          key={c.id}
-                          onClick={() => setSelectedContact(c.id)}
-                          className={cn(
-                            "p-3 rounded-2xl border-2 text-left transition-all",
-                            selectedContact === c.id 
-                              ? "bg-indigo-50 border-indigo-600 dark:bg-indigo-950/30" 
-                              : "bg-zinc-50 border-transparent dark:bg-zinc-800 dark:text-zinc-300"
-                          )}
-                        >
-                          <p className="font-bold text-sm truncate">{c.name}</p>
-                          <p className="text-[9px] text-zinc-500 font-mono truncate uppercase">{c.secret}</p>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </section>
-
-                {/* 2. Pick Shows */}
-                <section>
-                  <div className="flex justify-between items-center mb-3">
+              <div className="flex flex-col h-full min-h-[50vh]">
+                <section className="flex flex-col flex-1 min-h-0">
+                  <div className="flex justify-between items-center mb-3 shrink-0">
                     <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
                       <Share2 size={12} />
                       Select Shows ({selectedShows.length})
                     </label>
                   </div>
                   
-                  <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-                    {shows.filter(s => initialShowIds.includes(s.id)).map(s => (
+                  <div className="space-y-2 overflow-y-auto pr-1 flex-1">
+                    {shows.filter(s => initialShowIds.length > 0 ? initialShowIds.includes(s.id) : true).map(s => (
                       <button
                         key={s.id}
                         onClick={() => toggleShow(s.id)}
@@ -235,7 +196,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
           {step === 'pick' && (
             <footer className="pt-6 shrink-0">
               <button
-                disabled={selectedShows.length === 0 || !selectedContact || loading}
+                disabled={selectedShows.length === 0 || loading}
                 onClick={handleShare}
                 className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-500/30"
               >

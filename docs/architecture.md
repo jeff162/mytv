@@ -48,7 +48,14 @@ MyTV is designed to run 24/7 on a home network as a multi-user tracker:
   - **Graceful UI Updates**: When the sync queue is successfully flushed, we dispatch a custom `mytv-force-refresh-data` event rather than performing a hard `window.location.reload()`. A hard reload interrupts UX (especially if the user is in the middle of typing a recommendation or scrolling). Instead, our lists listen for this event and perform Cache-Busting API calls (`?t=DATETIME`) to fetch the true synced state smoothly.
 
 ### Notification System (New Content)
-Shows in the "Archived" or "Caught Up" state can automatically surface on the Home page if TMDB signals a newer episode is available. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
+Shows in the "Archived", "Caught Up", or "Watching" state (including those on Suspended services) can automatically surface on the Home page or Library tabs if TMDB signals a newer episode is available. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
+
+**Early Archive/Suspend Notification Rule**: 
+We apply a shared logic (`hasNewContent` in `src/lib/utils.ts`) across all tabs (Active, Suspended, Archived) to prevent notification fatigue.
+1. If a show is manually archived before completion (`status === 'archived'`), we assume the user lost interest and **never** notify them of new episodes.
+2. For all shows (including suspended and caught-up archived shows), if the `unwatchedCount` is greater than 1, we quietly drop the "New Releases" badge. 
+   - *Side effect/Feature*: This ensures that when a completed show gets a new season, the user is notified exactly once (when episode 1 drops). Once episode 2 drops, `unwatchedCount > 1`, so the notification goes quiet until they start watching again.
+   - For suspended shows, if the user was already behind when the service was suspended, they won't get bothered by new episode notifications.
 
 ### Library Integrity
 When users search for new shows, the system always queries the user's library first, checking `tmdbId` matches to filter out duplicates before they can be added.

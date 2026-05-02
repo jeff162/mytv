@@ -9,7 +9,9 @@
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
-import { firebaseConfig } from './firebase';
+import _firebaseConfig from '../../firebase-applet-config.json';
+
+const firebaseConfig = _firebaseConfig as any;
 
 interface AuthContextType {
   account: User | null;

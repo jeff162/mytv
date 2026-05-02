@@ -17,7 +17,5 @@ if [ ! -d "dist" ]; then
     npm run build
 fi
 
-# Run the server
-# Using --host to ensure it binds to 0.0.0.0 if configured in package.json
-# But our server.ts already binds to 0.0.0.0
+# Run the server, it will bind to 0.0.0.0
 NODE_ENV=production npm start
