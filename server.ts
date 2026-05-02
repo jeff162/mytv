@@ -252,6 +252,56 @@ applyMigrations(db);
 
 const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "dummy" });
 
+// --- Safe Dynamic UPDATE Construction ---
+// PATCH endpoints accept partial updates and previously interpolated `req.body`
+// keys directly into the SQL SET clause. Although parameter values were bound,
+// column names were not, leaving room for a malicious client on the trusted LAN
+// to append additional SET targets via crafted keys. We now filter keys against
+// a per-table allow-list before building the SET clause. Unknown keys are
+// dropped (and warned about in the log) rather than rejected outright, so that
+// stale fields from older clients in the offline replay queue do not fail.
+const SHOW_UPDATABLE_COLUMNS = new Set<string>([
+  "title",
+  "service",
+  "tmdbId",
+  "currentSeason",
+  "currentEpisode",
+  "status",
+  "posterUrl",
+  "nextEpisodeReleaseDate",
+  "lastAiredDate",
+  "totalSeasons",
+  "totalEpisodes",
+  "tmdbData",
+  "isArchived",
+  "lastAcknowledgedEpisode",
+  "rating",
+  "comments",
+  "lastWatchedAt",
+]);
+
+const SOURCE_UPDATABLE_COLUMNS = new Set<string>([
+  "name",
+  "type",
+  "isActive",
+  "networkName",
+]);
+
+function buildUpdateClause(
+  allowed: Set<string>,
+  updates: Record<string, any>
+): { setClause: string; values: any[] } | null {
+  const keys = Object.keys(updates).filter((k) => allowed.has(k));
+  const dropped = Object.keys(updates).filter((k) => !allowed.has(k));
+  if (dropped.length > 0) {
+    console.warn(`[DB] Dropped disallowed update keys: ${dropped.join(", ")}`);
+  }
+  if (keys.length === 0) return null;
+  const setClause = keys.map((k) => `${k} = ?`).join(", ");
+  const values = keys.map((k) => updates[k]);
+  return { setClause, values };
+}
+
 async function startServer() {
   console.log("🚀 startServer() called");
   const app = express();
@@ -394,9 +444,10 @@ async function startServer() {
     }
     
     try {
-      const setClause = keys.map(k => `${k} = ?`).join(", ");
-      const stmt = db.prepare(`UPDATE sources SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
-      stmt.run(...Object.values(updates), id, req.profileId);
+      const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
+      if (!built) return res.json({ status: "no updates" });
+      const stmt = db.prepare(`UPDATE sources SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
+      stmt.run(...built.values, id, req.profileId);
       res.json({ status: "updated" });
     } catch (e) {
       res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
@@ -674,10 +725,10 @@ async function startServer() {
       }
     }
 
-    const keys = Object.keys(updates);
-    const setClause = keys.map(k => `${k} = ?`).join(", ");
-    const stmt = db.prepare(`UPDATE shows SET ${setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
-    stmt.run(...Object.values(updates), id, req.profileId);
+    const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
+    if (!built) return res.json({ success: true, status: "no updates" });
+    const stmt = db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
+    stmt.run(...built.values, id, req.profileId);
     res.json({ success: true });
   });
 
