@@ -2,7 +2,7 @@
  * SPDX-License-Identifier: MIT
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
-import _firebaseConfig from '../../firebase-applet-config.json';
+import { firebaseConfig } from './firebaseConfig';
 import type {
   ApiSuccess,
   AppConfig,
@@ -27,7 +27,6 @@ import type {
   TmdbSeasonDetails,
   TmdbShowDetails,
 } from './types';
-const firebaseConfig = _firebaseConfig as any;
 
 // --- API Client Strategy ---
 // Because the app operates in either Local or Firebase mode, this function

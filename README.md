@@ -44,7 +44,7 @@ MyTV is a personal TV show tracker to manage a watchlist across multiple streami
    # Optional: Try to Gemini if TMDB is not available
    GEMINI_API_KEY="your_gemini_api_key"
    ```
-4. **(Optional)** To use Firebase Authentication instead of Local Mode, download the Firebase project config from the Firebase Console and save it to `firebase-applet-config.json` in the project root. (Note: Ignored by `.gitignore`, should not be checked into version control).
+4. **(Optional)** To use Firebase Authentication instead of Local Mode, copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration). The real `firebase-applet-config.json` is gitignored. If the file is absent the app builds and runs in Local Mode; the Firebase config is loaded optionally at build time via `import.meta.glob`.
 
 ### Getting a TMDB API Key
 1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
