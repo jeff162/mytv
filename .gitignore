@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build
+dist/
+dist-ssr/
+*.local
+
+# Database
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Cache and Assets
+cache/
+public/pwa/*.png
+!public/pwa/icon.png
+
+# Environment
+.env
+.env.production
+.env.local
+.env.*.local
+
+# System
+.DS_Store
+Thumbs.db
+*.log
+firebase-applet-config.json
+
+# Project specific
+notes/
+ecosystem.config.cjs.local

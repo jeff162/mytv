@@ -1,0 +1,486 @@
+import React, { useState } from 'react';
+import { useAuth } from '../lib/AuthContext';
+import { api } from '../lib/api';
+import { X, Loader2, ArrowRight } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import PageHeader from './PageHeader';
+import { cn, getLatestEpisodeFromData } from '../lib/utils';
+import ServicePicker from './ServicePicker';
+
+export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isOpen: boolean, onClose: () => void, enableAI?: boolean }) {
+  const { activeProfile } = useAuth();
+  const [step, setStep] = useState<'search' | 'confirm' | 'manual'>(enableAI ? 'search' : 'manual');
+  const [titleInput, setTitleInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [showAllResults, setShowAllResults] = useState(false);
+  const [existingShows, setExistingShows] = useState<any[]>([]);
+  const [details, setDetails] = useState<any | null>(null);
+  const [networkSuggestionSource, setNetworkSuggestionSource] = useState<string | null>(null);
+  const [episodes, setEpisodes] = useState<any[]>([]);
+  const [loadingEpisodes, setLoadingEpisodes] = useState(false);
+  const [customInfo, setCustomInfo] = useState({ season: 1, episode: 0, status: 'watching', service: '', title: '' });
+
+  // Debounced suggestion fetch
+  React.useEffect(() => {
+    const fetchExisting = async () => {
+      try {
+        const data = await api.getShows();
+        setExistingShows(Array.isArray(data) ? data : []);
+      } catch (e) {}
+    };
+    if (isOpen) fetchExisting();
+  }, [isOpen]);
+
+  React.useEffect(() => {
+    const timer = setTimeout(async () => {
+      if (titleInput.trim().length >= 3 && step === 'search') {
+        try {
+          const data = await api.searchSuggestions(titleInput);
+          const results = data.results || [];
+          
+          // Filter out shows already in the library by TMDB ID
+          const filtered = results.filter((s: any) => 
+            !existingShows.some(existing => existing.tmdbId === s.tmdbId)
+          );
+          
+          setSuggestions(filtered);
+          setShowSuggestions(true);
+        } catch (error) {
+          console.error("Suggestion fetch failed", error);
+        }
+      } else {
+        setSuggestions([]);
+        setShowSuggestions(false);
+        setShowAllResults(false);
+      }
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [titleInput, step, existingShows]);
+
+  const handleSearch = async (e?: React.FormEvent, manualTitle?: string) => {
+    if (e) e.preventDefault();
+    const query = manualTitle || titleInput;
+    if (!query.trim()) return;
+    
+    setLoading(true);
+    setShowSuggestions(false);
+    try {
+      const result = await api.searchShow(query);
+      setDetails(result);
+      // Default to Season 1 if available
+      const initialSeason = result.seasons?.length > 0 ? result.seasons[0].seasonNumber : 1;
+      
+      // Smart suggestion logic for streaming service
+      let suggestedService = result.service || '';
+      let activeNetworkPref = null;
+      try {
+        const prefs = await api.getNetworkPreferences();
+        // TMDB networks data is usually in tmdbData.networks or directly in tmdbData
+        const tmdbMeta = typeof result.tmdbData === 'string' ? JSON.parse(result.tmdbData) : result.tmdbData;
+        const networks = tmdbMeta?.networks || [];
+        
+        for (const network of networks) {
+          const pref = prefs.find((p: any) => p.networkName.toLowerCase() === network.name.toLowerCase());
+          if (pref) {
+            suggestedService = pref.serviceName;
+            activeNetworkPref = network.name;
+            break;
+          }
+        }
+      } catch (e) {
+        console.warn("Preference look up failed", e);
+      }
+
+      setNetworkSuggestionSource(activeNetworkPref);
+      setCustomInfo(prev => ({ ...prev, service: suggestedService, title: result.title, season: initialSeason }));
+      setStep('confirm');
+    } catch (err) {
+      console.error(err);
+      setCustomInfo(prev => ({ ...prev, title: query }));
+      setStep('manual');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleSuggestionClick = (suggestion: any) => {
+    setTitleInput(suggestion.title);
+    handleSearch(undefined, suggestion.title);
+  };
+
+  // Fetch episodes when details or season changes
+  React.useEffect(() => {
+    if (details?.tmdbId && customInfo.season !== undefined) {
+      const fetchEpisodes = async () => {
+        setLoadingEpisodes(true);
+        setEpisodes([]); // Clear current episodes while fetching
+        try {
+          const data = await api.getSeasonDetails(details.tmdbId, customInfo.season);
+          setEpisodes(data.episodes || []);
+          // Check if current episode selection is valid for new list
+          if (data.episodes?.length > 0 && customInfo.episode > data.episodes.length) {
+            setCustomInfo(prev => ({ ...prev, episode: 0 }));
+          }
+        } catch (error) {
+          console.error("Failed to fetch episodes", error);
+          setEpisodes([]);
+        } finally {
+          setLoadingEpisodes(false);
+        }
+      };
+      fetchEpisodes();
+    }
+  }, [details?.tmdbId, customInfo.season]);
+
+  const handleSave = async () => {
+    if (!activeProfile) return;
+
+    try {
+      const showTitle = step === 'manual' ? customInfo.title : details?.title;
+      if (!showTitle) return;
+
+      const selectedService = customInfo.service || details?.service || 'Other';
+      
+      let finalSeason = customInfo.season;
+      let finalEpisode = customInfo.episode;
+      let lastAcknowledged = null;
+
+      // When "Caught Up" is clicked, ensure we set the currently watched progress to the latest
+      if (customInfo.status === 'caught-up') {
+        const dataForLatest = details?.tmdbData ? (typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData) : details;
+        const latest = getLatestEpisodeFromData(dataForLatest);
+        if (latest) {
+          finalSeason = latest.season;
+          finalEpisode = latest.episode;
+        }
+      }
+
+      // Also set the lastAcknowledgedEpisode to the latest to suppress immediate notifications
+      if (details) {
+        const dataForLatest = details?.tmdbData ? (typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData) : details;
+        const latest = getLatestEpisodeFromData(dataForLatest);
+        if (latest) {
+          lastAcknowledged = `S${latest.season}E${latest.episode}`;
+        }
+      }
+
+      // Save network preference for future smart suggestions
+      if (details) {
+        try {
+          const tmdbMeta = typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData;
+          const networks = tmdbMeta?.networks || [];
+          for (const network of networks) {
+            await api.saveNetworkPreference(network.name, selectedService);
+          }
+        } catch (e) {
+          console.error("Failed to save network preference", e);
+        }
+      }
+
+      // Auto-add new source if it doesn't exist
+      try {
+        const sources = await api.getSources();
+        const exists = sources.some((s: any) => s.name.toLowerCase() === selectedService.toLowerCase());
+        if (!exists && selectedService && selectedService !== 'Other' && selectedService !== 'Unknown') {
+          await api.addSource({
+            name: selectedService,
+            type: 'streaming',
+            isActive: 1
+          });
+        }
+      } catch (e) {
+        console.error("Failed to auto-add source", e);
+      }
+
+      await api.addShow({
+        title: showTitle,
+        service: selectedService,
+        tmdbId: details?.tmdbId || null,
+        currentSeason: finalSeason,
+        currentEpisode: finalEpisode,
+        status: customInfo.status,
+        posterUrl: details?.posterUrl || '',
+        nextEpisodeReleaseDate: details?.nextEpisodeReleaseDate || null,
+        lastAiredDate: details?.lastAiredDate || null,
+        totalSeasons: details?.totalSeasons || null,
+        totalEpisodes: details?.totalEpisodes || null,
+        tmdbData: details?.tmdbData || details || null,
+        lastAcknowledgedEpisode: lastAcknowledged
+      });
+      if (navigator.onLine) {
+        window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
+      }
+      onClose();
+    } catch (error) {
+      console.error(error);
+    }
+  };
+
+  const handleCancelAction = () => {
+    if (!enableAI) {
+      setCustomInfo({ season: 1, episode: 0, status: 'watching', service: '', title: '' });
+    } else {
+      setStep('search');
+    }
+  };
+
+  if (!isOpen) return null;
+
+  return (
+    <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+      <motion.div 
+        initial={{ y: "100%", opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: "100%", opacity: 0 }}
+        className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[85vh] flex flex-col overflow-hidden"
+      >
+        <div className="p-5 flex flex-col min-h-0 overflow-hidden">
+          <PageHeader 
+            title={step === 'manual' ? 'Manual Entry' : 'Add Show'}
+            subtitle={step === 'manual' ? 'Enter manually' : 'Search for a show'}
+            hideProfile
+            rightContent={
+              <button onClick={onClose} className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"><X size={20} /></button>
+            }
+          />
+
+          <div className="flex-1 overflow-y-auto min-h-0">
+            {step === 'search' ? (
+            <div className="space-y-4">
+              <div className="relative">
+                <input 
+                  autoFocus
+                  placeholder="Show title..."
+                  className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-5 py-4 focus:border-indigo-500 outline-none text-lg font-bold transition-all"
+                  value={titleInput}
+                  onChange={e => setTitleInput(e.target.value)}
+                  onFocus={() => titleInput.length >= 3 && setShowSuggestions(true)}
+                  onBlur={() => {
+                    // Small delay to allow recommendation clicks to register
+                    setTimeout(() => setShowSuggestions(false), 200);
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') handleSearch();
+                  }}
+                />
+                <div className="absolute right-3 top-3">
+                   <button 
+                    disabled={loading || !titleInput}
+                    onClick={() => handleSearch()}
+                    className="p-2 bg-indigo-600 text-white rounded-xl shadow-lg disabled:opacity-30 transition-all hover:bg-indigo-700 active:scale-90"
+                   >
+                    {loading ? <Loader2 className="animate-spin" size={20} /> : <ArrowRight size={20} />}
+                   </button>
+                </div>
+
+                <AnimatePresence>
+                  {showSuggestions && suggestions.length > 0 && (
+                    <motion.div 
+                      initial={{ opacity: 0, height: 0 }}
+                      animate={{ opacity: 1, height: 'auto' }}
+                      exit={{ opacity: 0, height: 0 }}
+                      className="z-50 mt-2 bg-white dark:bg-zinc-800 rounded-2xl shadow-xl border border-zinc-100 dark:border-zinc-700 overflow-hidden shrink-0"
+                      // Pre-empt blur events to prevent disappearing
+                      onMouseDown={(e) => e.preventDefault()}
+                    >
+                      <div className={cn(
+                        "overflow-y-auto",
+                        showAllResults ? "max-h-[220px] sm:max-h-[320px]" : "max-h-[140px] sm:max-h-[220px]"
+                      )}>
+                        {(showAllResults ? suggestions : suggestions.slice(0, 3)).map((s) => (
+                          <button
+                            key={s.tmdbId}
+                            onClick={() => handleSuggestionClick(s)}
+                            className="w-full flex items-center gap-3 p-3 hover:bg-zinc-50 dark:hover:bg-zinc-700/50 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0"
+                          >
+                            <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
+                              {s.posterUrl && <img src={s.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-zinc-900 dark:text-zinc-100 group-hover:text-indigo-600 transition-colors truncate text-sm">
+                                {s.title}
+                              </p>
+                              <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                      
+                      {!showAllResults && suggestions.length > 3 && (
+                        <button 
+                          onMouseDown={(e) => {
+                            e.preventDefault();
+                            setShowAllResults(true);
+                          }}
+                          className="w-full py-2.5 bg-zinc-50 dark:bg-zinc-700/30 text-indigo-600 dark:text-indigo-400 text-[10px] font-black uppercase tracking-widest hover:bg-zinc-100 dark:hover:bg-zinc-700 transition-colors"
+                        >
+                          See All {suggestions.length} Results
+                        </button>
+                      )}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <button 
+                onClick={() => setStep('manual')}
+                className="w-full py-4 border-2 border-dashed border-zinc-100 dark:border-zinc-800 rounded-2xl text-zinc-400 font-black uppercase tracking-widest text-[10px] hover:border-indigo-200 dark:hover:border-indigo-900/40 hover:text-indigo-600 transition-colors"
+              >
+                Skip search and enter manually
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {step === 'confirm' ? (
+                <div className="space-y-4">
+                  <div className="flex gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
+                    <div className="w-14 h-20 bg-zinc-200 dark:bg-zinc-700 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
+                      {details?.posterUrl && <img src={details.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
+                    </div>
+                    <div className="flex-1 min-w-0 flex flex-col justify-center">
+                      <h3 className="font-bold text-base truncate text-zinc-900 dark:text-zinc-100 uppercase tracking-tight leading-none mb-1">{details?.title}</h3>
+                      <p className="text-[10px] text-zinc-500 line-clamp-2 italic leading-tight">
+                        {details?.description ? details.description : 'No description available.'}
+                      </p>
+                    </div>
+                  </div>
+                  <ServicePicker 
+                    value={customInfo.service}
+                    onChange={val => {
+                      setCustomInfo({...customInfo, service: val});
+                      setNetworkSuggestionSource(null);
+                    }}
+                    tmdbSuggestion={details?.service}
+                    networkSuggestionSource={networkSuggestionSource || undefined}
+                    label="Streaming Service"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="space-y-1">
+                    <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Show Title</label>
+                    <input 
+                      placeholder="Title..."
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-4 py-3 focus:border-indigo-500 outline-none font-bold"
+                      value={customInfo.title}
+                      onChange={e => setCustomInfo({...customInfo, title: e.target.value})}
+                    />
+                  </div>
+                  <ServicePicker 
+                    value={customInfo.service}
+                    onChange={val => setCustomInfo({...customInfo, service: val})}
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Season</label>
+                  {details?.tmdbId && details?.seasons?.length > 0 ? (
+                    <select 
+                      disabled={customInfo.status === 'caught-up'}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.season}
+                      onChange={e => setCustomInfo({...customInfo, season: parseInt(e.target.value) || 0, episode: 0})}
+                    >
+                      {details.seasons.map((s: any) => (
+                        <option key={s.seasonNumber} value={s.seasonNumber}>
+                          {s.name || `Season ${s.seasonNumber}`}
+                          {s.airDate ? ` (${s.airDate.split('-')[0]})` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input 
+                      type="number" 
+                      min="1"
+                      disabled={customInfo.status === 'caught-up'}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.season || ''}
+                      placeholder="Season #"
+                      onChange={e => setCustomInfo({...customInfo, season: Math.max(1, parseInt(e.target.value) || 1)})}
+                    />
+                  )}
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Last Episode</label>
+                  {details?.tmdbId ? (
+                    <div className="relative">
+                      <select 
+                        disabled={loadingEpisodes || customInfo.status === 'caught-up'}
+                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                        value={customInfo.episode}
+                        onChange={e => setCustomInfo({...customInfo, episode: parseInt(e.target.value) || 0})}
+                      >
+                        <option value={0}>{loadingEpisodes ? '...' : "Not started"}</option>
+                        {episodes.map((e: any) => (
+                          <option key={e.episodeNumber} value={e.episodeNumber}>Ep {e.episodeNumber}</option>
+                        ))}
+                      </select>
+                    </div>
+                  ) : (
+                    <input 
+                      type="number"
+                      min="0"
+                      disabled={customInfo.status === 'caught-up'}
+                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                      value={customInfo.episode || ''}
+                      placeholder="Not started"
+                      onChange={e => setCustomInfo({...customInfo, episode: Math.max(0, parseInt(e.target.value) || 0)})}
+                    />
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-1 py-1">
+                <div>
+                  <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">I'm Caught Up</p>
+                  <p className="text-[10px] font-bold text-zinc-400 leading-tight">Archive and wait for new episodes</p>
+                </div>
+                <button
+                  onClick={() => {
+                    const isCaughtUp = customInfo.status === 'caught-up';
+                    setCustomInfo({
+                      ...customInfo, 
+                      status: isCaughtUp ? 'watching' : 'caught-up'
+                    });
+                  }}
+                  className={cn(
+                    "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
+                    customInfo.status === 'caught-up' ? "bg-indigo-600 border-indigo-600" : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700"
+                  )}
+                >
+                  <motion.div 
+                    animate={{ x: customInfo.status === 'caught-up' ? 20 : 0 }}
+                    className="w-3.5 h-3.5 bg-white rounded-full shadow-sm" 
+                  />
+                </button>
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button 
+                  onClick={handleCancelAction}
+                  className="px-4 text-xs font-black uppercase tracking-widest text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+                >
+                  Back
+                </button>
+                <button 
+                  onClick={handleSave}
+                  disabled={loading || (step === 'manual' && !customInfo.title)}
+                  className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
+                >
+                  {loading && <Loader2 size={16} className="animate-spin" />}
+                  Add to Library
+                </button>
+              </div>
+            </div>
+          )}
+          </div>
+        </div>
+      </motion.div>
+    </div>
+  );
+}

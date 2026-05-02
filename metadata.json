@@ -1,0 +1,6 @@
+{
+  "name": "MyTV Tracker",
+  "description": "Track your TV shows across all streaming services. Manage your watchlist, episode progress, and friend recommendations in one place.",
+  "requestFramePermissions": [],
+  "majorCapabilities": []
+}

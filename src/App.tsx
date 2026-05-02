@@ -1,0 +1,455 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+import React, { useState, useEffect, useRef, useMemo } from 'react';
+import { AuthProvider, useAuth } from './lib/AuthContext';
+import { firebaseConfig } from './lib/firebase';
+import Navigation from './components/Navigation';
+import WatchNow from './components/WatchNow';
+import ShowList from './components/ShowList';
+import RecList from './components/RecList';
+import AddShowModal from './components/AddShowModal';
+import LocalProfileManager from './components/LocalProfileManager';
+import PullToRefresh from './components/PullToRefresh';
+import Portal from './components/Portal';
+import ProfileButton from './components/ProfileButton';
+import PageHeader from './components/PageHeader';
+import SourceManager from './components/SourceManager';
+import DataManager from './components/DataManager';
+import { api } from './lib/api';
+import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, LayoutList, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff } from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+
+const subscribeToOnline = (callback: () => void) => {
+  const enhancedCallback = () => {
+    callback();
+    if (navigator.onLine) {
+      api.processSyncQueue();
+    }
+  };
+  window.addEventListener('online', enhancedCallback);
+  window.addEventListener('offline', enhancedCallback);
+  window.addEventListener('server-reachable-status', callback);
+  return () => {
+    window.removeEventListener('online', enhancedCallback);
+    window.removeEventListener('offline', enhancedCallback);
+    window.removeEventListener('server-reachable-status', callback);
+  };
+};
+
+function OfflineIndicator() {
+  useEffect(() => {
+    if (navigator.onLine) api.processSyncQueue();
+  }, []);
+  
+  const isOnline = React.useSyncExternalStore(
+    subscribeToOnline,
+    () => navigator.onLine && api.isServerReachable(),
+    () => true // fallback for server
+  );
+  const isOffline = !isOnline;
+  
+  const [showToast, setShowToast] = useState(false);
+  const [showSyncToast, setShowSyncToast] = useState(false);
+
+  useEffect(() => {
+    const handleQueued = () => {
+      setShowToast(true);
+      setTimeout(() => setShowToast(false), 3000);
+    };
+
+    const handleSyncComplete = () => {
+      setShowSyncToast(true);
+      window.dispatchEvent(new CustomEvent('mytv-force-refresh-data'));
+      setTimeout(() => {
+        setShowSyncToast(false);
+      }, 3000);
+    };
+
+    window.addEventListener('offline-action-queued', handleQueued as EventListener);
+    window.addEventListener('offline-sync-complete', handleSyncComplete as EventListener);
+
+    return () => {
+      window.removeEventListener('offline-action-queued', handleQueued as EventListener);
+      window.removeEventListener('offline-sync-complete', handleSyncComplete as EventListener);
+    };
+  }, []);
+
+  return (
+    <>
+      <AnimatePresence>
+        {isOffline && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="bg-zinc-800 text-white text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 py-1.5 z-50 shrink-0"
+          >
+            <WifiOff size={12} />
+            Offline Mode
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showToast && (
+          <Portal>
+            <motion.div
+              initial={{ y: -50, opacity: 0 }}
+              animate={{ y: 16, opacity: 1 }}
+              exit={{ y: -50, opacity: 0 }}
+              className="fixed top-0 left-1/2 -translate-x-1/2 z-[100] bg-indigo-600 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 w-[90%] max-w-sm"
+            >
+              <div className="bg-white/20 p-2 rounded-full"><Database size={16} className="text-white" /></div>
+              <div>
+                <div className="text-sm font-bold">Action saved to device</div>
+                <div className="text-[10px] opacity-80">It will sync when you are back online.</div>
+              </div>
+            </motion.div>
+          </Portal>
+        )}
+      </AnimatePresence>
+      <AnimatePresence>
+        {showSyncToast && (
+          <Portal>
+            <motion.div
+              initial={{ y: -50, opacity: 0 }}
+              animate={{ y: 16, opacity: 1 }}
+              exit={{ y: -50, opacity: 0 }}
+              className="fixed top-0 left-1/2 -translate-x-1/2 z-[100] bg-green-600 text-white px-4 py-3 rounded-2xl shadow-xl flex items-center gap-3 w-[90%] max-w-sm"
+            >
+              <div className="bg-white/20 p-2 rounded-full"><Database size={16} className="text-white" /></div>
+              <div>
+                <div className="text-sm font-bold">Changes synced!</div>
+                <div className="text-[10px] opacity-80">Updating interface...</div>
+              </div>
+            </motion.div>
+          </Portal>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}
+
+// In Local Mode, it uses custom UI to switch/edit SQLite profiles.
+function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => void }) {
+  const { activeProfile } = useAuth();
+  const [refreshing, setRefreshing] = useState(false);
+  const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
+  const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
+
+  const handleManualRefresh = async () => {
+    if (!navigator.onLine) {
+      alert("You are currently offline. Cannot refresh.");
+      return;
+    }
+    setRefreshing(true);
+    try {
+      await api.refreshShows();
+      const today = new Date().toISOString().split('T')[0];
+      localStorage.setItem('last_refresh_date', today);
+      alert("Watchlist updated with latest air dates!");
+    } catch (e) {
+      console.error(e);
+      alert("Refresh failed. Check your internet connection.");
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const toggleSetting = (key: string) => {
+    const newConfig = { ...config, [key]: !config[key] };
+    setConfig(newConfig);
+    localStorage.setItem('mytv_config', JSON.stringify(newConfig));
+  };
+
+  return (
+    <div className="p-4 pb-24">
+      <PageHeader 
+        title="Settings"
+        subtitle={activeProfile?.name || 'User'}
+        rightContent={
+          <button 
+            onClick={handleManualRefresh}
+            disabled={refreshing}
+            className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
+            title="Refresh Watchlist data"
+          >
+            {refreshing ? <Loader2 className="animate-spin" size={14} /> : <RefreshCw size={14} />}
+          </button>
+        }
+      />
+
+      <div className="mb-8">
+        <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-4 px-1">App Settings</h2>
+        <div className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-2xl overflow-hidden divide-y divide-zinc-100 dark:divide-zinc-800">
+          <div className="flex items-center justify-between p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
+                <Sparkles size={18} />
+              </div>
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">AI Show Search</span>
+            </div>
+            <button 
+              onClick={() => toggleSetting('enableAI')}
+              className={`w-12 h-6 rounded-full transition-colors relative ${config.enableAI ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+            >
+              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${config.enableAI ? 'left-7' : 'left-1'}`} />
+            </button>
+          </div>
+          <div className="flex items-center justify-between p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-lg">
+                <LayoutList size={18} />
+              </div>
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">Recommendations</span>
+            </div>
+            <button 
+              onClick={() => toggleSetting('showRecommendations')}
+              className={`w-12 h-6 rounded-full transition-colors relative ${config.showRecommendations ? 'bg-zinc-900 dark:bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+            >
+              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${config.showRecommendations ? 'left-7' : 'left-1'}`} />
+            </button>
+          </div>
+        </div>
+        <p className="text-[10px] text-zinc-400 mt-3 px-1 leading-relaxed">
+          Disabling AI Search will use manual entry by default. Disabling Recommendations will hide the recommendations tab from navigation.
+        </p>
+      </div>
+
+      <div className="mb-8 space-y-3">
+        <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-4 px-1">Utilities</h2>
+
+        <button 
+          onClick={() => setIsSourceManagerOpen(true)}
+          className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+        >
+          <Radio size={20} />
+          Manage Sources
+        </button>
+
+        <button 
+          onClick={() => setIsDataManagerOpen(true)}
+          className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+        >
+          <Database size={20} />
+          Manage Data
+        </button>
+      </div>
+      
+      <div className="mt-12 text-center text-zinc-400 text-xs">
+        <p>MyTV Tracker v0.8</p>
+        <p className="mt-1">Built with Google AI Studio</p>
+      </div>
+      <AnimatePresence>
+        {isSourceManagerOpen && (
+          <Portal>
+            <SourceManager onClose={() => setIsSourceManagerOpen(false)} />
+          </Portal>
+        )}
+
+        {isDataManagerOpen && (
+          <Portal>
+            <DataManager onClose={() => setIsDataManagerOpen(false)} />
+          </Portal>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// Handles the top-level tab switching model and global pull-to-refresh.
+// Re-mounting the layout component utilizing refreshKey supports the 
+// pull-to-refresh interaction without doing a hard browser reload.
+function Main() {
+  const { account, activeProfile, loading, login, serverConfig } = useAuth();
+  const [activeTab, setActiveTab] = useState('watch-now');
+  const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [config, setConfig] = useState({
+    enableAI: true,
+    showRecommendations: true
+  });
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const availableTabs = useMemo(() => {
+    return ['watch-now', 'library', config.showRecommendations ? 'recommendations' : null, 'settings'].filter(Boolean) as string[];
+  }, [config.showRecommendations]);
+
+  const handleTabChange = (tabId: string) => {
+    setActiveTab(tabId);
+    setIsAddModalOpen(false);
+  };
+
+  const handleSwipeLeft = () => {
+    const currentIndex = availableTabs.indexOf(activeTab);
+    if (currentIndex < availableTabs.length - 1) {
+      handleTabChange(availableTabs[currentIndex + 1]);
+    }
+  };
+
+  const handleSwipeRight = () => {
+    const currentIndex = availableTabs.indexOf(activeTab);
+    if (currentIndex > 0) {
+      handleTabChange(availableTabs[currentIndex - 1]);
+    }
+  };
+
+  const handlePullToRefresh = async () => {
+    if (!navigator.onLine) {
+      // Just a no-op per user request, preventing the spinner from getting stuck
+      return;
+    }
+    setRefreshKey(prev => prev + 1);
+    try {
+      await api.refreshShows();
+      const today = new Date().toISOString().split('T')[0];
+      localStorage.setItem('last_refresh_date', today);
+    } catch (e) {
+      console.warn("Pull refresh background update failed", e);
+    }
+  };
+
+  useEffect(() => {
+    const saved = localStorage.getItem('mytv_config');
+    if (saved) {
+      try {
+        setConfig(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to load config", e);
+      }
+    }
+  }, []);
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-zinc-50 dark:bg-zinc-950">
+        <motion.div 
+          animate={{ rotate: 360 }}
+          transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
+          className="text-indigo-600"
+        >
+          <Tv size={48} />
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (!account) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-zinc-50 dark:bg-zinc-950">
+        <motion.div 
+          initial={{ scale: 0.9, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          className="w-full max-w-sm text-center"
+        >
+          <div className="w-20 h-20 bg-indigo-600 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-indigo-200 dark:shadow-none">
+            <Tv size={40} className="text-white" />
+          </div>
+          <h1 className="text-4xl font-black tracking-tight mb-4 bg-clip-text text-transparent bg-gradient-to-br from-indigo-600 to-violet-600">
+            MyTV Tracker
+          </h1>
+          <p className="text-zinc-500 mb-12 font-medium">
+            Never lose track of your shows again. Manage your streaming life in one place.
+          </p>
+          
+          <button 
+            onClick={login}
+            className="w-full flex items-center justify-center gap-3 bg-zinc-900 dark:bg-white dark:text-zinc-900 text-white py-4 rounded-2xl font-bold text-lg shadow-xl hover:scale-[1.02] active:scale-95 transition-all"
+          >
+            <LogIn size={20} />
+            Continue with Google
+          </button>
+          
+          <div className="mt-12 flex items-center justify-center gap-6 opacity-30 grayscale grayscale-100">
+            <span className="font-bold text-xs">NETFLIX</span>
+            <span className="font-bold text-xs">DISNEY+</span>
+            <span className="font-bold text-xs">HULU</span>
+            <span className="font-bold text-xs">MAX</span>
+          </div>
+        </motion.div>
+      </div>
+    );
+  }
+
+  if (!activeProfile) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-zinc-50 dark:bg-zinc-950">
+        <motion.div 
+          initial={{ scale: 0.9, opacity: 0 }}
+          animate={{ scale: 1, opacity: 1 }}
+          className="w-full max-w-sm"
+        >
+          <div className="text-center mb-8">
+            <div className="w-16 h-16 bg-indigo-600 rounded-3xl flex items-center justify-center mx-auto mb-6 shadow-xl shadow-indigo-200 dark:shadow-none">
+              <UserIcon size={32} className="text-white" />
+            </div>
+            <h1 className="text-3xl font-black tracking-tight mb-2 text-zinc-900 dark:text-white">
+              Who's watching?
+            </h1>
+            <p className="text-zinc-500 font-medium">Select a profile to continue</p>
+          </div>
+          <LocalProfileManager />
+        </motion.div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-[100svh] bg-zinc-50 dark:bg-zinc-950 max-w-lg mx-auto border-x border-zinc-100 dark:border-zinc-900 shadow-xl relative overflow-hidden flex flex-col">
+      <OfflineIndicator />
+      <div className="flex-1 overflow-hidden relative">
+        <PullToRefresh 
+          onRefresh={handlePullToRefresh} 
+          disabled={isAddModalOpen}
+          onSwipeLeft={handleSwipeLeft}
+          onSwipeRight={handleSwipeRight}
+        >
+          <AnimatePresence mode="wait">
+            <motion.main
+              key={`${activeTab}-${refreshKey}`}
+              initial={{ opacity: 0, x: 10 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: -10 }}
+              transition={{ duration: 0.2 }}
+              className="flex-1"
+            >
+              {activeTab === 'watch-now' && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
+              {activeTab === 'library' && <ShowList />}
+              {activeTab === 'recommendations' && config.showRecommendations && <RecList />}
+              {activeTab === 'settings' && <Settings config={config} setConfig={setConfig} />}
+            </motion.main>
+          </AnimatePresence>
+        </PullToRefresh>
+      </div>
+
+      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={config.showRecommendations} />
+      
+      <AnimatePresence>
+        {isAddModalOpen && (
+          <Portal>
+            <AddShowModal isOpen={true} onClose={() => setIsAddModalOpen(false)} enableAI={config.enableAI} />
+          </Portal>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+export default function App() {
+  const [appKey, setAppKey] = useState(0);
+
+  useEffect(() => {
+    const handleHardRefresh = () => setAppKey(prev => prev + 1);
+    window.addEventListener('mytv-hard-refresh', handleHardRefresh as EventListener);
+    return () => window.removeEventListener('mytv-hard-refresh', handleHardRefresh as EventListener);
+  }, []);
+
+  return (
+    <div key={appKey} className="contents" style={{ display: 'contents' }}>
+      <AuthProvider>
+        <Main />
+      </AuthProvider>
+    </div>
+  );
+}

@@ -1,0 +1,372 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+import { firebaseConfig } from './firebase';
+
+// --- API Client Strategy ---
+// Because the app operates in either Local or Firebase mode, this function
+// dynamically resolves the `x-user-id` header by checking local storage
+// and then falling back to Firebase Auth state if configured.
+
+let isServerReachable = true;
+let pingInterval: any = null;
+
+async function checkServerPing() {
+  if (!navigator.onLine) return;
+  try {
+    const pingController = new AbortController();
+    const pingTimeout = setTimeout(() => pingController.abort(), 2000);
+    // Use HEAD to bypass the ServiceWorker GET cache route configuration
+    const res = await fetch('/api/config?t=' + Date.now(), { method: 'HEAD', signal: pingController.signal, cache: 'no-store' });
+    clearTimeout(pingTimeout);
+    if (res.ok) {
+      console.log("Server is reachable again!");
+      setServerReachable(true);
+      api.processSyncQueue();
+    }
+  } catch(e) {}
+}
+
+window.addEventListener('online', () => {
+  if (!isServerReachable) {
+    checkServerPing();
+  }
+});
+
+function setServerReachable(reachable: boolean) {
+  if (isServerReachable === reachable) return;
+  isServerReachable = reachable;
+  window.dispatchEvent(new CustomEvent('server-reachable-status', { detail: { reachable } }));
+  
+  if (!reachable) {
+    if (!pingInterval) {
+      pingInterval = setInterval(checkServerPing, 5000);
+    }
+  } else {
+    if (pingInterval) {
+      clearInterval(pingInterval);
+      pingInterval = null;
+    }
+  }
+}
+
+async function fetchWithAuth(url: string, options: RequestInit = {}) {
+  let accountId = '';
+  let profileId = '';
+
+  // 1. Try to get server config to see if we are in local db mode
+  const isLocalDb = localStorage.getItem('mytv_local_db') === 'true';
+  const localId = localStorage.getItem('mytv_profile_id');
+
+  if (isLocalDb) {
+    accountId = 'local';
+    profileId = localId || '';
+  } else if (firebaseConfig.apiKey) {
+    try {
+      const { auth } = await import('./firebase');
+      const user = auth.currentUser;
+      if (user) {
+        accountId = user.uid;
+      }
+      profileId = localId || '';
+    } catch (e) {
+      console.warn("Firebase not ready for API call", e);
+    }
+  } 
+
+  if (!accountId && localId) {
+    accountId = 'local';
+    profileId = localId;
+  }
+
+  const headers: any = {
+    ...options.headers,
+    'Content-Type': 'application/json',
+  };
+
+  if (accountId) headers['x-account-id'] = accountId;
+  if (profileId) headers['x-profile-id'] = profileId;
+
+  if (!navigator.onLine || !isServerReachable) {
+    if (options.method && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(options.method)) {
+      console.log("Queueing offline request:", url);
+      const queue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
+      queue.push({ url, options: { ...options, headers }, timestamp: Date.now() });
+      localStorage.setItem('mytv_sync_queue', JSON.stringify(queue));
+      
+      window.dispatchEvent(new CustomEvent('offline-action-queued'));
+      return { success: true, offline: true, id: `offline-${Date.now()}` };
+    }
+    if (!options.method || options.method === 'GET') {
+      const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+      if (cached) {
+        try { return JSON.parse(cached); } catch { return []; }
+      }
+      return [];
+    }
+  }
+
+  let response;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 2500); // 2.5s timeout
+
+  try {
+    response = await fetch(url, { ...options, headers, signal: controller.signal });
+    clearTimeout(timeoutId);
+    
+    // If we succeeded, ensure reachable is true
+    if (!isServerReachable) {
+      setServerReachable(true);
+    }
+  } catch (e: any) {
+    clearTimeout(timeoutId);
+    if (!navigator.onLine || e instanceof TypeError || e.name === 'AbortError') {
+      console.log("Fetch failed, entering unreachable state");
+      setServerReachable(false);
+
+      if (options.method && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(options.method)) {
+        console.log("Queueing offline request:", url);
+        const queue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
+        queue.push({ url, options: { ...options, headers }, timestamp: Date.now() });
+        localStorage.setItem('mytv_sync_queue', JSON.stringify(queue));
+        
+        window.dispatchEvent(new CustomEvent('offline-action-queued'));
+        return { success: true, offline: true, id: `offline-${Date.now()}` };
+      }
+      if (!options.method || options.method === 'GET') {
+        const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+        if (cached) {
+          try { return JSON.parse(cached); } catch { return []; }
+        }
+        return [];
+      }
+    }
+    throw e;
+  }
+
+  const text = await response.text();
+  
+  // Workbox might return a 504 on offline GET requests if nothing is in the cache
+  if (!response.ok) {
+    if (response.status === 504) {
+      if (!options.method || options.method === 'GET') {
+        const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+        if (cached) {
+          try { return JSON.parse(cached); } catch { return []; }
+        }
+        return [];
+      }
+    }
+    try {
+      const error = JSON.parse(text);
+      throw new Error(error.error || "Request failed");
+    } catch (e) {
+      console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
+      throw new Error(`Server returned ${response.status}: ${text.slice(0, 50) || 'Check console'}`);
+    }
+  }
+
+  try {
+    const data = JSON.parse(text);
+    if (!options.method || options.method === 'GET') {
+      localStorage.setItem(`mytv_fallback_${url.split('?')[0]}`, JSON.stringify(data));
+    }
+    return data;
+  } catch (e) {
+    if (text.includes('<title>Starting Server...</title>')) {
+      if (options.method === 'GET' || !options.method) {
+        return [];
+      }
+      throw new Error("Server is starting or restarting, please wait a moment and try again.");
+    }
+    
+    console.error(`Failed to parse JSON from ${url}:`, text.slice(0, 500));
+    // If it's a GET request and we fail to parse, maybe return empty array 
+    // to avoid crashing components if they expect an array.
+    if (options.method === 'GET' || !options.method) {
+      return [];
+    }
+    throw new Error("Invalid server response format");
+  }
+}
+
+export const api = {
+  async processSyncQueue() {
+    const queueJson = localStorage.getItem('mytv_sync_queue');
+    if (!queueJson) return;
+    try {
+      const queue = JSON.parse(queueJson);
+      if (queue.length === 0) return;
+      console.log(`Processing ${queue.length} queued offline actions...`);
+      localStorage.removeItem('mytv_sync_queue'); // clear early to prevent loops
+      
+      let allSuccess = true;
+      for (const item of queue) {
+        try {
+          const controller = new AbortController();
+          const timeoutId = setTimeout(() => controller.abort(), 6000);
+          await fetch(item.url, { ...item.options, signal: controller.signal });
+          clearTimeout(timeoutId);
+        } catch (e: any) {
+          console.error("Failed to sync queued item:", item, e);
+          const currentQueue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
+          currentQueue.push(item);
+          localStorage.setItem('mytv_sync_queue', JSON.stringify(currentQueue));
+          setServerReachable(false); // Make sure it goes back to false!
+          // We must break to avoid re-queueing everything else out of order with waiting
+          const remaining = queue.slice(queue.indexOf(item) + 1);
+          if (remaining.length > 0) {
+            const upQueue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
+            localStorage.setItem('mytv_sync_queue', JSON.stringify([...upQueue, ...remaining]));
+          }
+          allSuccess = false;
+          break;
+        }
+      }
+      
+      if (allSuccess) {
+        console.log("Offline queue synced successfully.");
+        window.dispatchEvent(new CustomEvent('offline-sync-complete'));
+      }
+    } catch (e) {
+      console.error("Error processing sync queue", e);
+    }
+  },
+  async getShows() {
+    return fetchWithAuth(`/api/shows?t=${Date.now()}`);
+  },
+  async addShow(show: any) {
+    return fetchWithAuth('/api/shows', {
+      method: 'POST',
+      body: JSON.stringify(show),
+    });
+  },
+  async updateShow(id: string, updates: any) {
+    return fetchWithAuth(`/api/shows/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  },
+  async deleteShow(id: string) {
+    return fetchWithAuth(`/api/shows/${id}`, {
+      method: 'DELETE',
+    });
+  },
+  async getRecommendations() {
+    return fetchWithAuth(`/api/recommendations?t=${Date.now()}`);
+  },
+  async addRecommendation(rec: any) {
+    return fetchWithAuth('/api/recommendations', {
+      method: 'POST',
+      body: JSON.stringify(rec),
+    });
+  },
+  async deleteRecommendation(id: string) {
+    return fetchWithAuth(`/api/recommendations/${id}`, {
+      method: 'DELETE',
+    });
+  },
+  async acceptRecommendation(id: string) {
+    return fetchWithAuth(`/api/recommendations/${id}/accept`, {
+      method: 'POST',
+    });
+  },
+  async searchShow(title: string) {
+    return fetchWithAuth('/api/search', {
+      method: 'POST',
+      body: JSON.stringify({ title }),
+    });
+  },
+  async searchSuggestions(query: string) {
+    return fetchWithAuth(`/api/tmdb/search?q=${encodeURIComponent(query)}`);
+  },
+  async refreshShows() {
+    return fetchWithAuth('/api/shows/refresh', { method: 'POST' });
+  },
+  async getSeasonDetails(tmdbId: number | string, seasonNumber: number | string) {
+    return fetchWithAuth(`/api/tmdb/show/${tmdbId}/season/${seasonNumber}`);
+  },
+  async getShowDetails(tmdbId: number | string) {
+    return fetchWithAuth(`/api/tmdb/show/${tmdbId}`);
+  },
+  
+  async getSources() {
+    return fetchWithAuth(`/api/sources?t=${Date.now()}`);
+  },
+  async addSource(source: any) {
+    return fetchWithAuth('/api/sources', {
+      method: 'POST',
+      body: JSON.stringify(source)
+    });
+  },
+  async updateSource(id: string, updates: any) {
+    return fetchWithAuth(`/api/sources/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    });
+  },
+  async deleteSource(id: string) {
+    return fetchWithAuth(`/api/sources/${id}`, {
+      method: 'DELETE'
+    });
+  },
+  
+  async getNetworkPreferences() {
+    return fetchWithAuth(`/api/network-preferences?t=${Date.now()}`);
+  },
+  async saveNetworkPreference(networkName: string, serviceName: string) {
+    return fetchWithAuth('/api/network-preferences', {
+      method: 'POST',
+      body: JSON.stringify({ networkName, serviceName })
+    });
+  },
+
+  async getContacts() {
+    return fetchWithAuth(`/api/contacts?t=${Date.now()}`);
+  },
+  async addContact(contact: any) {
+    return fetchWithAuth('/api/contacts', {
+      method: 'POST',
+      body: JSON.stringify(contact)
+    });
+  },
+  async deleteContact(id: string) {
+    return fetchWithAuth(`/api/contacts/${id}`, {
+      method: 'DELETE'
+    });
+  },
+  async generateShareBundle(showIds: string[], contactId: string, mySecret: string, senderName: string) {
+    return fetchWithAuth('/api/share/bundle', {
+      method: 'POST',
+      body: JSON.stringify({ showIds, contactId, mySecret, senderName })
+    });
+  },
+  async importShareBundle(payload: string, mySecret?: string) {
+    return fetchWithAuth('/api/share/import', {
+      method: 'POST',
+      body: JSON.stringify({ payload, mySecret })
+    });
+  },
+  
+  async exportData() {
+    return fetchWithAuth('/api/export');
+  },
+  
+  async importData(data: any) {
+    return fetchWithAuth('/api/import', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    });
+  },
+  
+  async clearData() {
+    return fetchWithAuth('/api/data', {
+      method: 'DELETE'
+    });
+  },
+  
+  isServerReachable() {
+    return isServerReachable;
+  }
+};

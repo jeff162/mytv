@@ -1,0 +1,179 @@
+
+import Database from "better-sqlite3";
+
+/**
+ * Lightweight migration helper for SQLite.
+ * Uses PRAGMA user_version to track schema version.
+ */
+export function applyMigrations(db: Database.Database) {
+  // Get current version
+  const version = db.pragma("user_version", { simple: true }) as number;
+  console.log(`[DB] Current schema version: ${version}`);
+
+  const migrations: Record<number, (db: Database.Database) => void> = {
+    1: (db) => {
+      // Baseline schema is handled by server.ts core table creation.
+      // version 1 ensures all expected columns exist in 'shows'
+      const tableInfo: any = db.prepare("PRAGMA table_info(shows)").all();
+      const columns = tableInfo.map((col: any) => col.name);
+
+      const expectedColumns = [
+        { name: "isArchived", type: "BOOLEAN DEFAULT 0" },
+        { name: "lastAcknowledgedEpisode", type: "TEXT" },
+        { name: "rating", type: "INTEGER" },
+        { name: "comments", type: "TEXT" },
+        { name: "lastAiredDate", type: "TEXT" },
+        { name: "totalSeasons", type: "INTEGER" },
+        { name: "totalEpisodes", type: "INTEGER" },
+        { name: "tmdbData", type: "TEXT" },
+        { name: "lastWatchedAt", type: "DATETIME" },
+        { name: "createdAt", type: "DATETIME" },
+      ];
+
+      for (const col of expectedColumns) {
+        if (!columns.includes(col.name)) {
+          console.log(`[DB] Migration v1: Adding column '${col.name}' to 'shows'`);
+          db.prepare(`ALTER TABLE shows ADD COLUMN ${col.name} ${col.type}`).run();
+
+          // If we just added createdAt, let's populate it for existing rows
+          if (col.name === "createdAt") {
+            db.prepare("UPDATE shows SET createdAt = CURRENT_TIMESTAMP WHERE createdAt IS NULL").run();
+          }
+        }
+      }
+    },
+    2: (db) => {
+      // Ensure sources table doesn't have the problematic profiles FK constraint
+      // (This was interfering with profile deletion in some environments)
+      try {
+        const fkList: any = db.prepare("PRAGMA foreign_key_list(sources)").all();
+        const hasProfileFK = fkList.some((fk: any) => fk.table === 'profiles');
+        
+        if (hasProfileFK) {
+          console.log("[DB] Migration v2: Removing FOREIGN KEY from sources...");
+          const oldSources = db.prepare("SELECT * FROM sources").all() as any[];
+          db.prepare("DROP TABLE sources").run();
+          db.prepare(`
+            CREATE TABLE sources (
+              id TEXT PRIMARY KEY,
+              userId TEXT,
+              name TEXT NOT NULL,
+              type TEXT NOT NULL,
+              isActive BOOLEAN DEFAULT 1,
+              networkName TEXT,
+              updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+            )
+          `).run();
+          
+          if (oldSources.length > 0) {
+            const insert = db.prepare("INSERT INTO sources (id, userId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            for (const row of oldSources) {
+              insert.run(row.id, row.userId, row.name, row.type, row.isActive, row.networkName, row.updatedAt);
+            }
+          }
+        }
+      } catch (e) {
+        console.error("[DB] Migration v2 failed:", e);
+      }
+    },
+    3: (db) => {
+      // Add missing columns to recommendations table if they don't exist
+      const tableInfo: any = db.prepare("PRAGMA table_info(recommendations)").all();
+      const columns = tableInfo.map((col: any) => col.name);
+
+      const expectedColumns = [
+        { name: "tmdbId", type: "INTEGER" },
+        { name: "posterUrl", type: "TEXT" }
+      ];
+
+      for (const col of expectedColumns) {
+        if (!columns.includes(col.name)) {
+          console.log(`[DB] Migration v3: Adding column '${col.name}' to 'recommendations'`);
+          db.prepare(`ALTER TABLE recommendations ADD COLUMN ${col.name} ${col.type}`).run();
+        }
+      }
+    },
+    4: (db) => {
+      const tableInfo: any = db.prepare("PRAGMA table_info(profiles)").all();
+      const columns = tableInfo.map((col: any) => col.name);
+
+      if (!columns.includes("accountId")) {
+        console.log(`[DB] Migration v4: Adding column 'accountId' to 'profiles'`);
+        db.prepare(`ALTER TABLE profiles ADD COLUMN accountId TEXT DEFAULT 'local'`).run();
+      }
+    },
+    5: (db) => {
+      console.log("[DB] Migration v5: Adding profileId to tables and fixing userId/accountId relationship");
+      const tablesToAddProfileId = ["shows", "sources", "recommendations", "network_preferences"];
+      
+      for (const table of tablesToAddProfileId) {
+        const tableInfo: any = db.prepare(`PRAGMA table_info(${table})`).all();
+        const columns = tableInfo.map((col: any) => col.name);
+        if (!columns.includes("profileId")) {
+          db.prepare(`ALTER TABLE ${table} ADD COLUMN profileId TEXT`).run();
+        }
+      }
+
+      // Step 1: Handle LOCAL mode data where userId is actually a profile ID.
+      // If a row in shows/etc has a userId that exists in the profiles table, it's local.
+      const profiles = db.prepare("SELECT id FROM profiles").all() as any[];
+      const profileIds = profiles.map(p => p.id);
+
+      if (profileIds.length > 0) {
+        for (const table of tablesToAddProfileId) {
+          const placeholders = profileIds.map(() => '?').join(',');
+          // Set profileId to what userId was, and change userId to 'local'
+          db.prepare(`UPDATE ${table} SET profileId = userId, userId = 'local' WHERE userId IN (${placeholders})`).run(...profileIds);
+        }
+        // Also ensure those profiles have accountId = 'local'
+        db.prepare(`UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`).run();
+      }
+
+      // Step 2: Handle FIREBASE mode data where userId is the Google Auth UID and profileId is now NULL.
+      for (const table of tablesToAddProfileId) {
+        const rowsMissingProfile = db.prepare(`SELECT DISTINCT userId FROM ${table} WHERE profileId IS NULL OR profileId = ''`).all() as any[];
+        
+        for (const row of rowsMissingProfile) {
+          const googleUid = row.userId;
+          // Check if we already created a default profile for this Google UID
+          let defaultProfile = db.prepare("SELECT id FROM profiles WHERE accountId = ? LIMIT 1").get(googleUid) as any;
+          
+          if (!defaultProfile) {
+            const newProfileId = Date.now().toString(36) + Math.random().toString(36).substring(2);
+            db.prepare("INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)").run(
+              newProfileId, 
+              googleUid, 
+              "My Profile", 
+              "https://api.dicebear.com/7.x/initials/svg?seed=MP&backgroundColor=283593"
+            );
+            defaultProfile = { id: newProfileId };
+            
+            db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
+          } else {
+             db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
+          }
+        }
+      }
+    }
+  };
+
+  const targetVersion = Object.keys(migrations).length;
+  
+  if (version < targetVersion) {
+    console.log(`[DB] Migrating from version ${version} to ${targetVersion}...`);
+    for (let i = version + 1; i <= targetVersion; i++) {
+      if (migrations[i]) {
+        try {
+          db.transaction(() => {
+            migrations[i](db);
+            db.pragma(`user_version = ${i}`);
+          })();
+          console.log(`[DB] Successfully applied migration v${i}`);
+        } catch (err) {
+          console.error(`[DB] Critical: Migration v${i} failed!`, err);
+          throw err; // Stop server if migration fails
+        }
+      }
+    }
+  }
+}
