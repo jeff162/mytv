@@ -44,6 +44,21 @@ MyTV is designed to run 24/7 on a home network as a multi-user tracker:
 - **mDNS Auto-Discovery**: Uses `multicast-dns`/`bonjour-service` to expose the app as `mytv.local` on the network (or whatever mDNS name is choosed in `.env`).
 - **Shared Profiles**: Allows quick account switching per device without complex authentication. Avatars are generated locally using initials.
 
+### Shared Library State (LibraryContext)
+
+`src/lib/LibraryContext.tsx` is the single owner of the active profile's shows and sources state on the client. It sits as a peer of `AuthContext` (mounted in `App.tsx`) and exposes `useLibrary()` for any component that needs to read or mutate shows/sources.
+
+**Why this exists:** The library data (shows + sources, plus the cross-referenced "is this show on a suspended source?" flag) is read by half a dozen components — WatchNow, ShowList, RecList, AddShowModal, ShareModal, ServicePicker, SourceManager, UpdateProgressModal, ArchiveModal. Before the context, each component fetched these arrays itself, computed `isSuspended` independently, listened for `mytv-force-refresh-data`, and re-fetched the entire list after every PATCH. WatchNow and ShowList in particular were two parallel applications coupled only by a string event name. The context centralises the fetch, the join, the listener, and the mutation pipeline so each consumer is a pure renderer over shared state.
+
+**What it provides:**
+
+- `shows: AnnotatedShow[]` — `Show` rows with a derived `isSuspended` boolean computed from whether the show's `service` matches a source whose `isActive === 0`. Re-derived via `useMemo` whenever shows or sources change, so toggling a source instantly re-flags every affected show without any per-mutator work.
+- `sources: Source[]`, `loading`, `error`, `refetch()`, `refresh()` (TMDB resync + refetch).
+- Optimistic mutators: `addShow`, `updateShow`, `deleteShow`, `markWatched`, `restore`, `dismissNotification`, `addSource`, `updateSource`, `deleteSource`. Updates and deletes apply locally first, hit the API, and on failure restore the previous state and re-fetch from the server. Adds skip the optimism (the server assigns the id) and just refetch on success — temp-id replacement complicated the pipeline more than it helped.
+- A single subscription to `mytv-force-refresh-data`. After the offline write queue flushes via `api.processSyncQueue()`, the context refetches and every consumer re-renders against the reconciled server state.
+
+**Other component listeners:** `RecList` still subscribes to `mytv-force-refresh-data` for its own concern (recommendations + contacts), which are a separate domain not owned by `LibraryContext`. The intent is *shows + sources state only flows through `LibraryContext`*; components that own other tables (recs, contacts) may run their own subscription against the same event. Building parallel `RecsContext` / `ContactsContext` containers is a reasonable future step if those domains grow more consumers, but it isn't load-bearing today.
+
 ### Progressive Web App (PWA) & Offline Availability
 
 - **Vite PWA Plugin & Workbox**: Implements caching strategies so the app UI installs and loads instantly.
