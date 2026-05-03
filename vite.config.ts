@@ -49,8 +49,11 @@ export default defineConfig(({mode}) => {
     },
     server: {
       host: true,
-      // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modify - file watching is disabled to prevent flickering during agent edits.
+      // Toggles Hot Module Replacement.
+      // DISABLE_HMR is typically set by browser-based AI editors (e.g. AI Studio)
+      // to prevent their preview panel from flickering or crashing while the 
+      // agent performs edits. This only affects the agent's environment, not
+      // any local copies. Best not to modify this.
       hmr: process.env.DISABLE_HMR !== 'true',
       allowedHosts: hosts,
     },
