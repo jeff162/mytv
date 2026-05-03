@@ -11,7 +11,19 @@ import { useState, useEffect, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced } from '../lib/utils';
+import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced, parseTmdbData } from '../lib/utils';
+
+// "Do we have any TMDB evidence of aired episodes?" Defaults to true
+// when tmdbData is missing (the show was likely added manually with
+// no TMDB lookup), so manually-tracked shows still surface in the
+// "Available Now" / "Upcoming" buckets that gate on this signal.
+function hasAiredSeasonData(show: AnnotatedShow): boolean {
+  const data = parseTmdbData(show.tmdbData);
+  if (!data) return true;
+  return (data.seasons ?? []).some(
+    (s) => (s.season_number ?? 0) > 0 && s.air_date != null && new Date(s.air_date) <= new Date(),
+  );
+}
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
@@ -65,21 +77,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       if (s.status !== 'watching') return false;
 
       const unwatched = getUnwatchedCount(s);
-      let airedData = false;
-      if (s.tmdbData) {
-         try {
-            const d = typeof s.tmdbData === 'string' ? JSON.parse(s.tmdbData) : s.tmdbData;
-            const seasons = d.seasons || [];
-            if (seasons.some((sea: any) => sea.season_number > 0 && (sea.air_date && new Date(sea.air_date) <= new Date()))) {
-               airedData = true;
-            }
-         } catch(e) {}
-      } else {
-         airedData = true;
-      }
-
-      if (unwatched === 0 && airedData) return false;
-
+      if (unwatched === 0 && hasAiredSeasonData(s)) return false;
       return true;
     })
     .sort((a, b) => {
@@ -100,20 +98,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     if (s.isArchived || s.isSuspended || hasNewContent(s)) return false;
     if (s.status === 'caught-up') return true;
     if (s.status === 'watching') {
-      const unwatched = getUnwatchedCount(s);
-      let airedData = false;
-      if (s.tmdbData) {
-         try {
-            const d = typeof s.tmdbData === 'string' ? JSON.parse(s.tmdbData) : s.tmdbData;
-            const seasons = d.seasons || [];
-            if (seasons.some((sea: any) => sea.season_number > 0 && (sea.air_date && new Date(sea.air_date) <= new Date()))) {
-               airedData = true;
-            }
-         } catch(e) {}
-      } else {
-         airedData = true;
-      }
-      if (unwatched === 0 && airedData) return true;
+      if (getUnwatchedCount(s) === 0 && hasAiredSeasonData(s)) return true;
     }
     return false;
   }), [shows]);

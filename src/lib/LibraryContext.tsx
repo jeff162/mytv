@@ -27,6 +27,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { api } from './api';
+import { parseTmdbData } from './utils';
 import type {
   Show,
   ShowInput,
@@ -35,7 +36,6 @@ import type {
   Source,
   SourceInput,
   SourceUpdate,
-  TmdbShowData,
 } from './types';
 
 // A show with `isSuspended` computed from whether its `service`
@@ -79,14 +79,6 @@ interface LibraryContextType {
 }
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
-
-// Tiny local helper. The shared TMDB-parse cleanup belongs to code-
-// review item #4 (utils.ts consolidation); inlining here for now.
-function parseTmdbData(raw: Show['tmdbData']): TmdbShowData | null {
-  if (!raw) return null;
-  if (typeof raw !== 'string') return raw;
-  try { return JSON.parse(raw) as TmdbShowData; } catch { return null; }
-}
 
 function annotate(shows: Show[], sources: Source[]): AnnotatedShow[] {
   return shows.map((show) => {
@@ -194,15 +186,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const data = parseTmdbData(show.tmdbData);
     if (data) {
       const seasons = data.seasons ?? [];
-      const currentSeasonData = seasons.find(
-        (s) => (s.season_number ?? s.seasonNumber) === nextSeason,
-      );
-      const epCount = currentSeasonData?.episode_count ?? currentSeasonData?.episodeCount ?? 0;
+      const currentSeasonData = seasons.find((s) => s.season_number === nextSeason);
+      const epCount = currentSeasonData?.episode_count ?? 0;
       if (currentSeasonData && epCount > 0 && nextEpisode >= epCount) {
-        const nextSeasonData = seasons.find(
-          (s) => (s.season_number ?? s.seasonNumber) === nextSeason + 1,
-        );
-        const nextEpCount = nextSeasonData?.episode_count ?? nextSeasonData?.episodeCount ?? 0;
+        const nextSeasonData = seasons.find((s) => s.season_number === nextSeason + 1);
+        const nextEpCount = nextSeasonData?.episode_count ?? 0;
         if (nextSeasonData && nextEpCount > 0) {
           nextSeason = nextSeason + 1;
           nextEpisode = 0;

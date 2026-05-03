@@ -4,7 +4,7 @@ import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import type { ShowStatus, ShowUpdate } from '../lib/types';
 import { X, Loader2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, hasNewContent, getLatestEpisodeFromData } from '../lib/utils';
+import { cn, hasNewContent, getLatestEpisodeFromData, parseTmdbData } from '../lib/utils';
 import ServicePicker from './ServicePicker';
 
 interface UpdateProgressModalProps {
@@ -25,19 +25,17 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
   let initialSeason = show.currentSeason || 1;
   let initialEpisode = show.currentEpisode || 0;
 
-  if (show.status === 'caught-up' && initialHasNew && show.tmdbData) {
-    try {
-      const data = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
-      const currentSeasonData = data.seasons?.find((s: any) => s.season_number === initialSeason);
-      if (currentSeasonData && initialEpisode >= currentSeasonData.episode_count) {
-        // They finished this season, advance to next
-        const nextSeasonData = data.seasons?.find((s: any) => s.season_number === initialSeason + 1);
-        if (nextSeasonData && nextSeasonData.episode_count > 0) {
-          initialSeason = initialSeason + 1;
-          initialEpisode = 0;
-        }
+  if (show.status === 'caught-up' && initialHasNew) {
+    const data = parseTmdbData(show.tmdbData);
+    const currentSeasonData = data?.seasons?.find((s) => s.season_number === initialSeason);
+    if (currentSeasonData && initialEpisode >= (currentSeasonData.episode_count ?? 0)) {
+      // They finished this season, advance to next
+      const nextSeasonData = data?.seasons?.find((s) => s.season_number === initialSeason + 1);
+      if (nextSeasonData && (nextSeasonData.episode_count ?? 0) > 0) {
+        initialSeason = initialSeason + 1;
+        initialEpisode = 0;
       }
-    } catch (e) {}
+    }
   }
 
   const [season, setSeason] = useState(initialSeason);
@@ -104,14 +102,11 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
         service: service,
       };
 
-      if (status === 'caught-up' && show.tmdbData) {
-        try {
-          const data = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
-          const latest = getLatestEpisodeFromData(data);
-          if (latest) {
-            updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
-          }
-        } catch (e) {}
+      if (status === 'caught-up') {
+        const latest = getLatestEpisodeFromData(show.tmdbData);
+        if (latest) {
+          updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
+        }
       }
 
       await updateShow(show.id, updatePayload);
@@ -294,12 +289,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
               value={service}
               onChange={setService}
               tmdbSuggestion={(() => {
-                try {
-                  const tmdbMeta = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
-                  return tmdbMeta?.service || (tmdbMeta?.networks && tmdbMeta.networks.length > 0 ? tmdbMeta.networks[0].name : undefined);
-                } catch (e) {
-                  return undefined;
-                }
+                const tmdbMeta = parseTmdbData(show.tmdbData);
+                return tmdbMeta?.service || (tmdbMeta?.networks && tmdbMeta.networks.length > 0 ? tmdbMeta.networks[0].name : undefined);
               })()}
             />
 

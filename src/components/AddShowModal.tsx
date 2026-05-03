@@ -5,7 +5,7 @@ import { api } from '../lib/api';
 import { X, Loader2, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import PageHeader from './PageHeader';
-import { cn, getLatestEpisodeFromData } from '../lib/utils';
+import { cn, getLatestEpisodeFromData, parseTmdbData } from '../lib/utils';
 import type { ShowStatus } from '../lib/types';
 import ServicePicker from './ServicePicker';
 
@@ -75,10 +75,9 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
       let activeNetworkPref = null;
       try {
         const prefs = await api.getNetworkPreferences();
-        // TMDB networks data is usually in tmdbData.networks or directly in tmdbData
-        const tmdbMeta = typeof result.tmdbData === 'string' ? JSON.parse(result.tmdbData) : result.tmdbData;
-        const networks = tmdbMeta?.networks || [];
-        
+        const tmdbMeta = parseTmdbData(result.tmdbData);
+        const networks = tmdbMeta?.networks ?? [];
+
         for (const network of networks) {
           const pref = prefs.find((p: any) => p.networkName.toLowerCase() === network.name.toLowerCase());
           if (pref) {
@@ -145,9 +144,12 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
       let finalEpisode = customInfo.episode;
       let lastAcknowledged = null;
 
+      // For ai-mode results without nested tmdbData, fall back to
+      // the search result itself (it carries `seasons` directly).
+      const dataForLatest = details?.tmdbData ? parseTmdbData(details.tmdbData) : (details ?? null);
+
       // When "Caught Up" is clicked, ensure we set the currently watched progress to the latest
       if (customInfo.status === 'caught-up') {
-        const dataForLatest = details?.tmdbData ? (typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData) : details;
         const latest = getLatestEpisodeFromData(dataForLatest);
         if (latest) {
           finalSeason = latest.season;
@@ -157,7 +159,6 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
 
       // Also set the lastAcknowledgedEpisode to the latest to suppress immediate notifications
       if (details) {
-        const dataForLatest = details?.tmdbData ? (typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData) : details;
         const latest = getLatestEpisodeFromData(dataForLatest);
         if (latest) {
           lastAcknowledged = `S${latest.season}E${latest.episode}`;
@@ -167,8 +168,8 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
       // Save network preference for future smart suggestions
       if (details) {
         try {
-          const tmdbMeta = typeof details.tmdbData === 'string' ? JSON.parse(details.tmdbData) : details.tmdbData;
-          const networks = tmdbMeta?.networks || [];
+          const tmdbMeta = parseTmdbData(details.tmdbData);
+          const networks = tmdbMeta?.networks ?? [];
           for (const network of networks) {
             await api.saveNetworkPreference(network.name, selectedService);
           }
