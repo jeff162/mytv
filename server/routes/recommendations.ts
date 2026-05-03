@@ -1,0 +1,86 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+import { Router } from "express";
+import crypto from "crypto";
+import { db } from "../db";
+import { authMiddleware, type AuthedRequest } from "../auth";
+import { cleanupCachedImage } from "../imageCache";
+import { fetchShowDetails } from "../services/tmdb";
+
+const router = Router();
+
+router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
+  const recs = db.prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC").all(req.profileId);
+  res.json(recs);
+});
+
+router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
+  const { title, recommender, notes, service, tmdbId, posterUrl } = req.body;
+  const id = crypto.randomUUID();
+  const stmt = db.prepare(`
+    INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  stmt.run(id, req.accountId, req.profileId, title, recommender, notes, service, tmdbId || null, posterUrl || null);
+  res.json({ id, ...req.body });
+});
+
+router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
+  const rec: any = db.prepare("SELECT posterUrl FROM recommendations WHERE id = ?").get(req.params.id);
+  db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(req.params.id, req.profileId);
+  if (rec && rec.posterUrl) {
+    cleanupCachedImage(rec.posterUrl);
+  }
+  res.json({ success: true });
+});
+
+// Promote a recommendation to a real show. Looks up TMDB metadata
+// for the row if a tmdbId is set, copies into shows, attributes
+// the recommender in the show's `comments`, and removes the rec.
+router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
+  const recId = req.params.id;
+  const rec = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get(recId, req.profileId) as any;
+  if (!rec) return res.status(404).json({ error: "Recommendation not found" });
+
+  let tmdbDataStr = null;
+  let nextEpisodeDate = null;
+  let lastAiredDate = null;
+  let totalSeasons = null;
+  let totalEpisodes = null;
+
+  if (rec.tmdbId) {
+    const details = await fetchShowDetails(rec.tmdbId);
+    if (details) {
+      tmdbDataStr = JSON.stringify(details);
+      nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
+      lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
+      totalSeasons = details.number_of_seasons;
+      totalEpisodes = details.number_of_episodes;
+    }
+  }
+
+  const newShowId = crypto.randomUUID();
+  db.prepare(`
+    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    newShowId, req.accountId, req.profileId, rec.title, rec.service, rec.tmdbId || null,
+    1, 0, 'watching', rec.posterUrl || null, tmdbDataStr,
+    nextEpisodeDate, lastAiredDate, totalSeasons, totalEpisodes,
+  );
+
+  if (rec.recommender) {
+    const notesStr = rec.notes ? `\n\n"${rec.notes}"` : '';
+    const comments = `Recommended by ${rec.recommender}${notesStr}`;
+    db.prepare("UPDATE shows SET comments = ? WHERE id = ?").run(comments, newShowId);
+  }
+
+  db.prepare("DELETE FROM recommendations WHERE id = ?").run(recId);
+
+  res.json({ success: true, showId: newShowId });
+});
+
+export default router;
