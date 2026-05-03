@@ -241,7 +241,7 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
       
       <div className="mt-12 text-center text-zinc-400 text-xs">
         <p>MyTV Tracker v0.8</p>
-        <p className="mt-1">Copyright (c) 2006 Jeffrey Orln</p>
+        <p className="mt-1">Copyright © 2006 Jeffrey Orlin (MIT License)</p>
       </div>
       <AnimatePresence>
         {isSourceManagerOpen && (
