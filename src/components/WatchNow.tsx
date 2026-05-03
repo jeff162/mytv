@@ -20,7 +20,7 @@ import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, loading, refetch, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
+  const { shows, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
   const [refreshing, setRefreshing] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
@@ -358,7 +358,6 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
             <ArchiveModal
               show={showArchiveModal}
               onClose={() => setShowArchiveModal(null)}
-              onSuccess={refetch}
             />
           </Portal>
         )}
@@ -368,7 +367,6 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
-              onSuccess={refetch}
             />
           </Portal>
         )}

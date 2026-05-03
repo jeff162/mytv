@@ -190,7 +190,7 @@ const ShowCard = memo(({
 });
 
 export default function ShowList() {
-  const { shows, loading, refetch, deleteShow, restore } = useLibrary();
+  const { shows, loading, deleteShow, restore } = useLibrary();
   const [activeTab, setActiveTab] = useState<'active' | 'archived' | 'suspended'>('active');
   const [filterNewOnly, setFilterNewOnly] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
@@ -537,11 +537,10 @@ export default function ShowList() {
       <AnimatePresence>
         {showArchiveModal && (
           <Portal>
-            <ArchiveModal 
-              show={showArchiveModal} 
+            <ArchiveModal
+              show={showArchiveModal}
               mode={archiveMode}
-              onClose={() => setShowArchiveModal(null)} 
-              onSuccess={refetch}
+              onClose={() => setShowArchiveModal(null)}
             />
           </Portal>
         )}
@@ -551,7 +550,6 @@ export default function ShowList() {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
-              onSuccess={refetch}
             />
           </Portal>
         )}

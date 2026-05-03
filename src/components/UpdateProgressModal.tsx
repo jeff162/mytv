@@ -1,24 +1,30 @@
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
+import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
+import type { ShowStatus, ShowUpdate } from '../lib/types';
 import { X, Loader2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn, hasNewContent, getLatestEpisodeFromData } from '../lib/utils';
 import ServicePicker from './ServicePicker';
 
 interface UpdateProgressModalProps {
-  show: any;
+  show: AnnotatedShow;
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  // Optional callback for components that want a hook after a save
+  // (e.g., to clear UI state). Library state propagation no longer
+  // needs it — handled by LibraryContext's optimistic updateShow.
+  onSuccess?: () => void;
 }
 
 export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }: UpdateProgressModalProps) {
+  const { sources, updateShow, addSource } = useLibrary();
   const initialHasNew = show ? hasNewContent(show) : null;
   const isActuallyCaughtUp = show.status === 'caught-up' && !initialHasNew;
-  
+
   let initialSeason = show.currentSeason || 1;
   let initialEpisode = show.currentEpisode || 0;
-  
+
   if (show.status === 'caught-up' && initialHasNew && show.tmdbData) {
     try {
       const data = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
@@ -36,8 +42,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
 
   const [season, setSeason] = useState(initialSeason);
   const [episode, setEpisode] = useState(initialEpisode);
-  const [status, setStatus] = useState(isActuallyCaughtUp ? 'caught-up' : (show.status === 'caught-up' ? 'watching' : show.status));
-  const [service, setService] = useState(show.service);
+  const [status, setStatus] = useState<ShowStatus>(isActuallyCaughtUp ? 'caught-up' : (show.status === 'caught-up' ? 'watching' : show.status));
+  const [service, setService] = useState(show.service ?? '');
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [seasons, setSeasons] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -50,7 +56,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
       const fetchShowDetails = async () => {
         setLoading(true);
         try {
-          const result = await api.getShowDetails(show.tmdbId);
+          const result = await api.getShowDetails(show.tmdbId!);
           setSeasons(result.seasons || []);
         } catch (error) {
           console.error("Failed to fetch show details", error);
@@ -68,7 +74,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
       const fetchEpisodes = async () => {
         setLoadingEpisodes(true);
         try {
-          const data = await api.getSeasonDetails(show.tmdbId, season);
+          const data = await api.getSeasonDetails(show.tmdbId!, season);
           setEpisodes(data.episodes || []);
         } catch (error) {
           console.error("Failed to fetch episodes", error);
@@ -84,26 +90,18 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
   const handleSave = async () => {
     setSaving(true);
     try {
-      // Auto-add new source if it doesn't exist
-      try {
-        const sources = await api.getSources();
-        const exists = sources.some((s: any) => s.name.toLowerCase() === service.toLowerCase());
-        if (!exists && service && service !== 'Other' && service !== 'Unknown') {
-          await api.addSource({
-            name: service,
-            type: 'streaming',
-            isActive: 1
-          });
-        }
-      } catch (e) {
-        console.error("Failed to auto-add source", e);
+      // Auto-add new source if it doesn't exist. Reads from
+      // context's sources list — no per-save fetch needed.
+      const exists = sources.some((s) => s.name.toLowerCase() === service.toLowerCase());
+      if (!exists && service && service !== 'Other' && service !== 'Unknown') {
+        await addSource({ name: service, type: 'streaming', isActive: 1 });
       }
 
-      let updatePayload: any = {
+      const updatePayload: ShowUpdate = {
         currentSeason: season,
         currentEpisode: episode,
         status: status,
-        service: service
+        service: service,
       };
 
       if (status === 'caught-up' && show.tmdbData) {
@@ -116,8 +114,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
         } catch (e) {}
       }
 
-      await api.updateShow(show.id, updatePayload);
-      onSuccess();
+      await updateShow(show.id, updatePayload);
+      onSuccess?.();
       onClose();
     } catch (error) {
       console.error(error);
@@ -130,7 +128,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-black/60 backdrop-blur-sm">
-      <motion.div 
+      <motion.div
         initial={{ y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: "100%", opacity: 0 }}
@@ -153,8 +151,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                   onClick={() => setStatus('watching')}
                   className={cn(
                     "flex-1 py-3 rounded-xl text-sm font-extrabold transition-all",
-                    status === 'watching' 
-                      ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm" 
+                    status === 'watching'
+                      ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm"
                       : "text-zinc-400 hover:text-zinc-500"
                   )}
                 >
@@ -164,7 +162,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                   onClick={() => {
                     let lastSeasonNum = season;
                     let lastEpisodeNum = episode;
-                    
+
                     if (show.tmdbData) {
                       const latest = getLatestEpisodeFromData(show.tmdbData);
                       if (latest) {
@@ -183,15 +181,15 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         lastEpisodeNum = lastSeason.episodeCount || 0;
                       }
                     }
-                    
+
                     setStatus('caught-up');
                     setSeason(lastSeasonNum);
                     setEpisode(lastEpisodeNum);
                   }}
                   className={cn(
                     "flex-1 py-3 rounded-xl text-sm font-extrabold transition-all",
-                    status === 'caught-up' 
-                      ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm" 
+                    status === 'caught-up'
+                      ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm"
                       : "text-zinc-400 hover:text-zinc-500"
                   )}
                 >
@@ -202,7 +200,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
 
             <AnimatePresence mode="wait">
               {status === 'watching' ? (
-                <motion.div 
+                <motion.div
                   key="watching-fields"
                   initial={{ opacity: 0, height: 0 }}
                   animate={{ opacity: 1, height: 'auto' }}
@@ -212,7 +210,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                   <div className="space-y-1.5">
                     <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Season</label>
                     {show.tmdbId && seasons.length > 0 ? (
-                      <select 
+                      <select
                         disabled={loading}
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                         value={season}
@@ -222,8 +220,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         }}
                       >
                         {seasons.map((s: any) => (
-                          <option 
-                            key={s.seasonNumber} 
+                          <option
+                            key={s.seasonNumber}
                             value={s.seasonNumber}
                           >
                             {s.name || `Season ${s.seasonNumber}`}
@@ -232,8 +230,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         ))}
                       </select>
                     ) : (
-                      <input 
-                        type="number" 
+                      <input
+                        type="number"
                         min="1"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
                         value={season || ''}
@@ -246,7 +244,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                     <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Episode</label>
                     {show.tmdbId ? (
                       <div className="relative">
-                        <select 
+                        <select
                           disabled={loadingEpisodes}
                           className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                           value={episode}
@@ -268,7 +266,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         </div>
                       </div>
                     ) : (
-                      <input 
+                      <input
                         type="number"
                         min="0"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
@@ -292,7 +290,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
               )}
             </AnimatePresence>
 
-            <ServicePicker 
+            <ServicePicker
               value={service}
               onChange={setService}
               tmdbSuggestion={(() => {
@@ -305,7 +303,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
               })()}
             />
 
-            <button 
+            <button
               onClick={handleSave}
               disabled={saving}
               className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"

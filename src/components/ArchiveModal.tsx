@@ -1,16 +1,22 @@
 import React, { useState } from 'react';
 import { Star, X, MessageSquare, Archive, Share2, Check } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { api } from '../lib/api';
+import { motion } from 'motion/react';
+import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
+import type { ShowStatus, ShowUpdate } from '../lib/types';
 
 interface ArchiveModalProps {
-  show: any;
+  show: AnnotatedShow;
   onClose: () => void;
-  onSuccess: () => void;
+  // Retained as an optional callback for components that want to do
+  // something after a successful archive (e.g., clear share selection).
+  // Library state propagation no longer needs it — that happens via
+  // LibraryContext's optimistic updateShow.
+  onSuccess?: () => void;
   mode?: 'archive' | 'review';
 }
 
 export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive' }: ArchiveModalProps) {
+  const { updateShow } = useLibrary();
   const [rating, setRating] = useState(show.rating || 0);
   const [comments, setComments] = useState(show.comments || '');
   const [submitting, setSubmitting] = useState(false);
@@ -20,14 +26,14 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
     e.preventDefault();
     setSubmitting(true);
     try {
-      const updateData: any = {
+      const updateData: ShowUpdate = {
         rating,
-        comments
+        comments,
       };
 
       if (mode === 'archive') {
         // Determine if really completed
-        let finalStatus = 'archived';
+        let finalStatus: ShowStatus = 'archived';
         if (show.totalSeasons && show.currentSeason >= show.totalSeasons) {
           try {
             const tmdbData = show.tmdbData ? (typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData) : null;
@@ -47,8 +53,8 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
         updateData.status = finalStatus;
       }
 
-      await api.updateShow(show.id, updateData);
-      onSuccess();
+      await updateShow(show.id, updateData);
+      onSuccess?.();
       onClose();
     } catch (e) {
       console.error(e);
@@ -68,13 +74,13 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
   };
 
   return (
-    <motion.div 
+    <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-zinc-900/40 backdrop-blur-sm"
     >
-      <motion.div 
+      <motion.div
         initial={{ y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: "100%", opacity: 0 }}
@@ -111,12 +117,12 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
                   onClick={() => setRating(star)}
                   className="group relative"
                 >
-                  <Star 
-                    size={32} 
-                    className={star <= rating ? "fill-yellow-400 text-yellow-400" : "text-zinc-200 dark:text-zinc-700"} 
+                  <Star
+                    size={32}
+                    className={star <= rating ? "fill-yellow-400 text-yellow-400" : "text-zinc-200 dark:text-zinc-700"}
                   />
                   {star <= rating && (
-                    <motion.div 
+                    <motion.div
                       layoutId="star-glow"
                       className="absolute inset-0 blur-md bg-yellow-400/20 rounded-full -z-10"
                     />
@@ -148,7 +154,7 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
             >
               {mode === 'review' ? 'Save Review' : (show.isArchived ? 'Update Archive' : 'Archive Show')}
             </button>
-            
+
             {(show.isArchived || mode === 'review') && (
               <button
                 type="button"
