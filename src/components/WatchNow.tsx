@@ -7,13 +7,11 @@
 // 2. Available Now: Shows currently being watched ("watching").
 // 3. Upcoming Episodes: Shows that are fully caught up and waiting for future seasons.
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import { api } from '../lib/api';
-import type { ShowStatus } from '../lib/types';
+import { useState, useEffect, useMemo } from 'react';
+import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, getLatestEpisode, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced } from '../lib/utils';
+import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced } from '../lib/utils';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
@@ -22,65 +20,24 @@ import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
-  const { activeProfile } = useAuth();
-  const [shows, setShows] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { shows, loading, refetch, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
   const [refreshing, setRefreshing] = useState(false);
-  const [showArchiveModal, setShowArchiveModal] = useState<any>(null);
-  const [showUpdateModal, setShowUpdateModal] = useState<any>(null);
+  const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
 
-  const fetchShows = useCallback(async () => {
-    if (!activeProfile) return;
-    try {
-      const [showsData, sourcesData] = await Promise.all([
-        api.getShows(),
-        api.getSources()
-      ]);
-
-      if (Array.isArray(showsData)) {
-        const processedShows = showsData.map((s: any) => {
-          const source = Array.isArray(sourcesData) 
-            ? sourcesData.find(src => src.name.toLowerCase() === (s.service || '').toLowerCase())
-            : null;
-          
-          return {
-            ...s,
-            isSuspended: source && !source.isActive
-          };
-        });
-        setShows(processedShows);
-      } else {
-        console.error("Shows API returned non-array data:", showsData);
-        setShows([]);
-      }
-    } catch (error) {
-      console.error(error);
-      setShows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeProfile]);
-
-  useEffect(() => {
-    fetchShows();
-    
-    const handleForceRefresh = () => fetchShows();
-    window.addEventListener('mytv-force-refresh-data', handleForceRefresh);
-    return () => window.removeEventListener('mytv-force-refresh-data', handleForceRefresh);
-  }, [fetchShows]);
-
+  // Once-per-day TMDB resync. The localStorage gate prevents repeated
+  // triggers on tab focus / re-mounts; the actual refresh + state
+  // update is delegated to LibraryContext.
   useEffect(() => {
     const checkAutoRefresh = async () => {
       const lastRefresh = localStorage.getItem('last_refresh_date');
       const today = new Date().toISOString().split('T')[0];
-      
+
       if (lastRefresh !== today) {
-        // Set immediately to prevent multiple triggers
         localStorage.setItem('last_refresh_date', today);
         setRefreshing(true);
         try {
-          await api.refreshShows();
-          await fetchShows();
+          await refresh();
         } catch (e) {
           console.error("Auto-refresh failed", e);
         } finally {
@@ -92,77 +49,21 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     // Delay auto-refresh slightly to prioritize initial content render
     const timeoutId = setTimeout(checkAutoRefresh, 1500);
     return () => clearTimeout(timeoutId);
-  }, [fetchShows]);
+  }, [refresh]);
 
-  const markWatched = async (show: any) => {
-    try {
-      let nextEpisode = (show.currentEpisode || 0) + 1;
-      let nextSeason = show.currentSeason || 1;
-      let nextStatus: ShowStatus = 'watching';
-
-      if (show.tmdbData) {
-        try {
-          const data = typeof show.tmdbData === 'string' ? JSON.parse(show.tmdbData) : show.tmdbData;
-          const currentSeasonData = data.seasons?.find((s: any) => s.season_number === nextSeason);
-          
-          if (currentSeasonData && nextEpisode >= currentSeasonData.episode_count) {
-            const nextSeasonData = data.seasons?.find((s: any) => s.season_number === nextSeason + 1);
-            if (nextSeasonData && nextSeasonData.episode_count > 0) {
-              nextSeason = nextSeason + 1;
-              nextEpisode = 0;
-            } else {
-              nextStatus = 'caught-up';
-            }
-          }
-        } catch (e) {
-          console.error("Failed to calculate next episode transition", e);
-        }
-      }
-
-      await api.updateShow(show.id, {
-        currentEpisode: nextEpisode,
-        currentSeason: nextSeason,
-        status: nextStatus,
-        isArchived: 0
-      });
-      fetchShows();
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  const startWatchingNewRelease = async (show: any) => {
-    try {
-      await api.updateShow(show.id, {
-        status: 'watching',
-        isArchived: 0,
-        lastWatchedAt: new Date().toISOString()
-      });
-      fetchShows();
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-  const dismissNotification = async (show: any, latestS: number, latestE: number) => {
-    try {
-      await api.updateShow(show.id, {
-        lastAcknowledgedEpisode: `S${latestS}E${latestE}`
-      });
-      fetchShows();
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
-
+  const startWatchingNewRelease = (show: AnnotatedShow) =>
+    updateShow(show.id, {
+      status: 'watching',
+      isArchived: 0,
+      lastWatchedAt: new Date().toISOString(),
+    });
 
   const availableNow = useMemo(() => shows
     .filter(s => {
       if (s.isArchived) return false;
       if (s.isSuspended) return false;
       if (s.status !== 'watching') return false;
-      
+
       const unwatched = getUnwatchedCount(s);
       let airedData = false;
       if (s.tmdbData) {
@@ -174,9 +75,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
             }
          } catch(e) {}
       } else {
-         airedData = true; 
+         airedData = true;
       }
-      
+
       if (unwatched === 0 && airedData) return false;
 
       return true;
@@ -189,9 +90,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
   const newReleases = useMemo(() => shows.filter(s => {
     if (!s.isArchived && !s.isSuspended && s.status === 'watching') {
-      return false; 
+      return false;
     }
-    
+
     return hasNewContent(s);
   }), [shows]);
 
@@ -221,11 +122,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
   return (
     <div className="p-4 pb-24">
-      <PageHeader 
+      <PageHeader
         title="Watch Now"
         subtitle="Find something to watch now"
         rightContent={
-          <button 
+          <button
             onClick={onAddClick}
             className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
           >
@@ -250,7 +151,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
               {newReleases.map((show) => {
                 const latest = hasNewContent(show);
                 if (!latest) return null;
-                
+
                 return (
                   <motion.div
                     layout
@@ -276,7 +177,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                             )}
                           </div>
                         </div>
-                        <button 
+                        <button
                           onClick={() => dismissNotification(show, latest.season, latest.episode)}
                           className="text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"
                         >
@@ -284,7 +185,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         </button>
                       </div>
                       <div className="flex items-center gap-2 mt-2">
-                        <button 
+                        <button
                           onClick={() => startWatchingNewRelease(show)}
                           className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
                         >
@@ -344,7 +245,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         </div>
                       )}
                     </div>
-                    
+
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                       <div className="relative pr-6">
                         <div className="bg-zinc-100 dark:bg-zinc-900/50 inline-block px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-zinc-500 tracking-wider mb-1">
@@ -354,7 +255,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                           <h3 className="font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate text-[15px]">
                             {show.title}
                           </h3>
-                          <button 
+                          <button
                             onClick={() => setShowUpdateModal(show)}
                             className="p-1 text-zinc-300 hover:text-indigo-500 transition-colors"
                             title="Edit show details"
@@ -376,7 +277,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                           </div>
                         </div>
                       </div>
-                      
+
                       <button
                         onClick={() => markWatched(show)}
                         className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all active:scale-95 hover:bg-zinc-800 dark:hover:bg-white"
@@ -404,7 +305,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
             upcoming.map((show) => {
               const announcedSeason = hasNewSeasonAnnounced(show);
               return (
-              <div 
+              <div
                 key={show.id}
                 className="group flex items-center gap-4 p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700"
               >
@@ -419,7 +320,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         S{announcedSeason} Announced
                       </span>
                     )}
-                    <button 
+                    <button
                       onClick={() => setShowUpdateModal(show)}
                       className="p-1 text-zinc-400 hover:text-indigo-500 transition-all ml-auto sm:ml-0"
                       title="Edit show details"
@@ -436,7 +337,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                     )}
                   </div>
                 </div>
-                <button 
+                <button
                   onClick={() => setShowArchiveModal(show)}
                   className="p-2 text-zinc-400 hover:text-indigo-500 transition-opacity ml-auto shrink-0"
                   title="Archive completed show"
@@ -454,20 +355,20 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       <AnimatePresence>
         {showArchiveModal && (
           <Portal>
-            <ArchiveModal 
-              show={showArchiveModal} 
-              onClose={() => setShowArchiveModal(null)} 
-              onSuccess={fetchShows}
+            <ArchiveModal
+              show={showArchiveModal}
+              onClose={() => setShowArchiveModal(null)}
+              onSuccess={refetch}
             />
           </Portal>
         )}
         {showUpdateModal && (
           <Portal>
-            <UpdateProgressModal 
-              show={showUpdateModal} 
+            <UpdateProgressModal
+              show={showUpdateModal}
               isOpen={!!showUpdateModal}
-              onClose={() => setShowUpdateModal(null)} 
-              onSuccess={fetchShows}
+              onClose={() => setShowUpdateModal(null)}
+              onSuccess={refetch}
             />
           </Portal>
         )}
