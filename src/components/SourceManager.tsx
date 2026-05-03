@@ -7,13 +7,8 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Trash2, Power, PowerOff, Tv, Clapperboard, Check, X, ChevronLeft, Search } from 'lucide-react';
 import PageHeader from './PageHeader';
-import { api } from '../lib/api';
+import { useLibrary } from '../lib/LibraryContext';
 import { cn } from '../lib/utils';
-import type { Source } from '../lib/types';
-
-// Re-export so ServicePicker (which imports `Source` from this module
-// today) keeps working without changing every call site at once.
-export type { Source };
 
 export const MAJOR_SERVICES = [
   { name: 'Netflix', type: 'streaming' },
@@ -29,8 +24,7 @@ export const MAJOR_SERVICES = [
 ];
 
 export default function SourceManager({ onClose }: { onClose: () => void }) {
-  const [sources, setSources] = useState<Source[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { sources, loading, addSource, updateSource, deleteSource } = useLibrary();
   const [isAdding, setIsAdding] = useState(false);
   const [newSourceName, setNewSourceName] = useState('');
   const [newSourceType, setNewSourceType] = useState<'streaming' | 'ota'>('streaming');
@@ -48,107 +42,31 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     }
   }, [isAdding]);
 
-  useEffect(() => {
-    fetchSources();
-  }, []);
-
-  const fetchSources = async (silent = false) => {
-    if (!silent) setLoading(true);
-    try {
-      const data = await api.getSources();
-      if (Array.isArray(data)) {
-        setSources(data);
-      } else {
-        console.error("Sources API returned non-array data:", data);
-        setSources([]);
-      }
-    } catch (e: any) {
-      console.error("Fetch sources error:", e);
-      if (!silent) setSources([]);
-    } finally {
-      if (!silent) setLoading(false);
-    }
-  };
-
   const handleAddSource = async (service?: { name: string; type: string }) => {
     const name = service?.name || newSourceName;
     const type = (service?.type || newSourceType) as 'streaming' | 'ota';
-    
+
     if (!name.trim()) return;
 
-    // Check for duplicates
     if (sources.some(s => s.name.toLowerCase() === name.trim().toLowerCase())) {
       alert(`"${name}" is already in your sources list.`);
       return;
     }
 
-    // Optimistic item for UI
-    const tempId = Math.random().toString();
-    const optimisticSource: Source = {
-      id: tempId,
-      name,
-      type,
-      isActive: 1,
-      networkName: type === 'ota' ? newNetworkName : null
-    };
-
-    setSources(prev => [...prev, optimisticSource]);
+    const networkName = type === 'ota' ? newNetworkName : null;
     setIsAdding(false);
     setNewSourceName('');
     setNewNetworkName('');
 
-    try {
-      await api.addSource({
-        name,
-        type,
-        isActive: 1,
-        networkName: optimisticSource.networkName
-      });
-      await fetchSources(true); // Silent refresh
-    } catch (e: any) {
-      console.error("Add source error:", e);
-      setSources(prev => prev.filter(s => s.id !== tempId));
-      alert(e.message || "Failed to add source. Try again.");
+    const created = await addSource({ name, type, isActive: 1, networkName });
+    if (!created) {
+      alert("Failed to add source. Try again.");
     }
   };
 
-  const toggleSource = async (source: Source) => {
-    // Optimistic toggle
-    const newStatus = source.isActive ? 0 : 1;
-    setSources(prev => prev.map(s => s.id === source.id ? { ...s, isActive: newStatus } : s));
-
-    try {
-      await api.updateSource(source.id, { isActive: newStatus });
-      await fetchSources(true); // Silent refresh
-    } catch (e: any) {
-      console.error(e);
-      // Revert if failed
-      setSources(prev => prev.map(s => s.id === source.id ? { ...s, isActive: source.isActive } : s));
-      alert("Failed to update source.");
-    }
-  };
-
-  const deleteSource = async (id: string) => {
-    console.log(`[SourceManager] ${new Date().toISOString()} - Attempting to delete source:`, id);
-    
-    // Optimistic update: filter it out immediately for better UX
-    const previousSources = [...sources];
-    setSources(prev => prev.filter(s => s.id !== id));
-
-    try {
-      const result = await api.deleteSource(id);
-      
-      if (result && result.changes === 0) {
-        alert("Delete failed: No changes were made on the server.");
-        setSources(previousSources);
-      } else {
-        await fetchSources(true); // Silent refresh
-      }
-    } catch (e: any) {
-      console.error("[SourceManager] Delete API error:", e);
-      alert("Failed to delete source: " + (e.message || "Unknown error"));
-      setSources(previousSources);
-    }
+  const toggleSource = (source: typeof sources[number]) => {
+    const newStatus: 0 | 1 = source.isActive ? 0 : 1;
+    updateSource(source.id, { isActive: newStatus });
   };
 
   const activeSources = sources.filter(s => s.isActive === 1);

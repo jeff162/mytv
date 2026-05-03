@@ -4,8 +4,8 @@
  */
 
 import { useState, useEffect } from 'react';
-import { api } from '../lib/api';
-import { Source, MAJOR_SERVICES } from './SourceManager';
+import { useLibrary } from '../lib/LibraryContext';
+import { MAJOR_SERVICES } from './SourceManager';
 import { Plus, Tv, Clapperboard, Check, ChevronDown, Wand2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
@@ -25,24 +25,10 @@ export default function ServicePicker({
   networkSuggestionSource,
   label = "Streaming Service" 
 }: ServicePickerProps) {
-  const [sources, setSources] = useState<Source[]>([]);
+  const { sources } = useLibrary();
   const [isOpen, setIsOpen] = useState(false);
   const [view, setView] = useState<'list' | 'add'>('list');
   const [newServiceName, setNewServiceName] = useState('');
-
-  useEffect(() => {
-    const fetchSources = async () => {
-      try {
-        const data = await api.getSources();
-        if (Array.isArray(data)) {
-          setSources(data);
-        }
-      } catch (e) {
-        console.error("Failed to fetch sources for picker", e);
-      }
-    };
-    fetchSources();
-  }, []);
 
   // Reset view when closing
   useEffect(() => {
