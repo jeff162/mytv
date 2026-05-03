@@ -7,15 +7,16 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Send, Check, Copy, Share2, User } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
+import { useLibrary } from '../lib/LibraryContext';
 import { cn } from '../lib/utils';
 
-export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: { 
-  isOpen: boolean, 
+export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
+  isOpen: boolean,
   onClose: () => void,
   initialShowIds?: string[]
 }) => {
   const { activeProfile } = useAuth();
-  const [shows, setShows] = useState<any[]>([]);
+  const { shows } = useLibrary();
   const [selectedShows, setSelectedShows] = useState<string[]>(initialShowIds);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'pick' | 'result'>('pick');
@@ -24,19 +25,11 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 
   useEffect(() => {
     if (isOpen) {
-      fetchData();
       setSelectedShows(initialShowIds);
       setStep('pick');
       setPayload('');
     }
   }, [isOpen, initialShowIds]);
-
-  const fetchData = async () => {
-    try {
-      const s = await api.getShows();
-      setShows(s);
-    } catch (e) {}
-  };
 
   const toggleShow = (id: string) => {
     setSelectedShows(prev => 

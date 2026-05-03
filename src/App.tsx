@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
-import { LibraryProvider } from './lib/LibraryContext';
+import { LibraryProvider, useLibrary } from './lib/LibraryContext';
 import Navigation from './components/Navigation';
 import WatchNow from './components/WatchNow';
 import ShowList from './components/ShowList';
@@ -135,6 +135,7 @@ function OfflineIndicator() {
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
 function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => void }) {
   const { activeProfile } = useAuth();
+  const { refresh } = useLibrary();
   const [refreshing, setRefreshing] = useState(false);
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
@@ -146,7 +147,7 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
     }
     setRefreshing(true);
     try {
-      await api.refreshShows();
+      await refresh();
       const today = new Date().toISOString().split('T')[0];
       localStorage.setItem('last_refresh_date', today);
       alert("Watchlist updated with latest air dates!");
@@ -264,6 +265,7 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
   const { account, activeProfile, loading, login, serverConfig } = useAuth();
+  const { refresh } = useLibrary();
   const [activeTab, setActiveTab] = useState('watch-now');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [config, setConfig] = useState({
@@ -302,7 +304,7 @@ function Main() {
     }
     setRefreshKey(prev => prev + 1);
     try {
-      await api.refreshShows();
+      await refresh();
       const today = new Date().toISOString().split('T')[0];
       localStorage.setItem('last_refresh_date', today);
     } catch (e) {

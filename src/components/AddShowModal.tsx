@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
+import { useLibrary } from '../lib/LibraryContext';
 import { api } from '../lib/api';
 import { X, Loader2, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
@@ -10,13 +11,13 @@ import ServicePicker from './ServicePicker';
 
 export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isOpen: boolean, onClose: () => void, enableAI?: boolean }) {
   const { activeProfile } = useAuth();
+  const { shows: existingShows, sources, addShow, addSource } = useLibrary();
   const [step, setStep] = useState<'search' | 'confirm' | 'manual'>(enableAI ? 'search' : 'manual');
   const [titleInput, setTitleInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAllResults, setShowAllResults] = useState(false);
-  const [existingShows, setExistingShows] = useState<any[]>([]);
   const [details, setDetails] = useState<any | null>(null);
   const [networkSuggestionSource, setNetworkSuggestionSource] = useState<string | null>(null);
   const [episodes, setEpisodes] = useState<any[]>([]);
@@ -24,16 +25,6 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
   const [customInfo, setCustomInfo] = useState<{ season: number; episode: number; status: ShowStatus; service: string; title: string }>({ season: 1, episode: 0, status: 'watching', service: '', title: '' });
 
   // Debounced suggestion fetch
-  React.useEffect(() => {
-    const fetchExisting = async () => {
-      try {
-        const data = await api.getShows();
-        setExistingShows(Array.isArray(data) ? data : []);
-      } catch (e) {}
-    };
-    if (isOpen) fetchExisting();
-  }, [isOpen]);
-
   React.useEffect(() => {
     const timer = setTimeout(async () => {
       if (titleInput.trim().length >= 3 && step === 'search') {
@@ -186,22 +177,15 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
         }
       }
 
-      // Auto-add new source if it doesn't exist
-      try {
-        const sources = await api.getSources();
-        const exists = sources.some((s: any) => s.name.toLowerCase() === selectedService.toLowerCase());
-        if (!exists && selectedService && selectedService !== 'Other' && selectedService !== 'Unknown') {
-          await api.addSource({
-            name: selectedService,
-            type: 'streaming',
-            isActive: 1
-          });
-        }
-      } catch (e) {
-        console.error("Failed to auto-add source", e);
+      // Auto-add new source if it doesn't exist. Reads sources from
+      // context (no per-add fetch) and goes through addSource so the
+      // optimistic refetch surfaces the new source everywhere.
+      const exists = sources.some((s) => s.name.toLowerCase() === selectedService.toLowerCase());
+      if (!exists && selectedService && selectedService !== 'Other' && selectedService !== 'Unknown') {
+        await addSource({ name: selectedService, type: 'streaming', isActive: 1 });
       }
 
-      await api.addShow({
+      await addShow({
         title: showTitle,
         service: selectedService,
         tmdbId: details?.tmdbId || null,
@@ -214,11 +198,8 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
         totalSeasons: details?.totalSeasons || null,
         totalEpisodes: details?.totalEpisodes || null,
         tmdbData: details?.tmdbData || details || null,
-        lastAcknowledgedEpisode: lastAcknowledged
+        lastAcknowledgedEpisode: lastAcknowledged,
       });
-      if (navigator.onLine) {
-        window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
-      }
       onClose();
     } catch (error) {
       console.error(error);

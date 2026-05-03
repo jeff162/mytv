@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
+import { useLibrary } from '../lib/LibraryContext';
 import { api } from '../lib/api';
 import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -133,8 +134,8 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
 
 export default function RecList() {
   const { activeProfile } = useAuth();
+  const { shows } = useLibrary();
   const [recs, setRecs] = useState<any[]>([]);
-  const [shows, setShows] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
@@ -171,26 +172,24 @@ export default function RecList() {
     return () => clearTimeout(timer);
   }, [newRec.title, isAdding]);
 
-  const fetchRecsAndShows = useCallback(async () => {
+  // Recommendations and contacts are not managed by LibraryContext
+  // (they're a separate domain). Shows come from the context, but
+  // this component still owns the recs + contacts fetch and its own
+  // force-refresh subscription so offline-queued mutations on those
+  // tables surface here when the queue flushes.
+  const fetchRecsAndContacts = useCallback(async () => {
     if (!activeProfile) return;
     try {
-      const [recsData, showsData, contactsData] = await Promise.all([
+      const [recsData, contactsData] = await Promise.all([
         api.getRecommendations(),
-        api.getShows(),
-        api.getContacts()
+        api.getContacts(),
       ]);
-      
+
       if (Array.isArray(recsData)) {
         setRecs(recsData);
       } else {
         console.error("Recommendations API returned non-array data:", recsData);
         setRecs([]);
-      }
-      
-      if (Array.isArray(showsData)) {
-        setShows(showsData);
-      } else {
-        setShows([]);
       }
 
       if (Array.isArray(contactsData)) {
@@ -201,7 +200,6 @@ export default function RecList() {
     } catch (error) {
       console.error(error);
       setRecs([]);
-      setShows([]);
       setContacts([]);
     } finally {
       setLoading(false);
@@ -209,12 +207,12 @@ export default function RecList() {
   }, [activeProfile]);
 
   useEffect(() => {
-    fetchRecsAndShows();
-    
-    const handleForceRefresh = () => fetchRecsAndShows();
+    fetchRecsAndContacts();
+
+    const handleForceRefresh = () => fetchRecsAndContacts();
     window.addEventListener('mytv-force-refresh-data', handleForceRefresh);
     return () => window.removeEventListener('mytv-force-refresh-data', handleForceRefresh);
-  }, [fetchRecsAndShows]);
+  }, [fetchRecsAndContacts]);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -225,7 +223,7 @@ export default function RecList() {
       setNewRec({ title: '', recommender: '', notes: '', service: '' });
       disableSuggestions.current = false;
       setIsAdding(false);
-      fetchRecsAndShows();
+      fetchRecsAndContacts();
     } catch (error) {
       console.error(error);
     }
@@ -281,7 +279,7 @@ export default function RecList() {
                setImportSuccess(`Imported ${finalRes.count || 0} show${finalRes.count === 1 ? '' : 's'} from ${finalRes.from || 'friend'}!`);
                setImportPayload('');
                setTimeout(() => { setIsImporting(false); setImportSuccess(null); }, 2000);
-               fetchRecsAndShows();
+               fetchRecsAndContacts();
              }
          } else {
              setImportError("Failed to analyze bundle.");
@@ -309,7 +307,7 @@ export default function RecList() {
   const deleteRec = async (id: string) => {
     try {
       await api.deleteRecommendation(id);
-      fetchRecsAndShows();
+      fetchRecsAndContacts();
     } catch (error) {
       console.error(error);
       alert("Failed to delete recommendation.");
@@ -518,7 +516,7 @@ export default function RecList() {
               onAccept={async (id) => {
                 try {
                   await api.acceptRecommendation(id);
-                  fetchRecsAndShows();
+                  fetchRecsAndContacts();
                 } catch (e) {
                   console.error(e);
                   alert("Failed to accept recommendation");
@@ -540,7 +538,7 @@ export default function RecList() {
       <ContactSheet isOpen={showContacts} initialAddContext={contactAddContext} onClose={() => {
         setShowContacts(false);
         setContactAddContext(undefined);
-        fetchRecsAndShows();
+        fetchRecsAndContacts();
       }} />
       
       <AnimatePresence>
