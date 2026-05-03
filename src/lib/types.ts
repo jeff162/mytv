@@ -58,8 +58,13 @@ export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
 
 export interface Show {
   id: string;
-  userId: AccountId;
-  profileId: ProfileId;
+  // Server-side scoping fields. Present on row reads from the API
+  // but not echoed back by mutation endpoints (e.g., POST /api/shows
+  // returns just `{ id, ...req.body, posterUrl }`), nor populated on
+  // optimistic UI objects. The client rarely cares about these
+  // because all requests are already scoped by the active profile.
+  userId?: AccountId;
+  profileId?: ProfileId;
   title: string;
   service: string | null;
   tmdbId: number | null;
@@ -132,7 +137,8 @@ export type SourceType = 'streaming' | 'ota';
 
 export interface Source {
   id: string;
-  userId: AccountId;
+  // See `Show.userId` / `Show.profileId` for the same scoping note.
+  userId?: AccountId;
   profileId?: ProfileId;
   name: string;
   type: SourceType;
@@ -159,8 +165,9 @@ export type SourceUpdate = Partial<Pick<Source,
 
 export interface Recommendation {
   id: string;
-  userId: AccountId;
-  profileId: ProfileId;
+  // See `Show.userId` / `Show.profileId` for the same scoping note.
+  userId?: AccountId;
+  profileId?: ProfileId;
   title: string;
   // Comma-separated list of recommender names (free text plus contact
   // names appended on share-bundle import).
@@ -189,7 +196,7 @@ export interface RecommendationInput {
 // #7) and is slated for a rename in a future migration.
 export interface Contact {
   id: string;
-  userId: AccountId;
+  userId?: AccountId;
   name: string;
   profileId: ProfileId | null;
   secret: string | null;

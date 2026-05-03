@@ -5,6 +5,7 @@ import { X, Loader2, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import PageHeader from './PageHeader';
 import { cn, getLatestEpisodeFromData } from '../lib/utils';
+import type { ShowStatus } from '../lib/types';
 import ServicePicker from './ServicePicker';
 
 export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isOpen: boolean, onClose: () => void, enableAI?: boolean }) {
@@ -20,7 +21,7 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
   const [networkSuggestionSource, setNetworkSuggestionSource] = useState<string | null>(null);
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
-  const [customInfo, setCustomInfo] = useState({ season: 1, episode: 0, status: 'watching', service: '', title: '' });
+  const [customInfo, setCustomInfo] = useState<{ season: number; episode: number; status: ShowStatus; service: string; title: string }>({ season: 1, episode: 0, status: 'watching', service: '', title: '' });
 
   // Debounced suggestion fetch
   React.useEffect(() => {
@@ -76,7 +77,7 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
       const result = await api.searchShow(query);
       setDetails(result);
       // Default to Season 1 if available
-      const initialSeason = result.seasons?.length > 0 ? result.seasons[0].seasonNumber : 1;
+      const initialSeason = (result.seasons && result.seasons.length > 0) ? result.seasons[0].seasonNumber : 1;
       
       // Smart suggestion logic for streaming service
       let suggestedService = result.service || '';

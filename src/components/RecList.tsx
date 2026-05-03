@@ -270,8 +270,8 @@ export default function RecList() {
          }
          if (res.preview) {
              let msgParts = [];
-             if (res.newCount > 0) msgParts.push(`${res.newCount} new`);
-             if (res.duplicateCount > 0) msgParts.push(`${res.duplicateCount} duplicate`);
+             if ((res.newCount ?? 0) > 0) msgParts.push(`${res.newCount} new`);
+             if ((res.duplicateCount ?? 0) > 0) msgParts.push(`${res.duplicateCount} duplicate`);
              let typeStr = msgParts.join(' and ') + " recommendations";
              if (msgParts.length === 0) typeStr = "0 new recommendations";
              const msg = `${typeStr} from ${res.from || 'a friend'}.\n\nImport now?`;

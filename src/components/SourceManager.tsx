@@ -9,14 +9,11 @@ import { Plus, Trash2, Power, PowerOff, Tv, Clapperboard, Check, X, ChevronLeft,
 import PageHeader from './PageHeader';
 import { api } from '../lib/api';
 import { cn } from '../lib/utils';
+import type { Source } from '../lib/types';
 
-export interface Source {
-  id: string;
-  name: string;
-  type: 'streaming' | 'ota';
-  isActive: number;
-  networkName?: string;
-}
+// Re-export so ServicePicker (which imports `Source` from this module
+// today) keeps working without changing every call site at once.
+export type { Source };
 
 export const MAJOR_SERVICES = [
   { name: 'Netflix', type: 'streaming' },
@@ -92,7 +89,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
       name,
       type,
       isActive: 1,
-      networkName: type === 'ota' ? newNetworkName : undefined
+      networkName: type === 'ota' ? newNetworkName : null
     };
 
     setSources(prev => [...prev, optimisticSource]);

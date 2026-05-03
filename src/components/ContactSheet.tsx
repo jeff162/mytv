@@ -10,13 +10,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { cn } from '../lib/utils';
 import { parseImportBundle } from '../lib/bundleUtils';
-
-interface Contact {
-  id: string;
-  name: string;
-  profileId: string;
-  secret: string;
-}
+import type { Contact } from '../lib/types';
 
 export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: boolean, onClose: () => void, initialAddContext?: { name: string, profileId: string, secret?: string } }) => {
   const { activeProfile } = useAuth();
