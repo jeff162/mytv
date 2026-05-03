@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
+import { LibraryProvider } from './lib/LibraryContext';
 import Navigation from './components/Navigation';
 import WatchNow from './components/WatchNow';
 import ShowList from './components/ShowList';
@@ -447,7 +448,9 @@ export default function App() {
   return (
     <div key={appKey} className="contents" style={{ display: 'contents' }}>
       <AuthProvider>
-        <Main />
+        <LibraryProvider>
+          <Main />
+        </LibraryProvider>
       </AuthProvider>
     </div>
   );
