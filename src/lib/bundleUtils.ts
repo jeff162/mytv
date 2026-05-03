@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 export const parseImportBundle = (text: string) => {
   try {
     let payloadStr = text;

@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 // --- Home Screen Coordination ---
 // This is the main "triage" view for the user's active library.
 // Shows are bucketed into three states based on progress and TMDB air dates:

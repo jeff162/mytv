@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import { Home, List, Star, Settings as SettingsIcon } from 'lucide-react';
 import { cn } from '../lib/utils';
 

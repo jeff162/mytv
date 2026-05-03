@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import React, { useState } from 'react';
 import { Star, X, MessageSquare, Archive, Share2, Check } from 'lucide-react';
 import { motion } from 'motion/react';

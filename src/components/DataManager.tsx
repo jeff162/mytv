@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import React, { useState } from 'react';
 import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, Download, Share2, ClipboardPaste } from 'lucide-react';
 import PageHeader from './PageHeader';

@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { firebaseConfig } from '../lib/firebaseConfig';

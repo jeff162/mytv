@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import React, { useState, useEffect } from 'react';
 import { api } from '../lib/api';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';

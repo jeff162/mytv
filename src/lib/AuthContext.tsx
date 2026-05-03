@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 // --- Authentication Coordination Model ---
 // This context bridges the gap between Firebase Auth and the Local SQLite system.
 // - Callers simply use `user.uid` to identify the current session, ignoring whether

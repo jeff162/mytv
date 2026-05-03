@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 // --- Library Coordination Model ---
 // Filters the global list into three primary buckets based on status and Source state:
 // 1. Active: Default state. Shows user is watching or planning to watch.

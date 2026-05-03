@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import React from 'react';
 import ProfileButton from './ProfileButton';
 import { cn } from '../lib/utils';
