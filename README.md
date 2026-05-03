@@ -26,27 +26,32 @@ MyTV is a personal TV show tracker to manage a watchlist across multiple streami
 ### Prerequisites
 
 - Node.js (v20+)
-- A TMDB key from https://www.themoviedb.org/ -or- a Google Cloud Project with the Gemini API enabled (for show data).
+- A TMDB key from <https://www.themoviedb.org/> -or- a Google Cloud Project with the Gemini API enabled (for show data).
 - A local machine to run the server -or- a Firebase project for Authentication.
 
 ### Installation
 
 1. Clone the repository.
 2. Install dependencies:
+
    ```bash
    npm install
    ```
+
 3. Create a `.env` file based on `.env.example`:
+
    ```env
    # Best choice for Show Search and Release Dates
    TMDB_API_KEY="[from https://www.themoviedb.org/]"
-   
+
    # Optional: Try to Gemini if TMDB is not available
    GEMINI_API_KEY="your_gemini_api_key"
    ```
+
 4. **(Optional)** To use Firebase Authentication instead of Local Mode, copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration). The real `firebase-applet-config.json` is gitignored. If the file is absent the app builds and runs in Local Mode; the Firebase config is loaded optionally at build time via `import.meta.glob`.
 
 ### Getting a TMDB API Key
+
 1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
 2. Go to Account Settings > API.
 3. Request an API Key (Developer).
@@ -58,6 +63,7 @@ MyTV is a personal TV show tracker to manage a watchlist across multiple streami
 #### Using Development Scripts
 
 To start the app in development mode:
+
 ```bash
 npm run dev
 ```
@@ -74,7 +80,6 @@ Scripts for starting and stopping the application:
   - Stop:  Double-click `scripts\stop.bat` (uses PowerShell)
 
 The app will be available at `http://localhost:3000` (or `http://mytv.local:3000`).
-
 
 ### Local Network Access
 
@@ -97,49 +102,56 @@ For MyTV running on a local SQLite database storing the data in the `mytv.db` fi
 - **Images**: TMDB posters are cached in the `/cache` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
 
 For MyTV running in Firebase:
+
 - **To Backup**: Use the "Export Data" function in Manage Data on the Settings page to create a Complete or Shows-Only backup.
 - **To Restore**: Use the "Import Data" function in Manage Data on the Setting page. Imported backups are merged into the existing database.
-
 - The Import/Export functions are also useful for moving between a Firebase hosted and a locally hosted database.
 
 ### Running Multiple Instances
 
 When runing multiple instances of MyTV on the local network (e.g., dev/test/production) the following precautions are necessary to prevent cross-talk and confusion:
 
-1. **Use Unique mDNS Names:** It is best to treat each database as having its own mDNS name by setting unique `MDNS_NAME` values in each instance's `.env` file (e.g., `mytv.local`, `mytv-dev.local`, `mytv-test.local`).  This avoids DNS caching issues and prevents the browser from mixing up local storage data across the instances since local storage data is segmented by hostname. 
+1. **Use Unique mDNS Names:** It is best to treat each database as having its own mDNS name by setting unique `MDNS_NAME` values in each instance's `.env` file (e.g., `mytv.local`, `mytv-dev.local`, `mytv-test.local`).  This avoids DNS caching issues and prevents the browser from mixing up local storage data across the instances since local storage data is segmented by hostname.
 2. **Use Different Database Names:** The databases themselves can be given different names which also avoids browser local storage confusion. If providing different mDNS hostnames isn't an option, or just to create different db names to avoid confusion, configure the instances to use different file names such as `mytv-dev.db` vs `mytv.db` in the `.env`.
 
 ### Building & Deployment
 
 #### Manual Deployment
+
 1. **Build the static frontend**:
+
    ```bash
    npm run build
    ```
+
 2. **Start the server**:
+
    ```bash
    npm start
    ```
 
 #### PM2 (Recommended for 24/7 Hosting)
- [PM2](https://pm2.keymetrics.io/) is recommended for the local production instance to ensure the app stays running and restarts on boot.
+
+[PM2](https://pm2.keymetrics.io/) is recommended for the local production instance to ensure the app stays running and restarts on boot.
 
 1. Install PM2: `npm install -g pm2`
 2. Start the app: `pm2 start ecosystem.config.cjs`
 3. Ensure it starts at boot: `pm2 startup && pm2 save`
 
 #### Database Migrations
-MyTV includes a built-in migration system. After the app is updated, the server automatically updates the `mytv.db` schema if needed (using `PRAGMA user_version`). 
+
+MyTV includes a built-in migration system. After the app is updated, the server automatically updates the `mytv.db` schema if needed (using `PRAGMA user_version`).
 
 ### Packaging & PWA Assets
 
-MyTV is designed as a **Progressive Web App (PWA)**. 
+MyTV is designed as a **Progressive Web App (PWA)**.
 
 - **Instead of packaging for App Stores**: The app is **installed** directly from the browser.
 - **Target Platform Icons**: To customize the home screen icons, add `icon-192.png` and `icon-512.png` to a `public` folder and reference them in a `manifest.webmanifest`.
 - **Packaging for Desktop**: Tools such as **Electron** or **Tauri** can be used to build a standalone `.exe` or `.app` file, but for most users, the PWA "Install" feature is the better option.
 
-#### How to Install:
+#### How to Install
+
 - **iPhone/iPad**: Open in Safari, tap the **Share** button, then **Add to Home Screen**.
 - **Android**: Tap the menu (three dots) in Chrome, then **Install App**.
 - **PC/Mac**: Click the "Install" icon in the address bar (Chrome/Edge).
@@ -168,16 +180,18 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - **Native Modules**: This project uses `better-sqlite3`. On Linux/Raspberry Pi, `build-essential` may need to be installed if pre-built binaries aren't available for the architecture.
 
 ### Deployment Tips
+
 - **Reverse Proxy**: If hosting publicly, use Nginx or similar as a reverse proxy for SSL and security.
 - **Permissions**: Ensure the process has write permissions for `mytv.db` and the `cache/` folder.
 - **Firebase Authorized Domains**: For accessing the app via a network IP (e.g., `192.168.1.50`) or a custom domain, that address **must** be added to the "Authorized domains" list in the Firebase Console under **Authentication > Settings**. Firebase does not support wildcards or IP ranges.
 
 ## Configuration
 
-The application supports a **Local Mode** for private self-hosting when a local server is available. 
+The application supports a **Local Mode** for private self-hosting when a local server is available.
 
-1.  **Firebase (Auth)**: For `LOCAL_DB_MODE=false` in `.env` provide `firebase-applet-config.json` in the project root and the app will use Google Login for multi-user sync. This can be generated from the Firebase Console. This file is listed in .gitignore as it is best not to add it to the repo.
-2.  **Local Mode**:  When `LOCAL_DB_MODE=true` in `.env` the app runs in local mode and supports **Local Profiles** for other people on the local network.
+1. **Firebase (Auth)**: For `LOCAL_DB_MODE=false` in `.env` provide `firebase-applet-config.json` in the project root and the app will use Google Login for multi-user sync. This can be generated from the Firebase Console. This file is listed in .gitignore as it is best not to add it to the repo.
+2. **Local Mode**:  When `LOCAL_DB_MODE=true` in `.env` the app runs in local mode and supports **Local Profiles** for other people on the local network.
 
 ## Sharing Recommendations
+
 Friends can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates an encrypted file containing all your shows that can be sent to friends in your network.
