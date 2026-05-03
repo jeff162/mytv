@@ -12,6 +12,9 @@ import type {
   ExportPayload,
   ImportDataResponse,
   NetworkPreference,
+  Profile,
+  ProfileInput,
+  ProfileUpdate,
   Recommendation,
   RecommendationInput,
   SearchResult,
@@ -407,13 +410,37 @@ export const api = {
     });
   },
 
+  // --- Profile / config endpoints ---
+  // Used by AuthContext. `getConfig` and `getProfiles` benefit from
+  // fetchWithAuth's offline cache (`mytv_fallback_*`); profile
+  // mutations get queued for replay when offline.
+  async getConfig(): Promise<AppConfig> {
+    return fetchWithAuth('/api/config');
+  },
+  async getProfiles(): Promise<Profile[]> {
+    return fetchWithAuth('/api/profiles');
+  },
+  async createProfile(input: ProfileInput): Promise<Profile> {
+    return fetchWithAuth('/api/profiles', {
+      method: 'POST',
+      body: JSON.stringify(input),
+    });
+  },
+  async updateProfile(id: string, updates: ProfileUpdate): Promise<Profile> {
+    return fetchWithAuth(`/api/profiles/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    });
+  },
+  async deleteProfile(id: string): Promise<ApiSuccess> {
+    return fetchWithAuth(`/api/profiles/${id}`, {
+      method: 'DELETE',
+    });
+  },
+
   isServerReachable(): boolean {
     return isServerReachable;
   }
 };
 
-// `AppConfig` is consumed by `AuthContext`, but `AuthContext` does
-// not yet route through this module (see code review item #5). The
-// config response shape is exported here so that future migration
-// has a single source of truth.
 export type { AppConfig };

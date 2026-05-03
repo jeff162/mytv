@@ -66,3 +66,28 @@ update. WatchNow reads from context, which has stale state.
 
 **Status:** resolves automatically when ShowList migrates. No action
 needed.
+
+## AuthContext profiles fallback narrower than before
+
+**Files:** `src/lib/AuthContext.tsx`
+**Surfaced during:** item #5 (AuthContext → api.ts), commit landing
+this note.
+
+Pre-migration, `fetchProfiles` wrapped its fetch in a try/catch that
+fell back to a private `mytv_profiles_cache` localStorage entry on
+**any** failure (timeout, 500, parse error, etc.). The migrated code
+goes through `api.getProfiles()`, which uses the shared
+`mytv_fallback_/api/profiles` cache — but that cache only kicks in
+when `navigator.onLine === false` or when the server returns a 504
+(Workbox offline shim). On other server errors (5xx, parse failure,
+etc.) the call throws and AuthContext sets `profiles = []`.
+
+The user-visible difference is rare: it shows up only when the
+server is reachable but failing, which on a household LAN basically
+never happens. Worth knowing if it does come up — the previous
+behavior was "show stale profiles until things stabilize," the new
+behavior is "show empty until server recovers."
+
+**Status:** deferred. Could be reintroduced cleanly via a
+`fetchWithAuth` option (e.g., `cacheOnError: true`) if it turns
+out to matter; not load-bearing today.

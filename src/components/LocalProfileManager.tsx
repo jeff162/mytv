@@ -116,7 +116,7 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
               className="w-full aspect-square bg-white dark:bg-zinc-900 border-2 border-zinc-100 dark:border-zinc-800 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:border-indigo-500 transition-all"
             >
               <div className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800">
-                <img src={profile.avatar} alt={profile.name} className="w-full h-full object-cover" />
+                <img src={profile.avatar ?? undefined} alt={profile.name} className="w-full h-full object-cover" />
               </div>
               <span className="font-bold text-sm text-zinc-700 dark:text-zinc-200 truncate w-full text-center">
                 {profile.name}

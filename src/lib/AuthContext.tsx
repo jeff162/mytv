@@ -5,21 +5,27 @@
 // - If Firebase is missing (determined gracefully) or the server declares `localDbMode`,
 //   it falls back to loading SQLite profiles via REST and tracking the active one in `localStorage`.
 // - It handles the popup flow to ensure reliable login tracking across preview domains.
+//
+// All HTTP goes through the shared `api` client (src/lib/api.ts) so this
+// context inherits the same offline queueing, cached-fallback behavior,
+// and auth-header scheme as everything else in the app.
 
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { firebaseConfig } from './firebaseConfig';
+import { api } from './api';
+import type { AppConfig, Profile } from './types';
 
 interface AuthContextType {
   account: User | null;
-  activeProfile: any | null;
+  activeProfile: Profile | null;
   loading: boolean;
   login: () => Promise<void>;
   logout: () => Promise<void>;
-  profiles: any[];
-  serverConfig: any;
-  switchProfile: (profile: any) => void;
+  profiles: Profile[];
+  serverConfig: AppConfig | null;
+  switchProfile: (profile: Profile | null) => void;
   updateProfile: (id: string, updates: { name?: string, avatar?: string, initials?: string }) => Promise<void>;
   createProfile: (name: string, avatar?: string) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
@@ -29,76 +35,62 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [account, setAccount] = useState<User | null>(null);
-  const [activeProfile, setActiveProfile] = useState<any | null>(null);
+  const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
-  const [profiles, setProfiles] = useState<any[]>([]);
-  const [serverConfig, setServerConfig] = useState<any>(null);
+  const [profiles, setProfiles] = useState<Profile[]>([]);
+  const [serverConfig, setServerConfig] = useState<AppConfig | null>(null);
 
-  const fetchProfiles = async (currentAccountId?: string) => {
+  // The api client derives the `x-account-id` header from
+  // localStorage.mytv_local_db / firebase.auth.currentUser. We make
+  // sure both are correctly set before calling api.getProfiles().
+  const fetchProfiles = async (): Promise<Profile[]> => {
     try {
-      const headers: any = {};
-      // If we have an override account ID, use it, else try to use state if present (which it might not be during init)
-      if (currentAccountId) headers['x-account-id'] = currentAccountId;
-      
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-      const response = await fetch('/api/profiles', { headers, signal: controller.signal });
-      clearTimeout(timeoutId);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = await response.json();
-      localStorage.setItem('mytv_profiles_cache', JSON.stringify(data));
-      setProfiles(data || []);
-      return data || [];
+      const data = await api.getProfiles();
+      const arr = Array.isArray(data) ? data : [];
+      setProfiles(arr);
+      return arr;
     } catch (e) {
-      console.warn("Profiles fetch failed, using cache", e);
-      const cached = localStorage.getItem('mytv_profiles_cache');
-      const data = cached ? JSON.parse(cached) : [];
-      setProfiles(data);
-      return data;
+      console.warn("Profiles fetch failed", e);
+      setProfiles([]);
+      return [];
     }
   };
 
   useEffect(() => {
     const initAuth = async () => {
       try {
-        let config: any = { localDbMode: false };
+        let config: AppConfig = { localDbMode: false, hasTmdb: false };
         try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 3000);
-          const configRes = await fetch('/api/config', { signal: controller.signal });
-          clearTimeout(timeoutId);
-          if (!configRes.ok) throw new Error("Config fetch failed");
-          config = await configRes.json();
-          localStorage.setItem('mytv_config_cache', JSON.stringify(config));
+          config = await api.getConfig();
         } catch (err: any) {
-          console.warn("Config fetch failed, using cache", err.message);
-          const cached = localStorage.getItem('mytv_config_cache');
-          if (cached) config = JSON.parse(cached);
+          console.warn("Config fetch failed", err.message);
         }
-        
+
         setServerConfig(config);
+        // Set this *before* any profile fetch so the api client knows
+        // which mode we're in when it builds the auth header.
         localStorage.setItem('mytv_local_db', config.localDbMode ? 'true' : 'false');
 
         if (config.localDbMode || !firebaseConfig.apiKey) {
           const dummyAccount = { uid: 'local', email: 'local@mytv.app' } as User;
           setAccount(dummyAccount);
-          
-          const localProfiles = await fetchProfiles('local');
+
+          const localProfiles = await fetchProfiles();
           const savedProfileId = localStorage.getItem('mytv_profile_id');
-          const profile = localProfiles.find((p: any) => p.id === savedProfileId);
-          
-          setActiveProfile(profile || null);
+          const profile = localProfiles.find((p) => p.id === savedProfileId);
+
+          setActiveProfile(profile ?? null);
           setLoading(false);
           return;
         }
 
         const { onAuthStateChanged, auth, signOut, db } = await import('./firebase');
         const { doc, getDoc } = await import('firebase/firestore');
-        
+
         const unsubscribe = onAuthStateChanged(auth, async (user) => {
           if (user && user.email) {
             const requireAllowlist = import.meta.env.VITE_REQUIRE_ALLOWLIST === 'true';
-            
+
             if (requireAllowlist) {
               let isAllowed = false;
               const email = user.email.toLowerCase();
@@ -131,12 +123,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 return;
               }
             }
-            
+
             setAccount(user);
-            const userProfiles = await fetchProfiles(user.uid);
+            const userProfiles = await fetchProfiles();
             const savedProfileId = localStorage.getItem('mytv_profile_id');
-            const profile = userProfiles.find((p: any) => p.id === savedProfileId);
-            setActiveProfile(profile || null);
+            const profile = userProfiles.find((p) => p.id === savedProfileId);
+            setActiveProfile(profile ?? null);
           } else {
             setAccount(null);
             setActiveProfile(null);
@@ -160,7 +152,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = async () => {
     if (serverConfig?.localDbMode) return;
-    
+
     if (firebaseConfig.apiKey) {
       try {
         const { auth, googleProvider, signInWithPopup } = await import('./firebase');
@@ -198,7 +190,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const switchProfile = (profile: any) => {
+  const switchProfile = (profile: Profile | null) => {
     if (profile) {
       localStorage.setItem('mytv_profile_id', profile.id);
       setActiveProfile(profile);
@@ -212,21 +204,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const updateProfile = async (id: string, updates: { name?: string, avatar?: string, initials?: string }) => {
     try {
-      const response = await fetch(`/api/profiles/${id}`, {
-        method: 'PATCH',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-account-id': account?.uid || 'local'
-        },
-        body: JSON.stringify(updates)
-      });
-      const updated = await response.json();
-      await fetchProfiles(account?.uid);
+      const updated = await api.updateProfile(id, updates);
+      await fetchProfiles();
       if (activeProfile?.id === id) {
         setActiveProfile({
           ...activeProfile,
-          name: updated.name || activeProfile.name,
-          avatar: updated.avatar || activeProfile.avatar
+          name: updated.name ?? activeProfile.name,
+          avatar: updated.avatar ?? activeProfile.avatar,
         });
       }
     } catch (e) {
@@ -236,17 +220,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const createProfile = async (name: string, avatar?: string) => {
     try {
-      const response = await fetch('/api/profiles', {
-        method: 'POST',
-        headers: { 
-          'Content-Type': 'application/json',
-          'x-account-id': account?.uid || 'local'
-        },
-        body: JSON.stringify({ name, avatar })
-      });
-      const newProfile = await response.json();
-      await fetchProfiles(account?.uid);
-      if (!activeProfile) {
+      const newProfile = await api.createProfile({ name, avatar });
+      await fetchProfiles();
+      // If the request was queued offline, fetchWithAuth returns
+      // `{ success: true, offline: true, id: 'offline-...' }` rather
+      // than a real Profile. Skip the auto-switch in that case so we
+      // don't activate a placeholder; the real profile will surface
+      // after the queue flushes.
+      if (newProfile && 'name' in newProfile && !activeProfile) {
         switchProfile(newProfile);
       }
     } catch (e) {
@@ -256,11 +237,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const deleteProfile = async (id: string) => {
     try {
-      await fetch(`/api/profiles/${id}`, {
-        method: 'DELETE',
-        headers: { 'x-account-id': account?.uid || 'local' }
-      });
-      await fetchProfiles(account?.uid);
+      await api.deleteProfile(id);
+      await fetchProfiles();
       if (activeProfile?.id === id) {
         switchProfile(null);
       }
@@ -270,11 +248,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ 
+    <AuthContext.Provider value={{
       account,
-      activeProfile, 
-      loading, 
-      login, 
+      activeProfile,
+      loading,
+      login,
       logout,
       profiles,
       serverConfig,
