@@ -6,8 +6,7 @@
 // 3. Archived: Shows the user has manually retired (finished or abandoned).
 
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import { api } from '../lib/api';
+import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X } from 'lucide-react';
 import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, hasNewSeasonAnnounced, hasUnacknowledgedContent } from '../lib/utils';
 import { AnimatePresence, motion } from 'motion/react';
@@ -147,7 +146,7 @@ const ShowCard = memo(({
               {show.rating ? 'Edit Review' : 'Review'} <ChevronRight size={10} />
             </button>
             <button 
-              onClick={() => restoreShow(show.id)}
+              onClick={() => restoreShow(show)}
               className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:gap-1.5 transition-all w-fit"
             >
               <RotateCcw size={10} /> Unarchive
@@ -191,56 +190,17 @@ const ShowCard = memo(({
 });
 
 export default function ShowList() {
-  const { activeProfile } = useAuth();
-  const [shows, setShows] = useState<any[]>([]);
-  const [sources, setSources] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { shows, loading, refetch, deleteShow, restore } = useLibrary();
   const [activeTab, setActiveTab] = useState<'active' | 'archived' | 'suspended'>('active');
   const [filterNewOnly, setFilterNewOnly] = useState(false);
-  const [showArchiveModal, setShowArchiveModal] = useState<any>(null);
+  const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [archiveMode, setArchiveMode] = useState<'archive' | 'review'>('archive');
-  const [showUpdateModal, setShowUpdateModal] = useState<any>(null);
+  const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareShowIds, setShareShowIds] = useState<string[]>([]);
   const [isShareMode, setIsShareMode] = useState(false);
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-
-  const fetchShows = useCallback(async () => {
-    if (!activeProfile) return;
-    try {
-      const [showsData, sourcesData] = await Promise.all([
-        api.getShows(),
-        api.getSources()
-      ]);
-      
-      if (Array.isArray(showsData)) {
-        setShows(showsData);
-      } else {
-        console.error("Shows API returned non-array data:", showsData);
-        setShows([]);
-      }
-
-      if (Array.isArray(sourcesData)) {
-        setSources(sourcesData);
-      } else {
-        setSources([]);
-      }
-    } catch (error) {
-      console.error(error);
-      setShows([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeProfile]);
-
-  useEffect(() => {
-    fetchShows();
-    
-    const handleForceRefresh = () => fetchShows();
-    window.addEventListener('mytv-force-refresh-data', handleForceRefresh);
-    return () => window.removeEventListener('mytv-force-refresh-data', handleForceRefresh);
-  }, [fetchShows]);
 
   // Clean up share mode if we unmount or if we successfully share
   useEffect(() => {
@@ -254,44 +214,15 @@ export default function ShowList() {
       setIsShareMode(true);
       setShareShowIds([id]);
     } else {
-      setShareShowIds(prev => 
+      setShareShowIds(prev =>
         prev.includes(id) ? prev.filter(pId => pId !== id) : [...prev, id]
       );
     }
   }, [isShareMode]);
 
-  const deleteShow = async (id: string) => {
-    try {
-      await api.deleteShow(id);
-      fetchShows();
-    } catch (error) {
-      console.error(error);
-      alert("Failed to delete show. Please try again.");
-    }
-  };
-
-  const restoreShow = async (id: string) => {
-    try {
-      await api.updateShow(id, { isArchived: 0, status: 'watching' });
-      fetchShows();
-    } catch (error) {
-      console.error(error);
-    }
-  };
-
   const archivedShows = useMemo(() => shows.filter(s => !!s.isArchived), [shows]);
-  
-  const suspendedShows = useMemo(() => shows.filter(s => {
-    if (s.isArchived) return false;
-    const source = sources.find(src => src.name.toLowerCase() === (s.service || '').toLowerCase());
-    return source && !source.isActive;
-  }), [shows, sources]);
-
-  const activeShows = useMemo(() => shows.filter(s => {
-    if (s.isArchived) return false;
-    const source = sources.find(src => src.name.toLowerCase() === (s.service || '').toLowerCase());
-    return !source || !!source.isActive;
-  }), [shows, sources]);
+  const suspendedShows = useMemo(() => shows.filter(s => !s.isArchived && s.isSuspended), [shows]);
+  const activeShows = useMemo(() => shows.filter(s => !s.isArchived && !s.isSuspended), [shows]);
 
   const filteredShows = useMemo(() => {
     let source = [...activeShows];
@@ -510,7 +441,7 @@ export default function ShowList() {
                       setShowArchiveModal={setShowArchiveModal}
                       setArchiveMode={setArchiveMode}
                       setShowUpdateModal={setShowUpdateModal}
-                      restoreShow={restoreShow}
+                      restoreShow={restore}
                       deleteShow={deleteShow}
                       deletingId={deletingId}
                       setDeletingId={setDeletingId}
@@ -551,7 +482,7 @@ export default function ShowList() {
                         setShowArchiveModal={setShowArchiveModal}
                         setArchiveMode={setArchiveMode}
                         setShowUpdateModal={setShowUpdateModal}
-                        restoreShow={restoreShow}
+                        restoreShow={restore}
                         deleteShow={deleteShow}
                         deletingId={deletingId}
                         setDeletingId={setDeletingId}
@@ -582,7 +513,7 @@ export default function ShowList() {
               setShowArchiveModal={setShowArchiveModal}
               setArchiveMode={setArchiveMode}
               setShowUpdateModal={setShowUpdateModal}
-              restoreShow={restoreShow}
+              restoreShow={restore}
               deleteShow={deleteShow}
               deletingId={deletingId}
               setDeletingId={setDeletingId}
@@ -610,7 +541,7 @@ export default function ShowList() {
               show={showArchiveModal} 
               mode={archiveMode}
               onClose={() => setShowArchiveModal(null)} 
-              onSuccess={fetchShows}
+              onSuccess={refetch}
             />
           </Portal>
         )}
@@ -620,7 +551,7 @@ export default function ShowList() {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
-              onSuccess={fetchShows}
+              onSuccess={refetch}
             />
           </Portal>
         )}
