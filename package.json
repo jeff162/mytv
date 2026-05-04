@@ -2,6 +2,9 @@
   "name": "mytv",
   "private": true,
   "version": "0.8.0",
+  "description": "A self-hosted TV show tracker",
+  "author": "Jeffrey Orlin <jeff162@duck.com>",
+  "homepage": "https://github.com/jeff162/mytv",
   "type": "module",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -34,7 +37,8 @@
       "target": ["nsis", "portable"]
     },
     "linux": {
-      "target": ["AppImage", "deb"]
+      "target": ["AppImage", "deb"],
+      "category": "Video"
     }
   },
   "dependencies": {
