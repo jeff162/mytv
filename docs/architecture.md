@@ -8,7 +8,8 @@ For UI interaction patterns, see `docs/ui-patterns.md`.
 MyTV is a full-stack web application designed for flexibility:
 
 - **Express Backend** (`server.ts`) serving API routes and handling database interactions. Runs via TSX.
-- **React + Vite Frontend** (`src/`) for the user interface.
+- **Frontend App** (`src/`) built with React + Vite.
+- **Desktop Wrapper (Electron)** (`electron/main.ts`) an optional deployment target that bundles the server and frontend into a standalone application.
 - **Database**: SQLite for local persistence, or Firebase for cloud deployment.
 
 ## Dual-Mode Support
@@ -44,7 +45,13 @@ MyTV is designed to run 24/7 on a home network as a multi-user tracker:
 - **mDNS Auto-Discovery**: Uses `multicast-dns`/`bonjour-service` to expose the app as `mytv.local` on the network (or whatever mDNS name is choosed in `.env`).
 - **Shared Profiles**: Allows quick account switching per device without complex authentication. Avatars are generated locally using initials.
 
-### Shared Library State (LibraryContext)
+### Desktop App (Electron)
+
+MyTV implements an optional Electron wrapper to create a standalone desktop executable (acting as a background server):
+
+- **Port Discovery**: Unlike the fixed `PORT=3000` rule for the Node.js dev server/container, when run via Electron, the wrapper dynamically allocates an open port using `net.createServer` to avoid conflicts on desktop systems.
+- **Path Resolution**: Sets a global `APP_ROOT_PATH` so the bundled express app knows where to find its static assets vs using process extensions. Also dynamically configures `CACHE_DIR` and `DB_NAME` to point inside `app.getPath('userData')` ensuring database state persists in user space transparently instead of the executable's folder.
+- **Server Hub**: The Electron instance does not present the full user interface inside a `nodeIntegration` isolated window. Instead, it creates a small "Control Window" containing instructions and a link, while launching the user's default browser or serving network clients identically to the standard Node instance.
 
 `src/lib/LibraryContext.tsx` is the single owner of the active profile's shows and sources state on the client. It sits as a peer of `AuthContext` (mounted in `App.tsx`) and exposes `useLibrary()` for any component that needs to read or mutate shows/sources.
 

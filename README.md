@@ -9,6 +9,7 @@ MyTV is a personal TV show tracker to manage a watchlist across multiple streami
 - **One-Click Tracking**: Quickly mark episodes as watched.
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
 - **Friend Recommendations**: Exchange recommendations via text.
+- **Desktop App**: An optional standalone Electron build provides a self-contained server and control window, making it easy to run without Node installed.
 - **Self-Hosted Database**: Uses SQLite when storing data locally (Firebase deployment is the other option)
 - **Cross-Platform**: Works as a Web App on iOS and Android.
 - **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
@@ -142,13 +143,35 @@ When runing multiple instances of MyTV on the local network (e.g., dev/test/prod
 
 MyTV includes a built-in migration system. After the app is updated, the server automatically updates the `mytv.db` schema if needed (using `PRAGMA user_version`).
 
+### Desktop App (Electron)
+
+MyTV includes built-in support for packaging as a standalone Desktop application via **Electron**. This compiles the Express backend and React frontend into a single executable that runs its own server instance. 
+
+- The desktop app opens a small control window to keep the server running and provide network details.
+- It automatically finds an available port to avoid conflicts.
+- It provides a link to open the app in your default browser.
+- Network access requires allowing the app through your firewall during its first run.
+
+#### Building the Desktop App
+
+To build standalone executable packages for your operating system:
+
+- **macOS**: `npm run pack:mac` (Creates both a `.dmg` installer and a `.zip` archive)
+- **Windows**: `npm run pack:win` (Creates both a `.exe` installer and a portable `.exe`)
+- **Linux**: `npm run pack:linux` (Creates a portable `.AppImage` and a `.deb` package)
+  - *For Raspberry Pi (ARM):* Run this command directly on your Raspberry Pi. It will automatically detect the ARM architecture and build the native SQLite bindings correctly.
+
+> **Note:** Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting (e.g., run `pack:mac` on a Mac, `pack:win` on Windows) rather than trying to cross-compile apps for other systems.
+
+Built executables are located in the `release/` directory.
+
 ### Packaging & PWA Assets
 
 MyTV is designed as a **Progressive Web App (PWA)**.
 
 - **Instead of packaging for App Stores**: The app is **installed** directly from the browser.
 - **Target Platform Icons**: To customize the home screen icons, add `icon-192.png` and `icon-512.png` to a `public` folder and reference them in a `manifest.webmanifest`.
-- **Packaging for Desktop**: Tools such as **Electron** or **Tauri** can be used to build a standalone `.exe` or `.app` file, but for most users, the PWA "Install" feature is the better option.
+- **Packaging for Desktop**: While the Electron build provides a seamless desktop server experience, for users running the app via Node.js/PM2, the **PWA "Install"** feature is the better option to create a native-feeling client on your desktop without running an additional server.
 
 #### How to Install
 

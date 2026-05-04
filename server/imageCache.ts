@@ -20,7 +20,7 @@ import fs from "fs";
 import crypto from "crypto";
 import { db } from "./db";
 
-export const CACHE_DIR = path.join(process.cwd(), 'cache');
+export const CACHE_DIR = process.env.CACHE_DIR || path.join(process.cwd(), 'cache');
 if (!fs.existsSync(CACHE_DIR)) {
   fs.mkdirSync(CACHE_DIR);
 }

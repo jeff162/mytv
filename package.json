@@ -3,14 +3,39 @@
   "private": true,
   "version": "0.8.0",
   "type": "module",
+  "main": "dist-electron/main.js",
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "node --import tsx server.ts",
     "preview": "vite preview",
-    "clean": "rm -rf dist",
+    "clean": "rm -rf dist dist-electron",
     "lint": "tsc --noEmit",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "pack:mac": "vite build && electron-builder --mac",
+    "pack:win": "vite build && electron-builder --win",
+    "pack:linux": "vite build && electron-builder --linux"
+  },
+  "build": {
+    "appId": "com.mytv.app",
+    "productName": "MyTV",
+    "asar": true,
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "mac": {
+      "target": ["dmg", "zip"]
+    },
+    "win": {
+      "target": ["nsis", "portable"]
+    },
+    "linux": {
+      "target": ["AppImage", "deb"]
+    }
   },
   "dependencies": {
     "@google/genai": "^1.29.0",
@@ -40,11 +65,15 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "autoprefixer": "^10.4.21",
+    "electron": "^41.5.0",
+    "electron-builder": "^26.8.1",
     "prettier": "^3.8.3",
     "tailwindcss": "^4.1.14",
     "tsx": "^4.21.0",
     "typescript": "~5.8.2",
     "vite": "^6.2.3",
+    "vite-plugin-electron": "^0.29.1",
+    "vite-plugin-electron-renderer": "^0.14.7",
     "vite-plugin-pwa": "^1.2.0",
     "workbox-background-sync": "^7.4.0",
     "workbox-precaching": "^7.4.0",

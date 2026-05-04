@@ -46,6 +46,7 @@ Prefer clear behavior and readable code over clever or overly abstract solutions
 
 For details on the architecture, backend patterns, and notification systems, see `docs/architecture.md`.
 For details on UI rules, modal construction, and Tailwind usage, see `docs/ui-patterns.md`.
+For pending tasks, known issues, and future enhancements, see `docs/TODO.md`. Agents should check and update this file when deferring non-critical work.
 
 ## Developer Notes
 

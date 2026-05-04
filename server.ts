@@ -20,7 +20,6 @@
 // resource) with shared business logic in `server/services/`.
 
 import express from "express";
-import { createServer as createViteServer } from "vite";
 import path from "path";
 import dotenv from "dotenv";
 
@@ -77,16 +76,18 @@ async function startServer() {
   app.use(dataIORoutes);
 
   // Vite/Static Setup
+  const rootPath = process.env.APP_ROOT_PATH || process.cwd();
   if (process.env.NODE_ENV !== "production") {
-    const vite = await createViteServer({
-      root: process.cwd(),
+    const vite = await import("vite");
+    const viteServer = await vite.createServer({
+      root: rootPath,
       server: { middlewareMode: true },
       appType: "spa",
-      configFile: path.resolve(process.cwd(), 'vite.config.ts'),
+      configFile: path.resolve(rootPath, 'vite.config.ts'),
     });
-    app.use(vite.middlewares);
+    app.use(viteServer.middlewares);
   } else {
-    const distPath = path.join(process.cwd(), 'dist');
+    const distPath = path.join(rootPath, 'dist');
     app.use(express.static(distPath));
     app.get('*', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
   }

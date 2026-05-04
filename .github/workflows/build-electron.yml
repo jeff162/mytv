@@ -1,0 +1,50 @@
+name: Build Electron Release
+
+on:
+  # Allows you to trigger the build manually from the GitHub Actions tab
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      # This runs the job 3 times in parallel, once on each OS natively
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Build macOS
+        if: matrix.os == 'macos-latest'
+        run: npm run pack:mac
+
+      - name: Build Windows
+        if: matrix.os == 'windows-latest'
+        run: npm run pack:win
+
+      - name: Build Linux
+        if: matrix.os == 'ubuntu-latest'
+        run: npm run pack:linux
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mytv-release-${{ matrix.os }}
+          # Upload only the main distribution files from the release folder
+          path: |
+            release/*.exe
+            release/*.dmg
+            release/*.zip
+            release/*.AppImage
+            release/*.deb
+          retention-days: 7
