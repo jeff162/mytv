@@ -1,0 +1,81 @@
+# MyTV Development Guide
+
+> **Note:** If you just want to run the app without setting up a build environment, download the latest release and follow the [User Setup Guide](./USER_GUIDE.md).
+
+## Prerequisites
+
+- Node.js (v20+)
+- A TMDB key from [https://www.themoviedb.org/](https://www.themoviedb.org/) -or- a Google Cloud Project with the Gemini API enabled.
+- A local machine to run the server -or- a Firebase project for Authentication.
+
+## Local Setup
+
+1. Clone the repository.
+2. Install dependencies:
+
+   ```bash
+   npm install
+   ```
+
+3. Create a `.env` file based on `.env.example`:
+
+   ```env
+   # Best choice for Show Search and Release Dates
+   TMDB_API_KEY="[from https://www.themoviedb.org/]"
+   
+   # Optional: Try to Gemini if TMDB is not available
+   GEMINI_API_KEY="your_gemini_api_key"
+   ```
+
+4. **(Optional)** To use Firebase Authentication instead of Local Mode, copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration).
+
+### Getting a TMDB API Key
+
+1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
+2. Go to Account Settings > API.
+3. Request an API Key (Developer).
+4. Fill out the application form.
+5. Copy the "API Key (v3 auth)" to the `.env` file.
+
+## Running in Development
+
+To start the app with hot-reloading:
+
+```bash
+npm run dev
+```
+
+The app will be available at `http://localhost:3000`.
+
+### ⚠️ Troubleshooting Native Modules
+
+Because MyTV uses a native database driver (`better-sqlite3`), `npm run dev` may throw a `NODE_MODULE_VERSION` error after a production Electron build.
+
+**To fix this, run:**
+
+```bash
+npm run rebuild:node
+```
+
+This re-compiles the database driver to match your system's Node.js version.
+
+## Building the Desktop App (Electron)
+
+MyTV uses Electron to package a standalone executable.
+
+To build standalone packages for your operating system:
+
+- **macOS**: `npm run pack:mac`
+- **Windows**: `npm run pack:win`
+- **Linux**: `npm run pack:linux`
+
+Built executables will be located in the `release/` directory.
+
+> **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting to ensure native bindings are correctly compiled.
+
+## Testing Production Build
+
+To test the production web build locally without Electron:
+
+1. `npm run build`
+2. `npm start`

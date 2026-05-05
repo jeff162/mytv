@@ -1,6 +1,21 @@
 # MyTV
 
-MyTV is a personal TV show tracker to manage a watchlist across multiple streaming services. It integrates with TMDB to find show details and schedules, offers an optional AI-powered fallback search (using Google Gemini) for complex queries, and can run on Firebase or be self-hosted using a local SQLite database.
+[![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
+
+MyTV is a personal show tracker designed to help you manage your library across multiple streaming services. It automatically monitors episode availability and notifies you when new content or seasons for your completed shows are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
+
+## 🚀 Quick Start
+
+### Option 1: Pre-built Binary (Easiest)
+
+1. Download the latest `mytv-portable.exe` (or your OS equivalent) from [Releases](https://github.com/jeff162/mytv/releases/latest).
+2. Follow the [User Setup Guide](./docs/USER_GUIDE.md).
+
+### Option 2: Build from Source
+
+1. Clone the repo.
+2. Run `npm install` and `npm run dev`.
+3. See [Development Docs](./docs/DEVELOPMENT.md) for details.
 
 ## Features
 
@@ -22,67 +37,7 @@ MyTV is a personal TV show tracker to manage a watchlist across multiple streami
 - **AI**: (Optional) Google Gemini API for fallback show metadata lookup.
 - **Auth**: Firebase Authentication (Google Login).
 
-## Getting Started
-
-### Prerequisites
-
-- Node.js (v20+)
-- A TMDB key from <https://www.themoviedb.org/> -or- a Google Cloud Project with the Gemini API enabled (for show data).
-- A local machine to run the server -or- a Firebase project for Authentication.
-
-### Installation
-
-1. Clone the repository.
-2. Install dependencies:
-
-   ```bash
-   npm install
-   ```
-
-3. Create a `.env` file based on `.env.example`:
-
-   ```env
-   # Best choice for Show Search and Release Dates
-   TMDB_API_KEY="[from https://www.themoviedb.org/]"
-
-   # Optional: Try to Gemini if TMDB is not available
-   GEMINI_API_KEY="your_gemini_api_key"
-   ```
-
-4. **(Optional)** To use Firebase Authentication instead of Local Mode, copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration). The real `firebase-applet-config.json` is gitignored. If the file is absent the app builds and runs in Local Mode; the Firebase config is loaded optionally at build time via `import.meta.glob`.
-
-### Getting a TMDB API Key
-
-1. Sign up for an account at [The Movie Database (TMDB)](https://www.themoviedb.org/).
-2. Go to Account Settings > API.
-3. Request an API Key (Developer).
-4. Fill out the application form (use "MyTV Personal App" as title).
-5. Copy the "API Key (v3 auth)" to the `.env` file.
-
-### Running the App
-
-#### Using Development Scripts
-
-To start the app in development mode:
-
-```bash
-npm run dev
-```
-
-#### Using Production Scripts (Bundled)
-
-Scripts for starting and stopping the application:
-
-- **Linux / MacOS / Raspberry Pi**:
-  - Start: `./scripts/start.sh`
-  - Stop:  `./scripts/stop.sh`
-- **Windows**:
-  - Start: Double-click `scripts\start.bat` (uses PowerShell)
-  - Stop:  Double-click `scripts\stop.bat` (uses PowerShell)
-
-The app will be available at `http://localhost:3000` (or `http://mytv.local:3000`).
-
-### Local Network Access
+## Local Network Access
 
 MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS name is set in the .env file).
 
@@ -92,15 +47,24 @@ MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS
   - Ensure the server's firewall allows incoming connections for **Node.js** on port **3000**.
   - If `mytv.local` fails, try using the server's IP address directly (shown in the server console on startup).
 
-### Backups & Data Safety
+### Data Storage Locations & Backups
 
-For MyTV running on a local SQLite database storing the data in the `mytv.db` file:
+For MyTV running on a local SQLite database, data is stored in the `mytv.db` file and images in the `cache/` folder. The location of these files depends on your deployment:
+
+- **Node.js Server**: Created directly in the project root directory.
+- **Desktop App (Installed)**: Securely stored in your system's user data directory:
+  - **Windows**: `%APPDATA%\MyTV` (e.g., `C:\Users\<user>\AppData\Roaming\MyTV`)
+  - **macOS**: `~/Library/Application Support/MyTV`
+  - **Linux**: `~/.config/MyTV`
+- **Desktop App (Windows Portable)**: A `mytv-data/` folder is created directly alongside the executable. This prevents conflicts with installed versions, allows you to cleanly run testing builds side-by-side with live versions, and makes application cleanup as simple as deleting the folder.
+
+**Managing Backups (Local Mode):**
 
 - **To Backup**: Shut down the server and copy the `mytv.db` file to a safe location or cloud drive.
-- **To Restore**: Shut down the server and put the new `mytv.db` file in the project root.
+- **To Restore**: Shut down the server and put the new `mytv.db` file into the appropriate data location above.
 - **Export Data**: The "Export Data" button in Settings > Manage Data creates backups of your library. You can choose a **Complete Backup** (migrating to a new system or restoring all data including profiles and sources) or a **Shows-Only Backup** (useful if two systems which use different sources might want to just share show data).
 - **Import Data**: Data exported from another MyTV instance can be imported here safely. Unlike copying/replacing `mytv.db`, importing a backup does a merge with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
-- **Images**: TMDB posters are cached in the `/cache` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
+- **Images**: TMDB posters are cached in the `cache/` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
 
 For MyTV running in Firebase:
 
@@ -145,7 +109,7 @@ MyTV includes a built-in migration system. After the app is updated, the server 
 
 ### Desktop App (Electron)
 
-MyTV includes built-in support for packaging as a standalone Desktop application via **Electron**. This compiles the Express backend and React frontend into a single executable that runs its own server instance. 
+MyTV includes built-in support for packaging as a standalone Desktop application via **Electron**. This compiles the Express backend and React frontend into a single executable that runs its own server instance.
 
 - The desktop app opens a small control window to keep the server running and provide network details.
 - It automatically finds an available port to avoid conflicts.

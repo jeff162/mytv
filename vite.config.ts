@@ -1,9 +1,17 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import {defineConfig, loadEnv} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import electron from 'vite-plugin-electron/simple';
+import { createRequire } from 'module';
+
+const require = createRequire(import.meta.url);
+const pkg = require('./package.json');
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
@@ -22,7 +30,13 @@ export default defineConfig(({mode}) => {
           vite: {
             build: {
               rollupOptions: {
-                external: ['vite', 'rollup', 'fsevents']
+                // Externalize all dependencies so native modules like better-sqlite3 work
+                // We exclude 'electron' because it is handled by the plugin, 
+                // but keep better-sqlite3 external to avoid bundling issues.
+                external: [
+                  'vite', 'rollup', 'fsevents', 
+                  ...Object.keys(pkg.dependencies || {}).filter(dep => dep !== 'electron')
+                ]
               }
             }
           }
@@ -62,11 +76,6 @@ export default defineConfig(({mode}) => {
     },
     server: {
       host: true,
-      // Toggles Hot Module Replacement.
-      // DISABLE_HMR is typically set by browser-based AI editors (e.g. AI Studio)
-      // to prevent their preview panel from flickering or crashing while the 
-      // agent performs edits. This only affects the agent's environment, not
-      // any local copies. Best not to modify this.
       hmr: process.env.DISABLE_HMR !== 'true',
       allowedHosts: hosts,
     },
