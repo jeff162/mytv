@@ -8,7 +8,7 @@ MyTV is a personal show tracker designed to help you manage your library across 
 
 ### Option 1: Pre-built Binary (Easiest)
 
-1. Download the latest `mytv-portable.exe` (or your OS equivalent) from [Releases](https://github.com/jeff162/mytv/releases/latest).
+1. Download the version for your OS from [Releases](https://github.com/jeff162/mytv/releases/latest).
 2. Follow the [User Setup Guide](./docs/USER_GUIDE.md).
 
 ### Option 2: Build from Source
