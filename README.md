@@ -42,6 +42,7 @@ MyTV is a personal show tracker designed to help you manage your library across 
 MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS name is set in the .env file).
 
 - **URL**: [http://mytv.local:3000](http://mytv.local:3000)
+- **Bonjour**: Optional. Set `ENABLE_BONJOUR=true` in `.env` only if you want `_http._tcp` service-browser discovery in addition to the normal `mytv.local` hostname lookup.
 - **Troubleshooting**:
   - Ensure the server's firewall allows **mDNS (UDP Port 5353)**.
   - Ensure the server's firewall allows incoming connections for **Node.js** on port **3000**.

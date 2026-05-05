@@ -35,17 +35,20 @@ export function getLocalIp() {
 export function startMdnsAdvertising(port: number) {
   const mdnsName = process.env.MDNS_NAME || 'mytv';
   const fullHost = `${mdnsName}.local`;
+  const enableBonjour = process.env.ENABLE_BONJOUR === 'true';
 
   try {
-    const bonjour = new Bonjour();
-    bonjour.publish({
-      name: 'MyTV Tracker',
-      type: 'http',
-      port,
-      host: fullHost,
-    });
-
     const ip = getLocalIp();
+    if (enableBonjour) {
+      const bonjour = new Bonjour();
+      bonjour.publish({
+        name: 'MyTV Tracker',
+        type: 'http',
+        port,
+        host: fullHost,
+      });
+    }
+
     const m = mdns({
       interface: ip, // Bind specifically to the primary network interface
     });
@@ -69,6 +72,9 @@ export function startMdnsAdvertising(port: number) {
     console.log(`📡 Local network discovery active:`);
     console.log(`   - Hostname: http://${fullHost}:${port}`);
     console.log(`   - IP Address: http://${ip}:${port}`);
+    if (enableBonjour) {
+      console.log(`   - Bonjour service discovery: enabled`);
+    }
   } catch (e) {
     console.warn('Could not start mDNS discovery:', e);
   }

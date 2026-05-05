@@ -59,8 +59,9 @@ The installer version acts like a standard application and stores its data in yo
 
 MyTV uses a `.env` file for configuration data. **Without this file, show information will not be available.**
 
-1. In the same folder where you placed the MyTV executable, create a file named `.env`.
-2. **Windows:** Ensure the file is named exactly `.env`. If using Notepad, select **"All Files (*.*)"** when saving to prevent Windows from naming it `.env.txt`.
+1. Create a file named `.env` in the MyTV data directory. You can open that folder from the app with **Open Data Directory**.
+2. For Windows portable builds, MyTV also accepts a `.env` placed next to the `.exe` for backward compatibility, but the data directory is the preferred location.
+3. **Windows:** Ensure the file is named exactly `.env`. If using Notepad, select **"All Files (*.*)"** when saving to prevent Windows from naming it `.env.txt`.
 
 ```env
 # TMDB API Key (Best choice for Show Search and Release Dates)
@@ -71,6 +72,10 @@ GEMINI_API_KEY="your_gemini_api_key"
 
 # Optional: Set a custom mDNS name (default is mytv.local)
 # MDNS_NAME="mytv"
+
+# Optional: Enable Bonjour service-browser discovery.
+# Leave false unless you specifically want `_http._tcp` browsing support.
+# ENABLE_BONJOUR=false
 ```
 
 ---

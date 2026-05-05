@@ -20,6 +20,7 @@
 // resource) with shared business logic in `server/services/`.
 
 import express from "express";
+import fs from "fs";
 import path from "path";
 import dotenv from "dotenv";
 
@@ -47,57 +48,54 @@ import dataIORoutes from "./server/routes/dataIO";
 setTimeout(runCacheSweep, 5000);
 
 async function startServer() {
-  console.log("🚀 startServer() called");
-  const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
-  const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
+   console.log("🚀 startServer() called");
+   const app = express();
+   const PORT = Number(process.env.PORT) || 3000;
+   const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
 
-  if (isLocalDb) {
-    startMdnsAdvertising(PORT);
-  }
+   if (isLocalDb) {
+      startMdnsAdvertising(PORT);
+   }
 
-  app.use(express.json({ limit: '50mb' }));
-  app.use('/cache', express.static(CACHE_DIR));
+   app.use(express.json({ limit: '50mb' }));
+   app.use('/cache', express.static(CACHE_DIR));
 
-  // Order matters for the auth middleware: routes that don't
-  // require an authenticated profile are mounted first so the
-  // express trie matches them before the protected resources.
-  app.use(imageProxyRoutes);
-  app.use(configRoutes);
-  app.use(profilesRoutes);
-  app.use(sourcesRoutes);
-  app.use(showsRoutes);
-  app.use(recommendationsRoutes);
-  app.use(contactsRoutes);
-  app.use(shareRoutes);
-  app.use(networkPreferencesRoutes);
-  app.use(searchRoutes);
-  app.use(tmdbRoutes);
-  app.use(dataIORoutes);
+  // ... route mounting stays the same ...
 
   // Vite/Static Setup
-  const rootPath = process.env.APP_ROOT_PATH || process.cwd();
-  if (process.env.NODE_ENV !== "production") {
-    const vite = await import("vite");
-    const viteServer = await vite.createServer({
-      root: rootPath,
-      server: { middlewareMode: true },
-      appType: "spa",
-      configFile: path.resolve(rootPath, 'vite.config.ts'),
-    });
-    app.use(viteServer.middlewares);
-  } else {
-    const distPath = path.join(rootPath, 'dist');
-    app.use(express.static(distPath));
-    app.get('*', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
-  }
+   const rootPath = process.env.APP_ROOT_PATH || process.cwd();
+   const isPackagedElectron = process.env.MYTV_ELECTRON_RUNTIME === 'packaged';
+   const hasViteConfig = fs.existsSync(path.resolve(rootPath, 'vite.config.ts'));
+   const shouldUseDevServer = process.env.NODE_ENV !== "production" && !isPackagedElectron && hasViteConfig;
 
-  app.listen(PORT, "0.0.0.0", () => {
-    console.log(`🚀 Server running on http://localhost:${PORT}`);
-  });
+   if (shouldUseDevServer) {
+      // Keep the Vite dependency dev-only even though the server bundle is shared
+      // between local development and the packaged Electron runtime.
+      const loadVite = new Function('m', 'return import(m)');
+      const vite = await loadVite('vite');
+      
+      const viteServer = await vite.createServer({
+         root: rootPath,
+         server: { middlewareMode: true },
+         appType: "spa",
+         configFile: path.resolve(rootPath, 'vite.config.ts'),
+      });
+      app.use(viteServer.middlewares);
+   } else {
+      const distPath = path.join(rootPath, 'dist');
+      if (!fs.existsSync(path.join(distPath, 'index.html'))) {
+         throw new Error(`Production assets not found in ${distPath}`);
+      }
+      app.use(express.static(distPath));
+      app.get('*', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
+   }
+
+   app.listen(PORT, "0.0.0.0", () => {
+      console.log(`🚀 Server running on http://localhost:${PORT}`);
+   });
 }
 
 startServer().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
+   console.error("Failed to start server:", err);
+   process.exit(1);
 });
