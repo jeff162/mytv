@@ -60,7 +60,21 @@ async function startServer() {
    app.use(express.json({ limit: '50mb' }));
    app.use('/cache', express.static(CACHE_DIR));
 
-  // ... route mounting stays the same ...
+   // Order matters for the auth middleware: routes that don't
+   // require an authenticated profile are mounted first so the
+   // express trie matches them before the protected resources.
+   app.use(imageProxyRoutes);
+   app.use(configRoutes);
+   app.use(profilesRoutes);
+   app.use(sourcesRoutes);
+   app.use(showsRoutes);
+   app.use(recommendationsRoutes);
+   app.use(contactsRoutes);
+   app.use(shareRoutes);
+   app.use(networkPreferencesRoutes);
+   app.use(searchRoutes);
+   app.use(tmdbRoutes);
+   app.use(dataIORoutes);
 
   // Vite/Static Setup
    const rootPath = process.env.APP_ROOT_PATH || process.cwd();
