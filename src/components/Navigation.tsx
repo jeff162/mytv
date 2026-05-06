@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Home, List, Star, Settings as SettingsIcon } from 'lucide-react';
+import { Settings as SettingsIcon, Library, Tv, Lightbulb } from 'lucide-react';
 import { cn } from '../lib/utils';
 
 interface NavProps {
@@ -14,9 +14,9 @@ interface NavProps {
 
 export default function Navigation({ activeTab, onTabChange, showRecommendations = true }: NavProps) {
   const tabs = [
-    { id: 'watch-now', label: 'Home', icon: Home },
-    { id: 'library', label: 'Library', icon: List },
-    { id: 'recommendations', label: 'Recs', icon: Star },
+    { id: 'watch-now', label: 'Home', icon: Tv },
+    { id: 'library', label: 'Library', icon: Library },
+    { id: 'recommendations', label: 'Recs', icon: Lightbulb },
     { id: 'settings', label: 'Settings', icon: SettingsIcon },
   ].filter(tab => tab.id !== 'recommendations' || showRecommendations);
 
