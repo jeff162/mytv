@@ -18,9 +18,9 @@
     "clean": "rm -rf dist dist-electron",
     "lint": "tsc --noEmit",
     "format": "prettier --write .",
-    "pack:mac": "vite build && electron-builder --mac",
+    "pack:mac": "vite build && npm run rebuild:electron && electron-builder --mac",
     "pack:win": "vite build && npm run rebuild:electron && electron-builder --win",
-    "pack:linux": "vite build && electron-builder --linux"
+    "pack:linux": "vite build && npm run rebuild:electron && electron-builder --linux"
   },
   "build": {
     "appId": "com.mytv.app",
