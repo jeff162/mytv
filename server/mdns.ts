@@ -39,15 +39,23 @@ export function startMdnsAdvertising(port: number) {
 
   try {
     const ip = getLocalIp();
-    if (enableBonjour) {
-      const bonjour = new Bonjour();
-      bonjour.publish({
-        name: 'MyTV Tracker',
-        type: 'http',
-        port,
-        host: fullHost,
-      });
+    let displayName = 'MyTV Tracker';
+    
+    if (!enableBonjour) {
+      // Add a unique ID (the last octet of the IP) to avoid startup 
+      // collisions if the user doesn't care about Bonjour. The .publish()
+      // call is needed for Linux to get mDNS to work
+      const uniqueId = ip.split('.').pop();
+      displayName = `MyTV Tracker (${uniqueId})`;
     }
+    const uniqueId = ip.split('.').pop(); // Use last octet of IP
+    const bonjour = new Bonjour();
+    bonjour.publish({
+      name: displayName,
+      type: 'http',
+      port,
+      host: fullHost,
+    });
 
     const m = mdns({
       interface: ip, // Bind specifically to the primary network interface
