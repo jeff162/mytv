@@ -48,7 +48,6 @@ export function startMdnsAdvertising(port: number) {
       const uniqueId = ip.split('.').pop();
       displayName = `MyTV Tracker (${uniqueId})`;
     }
-    const uniqueId = ip.split('.').pop(); // Use last octet of IP
     const bonjour = new Bonjour();
     bonjour.publish({
       name: displayName,
