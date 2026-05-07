@@ -13,9 +13,14 @@ interface PullToRefreshProps {
   disabled?: boolean;
   onSwipeLeft?: () => void;
   onSwipeRight?: () => void;
+  // When this value changes, the scroll container is reset to the
+  // top. The PullToRefresh wrapper owns the actual scrollable
+  // element (`overflow-y-auto`), so a `window.scrollTo` from the
+  // parent doesn't work — the document body itself never scrolls.
+  scrollResetKey?: string | number;
 }
 
-export default function PullToRefresh({ onRefresh, children, disabled = false, onSwipeLeft, onSwipeRight }: PullToRefreshProps) {
+export default function PullToRefresh({ onRefresh, children, disabled = false, onSwipeLeft, onSwipeRight, scrollResetKey }: PullToRefreshProps) {
   const [startY, setStartY] = useState<number | null>(null);
   const [startX, setStartX] = useState<number | null>(null);
   const [currentX, setCurrentX] = useState<number | null>(null);
@@ -44,6 +49,12 @@ export default function PullToRefresh({ onRefresh, children, disabled = false, o
       return () => container.removeEventListener('scroll', handleScroll);
     }
   }, []);
+
+  useEffect(() => {
+    if (containerRef.current) {
+      containerRef.current.scrollTop = 0;
+    }
+  }, [scrollResetKey]);
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (refreshing) return;

@@ -276,19 +276,6 @@ function Main() {
   });
   const [refreshKey, setRefreshKey] = useState(0);
 
-  // Reset scroll to top whenever the active tab changes. Pages
-  // are mounted/unmounted via AnimatePresence (`mode="wait"`) so
-  // each tab freshly mounts on switch — but the document's
-  // scrollTop carries over from the previous tab, which used to
-  // land users near the bottom of a tall page they hadn't seen
-  // yet. Pre-LibraryContext, a transient "Loading..." spinner
-  // happened to clamp scrollTop to 0 by making the page short;
-  // now that the library data is already loaded when the page
-  // renders, we need to reset scroll explicitly.
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [activeTab]);
-
   const availableTabs = useMemo(() => {
     return ['watch-now', 'library', config.showRecommendations ? 'recommendations' : null, 'settings'].filter(Boolean) as string[];
   }, [config.showRecommendations]);
@@ -416,11 +403,12 @@ function Main() {
     <div className="h-[100svh] bg-zinc-50 dark:bg-zinc-950 max-w-lg mx-auto border-x border-zinc-100 dark:border-zinc-900 shadow-xl relative overflow-hidden flex flex-col">
       <OfflineIndicator />
       <div className="flex-1 overflow-hidden relative">
-        <PullToRefresh 
-          onRefresh={handlePullToRefresh} 
+        <PullToRefresh
+          onRefresh={handlePullToRefresh}
           disabled={isAddModalOpen}
           onSwipeLeft={handleSwipeLeft}
           onSwipeRight={handleSwipeRight}
+          scrollResetKey={activeTab}
         >
           <AnimatePresence mode="wait">
             <motion.main
