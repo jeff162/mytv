@@ -1,6 +1,6 @@
 # MyTV User Setup Guide
 
-> **Note:** These instructions are for the pre-compiled versions of the app. If you want to modify the code or build the app yourself, refer to the [Developer Documentation](file:///C:/jamie/mytv-review/docs/DEVELOPMENT.md).
+> **Note:** These instructions are for the pre-compiled versions of the app. If you want to modify the code or build the app yourself, refer to the [Developer Documentation](./DEVELOPMENT.md).
 
 ## Quick Links
 
@@ -88,17 +88,17 @@ Edit `~/.config/MyTV/.env` and add your specific settings (see [Configuration](#
 
 ### 5. Launch
 
-- **AppImage**: Run the `.AppImage` file directly with the --no-sandbox qualifier. Omitting this results in a fatal sandbox error. There are issues related to running --no-sandbox but this is fine for a self-hosted, local network project, not so good for something more open to the outside world.
+- **AppImage**: Run the `.AppImage` file directly with the --no-sandbox qualifier. Omitting this results in a fatal sandbox error. There are issues related to running --no-sandbox but this is fine for personal use.
 
 - **.deb**: Launch **MyTV** from your applications menu.
 
--This version of MyTV requires an x-display. To start this on a headless system or to run it from a ssh connection use the [built from source version](file:///C:/jamie/mytv-review/docs/DEVELOPMENT.md) and npm start or pm2 start ecosystem.config.cjs will start the server.
+- This version of MyTV requires an x-display. To start this on a headless system or to run it from a ssh connection use the [built from source version](./DEVELOPMENT.md).
 
 ## Configuration
 
 MyTV uses a `.env` file for configuration data. Without this file, show information will not be available.
 
-1. If not starting with a .env.samples file create a file named `.env` in the MyTV data directory with the following. **Windows:** Ensure the file is named exactly `.env`. If using Notepad, select **"All Files (*.*)"** when saving to prevent Windows from naming it `.env.txt`.
+1. If not starting with a .env.samples file create a file named `.env` in the MyTV data directory with the following. **Windows:** Ensure the file is named exactly `.env`. If using Notepad, select **"All Files"** as the file type to prevent it from adding `.txt`.
 
 ```bash
 # TMDB API Key (Best choice for Show Search and Release Dates)      
@@ -120,7 +120,7 @@ GEMINI_API_KEY="your_gemini_api_key"
 
 ### Single Instance Lock
 
-To prevent database corruption, only **one instance** of MyTV can run against a given database at one time. Opening MyTV while it is already running will bring the existing window to the front and give it focus.
+To prevent database corruption, only **one instance** of MyTV can run against a given database at one time. Opening MyTV while it is already running will bring the existing window to the front and give a notification rather than opening a second instance.
 
 ### Troubleshooting & Logs
 
@@ -154,7 +154,7 @@ By default, this is located at:
 
 - **Linux:** `~/.config/MyTV`
 
-**To Back up the data:** Just copy this folder! (Note: The `cache` directory does not need to be backed-up. While the app tries to keep this clean, it can safely be deleted anytime if it seems bloated and any needed images will be redownload).
+**To Back up the data:** Just copy this folder! (Note: The `cache` directory does not need to be backed-up. While the app tries to keep this clean, it can safely be deleted anytime if it seems bloated.)
 
 ### Uninstalling
 
