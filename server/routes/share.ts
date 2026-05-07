@@ -54,7 +54,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     const isDryRun = req.body.dryRun === true;
 
     // Lookup contact by senderId in the plaintext envelope
-    const contact = db.prepare("SELECT * FROM contacts WHERE userId = ? AND profileId = ?")
+    const contact = db.prepare("SELECT * FROM contacts WHERE userId = ? AND friendProfileId = ?")
       .get(req.accountId, envelope.senderId) as any;
 
     if (!contact) {

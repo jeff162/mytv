@@ -235,8 +235,11 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           const existing = db.prepare("SELECT id FROM contacts WHERE userId = ? AND LOWER(name) = ?").get(req.accountId, contact.name.toLowerCase()) as any;
           if (existing) continue; // Assume name is unique enough per user
         }
-        db.prepare("INSERT OR REPLACE INTO contacts (id, userId, name, profileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), req.accountId, contact.name, contact.profileId, contact.secret, contact.updatedAt || new Date().toISOString(),
+        // Backward compatible with old backups that used `profileId`
+        // for what is now `friendProfileId` on this table.
+        const friendId = contact.friendProfileId ?? contact.profileId ?? null;
+        db.prepare("INSERT OR REPLACE INTO contacts (id, userId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?)").run(
+          crypto.randomUUID(), req.accountId, contact.name, friendId, contact.secret, contact.updatedAt || new Date().toISOString(),
         );
       }
 

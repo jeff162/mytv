@@ -98,7 +98,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     userId TEXT NOT NULL,
     name TEXT NOT NULL,
-    profileId TEXT,
+    friendProfileId TEXT,
     secret TEXT,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
   );

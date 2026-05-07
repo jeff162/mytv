@@ -37,14 +37,15 @@ router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
-  // Note: `profileId` in this body refers to the *friend's* profile
-  // id (the sender when a share bundle arrives), not the owning
-  // user's profile id. See `Contact` in src/lib/types.ts.
-  const { name, profileId, secret } = req.body;
+  // `friendProfileId` is the friend's profile id (the sender when a
+  // share bundle arrives). Backward-compatible with offline-queued
+  // requests that still use the old `profileId` field name.
+  const { name, friendProfileId, profileId, secret } = req.body;
+  const friendId = friendProfileId ?? profileId ?? null;
   const id = crypto.randomUUID();
-  db.prepare("INSERT INTO contacts (id, userId, name, profileId, secret) VALUES (?, ?, ?, ?, ?)")
-    .run(id, req.accountId, name, profileId, secret);
-  res.json({ id, name, profileId, secret });
+  db.prepare("INSERT INTO contacts (id, userId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?)")
+    .run(id, req.accountId, name, friendId, secret);
+  res.json({ id, name, friendProfileId: friendId, secret });
 });
 
 router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {

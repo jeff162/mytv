@@ -190,22 +190,29 @@ export interface RecommendationInput {
 
 // --- Contact ---
 
-// Note: `contacts.profileId` is the *friend's* profile id (the sender
-// when a share bundle arrives), not the owning user's profile id.
-// This overload is documented in `docs/code-review-2026-05.md` (item
-// #7) and is slated for a rename in a future migration.
+// `friendProfileId` is the friend's profile id (the sender of a
+// share bundle, from the receiver's perspective). It used to be
+// called `profileId`, which collided with every other table's
+// `profileId` meaning "the owner's profile this row belongs to."
+// Renamed in DB migration v6 — see database-migrations.ts.
+//
+// On the wire, friend-invite payloads (`mytv-friend-invite`) carry
+// a top-level `profileId` field that is the *sender's* own profile
+// id; the receiver stores that value as `friendProfileId` here.
+// The wire field stays `profileId` for backward compatibility with
+// already-shared invites.
 export interface Contact {
   id: string;
   userId?: AccountId;
   name: string;
-  profileId: ProfileId | null;
+  friendProfileId: ProfileId | null;
   secret: string | null;
   updatedAt?: string;
 }
 
 export interface ContactInput {
   name: string;
-  profileId?: ProfileId | null;
+  friendProfileId?: ProfileId | null;
   secret?: string | null;
 }
 

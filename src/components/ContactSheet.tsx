@@ -111,10 +111,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       return;
     }
 
-    const existingByProfile = newProfileId ? contacts.find(c => c.profileId === newProfileId) : undefined;
+    const existingByProfile = newProfileId ? contacts.find(c => c.friendProfileId === newProfileId) : undefined;
     const normalizedNewSecret = (newSecret || '').trim();
     const normalizedExistingSecret = existingByProfile ? (existingByProfile.secret || '').trim() : '';
-    
+
     if (existingByProfile && normalizedExistingSecret === normalizedNewSecret) {
       setError(`${existingByProfile.name} is already in your Friend Network!`);
       return;
@@ -124,10 +124,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     try {
       if (existingByProfile && existingByProfile.secret !== newSecret) {
         await api.deleteContact(existingByProfile.id);
-        await api.addContact({ name: newName, profileId: newProfileId, secret: newSecret || '' });
+        await api.addContact({ name: newName, friendProfileId: newProfileId, secret: newSecret || '' });
         setError(null);
       } else {
-        await api.addContact({ name: newName, profileId: newProfileId || '', secret: newSecret || '' });
+        await api.addContact({ name: newName, friendProfileId: newProfileId || '', secret: newSecret || '' });
       }
       setNewName('');
       setNewProfileId('');
@@ -566,7 +566,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                   >
                     <div className="min-w-0">
                       <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{c.name}</p>
-                      <p className="text-[10px] text-zinc-500 font-mono truncate">{c.profileId}</p>
+                      <p className="text-[10px] text-zinc-500 font-mono truncate">{c.friendProfileId}</p>
                     </div>
                     <button 
                       onClick={() => {

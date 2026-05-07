@@ -154,6 +154,21 @@ export function applyMigrations(db: Database.Database) {
           }
         }
       }
+    },
+    6: (db) => {
+      // Rename `contacts.profileId` to `contacts.friendProfileId`.
+      // Every other table's `profileId` column means "the owner's
+      // profile this row belongs to" — but on contacts it's actually
+      // "the friend's profile id" (the sender, when a share bundle
+      // arrives). The overload was confusing enough that several
+      // server routes had to comment around it. The new name says
+      // what it actually is.
+      const tableInfo: any = db.prepare("PRAGMA table_info(contacts)").all();
+      const columns = tableInfo.map((col: any) => col.name);
+      if (columns.includes('profileId') && !columns.includes('friendProfileId')) {
+        console.log("[DB] Migration v6: renaming contacts.profileId -> contacts.friendProfileId");
+        db.prepare("ALTER TABLE contacts RENAME COLUMN profileId TO friendProfileId").run();
+      }
     }
   };
 
