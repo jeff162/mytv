@@ -174,15 +174,21 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 
   const text = await response.text();
   
-  // Workbox might return a 504 on offline GET requests if nothing is in the cache
+  // Workbox might return a 504 on offline GET requests if nothing is in
+  // the cache. If we have a cached response, surface it; otherwise the
+  // request genuinely failed and we throw so callers can distinguish
+  // that from "no data" (the older `return []` shadow-merged the two).
   if (!response.ok) {
     if (response.status === 504) {
       if (!options.method || options.method === 'GET') {
         const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
         if (cached) {
-          try { return JSON.parse(cached); } catch { return []; }
+          try { return JSON.parse(cached); } catch (e) {
+            console.error(`Failed to parse cached fallback for ${url}`, e);
+            throw new Error('Cached response is corrupted');
+          }
         }
-        return [];
+        throw new Error('Offline and no cached response available');
       }
     }
     try {
@@ -204,19 +210,19 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
     }
     return data;
   } catch (e) {
+    // The two failure modes here used to silently `return []` for GETs:
+    //   1) the server is mid-restart and is serving the placeholder
+    //      `<title>Starting Server...</title>` HTML — transient.
+    //   2) we got back something that isn't JSON at all — a real bug
+    //      somewhere upstream.
+    // Both got conflated with "no data," and a caller renderered an
+    // empty list when it should have surfaced an error or retried.
+    // We throw on both now; consumers that want the empty-list UX can
+    // catch and produce it themselves.
     if (text.includes('<title>Starting Server...</title>')) {
-      if (options.method === 'GET' || !options.method) {
-        return [];
-      }
       throw new Error("Server is starting or restarting, please wait a moment and try again.");
     }
-    
     console.error(`Failed to parse JSON from ${url}:`, text.slice(0, 500));
-    // If it's a GET request and we fail to parse, maybe return empty array 
-    // to avoid crashing components if they expect an array.
-    if (options.method === 'GET' || !options.method) {
-      return [];
-    }
     throw new Error("Invalid server response format");
   }
 }
