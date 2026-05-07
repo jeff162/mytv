@@ -1,3 +1,5 @@
+# Electron review notes
+
 1. Normal Electron shutdown bypasses the database’s “clean close” path, so the
 desktop app is not honoring the cleanup contract described in the server
 layer. In electron/main.ts the app just calls `app.quit()`, but the actual

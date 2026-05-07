@@ -88,9 +88,11 @@ Edit `~/.config/MyTV/.env` and add your specific settings (see [Configuration](#
 
 ### 5. Launch
 
-- **AppImage**: Run the `.AppImage` file directly.
+- **AppImage**: Run the `.AppImage` file directly with the --no-sandbox qualifier. Omitting this results in a fatal sandbox error. There are issues related to running --no-sandbox but this is fine for a self-hosted, local network project, not so good for something more open to the outside world.
 
 - **.deb**: Launch **MyTV** from your applications menu.
+
+-This version of MyTV requires an x-display. To start this on a headless system or to run it from a ssh connection use the [built from source version](file:///C:/jamie/mytv-review/docs/DEVELOPMENT.md) and npm start or pm2 start ecosystem.config.cjs will start the server.
 
 ## Configuration
 
