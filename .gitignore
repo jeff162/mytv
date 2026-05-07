@@ -32,6 +32,7 @@ public/pwa/*.png
 Thumbs.db
 *.log
 firebase-applet-config.json
+.vscode
 
 # Project specific
 notes/
