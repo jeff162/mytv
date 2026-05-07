@@ -15,3 +15,65 @@ This document tracks pending tasks, known issues, and future enhancements for th
   Outstanding from the May 2026 code-review pass; deferred while the electron branch was in flight.
 
 - [ ] **AuthContext profiles fallback narrower than before**: Pre-code-review, `AuthContext.fetchProfiles` fell back to a private `mytv_profiles_cache` localStorage entry on **any** failure (timeout, 5xx, parse error). Post-migration, `api.getProfiles()` only falls back via the shared `mytv_fallback_/api/profiles` cache, which kicks in only when `navigator.onLine === false` or the server returns a 504. On other server errors the call now throws and AuthContext sets `profiles = []`. Rare in practice — the household-LAN deployment basically never hits "server reachable but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cacheOnError: true` option on `fetchWithAuth` so the broader fallback can be opted into per-call. Surfaced during item #5 of the May 2026 review; deferred as low-priority.
+
+- [ ] **Optional HTTPS support for LAN / iOS PWA offline**: iOS Safari refuses to register a service worker over HTTP except on `localhost`. That blocks the only path to a real offline experience for phones hitting a household instance via `http://mytv.local:3000` — when the user swipe-discards the Safari page and reopens it while the server is down, Safari shows its native "can't connect" error instead of the cached app shell. (See *Symptoms* below for how this manifests.) Fix is to serve HTTPS, which means the user supplies a cert. Should be opt-in so a fresh `npm install && npm run dev` keeps working with no setup, and so Electron's bundled-server scenario keeps loading its window over `http://localhost:PORT` without cert plumbing.
+
+  **Symptoms today**
+
+  - App open + server goes offline → "Offline Mode" banner shows; in-memory state keeps working.
+  - Switch to another iOS app and back → still works (WebKit page is alive).
+  - Swipe-discard the Safari page, reopen offline → "Safari can't open the page because it couldn't connect to the server." Sometimes Safari's HTTP cache opportunistically serves something recent, which is why it's described as "works inconsistently."
+
+  **Server changes**
+
+  - Read `HTTPS_CERT_PATH`, `HTTPS_KEY_PATH`, and `HTTPS_PORT` (default `3443`) from `.env`.
+  - When both cert vars are set and the files are readable: spin up an additional `https.createServer(...)` listener on `0.0.0.0:HTTPS_PORT` alongside the existing HTTP listener. Don't drop HTTP — Electron's window relies on HTTP-on-localhost being a Chromium secure context.
+  - When unset or the files are missing: log a friendly "running HTTP only — see README for HTTPS setup" hint and behave exactly like today.
+  - On startup, log both URLs separately if dual-listening, with the HTTPS one flagged for phone use.
+
+  **mDNS / advertisement**
+
+  - `server/mdns.ts` should advertise the HTTPS port when HTTPS is active. Bonjour publish takes a single port, so either swap to HTTPS-only when configured or publish two services (`_http._tcp` and `_https._tcp`).
+  - The startup banner (`📡 Local network discovery active: http://mytv.local:3000`) should show the right scheme.
+
+  **Electron**
+
+  - No code changes required. Electron continues loading `http://127.0.0.1:PORT`. `localhost` is a Chromium secure context regardless of HTTPS, so SW registration in the desktop window keeps working.
+  - The "share these URLs to phones" UI in the Electron app should show the HTTPS URL when HTTPS is configured. (One-line change in whatever component prints those URLs.)
+
+  **Cert generation — three documented paths**
+
+  Do **not** ship a cert or a CA in the repo. Every install gets its own key. Provide a helper script (`scripts/setup-cert.sh`) that wraps the simplest path (mkcert) and prints the resulting `HTTPS_CERT_PATH` / `HTTPS_KEY_PATH` lines for the user to drop into `.env`. The script should:
+
+  - Detect / install mkcert via the local package manager (apt/brew) — print install instructions if missing rather than auto-installing.
+  - Run `mkcert -install` (idempotent) to set up the local CA.
+  - Generate a cert covering `localhost`, `127.0.0.1`, the configured `MDNS_NAME.local`, and any LAN IP discovered via `getLocalIp()`. Multi-SAN so one cert covers all the names a household instance answers to.
+  - Write the cert + key to `./certs/` (gitignored) and emit the env-var lines to copy.
+
+  README should document all three paths so users can choose:
+
+  1. **mkcert + local CA** (the helper script). Trust the CA on each device once. ~3 min on iOS via profile install. Cert lifetime ~2 years.
+  2. **Real domain + Let's Encrypt via DNS-01.** No device-side trust needed. Requires owning a domain and a DNS provider with API support. Auto-renew every 60 days via certbot/Caddy/lego. The domain's A record points at the LAN IP; the server doesn't need public reachability — DNS-01 validates via DNS TXT record only.
+  3. **Tailscale.** Tailscale issues real Let's Encrypt certs for tailnet hostnames automatically. Each device joins the tailnet (iOS app fine). Zero cert management on the server side. Costs nothing for personal use.
+
+  **`.env.example`**
+
+  Add commented-out entries:
+
+  ```env
+  # Optional HTTPS — required for iOS PWA offline support over LAN.
+  # See README "HTTPS setup" for cert generation. Without these, the
+  # server runs HTTP only and iOS Safari won't register the SW.
+  # HTTPS_CERT_PATH=./certs/cert.pem
+  # HTTPS_KEY_PATH=./certs/key.pem
+  # HTTPS_PORT=3443
+  ```
+
+  **Edge cases worth noting at implementation time**
+
+  - On cert renewal, the server has to reload the cert. Either watch the file with `fs.watch` and recreate the HTTPS server on change, or just document "restart the server after renewing." Latter is simpler and acceptable for a 90-day Let's Encrypt cycle.
+  - HSTS header: only enable when the cert is publicly trusted (Let's Encrypt path). For mkcert, omit — HSTS would brick the site if the user later disabled HTTPS.
+  - HTTP-to-HTTPS redirect: optional, gate on a separate env var. Default off so HTTP-only deployments keep working.
+  - The Electron-built installers (Mac/Windows) bundle the server. They probably shouldn't try to set up certs themselves; their localhost-HTTP path is fine.
+
+  Surfaced during the post-code-review hardening pass on iOS PWA offline behavior.
