@@ -36,3 +36,4 @@ firebase-applet-config.json
 # Project specific
 notes/
 ecosystem.config.cjs.local
+test-bundle.js
