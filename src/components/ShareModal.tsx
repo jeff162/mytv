@@ -8,6 +8,7 @@ import { X, Send, Check, Copy, Share2, User } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
+import { useToast } from '../lib/ToastContext';
 import { cn } from '../lib/utils';
 
 export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
@@ -17,6 +18,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 }) => {
   const { activeProfile } = useAuth();
   const { shows } = useLibrary();
+  const toast = useToast();
   const [selectedShows, setSelectedShows] = useState<string[]>(initialShowIds);
   const [loading, setLoading] = useState(false);
   const [step, setStep] = useState<'pick' | 'result'>('pick');
@@ -47,7 +49,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
       
       setStep('result');
     } catch (e) {
-      alert("Failed to generate bundle");
+      toast.error("Failed to generate bundle");
     } finally {
       setLoading(false);
     }

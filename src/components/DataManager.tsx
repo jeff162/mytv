@@ -8,11 +8,13 @@ import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, D
 import PageHeader from './PageHeader';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
+import { useToast } from '../lib/ToastContext';
 import { ContactSheet } from './ContactSheet';
 import { parseImportBundle } from '../lib/bundleUtils';
 
 export default function DataManager({ onClose }: { onClose: () => void }) {
   const { activeProfile } = useAuth();
+  const toast = useToast();
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -64,7 +66,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       a.click();
       URL.revokeObjectURL(url);
     } catch (e: any) {
-      alert("Failed to export data: " + e.message);
+      toast.error("Failed to export data: " + e.message);
     } finally {
       setExporting(false);
     }
@@ -83,7 +85,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
       const res = await api.importShareBundle(data, mySecret, true);
       if (res.offline) {
-         alert("Network is slow or offline. Could not analyze bundle right now.");
+         toast.error("Network is slow or offline. Could not analyze bundle right now.");
       } else if (res.preview) {
          setRecommendationPreview({
             parsedData: data,
@@ -94,7 +96,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             shows: res.shows
          });
       } else {
-         alert("Failed to analyze bundle format.");
+         toast.error("Failed to analyze bundle format.");
       }
     } catch (err: any) {
       if ((err instanceof Error && err.message.includes('Friend ID not recognized')) || err.unrecognizedProfileId) {
@@ -105,7 +107,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             setShowContacts(true);
         }
       } else {
-        alert("Failed to analyze file: " + (err.message || "Unknown error"));
+        toast.error("Failed to analyze file: " + (err.message || "Unknown error"));
       }
     } finally {
       setImporting(false);
@@ -118,11 +120,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
       const res = await api.importShareBundle(data, mySecret, false);
       setRecommendationPreview(null);
-      alert(`Successfully imported ${res.count || 0} show${res.count === 1 ? '' : 's'} from ${res.from || 'friend'}!`);
+      toast.success(`Successfully imported ${res.count || 0} show${res.count === 1 ? '' : 's'} from ${res.from || 'friend'}!`);
       // Wait briefly, then reload
       setTimeout(() => window.dispatchEvent(new CustomEvent('mytv-hard-refresh')), 500);
     } catch (err: any) {
-      alert("Failed to import file: " + (err.message || 'Unknown error'));
+      toast.error("Failed to import file: " + (err.message || 'Unknown error'));
     } finally {
       setImporting(false);
     }
@@ -163,7 +165,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
           setImportStrategyModal(true);
         }
       } catch (err: any) {
-        alert("Failed to parse file: " + err.message);
+        toast.error("Failed to parse file: " + err.message);
       } finally {
         if (fileInputRef.current) {
           fileInputRef.current.value = '';
@@ -187,13 +189,13 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       
       const res = await api.importData(payload);
       if (res.success) {
-        alert(`Successfully imported shows! Updating UI...`);
+        toast.success(`Successfully imported shows! Updating UI...`);
         window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
       } else {
-         alert("Import failed: " + (res.error || "Unknown error"));
+         toast.error("Import failed: " + (res.error || "Unknown error"));
       }
     } catch (err: any) {
-      alert("Failed to import file: " + err.message);
+      toast.error("Failed to import file: " + err.message);
     } finally {
       setImporting(false);
       setParsedData(null);
@@ -214,7 +216,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       // Wait briefly, then reload
       setTimeout(() => window.dispatchEvent(new CustomEvent('mytv-hard-refresh')), 500);
     } catch (err: any) {
-      alert("Failed to clear data: " + err.message);
+      toast.error("Failed to clear data: " + err.message);
       setDeleting(false);
     }
   };

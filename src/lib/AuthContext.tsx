@@ -20,6 +20,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import type { User } from 'firebase/auth';
 import { firebaseConfig } from './firebaseConfig';
 import { api } from './api';
+import { useToast } from './ToastContext';
 import type { AppConfig, Profile } from './types';
 
 interface AuthContextType {
@@ -39,6 +40,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const toast = useToast();
   const [account, setAccount] = useState<User | null>(null);
   const [activeProfile, setActiveProfile] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -120,7 +122,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               }
 
               if (!isAllowed) {
-                alert(`Access Denied: The email ${user.email} is not authorized to use this app. Give this email to the administrator to be invited.`);
+                toast.error(`Access Denied: The email ${user.email} is not authorized to use this app. Give this email to the administrator to be invited.`);
                 await signOut(auth);
                 setAccount(null);
                 setActiveProfile(null);
@@ -167,15 +169,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } catch (error: any) {
         console.error("Login failed:", error);
         if (error.code === 'auth/popup-blocked') {
-          alert("The login popup was blocked by your browser. Please allow popups for this site and try again.");
+          toast.error("The login popup was blocked by your browser. Please allow popups for this site and try again.");
         } else if (error.code === 'auth/popup-closed-by-user') {
-          alert("The login window was closed before completion. \n\nTip: If you're seeing a blank window, try opening this app in a new tab using the icon in the top-right corner of the preview.");
+          toast.info("The login window was closed before completion.\n\nTip: If you're seeing a blank window, try opening this app in a new tab using the icon in the top-right corner of the preview.");
         } else if (error.code === 'auth/unauthorized-domain') {
-          alert(`Domain Unauthorized: ${window.location.hostname} is not whitelisted in Firebase Console.\n\nTo fix this:\n1. Go to Firebase Console > Authentication > Settings > Authorized domains\n2. Add: ${window.location.hostname}`);
+          toast.error(`Domain Unauthorized: ${window.location.hostname} is not whitelisted in Firebase Console.\n\nTo fix this:\n1. Go to Firebase Console > Authentication > Settings > Authorized domains\n2. Add: ${window.location.hostname}`);
         } else if (error.code === 'auth/cancelled-popup-request') {
           console.log("Previous login request cancelled.");
         } else {
-          alert(`Login failed: ${error.message}`);
+          toast.error(`Login failed: ${error.message}`);
         }
       }
     }

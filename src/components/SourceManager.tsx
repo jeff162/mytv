@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { Plus, Trash2, Power, PowerOff, Tv, Clapperboard, Check, X, ChevronLeft, Search } from 'lucide-react';
 import PageHeader from './PageHeader';
 import { useLibrary } from '../lib/LibraryContext';
+import { useToast } from '../lib/ToastContext';
 import { cn } from '../lib/utils';
 
 export const MAJOR_SERVICES = [
@@ -25,6 +26,7 @@ export const MAJOR_SERVICES = [
 
 export default function SourceManager({ onClose }: { onClose: () => void }) {
   const { sources, loading, addSource, updateSource, deleteSource } = useLibrary();
+  const toast = useToast();
   const [isAdding, setIsAdding] = useState(false);
   const [newSourceName, setNewSourceName] = useState('');
   const [newSourceType, setNewSourceType] = useState<'streaming' | 'ota'>('streaming');
@@ -49,7 +51,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     if (!name.trim()) return;
 
     if (sources.some(s => s.name.toLowerCase() === name.trim().toLowerCase())) {
-      alert(`"${name}" is already in your sources list.`);
+      toast.info(`"${name}" is already in your sources list.`);
       return;
     }
 
@@ -60,7 +62,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
     const created = await addSource({ name, type, isActive: 1, networkName });
     if (!created) {
-      alert("Failed to add source. Try again.");
+      toast.error("Failed to add source. Try again.");
     }
   };
 

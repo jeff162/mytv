@@ -5,6 +5,7 @@
 
 import React, { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
+import { useToast } from '../lib/ToastContext';
 import { Plus, User, Trash2, Edit3, Check } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
@@ -27,6 +28,7 @@ const getInitialAvatar = (seed: string, colorHex: string) => {
 
 export default function LocalProfileManager({ hideAddProfile, onProfileSelect }: { hideAddProfile?: boolean, onProfileSelect?: () => void }) {
   const { profiles, switchProfile, createProfile, deleteProfile, updateProfile } = useAuth();
+  const toast = useToast();
   const [isAdding, setIsAdding] = useState(profiles.length === 0);
   const [editingProfile, setEditingProfile] = useState<any>(null);
   const [newName, setNewName] = useState('');
@@ -63,7 +65,7 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
   const handleDeleteProfile = async () => {
     if (!editingProfile) return;
     if (profiles.length <= 1) {
-      alert("You must have at least one profile.");
+      toast.info("You must have at least one profile.");
       return;
     }
     if (confirm(`Delete profile "${editingProfile.name}" and all their data?`)) {

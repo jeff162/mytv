@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
+import { useToast } from '../lib/ToastContext';
 import { api } from '../lib/api';
 import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -140,6 +141,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
 export default function RecList() {
   const { activeProfile } = useAuth();
   const { shows } = useLibrary();
+  const toast = useToast();
   const [recs, setRecs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
@@ -315,7 +317,7 @@ export default function RecList() {
       fetchRecsAndContacts();
     } catch (error) {
       console.error(error);
-      alert("Failed to delete recommendation.");
+      toast.error("Failed to delete recommendation.");
     }
   };
 
@@ -524,7 +526,7 @@ export default function RecList() {
                   fetchRecsAndContacts();
                 } catch (e) {
                   console.error(e);
-                  alert("Failed to accept recommendation");
+                  toast.error("Failed to accept recommendation");
                 }
               }}
             />

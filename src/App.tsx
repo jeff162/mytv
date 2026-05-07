@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
 import { LibraryProvider, useLibrary } from './lib/LibraryContext';
+import { ToastProvider, useToast } from './lib/ToastContext';
 import Navigation from './components/Navigation';
 import WatchNow from './components/WatchNow';
 import ShowList from './components/ShowList';
@@ -136,13 +137,14 @@ function OfflineIndicator() {
 function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => void }) {
   const { activeProfile } = useAuth();
   const { refresh } = useLibrary();
+  const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
 
   const handleManualRefresh = async () => {
     if (!navigator.onLine) {
-      alert("You are currently offline. Cannot refresh.");
+      toast.info("You are currently offline. Cannot refresh.");
       return;
     }
     setRefreshing(true);
@@ -150,10 +152,10 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
       await refresh();
       const today = new Date().toISOString().split('T')[0];
       localStorage.setItem('last_refresh_date', today);
-      alert("Watchlist updated with latest air dates!");
+      toast.success("Watchlist updated with latest air dates!");
     } catch (e) {
       console.error(e);
-      alert("Refresh failed. Check your internet connection.");
+      toast.error("Refresh failed. Check your internet connection.");
     } finally {
       setRefreshing(false);
     }
@@ -449,11 +451,13 @@ export default function App() {
 
   return (
     <div key={appKey} className="contents" style={{ display: 'contents' }}>
-      <AuthProvider>
-        <LibraryProvider>
-          <Main />
-        </LibraryProvider>
-      </AuthProvider>
+      <ToastProvider>
+        <AuthProvider>
+          <LibraryProvider>
+            <Main />
+          </LibraryProvider>
+        </AuthProvider>
+      </ToastProvider>
     </div>
   );
 }
