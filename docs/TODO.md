@@ -91,3 +91,16 @@ This document tracks pending tasks, known issues, and future enhancements for th
   Authorization: cert generation must be gated. Currently `authMiddleware` trusts any LAN client in local mode, which is too lax for this — a hostile LAN visitor could re-issue and effectively brick HTTPS for the household. Either require an admin secret (one-time prompt on first setup) or refuse to regenerate when a cert already exists (regenerate-only-if-empty pattern).
 
   Security caveat to document in README: a CA key on the household server means a server-compromise lets the attacker mint trusted certs for any hostname on devices that trust this CA — including `google.com` etc., enabling MITM if they can also influence DNS. Modern browser Certificate Transparency checks reduce but don't eliminate this. Same trade-off as running mkcert manually; just more visible because the server code does it. Acceptable for a household-LAN setup with physical-trust assumptions; recommend the Let's Encrypt path instead for less-trusted deployments.
+
+  **Optional CA-key offline storage**
+
+  The running server only needs the server cert + server key (`cert.pem`, `key.pem`) for ongoing HTTPS. The CA private key (`ca-key.pem`) is needed only at *issuance* time — initial cert and future renewals / SAN additions. So after generation, the CA key can be moved offline.
+
+  Suggested flow on the post-generation panel:
+
+  - "Save this CA key file somewhere offline (USB, password manager, encrypted note). Anyone with it can mint trusted certs for any device that trusted your CA. We need it again only when the server cert is regenerated."
+  - Two buttons: *Keep on server* (convenient, default) or *Remove from server* (downloads the key, then deletes `./certs/ca-key.pem`).
+  - When user later requests regeneration with the key removed, prompt them to re-upload the offline file. Use briefly, ask again whether to keep or remove.
+  - Pick a long default server-cert lifetime (5–10 years is reasonable for a household self-signed root — public CAs cap at ~13 months because they need to handle revocation, but trust here is local). Reduces how often the user has to dig the offline key out.
+
+  This is strictly better than mkcert's default UX, which leaves the CA key in `~/.local/share/mkcert/rootCA-key.pem` on the install machine and never offers a remove-after-trust option. Surfacing the choice is the win.
