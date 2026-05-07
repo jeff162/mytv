@@ -77,3 +77,17 @@ This document tracks pending tasks, known issues, and future enhancements for th
   - The Electron-built installers (Mac/Windows) bundle the server. They probably shouldn't try to set up certs themselves; their localhost-HTTP path is fine.
 
   Surfaced during the post-code-review hardening pass on iOS PWA offline behavior.
+
+  **Stretch: in-app cert generation flow**
+
+  After the basic dual-listen + cert helper script lands, a nicer UX would be a "Set up HTTPS" button in Settings that:
+
+  1. Calls a new server endpoint (e.g., `POST /api/https/setup`, gated by `authMiddleware`) which generates a CA + server cert in-process via `node-forge` or `selfsigned` — no mkcert binary required. Cert covers `localhost`, `127.0.0.1`, `MDNS_NAME.local`, and the result of `getLocalIp()`. CA key written 0600 to `./certs/ca-key.pem`; cert + key for the server written to `./certs/cert.pem` / `./certs/key.pem`.
+  2. Hot-binds a new `https.createServer(...)` listener on the configured port. The HTTP listener stays up, so the in-progress session isn't broken. Subsequent reloads from any client land on whichever URL they navigate to.
+  3. Convention-over-env: when `./certs/cert.pem` and `./certs/key.pem` exist, the server uses them on next start regardless of `HTTPS_CERT_PATH` being set. The env vars stay as optional overrides for users who want certs in a different location.
+  4. Exposes `GET /api/https/ca` returning the CA root as a `.mobileconfig` profile (correct MIME type) so iOS shows the install-profile flow on tap. Per-device the user still has to walk through Settings → General → VPN & Device Management → install, then Certificate Trust Settings → enable. That's an Apple policy, not something the server can bypass.
+  5. Settings UI shows post-generation instructions with a per-device "Download CA cert" link. Done once per device, then forgotten.
+
+  Authorization: cert generation must be gated. Currently `authMiddleware` trusts any LAN client in local mode, which is too lax for this — a hostile LAN visitor could re-issue and effectively brick HTTPS for the household. Either require an admin secret (one-time prompt on first setup) or refuse to regenerate when a cert already exists (regenerate-only-if-empty pattern).
+
+  Security caveat to document in README: a CA key on the household server means a server-compromise lets the attacker mint trusted certs for any hostname on devices that trust this CA — including `google.com` etc., enabling MITM if they can also influence DNS. Modern browser Certificate Transparency checks reduce but don't eliminate this. Same trade-off as running mkcert manually; just more visible because the server code does it. Acceptable for a household-LAN setup with physical-trust assumptions; recommend the Let's Encrypt path instead for less-trusted deployments.
