@@ -221,15 +221,27 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   }
 }
 
+// Re-entrancy guard for `processSyncQueue`. Multiple paths can
+// trigger a flush concurrently — `OfflineIndicator`'s mount effect,
+// its `subscribeToOnline` callback, and the module-level `online`
+// listener that fires through `checkServerPing`. Without this flag,
+// two concurrent invocations could both read the same queue before
+// either clears it (the LocalStorage read+clear isn't atomic),
+// causing every queued item to replay twice. The flag is set
+// immediately on entry and cleared in `finally`.
+let isProcessingQueue = false;
+
 export const api = {
   async processSyncQueue() {
-    const queueJson = localStorage.getItem('mytv_sync_queue');
-    if (!queueJson) return;
+    if (isProcessingQueue) return;
+    isProcessingQueue = true;
     try {
+      const queueJson = localStorage.getItem('mytv_sync_queue');
+      if (!queueJson) return;
       const queue = JSON.parse(queueJson);
       if (queue.length === 0) return;
       console.log(`Processing ${queue.length} queued offline actions...`);
-      localStorage.removeItem('mytv_sync_queue'); // clear early to prevent loops
+      localStorage.removeItem('mytv_sync_queue');
       
       let allSuccess = true;
       for (const item of queue) {
@@ -261,6 +273,8 @@ export const api = {
       }
     } catch (e) {
       console.error("Error processing sync queue", e);
+    } finally {
+      isProcessingQueue = false;
     }
   },
   async getShows(): Promise<Show[]> {
