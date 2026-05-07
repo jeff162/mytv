@@ -5,19 +5,16 @@
 
 import { useState } from 'react';
 import { useAuth } from '../lib/AuthContext';
-import { firebaseConfig } from '../lib/firebaseConfig';
 import Portal from './Portal';
 import LocalProfileManager from './LocalProfileManager';
 import { motion, AnimatePresence } from 'motion/react';
 import { X, LogOut, User as UserIcon } from 'lucide-react';
 
 export default function ProfileButton() {
-  const { activeProfile, account, serverConfig, logout } = useAuth();
+  const { activeProfile, account, logout } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
-  
-  if (!activeProfile && !account) return null;
 
-  const isLocalMap = (!firebaseConfig.apiKey || serverConfig?.localDbMode);
+  if (!activeProfile && !account) return null;
 
   return (
     <>
