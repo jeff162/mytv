@@ -92,15 +92,19 @@ This document tracks pending tasks, known issues, and future enhancements for th
 
   Security caveat to document in README: a CA key on the household server means a server-compromise lets the attacker mint trusted certs for any hostname on devices that trust this CA — including `google.com` etc., enabling MITM if they can also influence DNS. Modern browser Certificate Transparency checks reduce but don't eliminate this. Same trade-off as running mkcert manually; just more visible because the server code does it. Acceptable for a household-LAN setup with physical-trust assumptions; recommend the Let's Encrypt path instead for less-trusted deployments.
 
-  **Optional CA-key offline storage**
+  **CA-key handling: destroy after issuance**
 
-  The running server only needs the server cert + server key (`cert.pem`, `key.pem`) for ongoing HTTPS. The CA private key (`ca-key.pem`) is needed only at *issuance* time — initial cert and future renewals / SAN additions. So after generation, the CA key can be moved offline.
+  The running server only needs `cert.pem` + `key.pem` (the server cert and the server's private key) for ongoing HTTPS. The CA private key is needed only at *issuance* time — for the initial cert. After that, it has no further role for this use case: a household instance is one server, not a fleet, so we never need to issue more certs from the same CA.
 
-  Suggested flow on the post-generation panel:
+  So the in-app flow should generate the CA in memory, sign the server cert with it, write only the server cert + key to disk, and **discard the CA key immediately**. It never gets persisted. The CA root *certificate* (public — the one users install on phones) stays around so the chain remains verifiable, but the *private key* is gone.
 
-  - "Save this CA key file somewhere offline (USB, password manager, encrypted note). Anyone with it can mint trusted certs for any device that trusted your CA. We need it again only when the server cert is regenerated."
-  - Two buttons: *Keep on server* (convenient, default) or *Remove from server* (downloads the key, then deletes `./certs/ca-key.pem`).
-  - When user later requests regeneration with the key removed, prompt them to re-upload the offline file. Use briefly, ask again whether to keep or remove.
-  - Pick a long default server-cert lifetime (5–10 years is reasonable for a household self-signed root — public CAs cap at ~13 months because they need to handle revocation, but trust here is local). Reduces how often the user has to dig the offline key out.
+  Renewal / regeneration when the cert expires (or when the user wants to rotate) is then a clean "start over": generate a fresh CA + server cert, install the new profile on each device, optionally remove the old expired profiles from device Settings → Profiles. Old CAs that accumulate on devices are harmless once expired.
 
-  This is strictly better than mkcert's default UX, which leaves the CA key in `~/.local/share/mkcert/rootCA-key.pem` on the install machine and never offers a remove-after-trust option. Surfacing the choice is the win.
+  Why this is the right model for this use case:
+
+  - "Issue more certs from the same CA" essentially never comes up for a household instance — one server, one cert, full lifecycle.
+  - Worst-case server compromise can't mint new certs without first generating a new CA, which would force re-trusting on every device — visible to the user.
+  - Implementation is simpler: no "upload existing CA" UI, no persistent CA key file, no key management at all.
+  - Pick a long server-cert lifetime (5–10 years is fine for a household self-signed root — public CAs cap at ~13 months because they handle revocation, but trust here is local). Re-trusting on every family device once a decade is acceptable friction.
+
+  This is strictly more conservative than mkcert's default UX, which keeps the CA key in `~/.local/share/mkcert/rootCA-key.pem` on the install machine and offers no rotation flow. Discard-immediately means there's no CA key to leak.
