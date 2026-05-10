@@ -5,9 +5,9 @@
 
 // mDNS / Bonjour announcement so a household instance is reachable
 // at `mytv.local` (or whatever MDNS_NAME is set to in `.env`)
-// without anyone needing to know the server's IP. Only runs in
-// LOCAL_DB_MODE — the Firebase-hosted deployment serves from a
-// public URL and doesn't need network discovery.
+// without anyone needing to know the server's IP. Only runs when
+// AUTHORIZATION_REQUIRED is unset/false — Firebase-auth deployments
+// typically serve from a public URL and don't need LAN discovery.
 //
 // We respond manually to mDNS A queries via `multicast-dns` rather
 // than relying on Bonjour's auto-respond, because Bonjour's

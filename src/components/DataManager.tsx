@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, Download, Share2, ClipboardPaste } from 'lucide-react';
+import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, Download, Share2 } from 'lucide-react';
 import PageHeader from './PageHeader';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -77,59 +77,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [importStrategy, setImportStrategy] = useState<'replace' | 'additive' | 'recommendations'>('additive');
   const [importRecommenderName, setImportRecommenderName] = useState<string>('');
 
-  const [recommendationPreview, setRecommendationPreview] = React.useState<any>(null);
-
-  const executeRecommendationPreview = async (data: any) => {
-    setImporting(true);
-    try {
-      const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-      const res = await api.importShareBundle(data, mySecret, true);
-      if (res.offline) {
-         toast.error("Network is slow or offline. Could not analyze bundle right now.");
-      } else if (res.preview) {
-         setRecommendationPreview({
-            parsedData: data,
-            count: res.showsCount,
-            newCount: res.newCount,
-            duplicateCount: res.duplicateCount,
-            from: res.from,
-            shows: res.shows
-         });
-      } else {
-         toast.error("Failed to analyze bundle format.");
-      }
-    } catch (err: any) {
-      if ((err instanceof Error && err.message.includes('Friend ID not recognized')) || err.unrecognizedProfileId) {
-        const friendName = err.senderName || data.senderName || 'Anonymous';
-        const wantToAdd = window.confirm(`This recommendation is from an unrecognized friend (${friendName}). Would you like to add them to your Friend Network now? After adding them, you can select the file again to import.`);
-        if (wantToAdd) {
-            setContactAddContext({ name: friendName, profileId: err.unrecognizedProfileId || data.senderId });
-            setShowContacts(true);
-        }
-      } else {
-        toast.error("Failed to analyze file: " + (err.message || "Unknown error"));
-      }
-    } finally {
-      setImporting(false);
-    }
-  };
-
-  const executeRecommendationImport = async (data: any) => {
-    setImporting(true);
-    try {
-      const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-      const res = await api.importShareBundle(data, mySecret, false);
-      setRecommendationPreview(null);
-      toast.success(`Successfully imported ${res.count || 0} show${res.count === 1 ? '' : 's'} from ${res.from || 'friend'}!`);
-      // Wait briefly, then reload
-      setTimeout(() => window.dispatchEvent(new CustomEvent('mytv-hard-refresh')), 500);
-    } catch (err: any) {
-      toast.error("Failed to import file: " + (err.message || 'Unknown error'));
-    } finally {
-      setImporting(false);
-    }
-  };
-
   const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -152,7 +99,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
           });
           setShowContacts(true);
         } else if (data.type === 'mytv-recommendations-file' || data.v === 1) { // v===1 is legacy bundle check
-          await executeRecommendationPreview(data);
+          // Recommendation files are no longer supported in this component
+          toast.error("Recommendation files are now handled on the Recommendations page.");
         } else if (data.type === 'mytv-backup-shows' || data.type === 'mytv-backup-all') {
           const typeStr = data.type === 'mytv-backup-all' ? 'complete backup' : 'shows-only backup';
           if (confirm(`Do you want to import a ${typeStr}?`)) {
@@ -221,33 +169,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     }
   };
 
-  React.useEffect(() => {
-    if (!confirmDelete) return;
-    
-    let isMounted = true;
-    const handleOutsideClick = () => {
-      if (isMounted) setConfirmDelete(false);
-    };
-
-    // Small delay before attaching the listener to avoid the triggering event capturing immediately
-    const attachTimer = setTimeout(() => {
-      document.addEventListener('click', handleOutsideClick);
-      document.addEventListener('touchstart', handleOutsideClick, { passive: true });
-    }, 50);
-
-    const timeoutTimer = setTimeout(() => {
-      if (isMounted) setConfirmDelete(false);
-    }, 2000);
-
-    return () => {
-      isMounted = false;
-      clearTimeout(attachTimer);
-      clearTimeout(timeoutTimer);
-      document.removeEventListener('click', handleOutsideClick);
-      document.removeEventListener('touchstart', handleOutsideClick);
-    };
-  }, [confirmDelete]);
-
   return (
     <div className="fixed inset-0 z-[80] bg-zinc-50 dark:bg-zinc-950 flex flex-col">
       <PageHeader 
@@ -292,7 +213,13 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               disabled={importing}
               className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
             >
-              {importing ? <Loader2 className="animate-spin" size={18} /> : <div className="-rotate-90"><LogIn size={18} /></div>}
+              {importing ? (
+                <Loader2 className="animate-spin" size={18} />
+              ) : (
+                <div className="relative -rotate-90">
+                  <LogIn size={18} />
+                </div>
+              )}
               Import Data
             </button>
             <input 
@@ -304,8 +231,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             />
           </div>
         </section>
-
-        <hr className="border-zinc-200 dark:border-zinc-800" />
 
         <section>
           <div className="flex items-center gap-3 mb-4">
@@ -332,57 +257,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
           </button>
         </section>
       </div>
-
-      {recommendationPreview && (
-        <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-sm w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-6 text-center">
-              <div className="mx-auto w-12 h-12 bg-indigo-100 dark:bg-indigo-900/50 rounded-full flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-4">
-                 <ClipboardPaste size={24} />
-              </div>
-              <h3 className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-1">
-                 Import Recommendations
-              </h3>
-              <p className="text-sm text-zinc-500 mb-4">
-                 {recommendationPreview.newCount > 0 && <><span className="font-semibold">{recommendationPreview.newCount}</span> new</>}
-                 {recommendationPreview.newCount > 0 && recommendationPreview.duplicateCount > 0 && " and "}
-                 {recommendationPreview.duplicateCount > 0 && <><span className="font-semibold">{recommendationPreview.duplicateCount}</span> duplicate</>}
-                 {(recommendationPreview.newCount === 0 && recommendationPreview.duplicateCount === 0) && "0"} recommendation{recommendationPreview.newCount + recommendationPreview.duplicateCount === 1 ? '' : 's'}<br/>from <span className="font-semibold">{recommendationPreview.from}</span>
-              </p>
-              
-              {recommendationPreview.shows && recommendationPreview.shows.length > 0 && (
-                 <div className="bg-zinc-50 dark:bg-zinc-800/50 p-4 rounded-2xl flex flex-wrap justify-center gap-2 max-h-48 overflow-y-auto w-full">
-                    {recommendationPreview.shows.slice(0, 5).map((s: any, i: number) => (
-                       <div key={i} className="text-[10px] bg-white dark:bg-zinc-700 px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-600 shadow-sm font-medium">
-                          {s.title}
-                       </div>
-                    ))}
-                    {recommendationPreview.shows.length > 5 && (
-                       <div className="text-[10px] bg-white dark:bg-zinc-700 px-2 py-1.5 rounded-lg border border-zinc-200 dark:border-zinc-600 shadow-sm font-medium">
-                          +{recommendationPreview.shows.length - 5} more
-                       </div>
-                    )}
-                 </div>
-              )}
-            </div>
-            <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex gap-3 border-t border-zinc-100 dark:border-zinc-800">
-              <button 
-                onClick={() => setRecommendationPreview(null)}
-                className="flex-1 py-3 rounded-xl font-bold bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-300 dark:hover:bg-zinc-600 transition-colors text-sm"
-              >
-                Cancel
-              </button>
-              <button 
-                onClick={() => executeRecommendationImport(recommendationPreview.parsedData)}
-                disabled={importing}
-                className="flex-1 py-3 rounded-xl font-bold bg-indigo-600 text-white hover:bg-indigo-700 transition-colors text-sm disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {importing ? <Loader2 size={16} className="animate-spin" /> : 'Confirm Import'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {importStrategyModal && (
         <div className="fixed inset-0 z-[90] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">

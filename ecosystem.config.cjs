@@ -22,7 +22,7 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: 3000,
-        LOCAL_DB_MODE: 'true'
+        AUTHORIZATION_REQUIRED: 'false'
       },
       // Restart on crash
       autorestart: true,

@@ -14,9 +14,10 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
+import { useToast } from '../lib/ToastContext';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, hasNewSeasonAnnounced, parseTmdbData } from '../lib/utils';
+import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, getUpcomingSeason, parseTmdbData, getSeasonLabel } from '../lib/utils';
 
 // "Do we have any TMDB evidence of aired episodes?" Defaults to true
 // when tmdbData is missing (the show was likely added manually with
@@ -38,9 +39,27 @@ import PageHeader from './PageHeader';
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const { shows, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
+  const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
+
+  // Wrapper around the LibraryContext markWatched that also shows
+  // an undo toast — captures the pre-click progress so the click
+  // can be reversed even if the user has marked watched on other
+  // shows in the meantime.
+  const handleMarkWatched = (show: AnnotatedShow) => {
+    const snapshot = {
+      currentSeason: show.currentSeason,
+      currentEpisode: show.currentEpisode,
+      status: show.status,
+      isArchived: show.isArchived,
+    };
+    markWatched(show);
+    toast.undo(`Marked watched: ${show.title}`, () => {
+      updateShow(show.id, snapshot);
+    });
+  };
 
   // Once-per-day TMDB resync. The localStorage gate prevents repeated
   // triggers on tab focus / re-mounts; the actual refresh + state
@@ -160,7 +179,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                           <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{show.title}</h3>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
-                              Season {latest.season} available
+                              {getSeasonLabel(show.tmdbData, latest.season, 'long')} available
                             </p>
                             {show.currentSeason < latest.season && (
                               <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">New Season</span>
@@ -269,7 +288,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                       </div>
 
                       <button
-                        onClick={() => markWatched(show)}
+                        onClick={() => handleMarkWatched(show)}
                         className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all active:scale-95 hover:bg-zinc-800 dark:hover:bg-white"
                       >
                         <CheckCircle2 size={12} />
@@ -293,7 +312,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         <div className="grid gap-3 px-1">
           {upcoming.length > 0 ? (
             upcoming.map((show) => {
-              const announcedSeason = hasNewSeasonAnnounced(show);
+              const upcomingSeason = getUpcomingSeason(show);
               return (
               <div
                 key={show.id}
@@ -305,9 +324,12 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                 <div className="flex-1 min-w-0">
                   <div className="flex items-center gap-2 min-w-0">
                     <h3 className="font-bold text-zinc-800 dark:text-zinc-200 text-sm truncate">{show.title}</h3>
-                    {announcedSeason && (
+                    {upcomingSeason && (
                       <span className="text-[8px] bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded font-black uppercase tracking-wider whitespace-nowrap hidden sm:inline-block">
-                        S{announcedSeason} Announced
+                        {getSeasonLabel(show.tmdbData, upcomingSeason.seasonNumber)}{' '}
+                        {upcomingSeason.status === 'scheduled' && upcomingSeason.airDate
+                          ? `Coming ${formatDate(upcomingSeason.airDate)}`
+                          : 'Announced'}
                       </span>
                     )}
                     <button

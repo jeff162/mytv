@@ -9,7 +9,7 @@ import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import type { ShowStatus, ShowUpdate } from '../lib/types';
 import { X, Loader2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, hasNewContent, getLatestEpisodeFromData, parseTmdbData } from '../lib/utils';
+import { cn, hasNewContent, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
 import ServicePicker from './ServicePicker';
 
 interface UpdateProgressModalProps {
@@ -27,8 +27,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
   const initialHasNew = show ? hasNewContent(show) : null;
   const isActuallyCaughtUp = show.status === 'caught-up' && !initialHasNew;
 
-  let initialSeason = show.currentSeason || 1;
-  let initialEpisode = show.currentEpisode || 0;
+  let initialSeason = show.currentSeason ?? 1;
+  let initialEpisode = show.currentEpisode ?? 0;
 
   if (show.status === 'caught-up' && initialHasNew) {
     const data = parseTmdbData(show.tmdbData);
@@ -73,7 +73,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
 
   // Fetch episodes when season changes
   useEffect(() => {
-    if (isOpen && show.tmdbId && season) {
+    if (isOpen && show.tmdbId && season !== undefined && season !== null) {
       const fetchEpisodes = async () => {
         setLoadingEpisodes(true);
         try {
@@ -219,7 +219,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                           setEpisode(1);
                         }}
                       >
-                        {seasons.map((s: any) => (
+                        {sortSeasonsByAirDate(seasons).map((s: any) => (
                           <option
                             key={s.seasonNumber}
                             value={s.seasonNumber}
@@ -251,11 +251,18 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                           onChange={e => setEpisode(parseInt(e.target.value))}
                         >
                           <option value={0}>{loadingEpisodes ? '...' : "Not started"}</option>
-                          {episodes.map((e: any) => (
-                            <option key={e.episodeNumber} value={e.episodeNumber}>
-                              Ep {e.episodeNumber}: {e.name}
-                            </option>
-                          ))}
+                          {episodes.map((e: any) => {
+                            const isFuture = e.airDate && new Date(e.airDate) > new Date();
+                            const isDefaultName = !e.name || /^Episode \d+$/i.test(e.name.trim());
+                            const suffix = isFuture
+                              ? ` — ${e.airDate}`
+                              : (isDefaultName ? '' : `: ${e.name}`);
+                            return (
+                              <option key={e.episodeNumber} value={e.episodeNumber}>
+                                Ep {e.episodeNumber}{suffix}
+                              </option>
+                            );
+                          })}
                         </select>
                         <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
                           {loadingEpisodes ? (

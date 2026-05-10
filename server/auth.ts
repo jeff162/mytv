@@ -33,7 +33,7 @@ export const authMiddleware = (req: AuthedRequest, res: Response, next: NextFunc
   // Some routes don't strictly require profileId
   const isProfileOptional = req.path === '/api/profiles' || req.path === '/api/config';
 
-  if (process.env.LOCAL_DB_MODE === 'true' || accountId === 'local') {
+  if (process.env.AUTHORIZATION_REQUIRED !== 'true' || accountId === 'local') {
     accountId = 'local';
     if (!profileId && !isProfileOptional) {
       const profile = db.prepare("SELECT id FROM profiles LIMIT 1").get() as any;

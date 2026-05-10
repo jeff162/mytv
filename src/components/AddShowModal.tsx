@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { X, Loader2, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import PageHeader from './PageHeader';
-import { cn, getLatestEpisodeFromData, parseTmdbData } from '../lib/utils';
+import { cn, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
 import type { ShowStatus } from '../lib/types';
 import ServicePicker from './ServicePicker';
 
@@ -401,7 +401,7 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                       value={customInfo.season}
                       onChange={e => setCustomInfo({...customInfo, season: parseInt(e.target.value) || 0, episode: 0})}
                     >
-                      {details.seasons.map((s: any) => (
+                      {sortSeasonsByAirDate(details.seasons).map((s: any) => (
                         <option key={s.seasonNumber} value={s.seasonNumber}>
                           {s.name || `Season ${s.seasonNumber}`}
                           {s.airDate ? ` (${s.airDate.split('-')[0]})` : ''}
@@ -431,9 +431,15 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                         onChange={e => setCustomInfo({...customInfo, episode: parseInt(e.target.value) || 0})}
                       >
                         <option value={0}>{loadingEpisodes ? '...' : "Not started"}</option>
-                        {episodes.map((e: any) => (
-                          <option key={e.episodeNumber} value={e.episodeNumber}>Ep {e.episodeNumber}</option>
-                        ))}
+                        {episodes.map((e: any) => {
+                          const isFuture = e.airDate && new Date(e.airDate) > new Date();
+                          return (
+                            <option key={e.episodeNumber} value={e.episodeNumber}>
+                              Ep {e.episodeNumber}
+                              {isFuture ? ` — ${e.airDate}` : ''}
+                            </option>
+                          );
+                        })}
                       </select>
                     </div>
                   ) : (

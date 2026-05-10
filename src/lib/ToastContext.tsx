@@ -8,25 +8,33 @@
 // failures or completion messages — with a non-blocking, animated
 // banner.
 //
-// Three intent-flavoured helpers:
-//   toast.error(msg)   — red, for failures and validation rejections
-//   toast.success(msg) — green, for completed operations
-//   toast.info(msg)    — indigo, for advisory / "we queued this" notes
+// Three intent-flavoured helpers plus an undo variant:
+//   toast.error(msg)        — red, for failures and validation rejections
+//   toast.success(msg)      — green, for completed operations
+//   toast.info(msg)         — indigo, for advisory / "we queued this" notes
+//   toast.undo(msg, onUndo) — indigo, with an "Undo" action button
 //
-// Each toast auto-dismisses after `DURATION_MS`. Multiple toasts
-// stack vertically; pressing the X dismisses any of them early.
+// Each toast auto-dismisses after `DURATION_MS` (or `UNDO_DURATION_MS`
+// for the undo variant — those need a beat longer to read and decide).
+// Multiple toasts stack vertically; pressing the X dismisses any of
+// them early. Pressing Undo on one of several stacked undo toasts
+// extends the remaining undo toasts' timers back to full duration —
+// when a user is in "wait, undo that" mode they often have more than
+// one click to walk back, and we don't want toasts disappearing
+// mid-scan.
 //
 // Confirmations (yes/no) still use `window.confirm` — those need a
 // blocking decision, which a toast can't provide. The 6 confirm()
 // call sites are left alone.
 
-import React, { createContext, useCallback, useContext, useState } from 'react';
+import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, CheckCircle2, AlertCircle, Info } from 'lucide-react';
+import { X, CheckCircle2, AlertCircle, Info, Undo2 } from 'lucide-react';
 import Portal from '../components/Portal';
 import { cn } from './utils';
 
 const DURATION_MS = 3000;
+const UNDO_DURATION_MS = 5000;
 
 export type ToastVariant = 'error' | 'success' | 'info';
 
@@ -34,6 +42,7 @@ interface ToastItem {
   id: number;
   message: string;
   variant: ToastVariant;
+  onUndo?: () => void;
 }
 
 interface ToastContextType {
@@ -41,6 +50,7 @@ interface ToastContextType {
   error: (message: string) => void;
   success: (message: string) => void;
   info: (message: string) => void;
+  undo: (message: string, onUndo: () => void) => void;
 }
 
 const ToastContext = createContext<ToastContextType | undefined>(undefined);
@@ -55,22 +65,64 @@ const variantStyles: Record<ToastVariant, { bg: string; iconColor: string; Icon:
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
   const [toasts, setToasts] = useState<ToastItem[]>([]);
+  // Per-id dismiss timers, kept in a ref so resetting them doesn't
+  // trigger renders or risk stale closures over `toasts`.
+  const timersRef = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
+
+  const scheduleDismiss = useCallback((id: number, ms: number) => {
+    const existing = timersRef.current.get(id);
+    if (existing) clearTimeout(existing);
+    timersRef.current.set(id, setTimeout(() => {
+      timersRef.current.delete(id);
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, ms));
+  }, []);
 
   const dismiss = useCallback((id: number) => {
+    const existing = timersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      timersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const show = useCallback((message: string, variant: ToastVariant = 'info') => {
     const id = nextId++;
     setToasts((prev) => [...prev, { id, message, variant }]);
-    setTimeout(() => dismiss(id), DURATION_MS);
-  }, [dismiss]);
+    scheduleDismiss(id, DURATION_MS);
+  }, [scheduleDismiss]);
+
+  const undo = useCallback((message: string, onUndo: () => void) => {
+    const id = nextId++;
+    setToasts((prev) => [...prev, { id, message, variant: 'info', onUndo }]);
+    scheduleDismiss(id, UNDO_DURATION_MS);
+  }, [scheduleDismiss]);
+
+  const handleUndoClick = useCallback((id: number, cb: () => void) => {
+    cb();
+    const existing = timersRef.current.get(id);
+    if (existing) {
+      clearTimeout(existing);
+      timersRef.current.delete(id);
+    }
+    setToasts((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      // Extend any remaining undo toasts so the user has time to
+      // walk back the rest of their mistakes.
+      for (const t of next) {
+        if (t.onUndo) scheduleDismiss(t.id, UNDO_DURATION_MS);
+      }
+      return next;
+    });
+  }, [scheduleDismiss]);
 
   const value: ToastContextType = {
     show,
     error: (msg) => show(msg, 'error'),
     success: (msg) => show(msg, 'success'),
     info: (msg) => show(msg, 'info'),
+    undo,
   };
 
   return (
@@ -95,6 +147,15 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   <div className="flex-1 min-w-0 text-sm font-medium leading-snug whitespace-pre-line break-words">
                     {t.message}
                   </div>
+                  {t.onUndo && (
+                    <button
+                      onClick={() => handleUndoClick(t.id, t.onUndo!)}
+                      className="flex items-center gap-1 px-2 py-1 -my-1 rounded-md bg-white/15 hover:bg-white/25 transition-colors text-xs font-bold uppercase tracking-wider shrink-0"
+                    >
+                      <Undo2 size={12} />
+                      Undo
+                    </button>
+                  )}
                   <button
                     onClick={() => dismiss(t.id)}
                     className="p-1 -mt-1 -mr-1 text-white/70 hover:text-white transition-colors shrink-0"

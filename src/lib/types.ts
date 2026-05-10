@@ -144,6 +144,7 @@ export interface Source {
   type: SourceType;
   isActive: 0 | 1;
   networkName: string | null;
+  suspendedAt?: string | null;
   updatedAt?: string;
 }
 
@@ -152,6 +153,7 @@ export interface SourceInput {
   type: SourceType;
   isActive?: 0 | 1;
   networkName?: string | null;
+  suspendedAt?: string | null;
 }
 
 export type SourceUpdate = Partial<Pick<Source,
@@ -159,6 +161,7 @@ export type SourceUpdate = Partial<Pick<Source,
   | 'type'
   | 'isActive'
   | 'networkName'
+  | 'suspendedAt'
 >>;
 
 // --- Recommendation ---
@@ -396,10 +399,12 @@ export interface ExportPayload {
 
 // --- App config ---
 
-// `/api/config` response. Used by AuthContext to decide local vs
-// firebase mode and whether to surface TMDB-dependent features.
+// `/api/config` response. Used by AuthContext to decide whether
+// the deployment expects Firebase-authenticated requests and to
+// surface TMDB-dependent features. Default deployments run without
+// authentication; Firebase auth is opt-in for multi-tenant hosting.
 export interface AppConfig {
-  localDbMode: boolean;
+  authorizationRequired: boolean;
   hasTmdb: boolean;
 }
 

@@ -59,9 +59,9 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
     const contacts = db.prepare("SELECT * FROM contacts WHERE userId = ?").all(req.accountId);
     const networkPrefs = db.prepare("SELECT * FROM network_preferences WHERE profileId = ?").all(req.profileId);
 
-    const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
+    const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
     let profile = null;
-    if (isLocalDb || req.accountId === 'local') {
+    if (noAuth || req.accountId === 'local') {
       profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
     }
 
@@ -124,7 +124,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     db.transaction(() => {
-      const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
+      const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
 
       if (strategy === 'replace') {
         db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
@@ -205,16 +205,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
             const newTime = src.updatedAt ? new Date(src.updatedAt).getTime() : Date.now();
             if (newTime > existingTime) {
-              db.prepare("UPDATE sources SET type = ?, isActive = ?, networkName = ?, updatedAt = ? WHERE id = ?").run(
-                src.type, src.isActive, src.networkName, src.updatedAt || new Date().toISOString(), existing.id,
+              db.prepare("UPDATE sources SET type = ?, isActive = ?, networkName = ?, suspendedAt = ?, updatedAt = ? WHERE id = ?").run(
+                src.type, src.isActive, src.networkName, src.suspendedAt || null, src.updatedAt || new Date().toISOString(), existing.id,
               );
             }
             continue;
           }
         }
 
-        db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.updatedAt || new Date().toISOString(),
+        db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, suspendedAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+          crypto.randomUUID(), req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.suspendedAt || null, src.updatedAt || new Date().toISOString(),
         );
       }
 
@@ -250,8 +250,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         );
       }
 
-      // Update profile in local mode
-      if ((isLocalDb || req.accountId === 'local') && profile && profile.id === req.profileId) {
+      // Update profile when running without auth (or for the local sentinel account)
+      if ((noAuth || req.accountId === 'local') && profile && profile.id === req.profileId) {
         db.prepare("UPDATE profiles SET name = ?, avatar = ? WHERE id = ?").run(profile.name, profile.avatar, req.profileId);
       }
     })();

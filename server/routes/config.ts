@@ -9,7 +9,7 @@ const router = Router();
 
 router.get("/api/config", (_req, res) => {
   res.json({
-    localDbMode: process.env.LOCAL_DB_MODE === 'true',
+    authorizationRequired: process.env.AUTHORIZATION_REQUIRED === 'true',
     hasTmdb: !!process.env.TMDB_API_KEY,
   });
 });

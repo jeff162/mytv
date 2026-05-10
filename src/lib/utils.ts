@@ -47,6 +47,52 @@ function normalizeSeason(s: TmdbSeason): TmdbSeason {
   };
 }
 
+// TMDB returns `name` for every season — for unnamed ones it's
+// literally "Season 5". A custom name is one that diverges from
+// that pattern: "Specials", "Flux", "Part I", etc.
+export function getSeasonLabel(
+  tmdbData: Show['tmdbData'] | TmdbShowData | null | undefined,
+  seasonNumber: number,
+  format: 'long' | 'short' = 'short',
+): string {
+  const data = parseTmdbData(tmdbData);
+  const season = data?.seasons?.find((s) => s.season_number === seasonNumber);
+  const name = season?.name?.trim();
+  if (name && !/^Season \d+$/i.test(name)) return name;
+  return format === 'long' ? `Season ${seasonNumber}` : `S${seasonNumber}`;
+}
+
+// Sort seasons for the progress picker. Extras (season_number 0
+// or any season whose name doesn't match the default "Season N"
+// pattern, e.g. "Specials" / "Flux") are grouped first, sorted by
+// air date among themselves; regular numbered seasons follow,
+// also air-date sorted with season_number as fallback.
+export function sortSeasonsByAirDate<
+  T extends { airDate?: string | null; seasonNumber?: number; name?: string },
+>(seasons: T[]): T[] {
+  const isExtra = (s: T) => {
+    if (s.seasonNumber === 0) return true;
+    const name = s.name?.trim();
+    return !!(name && !/^Season \d+$/i.test(name));
+  };
+  const byAirDate = (a: T, b: T) => {
+    const aDate = a.airDate ? new Date(a.airDate).getTime() : NaN;
+    const bDate = b.airDate ? new Date(b.airDate).getTime() : NaN;
+    const aValid = !Number.isNaN(aDate);
+    const bValid = !Number.isNaN(bDate);
+    if (aValid && bValid && aDate !== bDate) return aDate - bDate;
+    if (aValid && !bValid) return -1;
+    if (!aValid && bValid) return 1;
+    return (a.seasonNumber ?? 0) - (b.seasonNumber ?? 0);
+  };
+  return [...seasons].sort((a, b) => {
+    const aExtra = isExtra(a);
+    const bExtra = isExtra(b);
+    if (aExtra !== bExtra) return aExtra ? -1 : 1;
+    return byAirDate(a, b);
+  });
+}
+
 // Aggregate watch progress against TMDB-aired episodes. Used for the
 // "X episodes remaining" UI string and for `hasNewContent`'s "more
 // than one unwatched? quietly drop the New Releases badge" rule.
@@ -64,7 +110,7 @@ export function getWatchProgress(show: Show): { aired: number; watched: number; 
   for (const s of data.seasons) {
     const seasonNum = s.season_number;
     const epCount = s.episode_count ?? 0;
-    if (seasonNum === undefined || seasonNum === 0) continue;
+    if (seasonNum === undefined) continue;
 
     if (!s.air_date || new Date(s.air_date) <= now) {
       aired += epCount;
@@ -86,13 +132,18 @@ export function getLatestEpisodeFromData(data: Show['tmdbData'] | TmdbShowData |
 
   const now = new Date();
   const airedSeasons = tmdbData.seasons.filter((s) => {
-    if (s.season_number === 0) return false;
+    if (s.season_number === undefined) return false;
     if (!s.air_date) return false;
     return new Date(s.air_date) <= now;
   });
 
   if (airedSeasons.length === 0) return null;
-  const latestSeason = airedSeasons[airedSeasons.length - 1];
+  // Walk in air-date order so named seasons (e.g. "Flux", "Specials")
+  // are slotted chronologically, not at index 0 or the array tail.
+  const sorted = [...airedSeasons].sort(
+    (a, b) => new Date(a.air_date as string).getTime() - new Date(b.air_date as string).getTime(),
+  );
+  const latestSeason = sorted[sorted.length - 1];
   return {
     season: latestSeason.season_number ?? 0,
     episode: latestSeason.episode_count ?? 0,
@@ -127,6 +178,59 @@ export function hasNewContent(show: Show) {
   return latest;
 }
 
+export function getNewReleaseBadge(show: Show) {
+  const latest = getLatestEpisode(show);
+  if (!latest) return null;
+
+  if (latest.season > show.currentSeason) {
+    return {
+      type: 'season' as const,
+      label: `New Season`,
+      season: latest.season,
+    };
+  }
+
+  if (latest.episode > show.currentEpisode) {
+    return {
+      type: 'episode' as const,
+      label: `New Episodes`,
+      count: latest.episode - show.currentEpisode,
+    };
+  }
+
+  return null;
+}
+
+export function hasNewContentSince(show: Show, since?: string | null) {
+  const latest = getLatestEpisode(show);
+  if (!latest) return false;
+
+  if (show.isArchived && show.status === 'archived') {
+    return false;
+  }
+
+  const isAhead = latest.season > show.currentSeason || (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
+  if (!isAhead) return false;
+
+  if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
+
+  if (getWatchProgress(show).unwatched > 1) return false;
+
+  if (since) {
+    try {
+      const suspendedDate = new Date(since);
+      const lastAired = show.lastAiredDate ? new Date(show.lastAiredDate) : null;
+      if (lastAired && lastAired <= suspendedDate) {
+        return false;
+      }
+    } catch {
+      // ignore invalid dates and fall back to generic new-content detection
+    }
+  }
+
+  return latest;
+}
+
 export function hasUnacknowledgedContent(show: Show) {
   // We use the same shared helper logic (hasNewContent) across all library tabs
   // (Active, Suspended, Archived) to determine if a notification badge should be shown.
@@ -135,17 +239,39 @@ export function hasUnacknowledgedContent(show: Show) {
   return !!hasNewContent(show);
 }
 
-export function hasNewSeasonAnnounced(show: Show): number | false {
+// "Announced" = TMDB lists the season but episode_count is 0 (no
+// schedule yet). "Scheduled" = episodes exist but the first hasn't
+// aired. Both surface as a single upcoming-season badge upstream;
+// scheduled carries the air date for "Coming <date>" rendering.
+export interface UpcomingSeason {
+  seasonNumber: number;
+  airDate: string | null;
+  status: 'announced' | 'scheduled';
+}
+
+export function getUpcomingSeason(show: Show): UpcomingSeason | null {
   const data = parseTmdbData(show.tmdbData);
-  if (!data || !data.seasons) return false;
-  // Find the highest season that has 0 episodes and is greater than or equal to current season
-  const announcedSeason = data.seasons.find(
-    (s) => s.season_number !== undefined && s.season_number > 0 && s.episode_count === 0 && s.season_number >= show.currentSeason,
-  );
-  if (!announcedSeason) return false;
-  // Don't show "announced" if the show is ended or canceled
-  if (data.status === 'Ended' || data.status === 'Canceled') return false;
-  return announcedSeason.season_number ?? false;
+  if (!data || !data.seasons) return null;
+  if (data.status === 'Ended' || data.status === 'Canceled') return null;
+  const now = new Date();
+
+  for (const s of data.seasons) {
+    if (s.season_number === undefined) continue;
+    if (s.season_number < show.currentSeason) continue;
+    const epCount = s.episode_count ?? 0;
+    if (epCount === 0) {
+      return { seasonNumber: s.season_number, airDate: s.air_date ?? null, status: 'announced' };
+    }
+    if (s.air_date && new Date(s.air_date) > now) {
+      return { seasonNumber: s.season_number, airDate: s.air_date, status: 'scheduled' };
+    }
+  }
+  return null;
+}
+
+export function hasNewSeasonAnnounced(show: Show): number | false {
+  const upcoming = getUpcomingSeason(show);
+  return upcoming ? upcoming.seasonNumber : false;
 }
 
 export function formatDate(dateStr?: string | null) {
@@ -163,8 +289,8 @@ export function formatDate(dateStr?: string | null) {
 }
 
 export function getNextEpisodeString(show: Show) {
-  let nextEp = (show.currentEpisode || 0) + 1;
-  let nextSeason = show.currentSeason || 1;
+  let nextEp = (show.currentEpisode ?? 0) + 1;
+  let nextSeason = show.currentSeason ?? 1;
 
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons) {
@@ -184,7 +310,7 @@ export function getNextEpisodeString(show: Show) {
     }
   }
 
-  return `S${nextSeason} E${nextEp}`;
+  return `${getSeasonLabel(show.tmdbData, nextSeason)} E${nextEp}`;
 }
 
 export function isFullyWatched(show: Show) {

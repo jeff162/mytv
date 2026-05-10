@@ -30,9 +30,9 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     const id = crypto.randomUUID();
-    db.prepare("INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName) VALUES (?, ?, ?, ?, ?, ?, ?)")
-      .run(id, req.accountId, req.profileId, name, type, isActive ?? 1, networkName || null);
-    res.json({ id, name, type, isActive: isActive ?? 1, networkName });
+    db.prepare("INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(id, req.accountId, req.profileId, name, type, isActive ?? 1, networkName || null, null);
+    res.json({ id, name, type, isActive: isActive ?? 1, networkName, suspendedAt: null });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -68,7 +68,7 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   try {
     let result = db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, req.profileId);
 
-    if (result.changes === 0 && process.env.LOCAL_DB_MODE === 'true') {
+    if (result.changes === 0 && process.env.AUTHORIZATION_REQUIRED !== 'true') {
       result = db.prepare("DELETE FROM sources WHERE id = ?").run(id);
     }
 

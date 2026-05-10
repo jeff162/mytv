@@ -169,6 +169,54 @@ export function applyMigrations(db: Database.Database) {
         console.log("[DB] Migration v6: renaming contacts.profileId -> contacts.friendProfileId");
         db.prepare("ALTER TABLE contacts RENAME COLUMN profileId TO friendProfileId").run();
       }
+    },
+    7: (db) => {
+      const tableInfo: any = db.prepare("PRAGMA table_info(sources)").all();
+      const columns = tableInfo.map((col: any) => col.name);
+      if (!columns.includes('suspendedAt')) {
+        console.log("[DB] Migration v7: Adding column 'suspendedAt' to 'sources'");
+        db.prepare("ALTER TABLE sources ADD COLUMN suspendedAt DATETIME").run();
+      }
+    },
+    8: (db) => {
+      console.log("[DB] Migration v8: Adding received_recommendations and sent_recommendations tables");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS received_recommendations (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          tmdbId INTEGER,
+          contactId TEXT NOT NULL,
+          receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS sent_recommendations (
+          recommendationId TEXT NOT NULL,
+          contactId TEXT NOT NULL,
+          sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (recommendationId, contactId)
+        )
+      `).run();
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS pending_recommendations (
+          id TEXT PRIMARY KEY,
+          senderProfileId TEXT NOT NULL,
+          recipientProfileId TEXT NOT NULL,
+          recommendationIds TEXT NOT NULL,
+          sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          status TEXT DEFAULT 'pending'
+        )
+      `).run();
+      db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)
+      `).run();
+      db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_sent_recommendations_user ON sent_recommendations (userId)
+      `).run();
+      db.prepare(`
+        CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)
+      `).run();
     }
   };
 

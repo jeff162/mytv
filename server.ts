@@ -51,9 +51,16 @@ async function startServer() {
    console.log("🚀 startServer() called");
    const app = express();
    const PORT = Number(process.env.PORT) || 3000;
-   const isLocalDb = process.env.LOCAL_DB_MODE === 'true';
 
-   if (isLocalDb) {
+   if (process.env.LOCAL_DB_MODE !== undefined) {
+      console.warn(
+         "[mytv] LOCAL_DB_MODE is deprecated. Use AUTHORIZATION_REQUIRED instead — " +
+         "the boolean is inverted (LOCAL_DB_MODE=true → AUTHORIZATION_REQUIRED=false).",
+      );
+   }
+   const authorizationRequired = process.env.AUTHORIZATION_REQUIRED === 'true';
+
+   if (!authorizationRequired) {
       startMdnsAdvertising(PORT);
    }
 

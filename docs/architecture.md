@@ -10,26 +10,26 @@ MyTV is a full-stack web application designed for flexibility:
 - **Express Backend** (`server.ts`) serving API routes and handling database interactions. Runs via TSX.
 - **Frontend App** (`src/`) built with React + Vite.
 - **Desktop Wrapper (Electron)** (`electron/main.ts`) an optional deployment target that bundles the server and frontend into a standalone application.
-- **Database**: SQLite for local persistence, or Firebase for cloud deployment.
+- **Database**: Always SQLite (`mytv.db`); there is no cloud-database mode.
 
-## Dual-Mode Support
+## Authorization Modes
 
-- Controlled by `LOCAL_DB_MODE=[true|false]` in `.env`
-- **Local Mode (Default)**: Uses SQLite (`mytv.db`) and local profile management. API requests are scoped via `x-user-id` headers.
-- **Firebase Mode**: Uses `firebase-applet-config.json` to reach Firebase Auth and Firestore.
+- Controlled by `AUTHORIZATION_REQUIRED=[true|false]` in `.env`. Default unset / `false`.
+- **No-Auth (Default)**: Anyone reachable on the network is treated as the synthetic `local` account; users pick from SQLite-backed profiles. The right setup for household self-hosting; pair with Tailscale or similar if you want remote access without exposing the LAN.
+- **Firebase-Authenticated**: Every request must carry a valid Firebase Google login. Show data still lives in the same SQLite database — Firebase only supplies authentication and an optional `allowed_users` allowlist (Firestore). Use this mode when hosting MyTV for independent users who must not share data.
 
 ## Major Subsystems
 
 ### Authentication & Identity Model
 
-MyTV employs a two-tier identity system to support multi-user deployments within a single environment either locally or hosted in Firebase:
+MyTV employs a two-tier identity system to support multi-user deployments:
 
-- **Account ID (`accountId`)**: Represents the top-level authorization constraint (the Google User ID when using Firebase). In local deployments without authentication, a hardcoded string (e.g., `'local'`) is used.
-- **Profile ID (`id`)**: The internal application identifier used to differentiate specific users navigating within the same "account". Resources (Shows, Recommendations, Sources) are strictly mapped to this Profile ID using the `x-user-id` header or Firestore rules.
+- **Account ID (`accountId`)**: Top-level authorization scope. Equals the Google User ID when Firebase auth is enabled; equals the literal `'local'` when running without authentication.
+- **Profile ID (`id`)**: The internal application identifier used to differentiate specific users navigating within the same "account". Resources (Shows, Recommendations, Sources) are strictly mapped to this Profile ID using the `x-profile-id` header.
 
 ### Database Schema
 
-Regardless of whether MyTV is running in Local Mode (SQLite) or Firebase Mode (Firestore), it tracks the following core entities:
+The schema is the same regardless of whether Firebase auth is enabled — show data is always in SQLite. Core entities:
 
 - **Profiles**: Represents an end user. Includes `accountId` (used for Firebase integration/linking), `name`, and an `avatar` URL.
 - **Shows**: The primary object. Contains TMDB metadata (ID, poster, total seasons/episodes, last or next air date), user watch state (`currentSeason`, `currentEpisode`, `status`), rating, and comments.
@@ -51,8 +51,8 @@ MyTV implements an optional Electron wrapper to create a standalone desktop exec
 
 - **Port Discovery**: Unlike the fixed `PORT=3000` rule for the Node.js dev server/container, when run via Electron, the wrapper dynamically allocates an open port using `net.createServer` to avoid conflicts on desktop systems.
 - **Path Resolution**: The wrapper always sets `APP_ROOT_PATH` to the app bundle root (`app.asar` in packaged builds, repo root in dev builds) before importing `server.ts`. The backend uses that explicit contract plus `MYTV_ELECTRON_RUNTIME` to decide whether to boot Vite middleware or serve the built `dist/` files. This avoids a class of packaging bugs where `NODE_ENV` is missing and the packaged app accidentally tries to import dev-only tooling such as `vite`.
-- **Desktop Config Loading**: Before importing the server, Electron now loads `.env` from the desktop data directory and, for Windows portable builds, also checks the executable directory for compatibility with older setups. It also defaults desktop runs to `LOCAL_DB_MODE=true` and stores `mytv.db` / `cache/` under the user-data directory unless the env file explicitly overrides those paths. This keeps mDNS, SQLite, and portable data behavior aligned even when the packaged process starts with a sparse environment.
-- **Config-Aware Instance Ownership**: Electron no longer uses a blanket app-wide single-instance lock. Instead it claims three independent localhost coordinators: one for the resolved database path, one for the preferred port, and, in local mode, one for the mDNS hostname. That separation matters: two instances must never share a database even if their network addresses differ, and they must never share a port or mDNS name even if their databases differ. On conflict, the running copy is asked to focus its window and the newcomer shows a visible "already running" dialog naming the conflicting resource.
+- **Desktop Config Loading**: Before importing the server, Electron now loads `.env` from the desktop data directory and, for Windows portable builds, also checks the executable directory for compatibility with older setups. It also defaults desktop runs to `AUTHORIZATION_REQUIRED=false` and stores `mytv.db` / `cache/` under the user-data directory unless the env file explicitly overrides those paths. This keeps mDNS, SQLite, and portable data behavior aligned even when the packaged process starts with a sparse environment.
+- **Config-Aware Instance Ownership**: Electron no longer uses a blanket app-wide single-instance lock. Instead it claims three independent localhost coordinators: one for the resolved database path, one for the preferred port, and (when `AUTHORIZATION_REQUIRED` is unset/false) one for the mDNS hostname. That separation matters: two instances must never share a database even if their network addresses differ, and they must never share a port or mDNS name even if their databases differ. On conflict, the running copy is asked to focus its window and the newcomer shows a visible "already running" dialog naming the conflicting resource.
 - **Server Hub**: The Electron instance does not present the full user interface inside a `nodeIntegration` isolated window. Instead, it creates a small "Control Window" containing instructions and a link, while launching the user's default browser or serving network clients identically to the standard Node instance.
 
 `src/lib/LibraryContext.tsx` is the single owner of the active profile's shows and sources state on the client. It sits as a peer of `AuthContext` (mounted in `App.tsx`) and exposes `useLibrary()` for any component that needs to read or mutate shows/sources.

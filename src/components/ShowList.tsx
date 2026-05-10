@@ -13,7 +13,7 @@
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X } from 'lucide-react';
-import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, hasNewSeasonAnnounced, hasUnacknowledgedContent } from '../lib/utils';
+import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
@@ -78,11 +78,18 @@ const ShowCard = memo(({
             </div>
           </div>
           <div className="flex flex-col items-end gap-1">
-            {hasNewSeasonAnnounced(show) && (
-              <span className="text-[8px] bg-indigo-100/50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-1.5 py-0.5 border border-indigo-200 dark:border-indigo-800 rounded-full font-bold uppercase tracking-tighter shrink-0 mb-[1px]">
-                S{hasNewSeasonAnnounced(show)} Announced
-              </span>
-            )}
+            {(() => {
+              const upcoming = getUpcomingSeason(show);
+              if (!upcoming) return null;
+              return (
+                <span className="text-[8px] bg-indigo-100/50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-1.5 py-0.5 border border-indigo-200 dark:border-indigo-800 rounded-full font-bold uppercase tracking-tighter shrink-0 mb-[1px]">
+                  {getSeasonLabel(show.tmdbData, upcoming.seasonNumber)}{' '}
+                  {upcoming.status === 'scheduled' && upcoming.airDate
+                    ? `Coming ${formatDate(upcoming.airDate)}`
+                    : 'Announced'}
+                </span>
+              );
+            })()}
             <span className={cn(
               "text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tighter shrink-0",
               hasUnacknowledgedContent(show) ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :

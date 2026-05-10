@@ -179,8 +179,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   }, [refetch]);
 
   const markWatched = useCallback(async (show: AnnotatedShow) => {
-    let nextEpisode = (show.currentEpisode || 0) + 1;
-    let nextSeason = show.currentSeason || 1;
+    let nextEpisode = (show.currentEpisode ?? 0) + 1;
+    let nextSeason = show.currentSeason ?? 1;
     let nextStatus: ShowStatus = 'watching';
 
     const data = parseTmdbData(show.tmdbData);

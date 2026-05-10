@@ -4,16 +4,22 @@
  */
 
 // --- Authentication Coordination Model ---
-// This context bridges the gap between Firebase Auth and the Local SQLite system.
-// - Callers simply use `user.uid` to identify the current session, ignoring whether
-//   it came from Firebase or local storage.
-// - If Firebase is missing (determined gracefully) or the server declares `localDbMode`,
-//   it falls back to loading SQLite profiles via REST and tracking the active one in `localStorage`.
-// - It handles the popup flow to ensure reliable login tracking across preview domains.
+// Shows are always persisted in the server's SQLite database; this
+// context decides whether the deployment requires Firebase Auth on
+// top of that.
+// - Default deployments run with `AUTHORIZATION_REQUIRED=false` (the
+//   server's `/api/config` returns `authorizationRequired: false`).
+//   The client uses a synthetic `local` account and lets users pick
+//   from SQLite-backed local profiles.
+// - When `authorizationRequired` is true, the client wires up
+//   Firebase Google Auth and forwards the Firebase uid as the
+//   `x-account-id` header on each request.
+// - Callers always read `account.uid` and `activeProfile` without
+//   caring which path produced them.
 //
-// All HTTP goes through the shared `api` client (src/lib/api.ts) so this
-// context inherits the same offline queueing, cached-fallback behavior,
-// and auth-header scheme as everything else in the app.
+// All HTTP goes through the shared `api` client (src/lib/api.ts) so
+// this context inherits the same offline queueing, cached-fallback
+// behavior, and auth-header scheme as everything else in the app.
 
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from 'react';
@@ -48,8 +54,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [serverConfig, setServerConfig] = useState<AppConfig | null>(null);
 
   // The api client derives the `x-account-id` header from
-  // localStorage.mytv_local_db / firebase.auth.currentUser. We make
-  // sure both are correctly set before calling api.getProfiles().
+  // localStorage.mytv_authorization_required / firebase.auth.currentUser.
+  // We make sure both are correctly set before calling api.getProfiles().
   const fetchProfiles = async (): Promise<Profile[]> => {
     try {
       const data = await api.getProfiles();
@@ -66,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initAuth = async () => {
       try {
-        let config: AppConfig = { localDbMode: false, hasTmdb: false };
+        let config: AppConfig = { authorizationRequired: false, hasTmdb: false };
         try {
           config = await api.getConfig();
         } catch (err: any) {
@@ -76,9 +82,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setServerConfig(config);
         // Set this *before* any profile fetch so the api client knows
         // which mode we're in when it builds the auth header.
-        localStorage.setItem('mytv_local_db', config.localDbMode ? 'true' : 'false');
+        localStorage.setItem('mytv_authorization_required', config.authorizationRequired ? 'true' : 'false');
 
-        if (config.localDbMode || !firebaseConfig.apiKey) {
+        if (!config.authorizationRequired || !firebaseConfig.apiKey) {
           const dummyAccount = { uid: 'local', email: 'local@mytv.app' } as User;
           setAccount(dummyAccount);
 
@@ -158,7 +164,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const login = async () => {
-    if (serverConfig?.localDbMode) return;
+    if (!serverConfig?.authorizationRequired) return;
 
     if (firebaseConfig.apiKey) {
       try {

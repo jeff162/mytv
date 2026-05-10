@@ -25,17 +25,17 @@ MyTV is a personal show tracker designed to help you manage your library across 
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
 - **Friend Recommendations**: Exchange recommendations via text.
 - **Desktop App**: An optional standalone Electron build provides a self-contained server and control window, making it easy to run without Node installed.
-- **Self-Hosted Database**: Uses SQLite when storing data locally (Firebase deployment is the other option)
+- **Self-Hosted Database**: Always SQLite (`mytv.db`); Firebase is optional and only adds Google authentication on top.
 - **Cross-Platform**: Works as a Web App on iOS and Android.
 - **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
-- **Multiple users**: Anyone with local network access can have their own profile for a local version. The Firebase version can be shared if the google account is shared.
+- **Multiple users**: Anyone with local network access can pick their own profile. Add Firebase authentication only if you're hosting MyTV for independent users who must not share data; for outside access to a household instance, Tailscale or a similar VPN is simpler than enabling auth.
 
 ## Tech Stack
 
 - **Frontend**: React 19, Tailwind CSS 4, Motion (Animations), Lucide Icons.
 - **Backend**: Node.js (Express), SQLite (`better-sqlite3`).
 - **AI**: (Optional) Google Gemini API for fallback show metadata lookup.
-- **Auth**: Firebase Authentication (Google Login).
+- **Auth**: (Optional) Firebase Authentication (Google Login). Only needed when hosting for independent users.
 
 ## Local Network Access
 
@@ -50,7 +50,7 @@ MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS
 
 ### Data Storage Locations & Backups
 
-For MyTV running on a local SQLite database, data is stored in the `mytv.db` file and images in the `cache/` folder. The location of these files depends on your deployment:
+Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`. The location of these files depends on your deployment:
 
 - **Node.js Server**: Created directly in the project root directory.
 - **Desktop App (Installed)**: Securely stored in your system's user data directory:
@@ -59,19 +59,13 @@ For MyTV running on a local SQLite database, data is stored in the `mytv.db` fil
   - **Linux**: `~/.config/MyTV`
 - **Desktop App (Windows Portable)**: A `mytv-data/` folder is created directly alongside the executable. This prevents conflicts with installed versions, allows you to cleanly run testing builds side-by-side with live versions, and makes application cleanup as simple as deleting the folder.
 
-**Managing Backups (Local Mode):**
+**Managing Backups:**
 
 - **To Backup**: Shut down the server and copy the `mytv.db` file to a safe location or cloud drive.
 - **To Restore**: Shut down the server and put the new `mytv.db` file into the appropriate data location above.
 - **Export Data**: The "Export Data" button in Settings > Manage Data creates backups of your library. You can choose a **Complete Backup** (migrating to a new system or restoring all data including profiles and sources) or a **Shows-Only Backup** (useful if two systems which use different sources might want to just share show data).
 - **Import Data**: Data exported from another MyTV instance can be imported here safely. Unlike copying/replacing `mytv.db`, importing a backup does a merge with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
 - **Images**: TMDB posters are cached in the `cache/` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
-
-For MyTV running in Firebase:
-
-- **To Backup**: Use the "Export Data" function in Manage Data on the Settings page to create a Complete or Shows-Only backup.
-- **To Restore**: Use the "Import Data" function in Manage Data on the Setting page. Imported backups are merged into the existing database.
-- The Import/Export functions are also useful for moving between a Firebase hosted and a locally hosted database.
 
 ### Running Multiple Instances
 
@@ -171,14 +165,18 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 
 - **Reverse Proxy**: If hosting publicly, use Nginx or similar as a reverse proxy for SSL and security.
 - **Permissions**: Ensure the process has write permissions for `mytv.db` and the `cache/` folder.
-- **Firebase Authorized Domains**: For accessing the app via a network IP (e.g., `192.168.1.50`) or a custom domain, that address **must** be added to the "Authorized domains" list in the Firebase Console under **Authentication > Settings**. Firebase does not support wildcards or IP ranges.
+- **Firebase Authorized Domains**: When Firebase authentication is enabled, accessing the app via a network IP (e.g., `192.168.1.50`) or a custom domain requires adding that address to the "Authorized domains" list in the Firebase Console under **Authentication > Settings**. Firebase does not support wildcards or IP ranges.
 
 ## Configuration
 
-The application supports a **Local Mode** for private self-hosting when a local server is available.
+By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, a VPN like [Tailscale](https://tailscale.com/) is simpler than enabling auth.
 
-1. **Firebase (Auth)**: For `LOCAL_DB_MODE=false` in `.env` provide `firebase-applet-config.json` in the project root and the app will use Google Login for multi-user sync. This can be generated from the Firebase Console. This file is listed in .gitignore as it is best not to add it to the repo.
-2. **Local Mode**:  When `LOCAL_DB_MODE=true` in `.env` the app runs in local mode and supports **Local Profiles** for other people on the local network.
+If instead you're hosting MyTV for independent users (each with their own data), enable Firebase authentication:
+
+1. Set `AUTHORIZATION_REQUIRED=true` in `.env`.
+2. Drop a `firebase-applet-config.json` (generated from the Firebase Console) at the project root. The file is gitignored — keep it out of the repo.
+
+With `AUTHORIZATION_REQUIRED=true`, every API call must carry a valid Firebase Google login. Show data still lives in the same SQLite database (Firebase only supplies authentication and an optional `allowed_users` allowlist via Firestore).
 
 ## Sharing Recommendations
 

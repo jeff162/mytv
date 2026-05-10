@@ -274,6 +274,7 @@ function Main() {
     enableAI: true,
     showRecommendations: true
   });
+  const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const availableTabs = useMemo(() => {
@@ -314,6 +315,17 @@ function Main() {
     }
   };
 
+  const fetchPendingCount = async () => {
+    if (!activeProfile) return;
+    try {
+      const pending = await api.getPendingRecommendations();
+      setPendingRecommendationsCount(pending.length);
+    } catch (e) {
+      console.warn("Failed to fetch pending recommendations count", e);
+      setPendingRecommendationsCount(0);
+    }
+  };
+
   useEffect(() => {
     const saved = localStorage.getItem('mytv_config');
     if (saved) {
@@ -324,6 +336,10 @@ function Main() {
       }
     }
   }, []);
+
+  useEffect(() => {
+    fetchPendingCount();
+  }, [activeProfile]);
 
   if (loading) {
     return (
@@ -421,14 +437,14 @@ function Main() {
             >
               {activeTab === 'watch-now' && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === 'library' && <ShowList />}
-              {activeTab === 'recommendations' && config.showRecommendations && <RecList />}
+              {activeTab === 'recommendations' && config.showRecommendations && <RecList onPendingCountChange={setPendingRecommendationsCount} />}
               {activeTab === 'settings' && <Settings config={config} setConfig={setConfig} />}
             </motion.main>
           </AnimatePresence>
         </PullToRefresh>
       </div>
 
-      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={config.showRecommendations} />
+      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={config.showRecommendations} pendingRecommendationsCount={pendingRecommendationsCount} />
       
       <AnimatePresence>
         {isAddModalOpen && (

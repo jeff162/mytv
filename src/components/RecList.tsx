@@ -138,9 +138,9 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
   );
 }
 
-export default function RecList() {
+export default function RecList({ onPendingCountChange }: { onPendingCountChange?: (count: number) => void }) {
   const { activeProfile } = useAuth();
-  const { shows } = useLibrary();
+  const { shows, refetch: refetchLibrary } = useLibrary();
   const toast = useToast();
   const [recs, setRecs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -157,6 +157,9 @@ export default function RecList() {
   const [contacts, setContacts] = useState<any[] | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
+  const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
+  const [pendingRecommendations, setPendingRecommendations] = useState<any[]>([]);
+  const [loadingInbox, setLoadingInbox] = useState(false);
   const disableSuggestions = useRef(false);
 
   useEffect(() => {
@@ -213,10 +216,28 @@ export default function RecList() {
     }
   }, [activeProfile]);
 
+  const fetchPendingCount = async () => {
+    try {
+      const pending = await api.getPendingRecommendations();
+      setPendingRecommendations(pending);
+      setPendingRecommendationsCount(pending.length);
+      onPendingCountChange?.(pending.length);
+    } catch (e) {
+      // Ignore errors, just don't show badge
+      setPendingRecommendations([]);
+      setPendingRecommendationsCount(0);
+      onPendingCountChange?.(0);
+    }
+  };
+
   useEffect(() => {
     fetchRecsAndContacts();
+    fetchPendingCount();
 
-    const handleForceRefresh = () => fetchRecsAndContacts();
+    const handleForceRefresh = () => {
+      fetchRecsAndContacts();
+      fetchPendingCount();
+    };
     window.addEventListener('mytv-force-refresh-data', handleForceRefresh);
     return () => window.removeEventListener('mytv-force-refresh-data', handleForceRefresh);
   }, [fetchRecsAndContacts]);
@@ -321,6 +342,28 @@ export default function RecList() {
     }
   };
 
+  const handleAcceptPending = async (id: string) => {
+    try {
+      const result = await api.acceptPendingRecommendation(id);
+      toast.success(`Accepted ${result.importedCount} recommendation${result.importedCount === 1 ? '' : 's'}!`);
+      fetchPendingCount();
+      fetchRecsAndContacts();
+      refetchLibrary();
+    } catch (e: any) {
+      toast.error("Failed to accept: " + e.message);
+    }
+  };
+
+  const handleDeclinePending = async (id: string) => {
+    try {
+      await api.declinePendingRecommendation(id);
+      toast.success("Declined recommendation");
+      fetchPendingCount();
+    } catch (e: any) {
+      toast.error("Failed to decline: " + e.message);
+    }
+  };
+
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading recommendations...</div>;
 
   return (
@@ -349,10 +392,15 @@ export default function RecList() {
                 setIsImporting(true);
                 setIsAdding(false);
               }}
-              className="p-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-100"
+              className="p-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-100 relative"
               title="Import Recommendations"
             >
               <Download size={18} />
+              {pendingRecommendationsCount > 0 && (
+                <div className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
+                  {pendingRecommendationsCount}
+                </div>
+              )}
             </button>
             <button 
               onClick={() => {
@@ -510,6 +558,72 @@ export default function RecList() {
             </button>
           </motion.form>
         )}
+
+        {isImporting && pendingRecommendations.length > 0 && (
+          <motion.div 
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            className="mb-8 overflow-hidden bg-green-50 dark:bg-green-950/20 rounded-2xl p-4 border border-green-100 dark:border-green-900/50"
+          >
+            <div className="flex justify-between items-center mb-3">
+              <h3 className="text-[10px] font-black text-green-600 dark:text-green-400 uppercase tracking-widest flex items-center gap-2">
+                <Users size={12} />
+                Local Recommendations ({pendingRecommendations.length})
+              </h3>
+            </div>
+            
+            <div className="space-y-3 max-h-64 overflow-y-auto">
+              {pendingRecommendations.map((pending) => (
+                <div key={pending.id} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3">
+                  <div className="flex items-start justify-between mb-2">
+                    <div>
+                      <h4 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
+                        From {pending.senderName}
+                      </h4>
+                      <p className="text-xs text-zinc-500">
+                        {new Date(pending.sentAt).toLocaleDateString()}
+                      </p>
+                    </div>
+                  </div>
+                  
+                  <div className="flex flex-wrap gap-2 mb-3">
+                    {pending.shows.slice(0, 2).map((show: any) => (
+                      <div key={show.id} className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1">
+                        {show.posterUrl && (
+                          <img src={show.posterUrl} alt={show.title} className="w-6 h-8 rounded object-cover" />
+                        )}
+                        <div className="text-xs">
+                          <div className="font-medium text-zinc-900 dark:text-zinc-100">{show.title}</div>
+                        </div>
+                      </div>
+                    ))}
+                    {pending.shows.length > 2 && (
+                      <div className="flex items-center justify-center bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-500">
+                        +{pending.shows.length - 2} more
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => handleAcceptPending(pending.id)}
+                      className="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 px-3 rounded-lg font-bold text-xs transition-colors"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      onClick={() => handleDeclinePending(pending.id)}
+                      className="flex-1 bg-zinc-200 dark:bg-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-600 text-zinc-700 dark:text-zinc-300 py-2 px-3 rounded-lg font-bold text-xs transition-colors"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
       </AnimatePresence>
 
       <div className="space-y-4">
@@ -521,9 +635,32 @@ export default function RecList() {
               userShows={shows}
               onDelete={deleteRec}
               onAccept={async (id) => {
+                // Snapshot the rec so the undo can re-create it if the user changes their mind.
+                const snapshot = recs.find((r) => r.id === id);
                 try {
-                  await api.acceptRecommendation(id);
+                  const result = await api.acceptRecommendation(id);
                   fetchRecsAndContacts();
+                  refetchLibrary();
+                  if (snapshot) {
+                    toast.undo(`Accepted: ${snapshot.title}`, async () => {
+                      try {
+                        await api.deleteShow(result.showId);
+                        await api.addRecommendation({
+                          title: snapshot.title,
+                          recommender: snapshot.recommender,
+                          notes: snapshot.notes,
+                          service: snapshot.service,
+                          tmdbId: snapshot.tmdbId,
+                          posterUrl: snapshot.posterUrl,
+                        });
+                        fetchRecsAndContacts();
+                        refetchLibrary();
+                      } catch (undoErr) {
+                        console.error('Undo accept failed', undoErr);
+                        toast.error('Could not undo. Recommendation may need to be re-added manually.');
+                      }
+                    });
+                  }
                 } catch (e) {
                   console.error(e);
                   toast.error("Failed to accept recommendation");

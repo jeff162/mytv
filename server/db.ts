@@ -79,6 +79,7 @@ db.exec(`
     type TEXT NOT NULL,
     isActive BOOLEAN DEFAULT 1,
     networkName TEXT,
+    suspendedAt DATETIME,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -131,7 +132,7 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
 `);
 
-if (process.env.LOCAL_DB_MODE === 'true') {
+if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
   const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as any;
   if (profileCount.count === 0) {
     console.log("No profiles found. Starting fresh.");

@@ -32,9 +32,10 @@ import type {
 } from './types';
 
 // --- API Client Strategy ---
-// Because the app operates in either Local or Firebase mode, this function
-// dynamically resolves the `x-user-id` header by checking local storage
-// and then falling back to Firebase Auth state if configured.
+// Default deployments don't require authentication and use a
+// synthetic `local` accountId. When the server reports
+// `authorizationRequired: true`, this function reads the Firebase
+// Auth state and uses the Firebase uid as the `x-account-id`.
 
 let isServerReachable = true;
 let pingInterval: any = null;
@@ -82,11 +83,12 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   let accountId = '';
   let profileId = '';
 
-  // 1. Try to get server config to see if we are in local db mode
-  const isLocalDb = localStorage.getItem('mytv_local_db') === 'true';
+  // 1. AuthContext seeds this from /api/config; deployments without
+  //    authentication treat every caller as the synthetic 'local' account.
+  const authorizationRequired = localStorage.getItem('mytv_authorization_required') === 'true';
   const localId = localStorage.getItem('mytv_profile_id');
 
-  if (isLocalDb) {
+  if (!authorizationRequired) {
     accountId = 'local';
     profileId = localId || '';
   } else if (firebaseConfig.apiKey) {
@@ -317,7 +319,7 @@ export const api = {
       method: 'DELETE',
     });
   },
-  async acceptRecommendation(id: string): Promise<{ success: true; show: Show }> {
+  async acceptRecommendation(id: string): Promise<{ success: true; showId: string }> {
     return fetchWithAuth(`/api/recommendations/${id}/accept`, {
       method: 'POST',
     });
@@ -372,8 +374,27 @@ export const api = {
     });
   },
 
-  async getContactSuggestions(): Promise<string[]> {
-    return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
+  async sendLocalRecommendations(showIds: string[], recipientProfileIds: string[]): Promise<{ success: true; sentTo: number }> {
+    return fetchWithAuth('/api/share/send-local', {
+      method: 'POST',
+      body: JSON.stringify({ showIds, recipientProfileIds })
+    });
+  },
+
+  async getPendingRecommendations(): Promise<any[]> {
+    return fetchWithAuth(`/api/share/inbox?t=${Date.now()}`);
+  },
+
+  async getSentRecommendations(): Promise<any[]> {
+    return fetchWithAuth(`/api/share/sent?t=${Date.now()}`);
+  },
+
+  async acceptPendingRecommendation(id: string): Promise<{ success: true; importedCount: number }> {
+    return fetchWithAuth(`/api/share/inbox/${id}/accept`, { method: 'POST' });
+  },
+
+  async declinePendingRecommendation(id: string): Promise<{ success: true }> {
+    return fetchWithAuth(`/api/share/inbox/${id}/decline`, { method: 'POST' });
   },
   async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);

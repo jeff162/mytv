@@ -9,7 +9,7 @@ import { Plus, Trash2, Power, PowerOff, Tv, Clapperboard, Check, X, ChevronLeft,
 import PageHeader from './PageHeader';
 import { useLibrary } from '../lib/LibraryContext';
 import { useToast } from '../lib/ToastContext';
-import { cn } from '../lib/utils';
+import { cn, getNewReleaseBadge, hasNewContentSince, getSeasonLabel } from '../lib/utils';
 
 export const MAJOR_SERVICES = [
   { name: 'Netflix', type: 'streaming' },
@@ -24,14 +24,27 @@ export const MAJOR_SERVICES = [
   { name: 'Over the Air', type: 'ota' }
 ];
 
+interface RestoreSummaryItem {
+  id: string;
+  title: string;
+  badge: {
+    type: 'season' | 'episode';
+    label: string;
+    season?: number;
+    seasonLabel?: string;
+    count?: number;
+  };
+}
+
 export default function SourceManager({ onClose }: { onClose: () => void }) {
-  const { sources, loading, addSource, updateSource, deleteSource } = useLibrary();
+  const { shows, sources, loading, addSource, updateSource, deleteSource, restore } = useLibrary();
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(false);
   const [newSourceName, setNewSourceName] = useState('');
   const [newSourceType, setNewSourceType] = useState<'streaming' | 'ota'>('streaming');
   const [newNetworkName, setNewNetworkName] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [restoreSummary, setRestoreSummary] = useState<{ sourceName: string; shows: RestoreSummaryItem[] } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLDivElement>(null);
 
@@ -66,9 +79,39 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const toggleSource = (source: typeof sources[number]) => {
+  const toggleSource = async (source: typeof sources[number]) => {
     const newStatus: 0 | 1 = source.isActive ? 0 : 1;
-    updateSource(source.id, { isActive: newStatus });
+    const suspensionTimestamp = newStatus === 0 ? new Date().toISOString() : null;
+    const currentSuspendedAt = source.suspendedAt || source.updatedAt || null;
+
+    const pendingRestores = newStatus === 1
+      ? shows
+          .filter((show) => show.service?.toLowerCase() === source.name.toLowerCase() && show.isArchived === 1 && show.status === 'caught-up')
+          .map((show) => ({ show, badge: getNewReleaseBadge(show) }))
+          .filter(({ show, badge }) => badge && hasNewContentSince(show, currentSuspendedAt))
+      : [];
+
+    try {
+      await updateSource(source.id, { isActive: newStatus, suspendedAt: suspensionTimestamp });
+      if (newStatus === 1 && pendingRestores.length > 0) {
+        await Promise.all(pendingRestores.map(({ show }) => restore(show)));
+        setRestoreSummary({
+          sourceName: source.name,
+          shows: pendingRestores.map(({ show, badge }) => ({
+            id: show.id,
+            title: show.title,
+            badge: {
+              ...badge!,
+              seasonLabel: badge!.type === 'season' && badge!.season != null
+                ? getSeasonLabel(show.tmdbData, badge!.season)
+                : undefined,
+            },
+          })),
+        });
+      }
+    } catch (e) {
+      toast.error("Unable to update source status. Try again.");
+    }
   };
 
   const activeSources = sources.filter(s => s.isActive === 1);
@@ -353,6 +396,63 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
           )}
         </section>
       </div>
+      <AnimatePresence>
+        {restoreSummary && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[90] bg-black/40 backdrop-blur-sm flex items-center justify-center px-4 py-6"
+          >
+            <motion.div
+              initial={{ y: 20, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: 20, opacity: 0 }}
+              className="w-full max-w-2xl rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden"
+            >
+              <div className="p-6 border-b border-zinc-200 dark:border-zinc-800">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">Source Reactivated</p>
+                    <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">{restoreSummary.sourceName} is available again</h2>
+                    <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">We restored {restoreSummary.shows.length} completed show{restoreSummary.shows.length === 1 ? '' : 's'} because new episodes aired while the source was suspended.</p>
+                  </div>
+                  <button
+                    onClick={() => setRestoreSummary(null)}
+                    className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    aria-label="Close summary"
+                  >
+                    <X size={20} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-[55vh] overflow-y-auto p-6 space-y-4">
+                {restoreSummary.shows.map((item) => (
+                  <div key={item.id} className="flex items-center justify-between gap-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4">
+                    <div>
+                      <p className="font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Restored to active tracking</p>
+                    </div>
+                    <span className="text-[10px] font-bold uppercase tracking-[0.35em] px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
+                      {item.badge.type === 'season' ? `New Season${item.badge.seasonLabel ? ` ${item.badge.seasonLabel}` : ''}` : `New Episodes${item.badge.count ? ` +${item.badge.count}` : ''}`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="px-6 pb-6">
+                <button
+                  onClick={() => setRestoreSummary(null)}
+                  className="w-full rounded-2xl bg-indigo-600 text-white px-4 py-3 font-bold hover:bg-indigo-700 transition-colors"
+                >
+                  Got it
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
