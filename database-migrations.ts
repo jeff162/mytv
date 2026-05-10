@@ -211,9 +211,9 @@ export function applyMigrations(db: Database.Database) {
       db.prepare(`
         CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)
       `).run();
-      db.prepare(`
-        CREATE INDEX IF NOT EXISTS idx_sent_recommendations_user ON sent_recommendations (userId)
-      `).run();
+      // sent_recommendations is keyed (recommendationId, contactId);
+      // its only lookup filters by recommendationId, which the PK
+      // already covers — no extra index needed.
       db.prepare(`
         CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)
       `).run();
