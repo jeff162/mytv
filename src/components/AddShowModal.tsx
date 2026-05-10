@@ -253,7 +253,10 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
             {step === 'search' ? (
             <div className="space-y-4">
               <div className="relative">
-                <input 
+                <input
+                  id="add-show-title-search"
+                  name="add-show-title-search"
+                  aria-label="Show title to search"
                   autoFocus
                   placeholder="Show title..."
                   className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-5 py-4 focus:border-indigo-500 outline-none text-lg font-bold transition-all"
@@ -376,8 +379,10 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
               ) : (
                 <div className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Show Title</label>
-                    <input 
+                    <label htmlFor="add-show-custom-title" className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Show Title</label>
+                    <input
+                      id="add-show-custom-title"
+                      name="add-show-custom-title"
                       placeholder="Title..."
                       className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-4 py-3 focus:border-indigo-500 outline-none font-bold"
                       value={customInfo.title}
@@ -393,9 +398,11 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
 
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Season</label>
+                  <label htmlFor="add-show-season" className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Season</label>
                   {details?.tmdbId && details?.seasons?.length > 0 ? (
-                    <select 
+                    <select
+                      id="add-show-season"
+                      name="add-show-season"
                       disabled={customInfo.status === 'caught-up'}
                       className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
                       value={customInfo.season}
@@ -409,8 +416,10 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                       ))}
                     </select>
                   ) : (
-                    <input 
-                      type="number" 
+                    <input
+                      id="add-show-season"
+                      name="add-show-season"
+                      type="number"
                       min="1"
                       disabled={customInfo.status === 'caught-up'}
                       className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
@@ -421,10 +430,12 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                   )}
                 </div>
                 <div className="space-y-1">
-                  <label className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Last Episode</label>
+                  <label htmlFor="add-show-episode" className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest">Last Episode</label>
                   {details?.tmdbId ? (
                     <div className="relative">
-                      <select 
+                      <select
+                        id="add-show-episode"
+                        name="add-show-episode"
                         disabled={loadingEpisodes || customInfo.status === 'caught-up'}
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
                         value={customInfo.episode}
@@ -443,7 +454,9 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                       </select>
                     </div>
                   ) : (
-                    <input 
+                    <input
+                      id="add-show-episode"
+                      name="add-show-episode"
                       type="number"
                       min="0"
                       disabled={customInfo.status === 'caught-up'}

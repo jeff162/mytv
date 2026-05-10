@@ -56,8 +56,20 @@ export default function PullToRefresh({ onRefresh, children, disabled = false, o
     }
   }, [scrollResetKey]);
 
+  // React Portals (Modals like AddShow / SourceManager / DataManager
+  // are mounted to document.body) bubble synthetic events back up
+  // the React tree even though they're DOM-isolated. Without this
+  // guard, a touch inside a portal'd modal would trigger pull-to-
+  // refresh out here — and the resulting refreshKey bump would
+  // re-mount the parent screen and dismiss the modal. Ignore any
+  // gesture whose target isn't an actual DOM descendant of our
+  // scrollable container.
+  const isOurTouch = (target: EventTarget | null) =>
+    target instanceof Node && containerRef.current?.contains(target) === true;
+
   const handleTouchStart = (e: React.TouchEvent) => {
     if (refreshing) return;
+    if (!isOurTouch(e.target)) return;
     setStartY(e.touches[0].pageY);
     setStartX(e.touches[0].pageX);
     setCurrentX(e.touches[0].pageX);

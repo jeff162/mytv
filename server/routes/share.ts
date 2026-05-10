@@ -161,7 +161,7 @@ router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest,
 });
 
 router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
-  const { showIds, mySecret } = req.body;
+  const { showIds, mySecret, contactIds } = req.body;
 
   try {
     if (!mySecret) {
@@ -169,7 +169,7 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     const placeholders = showIds.map(() => '?').join(',');
-    const shows = db.prepare(`SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
+    const shows = db.prepare(`SELECT id, title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
       .all(...showIds, req.profileId) as any[];
 
     const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as any;
@@ -187,6 +187,26 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
     };
 
     const payload = encryptBundle(bundle, mySecret, req.profileId!);
+
+    // Track who we sent each show to. The `sent_recommendations`
+    // table's `recommendationId` column stores show IDs (the column
+    // name predates the dual usage); the (recommendationId,
+    // contactId) primary key keeps the rows idempotent so re-sending
+    // the same bundle doesn't bloat the table.
+    if (Array.isArray(contactIds) && contactIds.length > 0) {
+      const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE userId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
+        .all(req.accountId, ...contactIds) as any[]).map(r => r.id);
+      const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, datetime('now'))");
+      const insertMany = db.transaction(() => {
+        for (const show of shows) {
+          for (const cid of validContactIds) {
+            insert.run(show.id, cid);
+          }
+        }
+      });
+      insertMany();
+    }
+
     res.json({ payload });
   } catch (e) {
     res.status(500).json({ error: String(e) });

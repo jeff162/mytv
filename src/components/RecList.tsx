@@ -8,7 +8,7 @@ import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
 import { useToast } from '../lib/ToastContext';
 import { api } from '../lib/api';
-import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info } from 'lucide-react';
+import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn } from '../lib/utils';
 import { ContactSheet } from './ContactSheet';
@@ -160,7 +160,16 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
   const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
   const [pendingRecommendations, setPendingRecommendations] = useState<any[]>([]);
   const [loadingInbox, setLoadingInbox] = useState(false);
+  const [showManualPaste, setShowManualPaste] = useState(false);
   const disableSuggestions = useRef(false);
+
+  // Clipboard read needs the API plus a secure context. On HTTP-only
+  // hostnames (e.g. mytv.local over plain HTTP) it'll be undefined,
+  // and we fall back to the textarea automatically.
+  const clipboardReadSupported =
+    typeof navigator !== 'undefined' &&
+    !!navigator.clipboard?.readText &&
+    (typeof window === 'undefined' || window.isSecureContext);
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -257,18 +266,18 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
     }
   };
 
-  const handleImport = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!importPayload.trim()) return;
+  const runImport = async (rawPayload: string) => {
+    const payload = rawPayload.trim();
+    if (!payload) return;
     setImportError(null);
     setImportSuccess(null);
     try {
-      const parsedData = parseImportBundle(importPayload.trim());
+      const parsedData = parseImportBundle(payload);
       if (!parsedData) {
         setImportError("Invalid format. Paste a valid MyTV bundle.");
         return;
       }
-      
+
       if (parsedData.type === 'mytv-friend-invite') {
          setContactAddContext({
             name: parsedData.name || '',
@@ -283,11 +292,11 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
          setImportError("This is a backup file. To import backups, please go to Settings > Manage Data.");
          return;
       }
-      
+
       // Assume recommendation bundle
       const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-      const payloadToImport = parsedData.v === 1 ? parsedData : importPayload.trim();
-      
+      const payloadToImport = parsedData.v === 1 ? parsedData : payload;
+
       try {
          const res = await api.importShareBundle(payloadToImport, mySecret, true);
          if (res.offline) {
@@ -329,6 +338,28 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
       }
     } catch (e: any) {
         setImportError(e.message || "Import failed");
+    }
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runImport(importPayload);
+  };
+
+  const handlePasteFromClipboard = async () => {
+    setImportError(null);
+    try {
+      const text = await navigator.clipboard.readText();
+      if (!text.trim()) {
+        setImportError("Clipboard is empty. Copy a recommendation message and try again.");
+        return;
+      }
+      setImportPayload(text);
+      await runImport(text);
+    } catch (e: any) {
+      // Permission denied / Safari refuses without explicit gesture / browser without API
+      setImportError("Couldn't read the clipboard. Use the manual paste box below.");
+      setShowManualPaste(true);
     }
   };
 
@@ -430,7 +461,10 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
             className="mb-8 overflow-visible bg-zinc-50 dark:bg-zinc-800/80 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-700 space-y-3"
           >
             <div className="relative z-20">
-              <input 
+              <input
+                id="rec-title"
+                name="rec-title"
+                aria-label="Show title"
                 required
                 placeholder="Show Title"
                 className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -482,7 +516,10 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
               </AnimatePresence>
             </div>
             <div className="flex gap-2">
-              <input 
+              <input
+                id="rec-recommender"
+                name="rec-recommender"
+                aria-label="Recommended by"
                 placeholder="Recommended by"
                 list="recommenders-list"
                 className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base flex-min focus:ring-2 focus:ring-indigo-500 outline-none"
@@ -494,14 +531,20 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
                   <option key={c.id} value={c.name} />
                 ))}
               </datalist>
-              <input 
+              <input
+                id="rec-service"
+                name="rec-service"
+                aria-label="Streaming service (optional)"
                 placeholder="Service (optional)"
                 className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.service}
                 onChange={e => setNewRec({...newRec, service: e.target.value})}
               />
             </div>
-            <textarea 
+            <textarea
+              id="rec-notes"
+              name="rec-notes"
+              aria-label="Notes"
               placeholder="Notes..."
               className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base sm:text-sm focus:ring-2 focus:ring-indigo-500 outline-none h-20 resize-none"
               value={newRec.notes}
@@ -539,23 +582,49 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
             )}
 
             <div className="flex justify-between items-center mb-1">
-              <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Paste recommendation message</h3>
-              <button type="button" onClick={() => setIsImporting(false)} className="text-[10px] font-bold text-zinc-400 uppercase">Cancel</button>
+              <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Import recommendation</h3>
+              <button type="button" onClick={() => { setIsImporting(false); setShowManualPaste(false); }} className="text-[10px] font-bold text-zinc-400 uppercase">Cancel</button>
             </div>
-            <textarea 
-              autoFocus
-              required
-              placeholder="Paste the code your friend sent you here..."
-              className="w-full bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-4 py-3 text-base sm:text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none h-24"
-              value={importPayload}
-              onChange={e => setImportPayload(e.target.value)}
-            />
-            <button 
-              type="submit"
-              className="w-full bg-indigo-600 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest shadow-md hover:bg-indigo-700 transition-colors"
-            >
-              Import Now
-            </button>
+
+            {clipboardReadSupported && (
+              <button
+                type="button"
+                onClick={handlePasteFromClipboard}
+                className="w-full bg-indigo-600 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest shadow-md hover:bg-indigo-700 transition-colors flex items-center justify-center gap-2"
+              >
+                <ClipboardPaste size={14} />
+                Paste from Clipboard
+              </button>
+            )}
+
+            {(showManualPaste || !clipboardReadSupported) ? (
+              <>
+                <textarea
+                  id="rec-import-payload"
+                  name="rec-import-payload"
+                  aria-label="Recommendation bundle to import"
+                  required
+                  placeholder="Paste the code your friend sent you here..."
+                  className="w-full bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-4 py-3 text-base sm:text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none h-24"
+                  value={importPayload}
+                  onChange={e => setImportPayload(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="w-full bg-indigo-600 text-white py-3 rounded-xl text-xs font-black uppercase tracking-widest shadow-md hover:bg-indigo-700 transition-colors"
+                >
+                  Import Now
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowManualPaste(true)}
+                className="w-full text-[10px] font-bold text-indigo-500 dark:text-indigo-400 uppercase tracking-widest py-1 hover:text-indigo-700"
+              >
+                Or paste manually
+              </button>
+            )}
           </motion.form>
         )}
 

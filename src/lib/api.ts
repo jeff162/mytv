@@ -410,10 +410,10 @@ export const api = {
       method: 'DELETE'
     });
   },
-  async generateShareBundle(showIds: string[], mySecret: string, senderName: string): Promise<ShareBundleResponse> {
+  async generateShareBundle(showIds: string[], mySecret: string, senderName: string, contactIds?: string[]): Promise<ShareBundleResponse> {
     return fetchWithAuth('/api/share/bundle', {
       method: 'POST',
-      body: JSON.stringify({ showIds, mySecret, senderName })
+      body: JSON.stringify({ showIds, mySecret, senderName, contactIds })
     });
   },
   async importShareBundle(

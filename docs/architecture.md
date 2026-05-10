@@ -111,3 +111,26 @@ The reason for generalizing the dispatch this way: the original need was disting
 ### Library Integrity
 
 When users search for new shows, the system always queries the user's library first, checking `tmdbId` matches to filter out duplicates before they can be added.
+
+### Build-time constants
+
+`vite.config.ts` injects a small set of `__APP_*__` constants from `package.json` so the bundle ships with the right version and repo URL without hand-edits in components. Currently:
+
+- `__APP_VERSION__` ← `pkg.version` — used by the About modal in Settings.
+- `__APP_REPO_URL__` ← `pkg.homepage` — used by the "View on GitHub" link in the same modal.
+
+Type declarations live in `src/vite-env.d.ts`. Adding another constant means three coordinated edits: the `define` block, the `.d.ts`, and the `package.json` field. Don't hardcode versions or repo URLs in JSX — extend this list instead so `package.json` stays the single source of truth.
+
+**Release pipeline coupling**: `.github/workflows/build-electron.yml` fires on tags matching `v*`, so the conventional cut-a-release ritual is:
+
+1. Bump `pkg.version` in `package.json`.
+2. Commit and tag (`git tag v0.X.Y`).
+3. Push the tag — CI builds Electron installers for macOS / Windows / Linux and attaches them to a GitHub Release.
+
+Because Vite reads `pkg.version` at build time, every installer in that release reports the matching `__APP_VERSION__` in the About modal. Skipping the `package.json` bump but pushing a tag works mechanically (the workflow only checks the tag) but produces installers that disagree with their release name, so don't.
+
+### Pull-to-refresh and portal'd modals
+
+`PullToRefresh` (the wrapper that lives in `App.tsx`) listens for touches on the scroll container and increments `refreshKey` on a successful pull, which re-mounts the active tab. React synthetic events bubble up the **React** tree even when a child is rendered through `ReactDOM.createPortal`, so a touch inside a portal'd modal (`AddShowModal`, `SourceManager`, `DataManager`, the About dialog, ...) would otherwise reach the wrapper and trigger a refresh — which would then unmount the modal as a side-effect of remounting Settings.
+
+`handleTouchStart` in `src/components/PullToRefresh.tsx` filters this out by rejecting any touch whose `target` isn't a DOM descendant of `containerRef.current`. Portal'd content lives in `document.body`, so the `contains()` check naturally excludes it. New modals don't need any per-component opt-out; they just need to use the existing `Portal` helper. Keep the `containerRef.contains(...)` guard in place when modifying that file.

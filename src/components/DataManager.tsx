@@ -222,11 +222,14 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               )}
               Import Data
             </button>
-            <input 
-              type="file" 
-              ref={fileInputRef} 
-              className="hidden" 
-              accept=".json" 
+            <input
+              id="data-manager-import-file"
+              name="data-manager-import-file"
+              aria-label="Choose backup file to import"
+              type="file"
+              ref={fileInputRef}
+              className="hidden"
+              accept=".json"
               onChange={handleImportData}
             />
           </div>
@@ -293,10 +296,12 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
 
               {importStrategy === 'recommendations' && (
                 <div className="mt-4">
-                  <label className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-2 uppercase tracking-wider">
+                  <label htmlFor="data-manager-recommender-name" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-2 uppercase tracking-wider">
                     Recommender Name <span className="text-zinc-400 font-normal opacity-70">(Optional)</span>
                   </label>
                   <input
+                    id="data-manager-recommender-name"
+                    name="data-manager-recommender-name"
                     type="text"
                     value={importRecommenderName}
                     onChange={(e) => setImportRecommenderName(e.target.value)}

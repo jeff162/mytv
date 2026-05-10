@@ -12,7 +12,7 @@
 
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
-import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X } from 'lucide-react';
+import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
 import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
@@ -201,7 +201,7 @@ const ShowCard = memo(({
   );
 });
 
-export default function ShowList() {
+export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const { shows, loading, deleteShow, restore } = useLibrary();
   const [activeTab, setActiveTab] = useState<'active' | 'archived' | 'suspended'>('active');
   const [filterNewOnly, setFilterNewOnly] = useState(false);
@@ -340,7 +340,7 @@ export default function ShowList() {
               <div className="flex-1 min-w-0 mt-0.5">
                 <div className="flex items-center gap-2 mb-1">
                   <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">My Library</h1>
-                  <button 
+                  <button
                     onClick={() => setIsSourceManagerOpen(true)}
                     className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
                     title="Manage Sources"
@@ -353,83 +353,93 @@ export default function ShowList() {
                 </div>
               </div>
             </div>
-            
-            <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl shrink-0">
-              <button 
-                onClick={() => {
-                  if (activeTab === 'active' && activeNewCount > 0) setFilterNewOnly(!filterNewOnly);
-                  else { setActiveTab('active'); setFilterNewOnly(false); }
-                }}
-                className={cn(
-                  "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                  activeTab === 'active' 
-                    ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
-                    : "text-zinc-500",
-                  activeNewCount > 0 && activeTab !== 'active' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
-                )}
-              >
-                Active
-                {activeNewCount > 0 && (
-                  <span className={cn(
-                    "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                    activeTab === 'active' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
-                  )}> 
-                    {activeNewCount}
-                  </span>
-                )}
-              </button>
-              {suspendedShows.length > 0 && (
-                <button 
-                  onClick={() => {
-                    if (activeTab === 'suspended' && suspendedNewCount > 0) setFilterNewOnly(!filterNewOnly);
-                    else { setActiveTab('suspended'); setFilterNewOnly(false); }
-                  }}
-                  className={cn(
-                    "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                    activeTab === 'suspended' 
-                      ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
-                      : "text-zinc-500",
-                    suspendedNewCount > 0 && activeTab !== 'suspended' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
-                  )}
-                >
-                  Suspended
-                  {suspendedNewCount > 0 && (
-                    <span className={cn(
-                      "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                      activeTab === 'suspended' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
-                    )}> 
-                      {suspendedNewCount}
-                    </span>
-                  )}
-                </button>
-              )}
-              <button 
-                onClick={() => {
-                  if (activeTab === 'archived' && archivedNewCount > 0) setFilterNewOnly(!filterNewOnly);
-                  else { setActiveTab('archived'); setFilterNewOnly(false); }
-                }}
-                className={cn(
-                  "px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-2",
-                  activeTab === 'archived' 
-                    ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100") 
-                    : "text-zinc-500",
-                  archivedNewCount > 0 && activeTab !== 'archived' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
-                )}
-              >
-                Archive
-                {archivedNewCount > 0 && (
-                  <span className={cn(
-                    "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                    activeTab === 'archived' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white" 
-                  )}> 
-                    {archivedNewCount}
-                  </span>
-                )}
-              </button>
-            </div>
+
+            <button
+              onClick={onAddClick}
+              className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
+              title="Add Show"
+            >
+              <Plus size={20} />
+            </button>
           </>
         )}
       </header>
+
+      {!isShareMode && (
+        <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mb-4 overflow-x-auto">
+          <button
+            onClick={() => {
+              if (activeTab === 'active' && activeNewCount > 0) setFilterNewOnly(!filterNewOnly);
+              else { setActiveTab('active'); setFilterNewOnly(false); }
+            }}
+            className={cn(
+              "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
+              activeTab === 'active'
+                ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100")
+                : "text-zinc-500",
+              activeNewCount > 0 && activeTab !== 'active' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
+            )}
+          >
+            Active
+            {activeNewCount > 0 && (
+              <span className={cn(
+                "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                activeTab === 'active' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white"
+              )}>
+                {activeNewCount}
+              </span>
+            )}
+          </button>
+          {suspendedShows.length > 0 && (
+            <button
+              onClick={() => {
+                if (activeTab === 'suspended' && suspendedNewCount > 0) setFilterNewOnly(!filterNewOnly);
+                else { setActiveTab('suspended'); setFilterNewOnly(false); }
+              }}
+              className={cn(
+                "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
+                activeTab === 'suspended'
+                  ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100")
+                  : "text-zinc-500",
+                suspendedNewCount > 0 && activeTab !== 'suspended' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
+              )}
+            >
+              Suspended
+              {suspendedNewCount > 0 && (
+                <span className={cn(
+                  "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                  activeTab === 'suspended' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white"
+                )}>
+                  {suspendedNewCount}
+                </span>
+              )}
+            </button>
+          )}
+          <button
+            onClick={() => {
+              if (activeTab === 'archived' && archivedNewCount > 0) setFilterNewOnly(!filterNewOnly);
+              else { setActiveTab('archived'); setFilterNewOnly(false); }
+            }}
+            className={cn(
+              "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
+              activeTab === 'archived'
+                ? (filterNewOnly ? "bg-emerald-600 text-white shadow-sm" : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100")
+                : "text-zinc-500",
+              archivedNewCount > 0 && activeTab !== 'archived' && "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20"
+            )}
+          >
+            Archive
+            {archivedNewCount > 0 && (
+              <span className={cn(
+                "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
+                activeTab === 'archived' ? (filterNewOnly ? "bg-white text-emerald-600" : "bg-indigo-600 text-white") : "bg-emerald-600 dark:bg-emerald-500 text-white"
+              )}>
+                {archivedNewCount}
+              </span>
+            )}
+          </button>
+        </div>
+      )}
 
       <div className="space-y-4">
         {activeTab === 'suspended' ? (

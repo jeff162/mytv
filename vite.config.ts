@@ -57,6 +57,11 @@ export default defineConfig(({mode}) => {
     ],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+      // Single source of truth for version + repo URL. Surfaced in
+      // the About pill in Settings; type declarations live in
+      // src/vite-env.d.ts.
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_REPO_URL__: JSON.stringify(pkg.homepage || ''),
     },
     resolve: {
       alias: {

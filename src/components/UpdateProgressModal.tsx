@@ -208,9 +208,11 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                   className="grid grid-cols-2 gap-4 overflow-hidden"
                 >
                   <div className="space-y-1.5">
-                    <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Season</label>
+                    <label htmlFor="update-progress-season" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Season</label>
                     {show.tmdbId && seasons.length > 0 ? (
                       <select
+                        id="update-progress-season"
+                        name="update-progress-season"
                         disabled={loading}
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                         value={season}
@@ -231,6 +233,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                       </select>
                     ) : (
                       <input
+                        id="update-progress-season"
+                        name="update-progress-season"
                         type="number"
                         min="1"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
@@ -241,10 +245,12 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Episode</label>
+                    <label htmlFor="update-progress-episode" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Episode</label>
                     {show.tmdbId ? (
                       <div className="relative">
                         <select
+                          id="update-progress-episode"
+                          name="update-progress-episode"
                           disabled={loadingEpisodes}
                           className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                           value={episode}
@@ -274,6 +280,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                       </div>
                     ) : (
                       <input
+                        id="update-progress-episode"
+                        name="update-progress-episode"
                         type="number"
                         min="0"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"

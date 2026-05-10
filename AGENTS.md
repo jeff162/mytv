@@ -54,3 +54,4 @@ For pending tasks, known issues, and future enhancements, see `docs/TODO.md`. Ag
 - Use **Motion** (`motion/react`) for layout transitions.
 - All icons must come from **lucide-react**.
 - Ensure any new environment variables are added to `.env.example`.
+- Build-time constants sourced from `package.json` (e.g. `__APP_VERSION__`, `__APP_REPO_URL__`) are wired through `vite.config.ts`'s `define` block and declared in `src/vite-env.d.ts`. Never hardcode the version or repo URL in components — surface a new `__APP_*__` constant from there instead so `package.json` stays the single source of truth.

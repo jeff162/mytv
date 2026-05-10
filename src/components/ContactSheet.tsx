@@ -342,12 +342,12 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
 
                 <div className="space-y-3 pt-2">
                   <div className="flex flex-col gap-1">
-                  <label className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Profile ID</label>
+                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Profile ID</span>
                   <div className="flex gap-2">
                     <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate">
                       {activeProfile?.id}
                     </code>
-                    <button 
+                    <button
                       onClick={() => copyToClipboard(activeProfile?.id || '', 'id')}
                       className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
                     >
@@ -357,7 +357,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                 </div>
 
                 <div className="flex flex-col gap-1">
-                  <label className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Shared Secret</label>
+                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Shared Secret</span>
                   <div className="flex gap-2">
                     <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate tracking-widest">
                       {mySecret}
@@ -417,8 +417,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                    
                    {!previewData ? (
                      <div className="flex flex-col gap-1">
-                       <label className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Paste Bundle</label>
-                       <textarea 
+                       <label htmlFor="contact-import-payload" className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Paste Bundle</label>
+                       <textarea
+                         id="contact-import-payload"
+                         name="contact-import-payload"
                          autoFocus
                          required
                          placeholder="Paste recommend/invite bundle here..."
@@ -492,8 +494,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     </div>
                   )}
                   <div className="flex flex-col gap-1">
-                    <label className="text-[9px] font-black text-zinc-500 uppercase">Friend's Name</label>
-                    <input 
+                    <label htmlFor="contact-friend-name" className="text-[9px] font-black text-zinc-500 uppercase">Friend's Name</label>
+                    <input
+                      id="contact-friend-name"
+                      name="contact-friend-name"
                       ref={inputRef}
                       value={newName}
                       onChange={e => setNewName(e.target.value)}
@@ -516,8 +520,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     )}
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[9px] font-black text-zinc-500 uppercase">Friend's Profile ID <span className="opacity-60">(Optional)</span></label>
-                    <input 
+                    <label htmlFor="contact-friend-profile-id" className="text-[9px] font-black text-zinc-500 uppercase">Friend's Profile ID <span className="opacity-60">(Optional)</span></label>
+                    <input
+                      id="contact-friend-profile-id"
+                      name="contact-friend-profile-id"
                       value={newProfileId}
                       onChange={e => setNewProfileId(e.target.value)}
                       placeholder="Paste ID here if they use MyTV"
@@ -525,8 +531,10 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label className="text-[9px] font-black text-zinc-500 uppercase">Shared Secret <span className="opacity-60">(Optional)</span></label>
-                    <input 
+                    <label htmlFor="contact-friend-secret" className="text-[9px] font-black text-zinc-500 uppercase">Shared Secret <span className="opacity-60">(Optional)</span></label>
+                    <input
+                      id="contact-friend-secret"
+                      name="contact-friend-secret"
                       value={newSecret}
                       onChange={e => setNewSecret(e.target.value)}
                       placeholder="Paste Secret here if they use MyTV"

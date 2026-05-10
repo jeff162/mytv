@@ -20,3 +20,45 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 - Tag, status, and state indicators share uniform, subtle color treatments (e.g., `bg-green-100 text-green-700` for watching). Use these visual cues consistently across all UI elements.
 - Always use `lucide-react` for iconography. Keep stroke widths and sizing consistent (typically size 16-20 for inline actions).
+
+### Undo toasts
+
+One-click destructive-ish actions (mark watched, accept recommendation, …) should show an undo toast rather than a confirmation dialog. The action commits immediately so the UI stays snappy, and `toast.undo(message, onUndo)` (defined in `src/lib/ToastContext.tsx`) gives the user 5 seconds to walk it back.
+
+Pattern, distilled from `WatchNow` and `RecList`:
+
+1. Snapshot whatever state the action mutates (the previous progress, the rec object) **before** firing the action.
+2. Call the optimistic mutation.
+3. Call `toast.undo("Did the thing: …", () => revertUsing(snapshot))`.
+
+Multiple undo toasts stack. When the user undoes one, the timers on the rest are reset to a full 5 seconds — when someone is in "wait, undo that" mode they often have more than one click to walk back, and we don't want toasts vanishing mid-scan. The `onUndo` callback is invoked only on Undo click; the X button silently dismisses.
+
+Don't pile undo toasts onto operations that can't be cleanly reversed — e.g. the inbox-bundle accept that imports many shows server-side. For those, keep a confirm dialog or skip undo entirely.
+
+### Two-tap confirm for destructive actions
+
+When a destructive action must happen in-place (no toast, e.g. inside a dense grid), follow the two-tap pattern used for source delete and source suspend:
+
+1. First tap shows a confirm state: red background for delete, amber ring + "Tap again" label for suspend.
+2. A `setTimeout` clears the confirm state after `~3s` if the user walks away.
+3. Second tap inside the window actually performs the action.
+
+State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation.
+
+### Tile-grid select / deselect
+
+When presenting a fixed-ish set of options that the user adds/removes/toggles (the unified Sources page is the reference), prefer one tile per option in a `grid grid-cols-2 gap-3` over separate "selected" and "available" lists.
+
+Visual states differentiate by border + accent rather than by section:
+
+- **Selected/active**: emerald border, emerald dot top-left, full-color icon.
+- **Suspended/disabled**: muted background, opacity-60, neutral border.
+- **Available** (in catalog but not added): neutral border + small `Plus` glyph top-left.
+
+Tap on the tile body toggles primary state. Secondary actions (delete, etc.) overlay the tile in a corner as a real `<button>` with `e.stopPropagation()` so tile-tap and corner-tap don't fight. **The outer tile must be a `<div role="button" tabIndex={0}>` with `onKeyDown` for Enter/Space**, not a `<button>` — nesting buttons is invalid HTML and triggers React hydration warnings.
+
+Sort offers two modes: in-use grouping (active → suspended → available, alpha within each group) or flat alpha. Default to in-use; expose a small toggle pill in the header.
+
+## Build constants
+
+Don't hardcode version or repo URLs in JSX. Use the build-time constants `__APP_VERSION__` and `__APP_REPO_URL__` declared in `src/vite-env.d.ts` and sourced from `package.json` via `vite.config.ts`'s `define` block. See `docs/architecture.md` → "Build-time constants" for the full add-a-new-one ritual and the release-pipeline coupling.
