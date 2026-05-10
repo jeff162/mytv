@@ -9,6 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { fetchShowDetails } from "../services/tmdb";
+import type { RecommendationRow } from "../db/types";
 
 const router = Router();
 
@@ -42,7 +43,7 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 // the recommender in the show's `comments`, and removes the rec.
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const recId = req.params.id;
-  const rec = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get(recId, req.profileId) as any;
+  const rec = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get(recId, req.profileId) as RecommendationRow | undefined;
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
 
   let tmdbDataStr = null;

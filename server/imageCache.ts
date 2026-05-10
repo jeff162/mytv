@@ -19,6 +19,7 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { db } from "./db";
+import type { CountRow } from "./db/types";
 
 export const CACHE_DIR = process.env.CACHE_DIR || path.join(process.cwd(), 'cache');
 if (!fs.existsSync(CACHE_DIR)) {
@@ -41,11 +42,11 @@ export function cleanupCachedImage(imageUrl?: string | null) {
 
       if (!fs.existsSync(filePath)) return;
 
-      const profileCnt = db.prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?").get(imageUrl) as any;
+      const profileCnt = db.prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?").get(imageUrl) as CountRow | undefined;
       if (profileCnt && profileCnt.count > 0) return;
-      const showCnt = db.prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?").get(imageUrl) as any;
+      const showCnt = db.prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?").get(imageUrl) as CountRow | undefined;
       if (showCnt && showCnt.count > 0) return;
-      const recCnt = db.prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?").get(imageUrl) as any;
+      const recCnt = db.prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?").get(imageUrl) as CountRow | undefined;
       if (recCnt && recCnt.count > 0) return;
 
       fs.unlinkSync(filePath);

@@ -20,6 +20,7 @@
 
 import type { Request, Response, NextFunction } from "express";
 import { db } from "./db";
+import type { ProfileRow } from "./db/types";
 
 export interface AuthedRequest extends Request {
   accountId?: string;
@@ -36,7 +37,7 @@ export const authMiddleware = (req: AuthedRequest, res: Response, next: NextFunc
   if (process.env.AUTHORIZATION_REQUIRED !== 'true' || accountId === 'local') {
     accountId = 'local';
     if (!profileId && !isProfileOptional) {
-      const profile = db.prepare("SELECT id FROM profiles LIMIT 1").get() as any;
+      const profile = db.prepare("SELECT id FROM profiles LIMIT 1").get() as Pick<ProfileRow, 'id'> | undefined;
       profileId = profile?.id || 'primary-user';
     }
 
@@ -57,7 +58,7 @@ export const authMiddleware = (req: AuthedRequest, res: Response, next: NextFunc
   // In Firebase mode, accountId is the Firebase UID.
   // Ensure profile belongs to account.
   if (profileId && !isProfileOptional) {
-    const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(profileId) as any;
+    const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(profileId) as Pick<ProfileRow, 'accountId'> | undefined;
     if (!profile && req.method !== 'POST') {
       // We might not have created the profile yet if it's the very first request?
     } else if (profile && profile.accountId !== accountId) {

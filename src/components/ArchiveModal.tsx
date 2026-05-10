@@ -110,7 +110,7 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
 
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
-            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-3 px-1">Final Rating</label>
+            <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-3 px-1">Final Rating</span>
             <div className="flex justify-between px-2">
               {[1, 2, 3, 4, 5].map((star) => (
                 <button
@@ -135,10 +135,12 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
           </div>
 
           <div>
-            <label className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-2 px-1">Review / Final Thoughts</label>
+            <label htmlFor="archive-comments" className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-2 px-1">Review / Final Thoughts</label>
             <div className="relative">
               <MessageSquare className="absolute left-4 top-4 text-zinc-300" size={18} />
               <textarea
+                id="archive-comments"
+                name="archive-comments"
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
                 placeholder="What did you think of the show?"

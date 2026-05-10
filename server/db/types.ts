@@ -1,0 +1,143 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+// Row shapes for `db.prepare(...).get()` / `.all()` results.
+//
+// better-sqlite3's typings return `unknown` from those calls so the
+// caller has to assert. The rest of the server used `as any` for
+// that, which silently allowed typo'd column names. These interfaces
+// match the post-migration schema (see `database-migrations.ts` for
+// the column inventory and `server/db.ts` for the bootstrap CREATE
+// statements). Add a row type here when you add a table; rename
+// here when you rename a column. They aren't enforced against the
+// real schema at runtime — they're a developer aid, not validation.
+//
+// Naming convention: `<Table>Row` for the shape `SELECT *` returns.
+// For projections (`SELECT id, name FROM ...`) use `Pick<TableRow,
+// 'id' | 'name'>` at the call site rather than minting a one-off
+// type per query.
+
+export interface ProfileRow {
+  id: string;
+  accountId: string;
+  name: string;
+  avatar: string | null;
+  createdAt: string;
+}
+
+export interface ShowRow {
+  id: string;
+  userId: string;
+  profileId: string;
+  title: string;
+  service: string | null;
+  tmdbId: number | null;
+  currentSeason: number;
+  currentEpisode: number;
+  status: string;
+  posterUrl: string | null;
+  nextEpisodeReleaseDate: string | null;
+  lastAiredDate: string | null;
+  totalSeasons: number | null;
+  totalEpisodes: number | null;
+  tmdbData: string | null;
+  isArchived: 0 | 1;
+  lastAcknowledgedEpisode: string | null;
+  rating: number | null;
+  comments: string | null;
+  lastWatchedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SourceRow {
+  id: string;
+  userId: string;
+  profileId: string;
+  name: string;
+  type: 'streaming' | 'ota';
+  isActive: 0 | 1;
+  networkName: string | null;
+  suspendedAt: string | null;
+  updatedAt: string;
+}
+
+export interface RecommendationRow {
+  id: string;
+  userId: string;
+  profileId: string;
+  title: string;
+  recommender: string | null;
+  notes: string | null;
+  service: string | null;
+  tmdbId: number | null;
+  posterUrl: string | null;
+  createdAt: string;
+}
+
+export interface ContactRow {
+  id: string;
+  userId: string;
+  name: string;
+  friendProfileId: string | null;
+  secret: string | null;
+  updatedAt: string;
+}
+
+export interface NetworkPreferenceRow {
+  userId: string;
+  profileId: string;
+  networkName: string;
+  serviceName: string;
+  updatedAt: string;
+}
+
+export interface PendingRecommendationRow {
+  id: string;
+  senderProfileId: string;
+  recipientProfileId: string;
+  // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
+  recommendationIds: string;
+  sentAt: string;
+  status: 'pending' | 'accepted' | 'declined';
+}
+
+// Joined projection used by GET /api/share/inbox.
+export interface PendingRecommendationWithSenderRow extends PendingRecommendationRow {
+  senderName: string;
+}
+
+export interface ReceivedRecommendationRow {
+  id: string;
+  userId: string;
+  profileId: string;
+  tmdbId: number | null;
+  contactId: string;
+  receivedAt: string;
+}
+
+export interface SentRecommendationRow {
+  // Stores show IDs despite the column name — the column predates
+  // the dual usage. See server/routes/share.ts where rows are
+  // inserted.
+  recommendationId: string;
+  contactId: string;
+  sentAt: string;
+}
+
+export interface ShowRecommenderRow {
+  showId: string;
+  contactId: string;
+}
+
+export interface RecommendationRecommenderRow {
+  recommendationId: string;
+  contactId: string;
+}
+
+// Generic helper for `SELECT COUNT(*) as count ...` queries.
+export interface CountRow {
+  count: number;
+}

@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
+import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 
 const router = Router();
 
@@ -52,7 +53,7 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
 
   // Only verify account owner:
-  const profile = db.prepare("SELECT accountId, name, avatar FROM profiles WHERE id = ?").get(id) as any;
+  const profile = db.prepare("SELECT accountId, name, avatar FROM profiles WHERE id = ?").get(id) as Pick<ProfileRow, 'accountId' | 'name' | 'avatar'> | undefined;
   if (!profile || profile.accountId !== req.accountId) {
     return res.status(403).json({ error: "Forbidden" });
   }
@@ -108,13 +109,13 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
 
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
-  const profile = db.prepare("SELECT accountId, avatar FROM profiles WHERE id = ?").get(id) as any;
+  const profile = db.prepare("SELECT accountId, avatar FROM profiles WHERE id = ?").get(id) as Pick<ProfileRow, 'accountId' | 'avatar'> | undefined;
   if (!profile || profile.accountId !== req.accountId) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
-  const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(id) as any[];
-  const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(id) as any[];
+  const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(id) as Pick<ShowRow, 'posterUrl'>[];
+  const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(id) as Pick<RecommendationRow, 'posterUrl'>[];
   const imagesToClean = [profile.avatar, ...shows.map(s => s.posterUrl), ...recs.map(r => r.posterUrl)].filter(Boolean);
 
   db.prepare("DELETE FROM shows WHERE profileId = ?").run(id);

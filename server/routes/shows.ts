@@ -10,6 +10,7 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
 import { fetchShowDetails, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
+import type { ShowRow } from "../db/types";
 
 const router = Router();
 
@@ -19,10 +20,11 @@ const router = Router();
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
 
-  const shows = db.prepare("SELECT id, tmdbId, title FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL").all(req.profileId) as any[];
+  const shows = db.prepare("SELECT id, tmdbId, title FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL").all(req.profileId) as Pick<ShowRow, 'id' | 'tmdbId' | 'title'>[];
 
   let updatedCount = 0;
   for (const show of shows) {
+    if (show.tmdbId == null) continue; // SQL filter already handles this; the guard narrows TS.
     try {
       const details = await fetchShowDetails(show.tmdbId);
       if (!details) continue;

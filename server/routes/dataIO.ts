@@ -29,6 +29,13 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
+import type {
+  ContactRow,
+  ProfileRow,
+  RecommendationRow,
+  ShowRow,
+  SourceRow,
+} from "../db/types";
 
 const router = Router();
 
@@ -90,8 +97,8 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
     const { mySecret } = req.body;
     if (!mySecret) return res.status(400).json({ error: "No shared secret available." });
 
-    const shows = db.prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?").all(req.profileId) as any[];
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as any;
+    const shows = db.prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?").all(req.profileId) as Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl' | 'tmdbData'>[];
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as Pick<ProfileRow, 'id' | 'name'> | undefined;
     const senderName = req.body.senderName || (user ? user.name : "A Friend");
 
     const bundle: ShareBundleData = {
@@ -141,10 +148,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
         for (const show of shows) {
           if (!show.tmdbId) continue;
-          const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+          const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
           if (existingShow) continue;
 
-          const existingRec = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+          const existingRec = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<RecommendationRow, 'id' | 'recommender'> | undefined;
           if (existingRec) {
             if (existingRec.recommender && !existingRec.recommender.includes(recommenderName)) {
               const newRecommender = existingRec.recommender ? existingRec.recommender + ', ' + recommenderName : recommenderName;
@@ -164,7 +171,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       for (const show of shows) {
         if (strategy === 'additive') {
           // Check if show exists by tmdbId
-          const existing = db.prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+          const existing = db.prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id' | 'updatedAt'> | undefined;
           if (existing) {
             // Ensure we use timestamps for comparison. If backup is older, skip.
             const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
@@ -200,7 +207,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // Migrate sources
       for (const src of sources) {
         if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id, updatedAt FROM sources WHERE profileId = ? AND LOWER(name) = ?").get(req.profileId, src.name.toLowerCase()) as any;
+          const existing = db.prepare("SELECT id, updatedAt FROM sources WHERE profileId = ? AND LOWER(name) = ?").get(req.profileId, src.name.toLowerCase()) as Pick<SourceRow, 'id' | 'updatedAt'> | undefined;
           if (existing) {
             const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
             const newTime = src.updatedAt ? new Date(src.updatedAt).getTime() : Date.now();
@@ -221,7 +228,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // Migrate recommendations
       for (const rec of recommendations) {
         if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, rec.tmdbId) as any;
+          const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, rec.tmdbId) as Pick<RecommendationRow, 'id'> | undefined;
           if (existing) continue; // Basic additive for recommendations
         }
         db.prepare("INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
@@ -232,7 +239,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // Migrate contacts
       for (const contact of contacts) {
         if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id FROM contacts WHERE userId = ? AND LOWER(name) = ?").get(req.accountId, contact.name.toLowerCase()) as any;
+          const existing = db.prepare("SELECT id FROM contacts WHERE userId = ? AND LOWER(name) = ?").get(req.accountId, contact.name.toLowerCase()) as Pick<ContactRow, 'id'> | undefined;
           if (existing) continue; // Assume name is unique enough per user
         }
         // Backward compatible with old backups that used `profileId`
@@ -265,8 +272,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
 router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(req.profileId) as any[];
-    const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(req.profileId) as any[];
+    const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(req.profileId) as Pick<ShowRow, 'posterUrl'>[];
+    const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(req.profileId) as Pick<RecommendationRow, 'posterUrl'>[];
     const imagesToClean = [...shows.map(s => s.posterUrl), ...recs.map(r => r.posterUrl)].filter(Boolean);
 
     db.transaction(() => {

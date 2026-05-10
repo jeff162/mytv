@@ -13,6 +13,7 @@
 
 import Database from "better-sqlite3";
 import { applyMigrations } from "../database-migrations";
+import type { CountRow } from "./db/types";
 
 const dbName = process.env.DB_NAME || "mytv.db";
 export const db = new Database(dbName);
@@ -133,7 +134,7 @@ db.exec(`
 `);
 
 if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
-  const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as any;
+  const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as CountRow;
   if (profileCount.count === 0) {
     console.log("No profiles found. Starting fresh.");
   }

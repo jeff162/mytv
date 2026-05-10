@@ -451,9 +451,10 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
         }
       />
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence>
         {isAdding && (
-          <motion.form 
+          <motion.form
+            key="add-rec-form"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -560,7 +561,8 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
         )}
 
         {isImporting && (
-          <motion.form 
+          <motion.form
+            key="import-rec-form"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
@@ -629,7 +631,8 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
         )}
 
         {isImporting && pendingRecommendations.length > 0 && (
-          <motion.div 
+          <motion.div
+            key="pending-recs-panel"
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}

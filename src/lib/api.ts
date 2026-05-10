@@ -399,6 +399,9 @@ export const api = {
   async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);
   },
+  async getContactSuggestions(): Promise<string[]> {
+    return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
+  },
   async addContact(contact: ContactInput): Promise<Contact> {
     return fetchWithAuth('/api/contacts', {
       method: 'POST',

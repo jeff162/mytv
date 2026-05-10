@@ -8,6 +8,14 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { encryptBundle, parseEnvelope, decryptBundle, type ShareBundleData } from "../services/share";
+import type {
+  ContactRow,
+  PendingRecommendationRow,
+  PendingRecommendationWithSenderRow,
+  ProfileRow,
+  RecommendationRow,
+  ShowRow,
+} from "../db/types";
 
 const router = Router();
 
@@ -73,11 +81,11 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
       JOIN profiles p ON pr.senderProfileId = p.id
       WHERE pr.recipientProfileId = ? AND pr.status = 'pending'
       ORDER BY pr.sentAt DESC
-    `).all(req.profileId);
+    `).all(req.profileId) as PendingRecommendationWithSenderRow[];
 
     // Enrich with show details for pending local share items
     const enriched = pending.map(item => {
-      const showIds = JSON.parse(item.recommendationIds);
+      const showIds: string[] = JSON.parse(item.recommendationIds);
       const placeholders = showIds.map(() => '?').join(',');
       const shows = db.prepare(`SELECT id, title, posterUrl, service FROM shows WHERE id IN (${placeholders})`)
         .all(...showIds);
@@ -96,13 +104,13 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
     
     // Get the pending recommendation
     const pending = db.prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
-      .get(id, req.profileId);
+      .get(id, req.profileId) as PendingRecommendationRow | undefined;
     if (!pending) {
       return res.status(404).json({ error: "Pending recommendation not found" });
     }
 
     // Get sender's profile name
-    const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as any;
+    const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as Pick<ProfileRow, 'name'> | undefined;
     if (!sender) {
       return res.status(400).json({ error: "Sender profile not found" });
     }
@@ -119,13 +127,13 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
     `);
 
     for (const showId of showIds) {
-      const show = db.prepare("SELECT * FROM shows WHERE id = ?").get(showId);
+      const show = db.prepare("SELECT * FROM shows WHERE id = ?").get(showId) as ShowRow | undefined;
       if (!show) {
         continue;
       }
 
       const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))")
-        .get(req.profileId, show.tmdbId, show.title);
+        .get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
       if (existing) {
         insertRecRecommender.run(existing.id, pending.senderProfileId);
         continue;
@@ -170,9 +178,9 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
 
     const placeholders = showIds.map(() => '?').join(',');
     const shows = db.prepare(`SELECT id, title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
-      .all(...showIds, req.profileId) as any[];
+      .all(...showIds, req.profileId) as Pick<ShowRow, 'id' | 'title' | 'service' | 'tmdbId' | 'posterUrl' | 'tmdbData'>[];
 
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as any;
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as Pick<ProfileRow, 'id' | 'name'> | undefined;
     const senderName = req.body.senderName || (user ? user.name : "A Friend");
 
     const bundle: ShareBundleData = {
@@ -195,7 +203,7 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
     // the same bundle doesn't bloat the table.
     if (Array.isArray(contactIds) && contactIds.length > 0) {
       const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE userId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
-        .all(req.accountId, ...contactIds) as any[]).map(r => r.id);
+        .all(req.accountId, ...contactIds) as Pick<ContactRow, 'id'>[]).map(r => r.id);
       const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, datetime('now'))");
       const insertMany = db.transaction(() => {
         for (const show of shows) {
@@ -224,7 +232,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
 
     // Lookup contact by senderId in the plaintext envelope
     const contact = db.prepare("SELECT * FROM contacts WHERE userId = ? AND friendProfileId = ?")
-      .get(req.accountId, envelope.senderId) as any;
+      .get(req.accountId, envelope.senderId) as ContactRow | undefined;
 
     if (!contact) {
       return res.status(401).json({
@@ -243,8 +251,9 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       candidateSecrets.add(mySecret.trim());
     }
 
-    const contacts = db.prepare("SELECT secret FROM contacts WHERE userId = ? AND secret IS NOT NULL AND secret != ''").all(req.accountId) as any[];
+    const contacts = db.prepare("SELECT secret FROM contacts WHERE userId = ? AND secret IS NOT NULL AND secret != ''").all(req.accountId) as Pick<ContactRow, 'secret'>[];
     for (const c of contacts) {
+      if (!c.secret) continue;
       candidateSecrets.add(c.secret);
       candidateSecrets.add(c.secret.trim());
     }
@@ -264,9 +273,9 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       let duplicateCount = 0;
       let watchingCount = 0;
       for (const show of shows) {
-        const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as any;
-        const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
-        const alreadyReceived = db.prepare("SELECT id FROM received_recommendations WHERE profileId = ? AND tmdbId = ? AND contactId = ?").get(req.profileId, show.tmdbId, contact.id) as any;
+        const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
+        const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
+        const alreadyReceived = db.prepare("SELECT id FROM received_recommendations WHERE profileId = ? AND tmdbId = ? AND contactId = ?").get(req.profileId, show.tmdbId, contact.id) as { id: string } | undefined;
         if (existingRec || existingShow || alreadyReceived) {
           duplicateCount++;
           if (existingShow) watchingCount++;
@@ -308,8 +317,8 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       // Always record as received
       insertReceived.run(crypto.randomUUID(), req.accountId, req.profileId, show.tmdbId, contact.id);
 
-      const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as any;
-      const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as any;
+      const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
+      const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
 
       if (existingRec) {
         // Add recommender to existing recommendation
@@ -323,9 +332,10 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
         continue;
       }
 
-      // Create new recommendation
+      // Create new recommendation. The bundle shape has no `notes`
+      // field, so we always pass null for that column.
       const recId = crypto.randomUUID();
-      insertRec.run(recId, req.accountId, req.profileId, show.title, contact.name, (show as any).notes ?? null, show.service ?? null, show.tmdbId ?? null, show.posterUrl ?? null);
+      insertRec.run(recId, req.accountId, req.profileId, show.title, contact.name, null, show.service ?? null, show.tmdbId ?? null, show.posterUrl ?? null);
       insertRecRecommender.run(recId, contact.id);
       importedCount++;
     }
