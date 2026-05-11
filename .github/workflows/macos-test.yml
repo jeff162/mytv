@@ -1,13 +1,12 @@
 name: Manual macOS Test
 
-# Required: Define what triggers the workflow
+# Define what triggers the workflow
 on:
-  workflow_dispatch: # Allows manual triggering from the Actions tab
+  workflow_dispatch: # manual triggering from the Actions tab
 
 permissions:
   contents: write
 
-# Required: All jobs must be nested under this 'jobs' key
 jobs:
   test-macos:
     runs-on: macos-latest
@@ -29,26 +28,30 @@ jobs:
         run: |
           npm run pack:mac
 
-          # Use a wildcard to find the .app folder regardless of the arch suffix
-          # This handles 'mac-arm64' or 'mac' automatically
+          # Find the .app folder regardless of the arch suffix to deal with
+          # 'mac-arm64' v. 'mac' 
           APP_PATH=$(ls -d release/mac*/MyTV.app | head -n 1)
           echo "Found app at: $APP_PATH"
           
-          # Strip quarantine using the dynamic path
+          # Strip quarantine 
           xattr -cr "$APP_PATH"
           
-          # Launch the binary 
-          "$APP_PATH/Contents/MacOS/MyTV" 
+          # Redirect output to a log file so the shell can move to the next command
+          "$APP_PATH/Contents/MacOS/MyTV" > app_log.txt 2>&1 &
 
-          # Wait for the server & SQLite to start 
+          # Wait for the server to start 
           sleep 30
           
           # Take the screenshot
           screencapture status_check.png
+
+          # Shut it down
+          pkill -i MyTV
 
       - name: Upload Artifact
         uses: actions/upload-artifact@v5
         with:
           name: macos-test-results
           path: status_check.png
+                app_log.txt
 
