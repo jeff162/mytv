@@ -28,9 +28,22 @@ jobs:
       - name: Build and Verify
         run: |
           npm run pack:mac
-          xattr -cr release/mac/MyTV.app
-          ./release/mac/MyTV.app/Contents/MacOS/MyTV &
-          sleep 20
+
+          # Use a wildcard to find the .app folder regardless of the arch suffix
+          # This handles 'mac-arm64' or 'mac' automatically
+          APP_PATH=$(ls -d release/mac*/MyTV.app | head -n 1)
+          echo "Found app at: $APP_PATH"
+          
+          # Strip quarantine using the dynamic path
+          xattr -cr "$APP_PATH"
+          
+          # Launch the binary 
+          "$APP_PATH/Contents/MacOS/MyTV" 
+
+          # Wait for the server & SQLite to start 
+          sleep 30
+          
+          # Take the screenshot
           screencapture status_check.png
 
       - name: Upload Artifact
