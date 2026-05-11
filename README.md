@@ -2,7 +2,7 @@
 
 [![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
 
-MyTV is a personal show tracker designed to help you manage your library across multiple streaming services. It automatically monitors episode availability and notifies you when new content or seasons for your completed shows are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
+MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
 
 ## 🚀 Quick Start
 
@@ -23,12 +23,12 @@ MyTV is a personal show tracker designed to help you manage your library across 
 - **New Release Alerts**: Monitors shows for when new seasons or episodes become available.
 - **One-Click Tracking**: Quickly mark episodes as watched.
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
-- **Friend Recommendations**: Exchange recommendations via text.
-- **Desktop App**: An optional standalone Electron build provides a self-contained server and control window, making it easy to run without Node installed.
-- **Self-Hosted Database**: Always SQLite (`mytv.db`); Firebase is optional and only adds Google authentication on top.
+- **Friend Recommendations**: Exchange recommendations.
+- **Desktop App**: An optional standalone build provides a self-contained server and control window, making it easy to run without building from source (requires Node).
+- **Self-Hosted Database**: SQLite (`mytv.db`);
 - **Cross-Platform**: Works as a Web App on iOS and Android.
 - **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
-- **Multiple users**: Anyone with local network access can pick their own profile. Add Firebase authentication only if you're hosting MyTV for independent users who must not share data; for outside access to a household instance, Tailscale or a similar VPN is simpler than enabling auth.
+- **Multiple users**: Anyone with local network access can pick their own profile.  Firebase authentication is available to host a MyTV server for independent users who must not share data. Firebase authentication is not sufficient by itself to run an internet facing server. For outside access to a household instance, Tailscale or a similar VPN should be used.
 
 ## Tech Stack
 
@@ -45,12 +45,12 @@ MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS
 - **Bonjour**: Optional. Set `ENABLE_BONJOUR=true` in `.env` only if you want `_http._tcp` service-browser discovery in addition to the normal `mytv.local` hostname lookup.
 - **Troubleshooting**:
   - Ensure the server's firewall allows **mDNS (UDP Port 5353)**.
-  - Ensure the server's firewall allows incoming connections for **Node.js** on port **3000**.
-  - If `mytv.local` fails, try using the server's IP address directly (shown in the server console on startup).
+  - Ensure the server's firewall allows incoming connections on port **3000**.
+  - If `mytv.local` fails, try using the server's IP address directly (shown in the server console or debug log on startup).
 
 ### Data Storage Locations & Backups
 
-Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`. The location of these files depends on your deployment:
+Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`. The location of these files depends on your platform:
 
 - **Node.js Server**: Created directly in the project root directory.
 - **Desktop App (Installed)**: Securely stored in your system's user data directory:
@@ -69,10 +69,10 @@ Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`.
 
 ### Running Multiple Instances
 
-When runing multiple instances of MyTV on the local network (e.g., dev/test/production) the following precautions are necessary to prevent cross-talk and confusion:
+When running multiple instances of MyTV on the local network (e.g., dev/test/production) the following precautions are necessary to prevent cross-talk and confusion:
 
 1. **Use Unique mDNS Names:** It is best to treat each database as having its own mDNS name by setting unique `MDNS_NAME` values in each instance's `.env` file (e.g., `mytv.local`, `mytv-dev.local`, `mytv-test.local`).  This avoids DNS caching issues and prevents the browser from mixing up local storage data across the instances since local storage data is segmented by hostname.
-2. **Use Different Database Names:** The databases themselves can be given different names which also avoids browser local storage confusion. If providing different mDNS hostnames isn't an option, or just to create different db names to avoid confusion, configure the instances to use different file names such as `mytv-dev.db` vs `mytv.db` in the `.env`.
+2. **Use Different Database Names:** The databases themselves can be given different names which also avoids browser local storage confusion. If providing different mDNS host names isn't an option, or just to create different db names to avoid confusion, configure the instances to use different file names such as `mytv-dev.db` vs `mytv.db` in the `.env`.
 
 ### Building & Deployment
 
@@ -180,4 +180,5 @@ With `AUTHORIZATION_REQUIRED=true`, every API call must carry a valid Firebase G
 
 ## Sharing Recommendations
 
-Friends can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates an encrypted file containing all your shows that can be sent to friends in your network.
+People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. The message contents are encrypted not so much for secrecy as to identify the author and to provide an integrity guarantee.
+
