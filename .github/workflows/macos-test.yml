@@ -4,6 +4,9 @@ name: Manual macOS Test
 on:
   workflow_dispatch: # Allows manual triggering from the Actions tab
 
+permissions:
+  contents: write
+
 # Required: All jobs must be nested under this 'jobs' key
 jobs:
   test-macos:
