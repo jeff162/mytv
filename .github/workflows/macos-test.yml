@@ -1,0 +1,41 @@
+test-macos:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Build Mac App
+        # Using your specific script from package.json
+        run: npm run pack:mac
+
+      - name: Bypass Gatekeeper & Launch
+        run: |
+          # 1. Strip the quarantine flag from the generated app
+          # Note: electron-builder puts the .app inside the 'release/mac' folder
+          xattr -cr release/mac/MyTV.app
+          
+          # 2. Launch the binary in the background
+          ./release/mac/MyTV.app/Contents/MacOS/MyTV &
+          
+          # 3. Wait for Vite and better-sqlite3 to initialize
+          sleep 20
+          
+          # 4. Take a screenshot to verify the Status Window
+          screencapture status_check.png
+
+      - name: Upload Verification
+        uses: actions/upload-artifact@v5
+        with:
+          name: macos-test-results
+          path: |
+            status_check.png
+            ~/Library/Application Support/mytv/*.sqlite
