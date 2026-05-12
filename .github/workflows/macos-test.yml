@@ -49,9 +49,10 @@ jobs:
           pkill -i MyTV
 
       - name: Upload Artifact
+        if: always() # Runs even if the verification fails
         uses: actions/upload-artifact@v5
         with:
           name: macos-test-results
-          path: status_check.png
-                app_log.txt
-
+          path: |
+            status_check.png
+            app_log.txt
