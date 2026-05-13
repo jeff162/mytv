@@ -13,7 +13,7 @@
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
-import { cn, formatDate, hasNewContent, isFullyWatched, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
+import { cn, formatDate, hasNewContent, isFullyWatched, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
@@ -73,7 +73,10 @@ const ShowCard = memo(({
                 className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
                 title="Update Progress"
               >
-                Up Next: {getNextEpisodeString(show)}
+                {(() => {
+                  const nextEpisode = getNextEpisodeString(show);
+                  return nextEpisode ? `Up Next: ${nextEpisode}` : `Last watched: ${getLastWatchedEpisodeString(show)}`;
+                })()}
               </button>
             </div>
           </div>

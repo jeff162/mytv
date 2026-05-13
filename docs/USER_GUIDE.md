@@ -101,8 +101,11 @@ MyTV uses a `.env` file for configuration data. Without this file, show informat
 1. If not starting with a .env.samples file create a file named `.env` in the MyTV data directory with the following. **Windows:** Ensure the file is named exactly `.env`. If using Notepad, select **"All Files"** as the file type to prevent it from adding `.txt`.
 
 ```bash
-# TMDB API Key (Best choice for Show Search and Release Dates)      
+# TMDB API Key (Best choice for Show Search, Release Dates, and current service detection)      
 TMDB_API_KEY="[your key from https://www.themoviedb.org/]"      
+
+# Optional: Region used for TMDB watch-provider suggestions      
+TMDB_WATCH_REGION=US      
       
 # Optional: Try Gemini if TMDB is not available      
 GEMINI_API_KEY="your_gemini_api_key"      

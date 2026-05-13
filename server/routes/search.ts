@@ -14,7 +14,7 @@ import { Router } from "express";
 import { Type } from "@google/genai";
 import { ai } from "../ai";
 import { authMiddleware } from "../auth";
-import { searchShows, fetchShowDetails, tmdbApiKey, tmdbPosterProxyUrl, TMDB_IMAGE_BASE } from "../services/tmdb";
+import { searchShows, fetchShowDetailsWithProviders, tmdbApiKey, TMDB_IMAGE_BASE } from "../services/tmdb";
 
 const router = Router();
 
@@ -56,14 +56,10 @@ router.post("/api/search", authMiddleware, async (req, res) => {
     }
 
     const show = searchData.results[0];
-    const details = await fetchShowDetails(show.id);
+    const details = await fetchShowDetailsWithProviders(show.id);
     if (!details) return res.status(500).json({ error: "Failed to fetch show details via TMDB" });
 
-    const service = details.networks && details.networks.length > 0 ? details.networks[0].name : 'Unknown';
-
-    // Inject the suggested service into the details object so it persists in tmdbData
-    const detailsWithSuggestion = { ...details, service };
-
+    const service = details.service || 'Unknown';
     const nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
     const lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
 
@@ -76,7 +72,7 @@ router.post("/api/search", authMiddleware, async (req, res) => {
       lastAiredDate,
       totalSeasons: details.number_of_seasons,
       totalEpisodes: details.number_of_episodes,
-      tmdbData: detailsWithSuggestion,
+      tmdbData: details,
       description: details.overview,
       seasons: details.seasons?.map((s: any) => ({
         seasonNumber: s.season_number,

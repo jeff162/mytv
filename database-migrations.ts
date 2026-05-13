@@ -217,6 +217,18 @@ export function applyMigrations(db: Database.Database) {
       db.prepare(`
         CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)
       `).run();
+    },
+    9: (db) => {
+      const tableInfo = db.prepare("PRAGMA table_info(sources)").all() as Array<{ name: string }>;
+      const columns = tableInfo.map((col) => col.name);
+      if (!columns.includes('aliasForSourceId')) {
+        console.log("[DB] Migration v9: Adding column 'aliasForSourceId' to 'sources'");
+        db.prepare("ALTER TABLE sources ADD COLUMN aliasForSourceId TEXT").run();
+      }
+      if (!columns.includes('providedBySourceId')) {
+        console.log("[DB] Migration v9: Adding column 'providedBySourceId' to 'sources'");
+        db.prepare("ALTER TABLE sources ADD COLUMN providedBySourceId TEXT").run();
+      }
     }
   };
 

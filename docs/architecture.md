@@ -32,8 +32,8 @@ MyTV employs a two-tier identity system to support multi-user deployments:
 The schema is the same regardless of whether Firebase auth is enabled — show data is always in SQLite. Core entities:
 
 - **Profiles**: Represents an end user. Includes `accountId` (used for Firebase integration/linking), `name`, and an `avatar` URL.
-- **Shows**: The primary object. Contains TMDB metadata (ID, poster, total seasons/episodes, last or next air date), user watch state (`currentSeason`, `currentEpisode`, `status`), rating, and comments.
-- **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to.
+- **Shows**: The primary object. Contains TMDB metadata (ID, poster, total seasons/episodes, last or next air date), user watch state (`currentSeason`, `currentEpisode`, `status`), rating, and comments. The cached TMDB blob also carries a server-injected `service` suggestion that prefers the show's current TMDB watch providers for `TMDB_WATCH_REGION` and only falls back to the original network when TMDB has no current availability for that region.
+- **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to. Sources can now also point at one another in two ways: `aliasForSourceId` for true synonyms like `HBO Max` and `Max`, and `providedBySourceId` for channels that ride on top of a base provider like DirecTV, Fubo, or YouTube TV. Availability flows through that chain, so suspending a base provider also suspends the channels mapped to it, while deleting the base provider clears the relationship and leaves the child source standing on its own again.
 - **Recommendations**: Hand-curated or received recommendations for new shows, storing title, recommender name, and TMDB context.
 - **Contacts**: Stores links to other user profiles to enable sharing or recommending.
 

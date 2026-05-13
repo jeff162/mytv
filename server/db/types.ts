@@ -60,6 +60,8 @@ export interface SourceRow {
   type: 'streaming' | 'ota';
   isActive: 0 | 1;
   networkName: string | null;
+  aliasForSourceId: string | null;
+  providedBySourceId: string | null;
   suspendedAt: string | null;
   updatedAt: string;
 }

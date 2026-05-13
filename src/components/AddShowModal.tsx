@@ -75,20 +75,29 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
       // Default to Season 1 if available
       const initialSeason = (result.seasons && result.seasons.length > 0) ? result.seasons[0].seasonNumber : 1;
       
-      // Smart suggestion logic for streaming service
+      // Prefer live TMDB watch providers when available. Network
+      // preferences remain a fallback for older metadata or titles
+      // where TMDB only knows the original broadcaster.
       let suggestedService = result.service || '';
       let activeNetworkPref = null;
       try {
         const prefs = await api.getNetworkPreferences();
         const tmdbMeta = parseTmdbData(result.tmdbData);
         const networks = tmdbMeta?.networks ?? [];
+        const hasCurrentProviderData = !!(
+          tmdbMeta?.watch_providers?.flatrate?.length ||
+          tmdbMeta?.watch_providers?.ads?.length ||
+          tmdbMeta?.watch_providers?.free?.length
+        );
 
-        for (const network of networks) {
-          const pref = prefs.find((p: any) => p.networkName.toLowerCase() === network.name.toLowerCase());
-          if (pref) {
-            suggestedService = pref.serviceName;
-            activeNetworkPref = network.name;
-            break;
+        if (!hasCurrentProviderData) {
+          for (const network of networks) {
+            const pref = prefs.find((p: any) => p.networkName.toLowerCase() === network.name.toLowerCase());
+            if (pref) {
+              suggestedService = pref.serviceName;
+              activeNetworkPref = network.name;
+              break;
+            }
           }
         }
       } catch (e) {
@@ -170,13 +179,24 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
         }
       }
 
-      // Save network preference for future smart suggestions
+      // Save network preferences only for titles where TMDB does not
+      // expose current watch providers. Otherwise we would incorrectly
+      // teach the app that an original network always maps to one
+      // streaming service across every show.
       if (details) {
         try {
           const tmdbMeta = parseTmdbData(details.tmdbData);
           const networks = tmdbMeta?.networks ?? [];
-          for (const network of networks) {
-            await api.saveNetworkPreference(network.name, selectedService);
+          const hasCurrentProviderData = !!(
+            tmdbMeta?.watch_providers?.flatrate?.length ||
+            tmdbMeta?.watch_providers?.ads?.length ||
+            tmdbMeta?.watch_providers?.free?.length
+          );
+
+          if (!hasCurrentProviderData) {
+            for (const network of networks) {
+              await api.saveNetworkPreference(network.name, selectedService);
+            }
           }
         } catch (e) {
           console.error("Failed to save network preference", e);

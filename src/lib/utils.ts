@@ -231,12 +231,13 @@ export function hasNewContentSince(show: Show, since?: string | null) {
   return latest;
 }
 
-export function hasUnacknowledgedContent(show: Show) {
-  // We use the same shared helper logic (hasNewContent) across all library tabs
-  // (Active, Suspended, Archived) to determine if a notification badge should be shown.
-  // This consistently applies the "Early Archive/Suspend New Episode Notification Rule"
-  // (documented in AGENTS.md and docs/architecture.md).
-  return !!hasNewContent(show);
+export function hasUnacknowledgedContent(show: Show & { isSuspended?: boolean; suspendedSince?: string | null }) {
+  // Suspended sources only surface badges when something new arrived after the
+  // suspension started. That prevents already-behind shows from resurfacing as
+  // fresh releases just because their provider is inactive.
+  return show.isSuspended
+    ? !!hasNewContentSince(show, show.suspendedSince ?? null)
+    : !!hasNewContent(show);
 }
 
 // "Announced" = TMDB lists the season but episode_count is 0 (no
@@ -288,7 +289,14 @@ export function formatDate(dateStr?: string | null) {
   }
 }
 
-export function getNextEpisodeString(show: Show) {
+export function getLastWatchedEpisodeString(show: Show) {
+  const season = show.currentSeason ?? 1;
+  const episode = show.currentEpisode ?? 0;
+  if (episode <= 0) return `${getSeasonLabel(show.tmdbData, season)} Not started`;
+  return `${getSeasonLabel(show.tmdbData, season)} E${episode}`;
+}
+
+export function getNextEpisodeString(show: Show): string | null {
   let nextEp = (show.currentEpisode ?? 0) + 1;
   let nextSeason = show.currentSeason ?? 1;
 
@@ -303,7 +311,7 @@ export function getNextEpisodeString(show: Show) {
         nextSeason += 1;
         nextEp = 1;
       } else {
-        nextEp = epCount;
+        return null;
       }
     } else if (currentSeasonData && epCount === 0) {
       nextEp = 1;

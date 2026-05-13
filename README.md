@@ -181,4 +181,3 @@ With `AUTHORIZATION_REQUIRED=true`, every API call must carry a valid Firebase G
 ## Sharing Recommendations
 
 People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. The message contents are encrypted not so much for secrecy as to identify the author and to provide an integrity guarantee.
-

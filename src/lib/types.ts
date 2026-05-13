@@ -144,6 +144,8 @@ export interface Source {
   type: SourceType;
   isActive: 0 | 1;
   networkName: string | null;
+  aliasForSourceId?: string | null;
+  providedBySourceId?: string | null;
   suspendedAt?: string | null;
   updatedAt?: string;
 }
@@ -153,6 +155,8 @@ export interface SourceInput {
   type: SourceType;
   isActive?: 0 | 1;
   networkName?: string | null;
+  aliasForSourceId?: string | null;
+  providedBySourceId?: string | null;
   suspendedAt?: string | null;
 }
 
@@ -161,6 +165,8 @@ export type SourceUpdate = Partial<Pick<Source,
   | 'type'
   | 'isActive'
   | 'networkName'
+  | 'aliasForSourceId'
+  | 'providedBySourceId'
   | 'suspendedAt'
 >>;
 
@@ -250,8 +256,28 @@ export interface TmdbShowData {
   next_episode_to_air?: TmdbEpisodeRef | null;
   last_episode_to_air?: TmdbEpisodeRef | null;
   seasons?: TmdbSeason[];
-  // Server-injected suggestion based on `networks[0].name`.
+  // Server-injected suggestion based on the current watch providers in
+  // `watch_region`, falling back to `networks[0].name` when TMDB does
+  // not list any subscription/ad-supported/free options for that region.
   service?: string | null;
+  watch_region?: string;
+  watch_providers?: TmdbWatchProviders | null;
+}
+
+export interface TmdbWatchProviders {
+  link?: string;
+  flatrate?: TmdbWatchProvider[];
+  ads?: TmdbWatchProvider[];
+  free?: TmdbWatchProvider[];
+  buy?: TmdbWatchProvider[];
+  rent?: TmdbWatchProvider[];
+}
+
+export interface TmdbWatchProvider {
+  provider_id?: number;
+  provider_name: string;
+  logo_path?: string | null;
+  display_priority?: number;
 }
 
 export interface TmdbEpisodeRef {

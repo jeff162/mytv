@@ -218,7 +218,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         value={season}
                         onChange={e => {
                           setSeason(parseInt(e.target.value));
-                          setEpisode(1);
+                          setEpisode(0);
                         }}
                       >
                         {sortSeasonsByAirDate(seasons).map((s: any) => (
@@ -245,7 +245,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="update-progress-episode" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Episode</label>
+                    <label htmlFor="update-progress-episode" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Last Episode</label>
                     {show.tmdbId ? (
                       <div className="relative">
                         <select
@@ -256,7 +256,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                           value={episode}
                           onChange={e => setEpisode(parseInt(e.target.value))}
                         >
-                          <option value={0}>{loadingEpisodes ? '...' : "Not started"}</option>
+                          <option value={0}>{loadingEpisodes ? '...' : "No episodes watched"}</option>
                           {episodes.map((e: any) => {
                             const isFuture = e.airDate && new Date(e.airDate) > new Date();
                             const isDefaultName = !e.name || /^Episode \d+$/i.test(e.name.trim());
@@ -286,7 +286,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         min="0"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
                         value={episode || ''}
-                        placeholder="Not started"
+                        placeholder="No episodes watched"
                         onChange={e => setEpisode(Math.max(0, parseInt(e.target.value) || 0))}
                       />
                     )}

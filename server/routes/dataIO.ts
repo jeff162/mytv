@@ -212,16 +212,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
             const newTime = src.updatedAt ? new Date(src.updatedAt).getTime() : Date.now();
             if (newTime > existingTime) {
-              db.prepare("UPDATE sources SET type = ?, isActive = ?, networkName = ?, suspendedAt = ?, updatedAt = ? WHERE id = ?").run(
-                src.type, src.isActive, src.networkName, src.suspendedAt || null, src.updatedAt || new Date().toISOString(), existing.id,
+              db.prepare("UPDATE sources SET type = ?, isActive = ?, networkName = ?, aliasForSourceId = ?, providedBySourceId = ?, suspendedAt = ?, updatedAt = ? WHERE id = ?").run(
+                src.type, src.isActive, src.networkName, src.aliasForSourceId || null, src.providedBySourceId || null, src.suspendedAt || null, src.updatedAt || new Date().toISOString(), existing.id,
               );
             }
             continue;
           }
         }
 
-        db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, suspendedAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.suspendedAt || null, src.updatedAt || new Date().toISOString(),
+        db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
+          crypto.randomUUID(), req.accountId, req.profileId, src.name, src.type, src.isActive, src.networkName, src.aliasForSourceId || null, src.providedBySourceId || null, src.suspendedAt || null, src.updatedAt || new Date().toISOString(),
         );
       }
 

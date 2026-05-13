@@ -80,6 +80,8 @@ db.exec(`
     type TEXT NOT NULL,
     isActive BOOLEAN DEFAULT 1,
     networkName TEXT,
+    aliasForSourceId TEXT,
+    providedBySourceId TEXT,
     suspendedAt DATETIME,
     updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
   );

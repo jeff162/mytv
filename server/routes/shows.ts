@@ -9,7 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
-import { fetchShowDetails, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
+import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import type { ShowRow } from "../db/types";
 
 const router = Router();
@@ -26,15 +26,13 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
   for (const show of shows) {
     if (show.tmdbId == null) continue; // SQL filter already handles this; the guard narrows TS.
     try {
-      const details = await fetchShowDetails(show.tmdbId);
+      const details = await fetchShowDetailsWithProviders(show.tmdbId);
       if (!details) continue;
 
       const nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
       const lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
       const posterUrl = tmdbPosterProxyUrl(details.poster_path);
-      const service = details.networks && details.networks.length > 0 ? details.networks[0].name : null;
-
-      const detailsWithSuggestion = { ...details, service };
+      const service = details.service ?? null;
 
       const updateStmt = db.prepare(`
         UPDATE shows
@@ -49,7 +47,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
           updatedAt = CURRENT_TIMESTAMP
         WHERE id = ?
       `);
-      updateStmt.run(nextEpisodeDate, lastAiredDate, details.number_of_seasons, details.number_of_episodes, JSON.stringify(detailsWithSuggestion), posterUrl, service, show.id);
+      updateStmt.run(nextEpisodeDate, lastAiredDate, details.number_of_seasons, details.number_of_episodes, JSON.stringify(details), posterUrl, service, show.id);
       updatedCount++;
     } catch (e) {
       console.error(`Failed to refresh show ${show.title}:`, e);

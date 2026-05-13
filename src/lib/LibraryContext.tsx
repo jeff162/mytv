@@ -28,6 +28,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { useAuth } from './AuthContext';
 import { api } from './api';
 import { parseTmdbData } from './utils';
+import { getBlockingSource, getEffectiveActive, getSourceByServiceName } from './sourceGraph';
 import type {
   Show,
   ShowInput,
@@ -42,6 +43,7 @@ import type {
 // matches a source whose `isActive === 0`.
 export interface AnnotatedShow extends Show {
   isSuspended: boolean;
+  suspendedSince: string | null;
 }
 
 interface LibraryContextType {
@@ -82,10 +84,13 @@ const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
 
 function annotate(shows: Show[], sources: Source[]): AnnotatedShow[] {
   return shows.map((show) => {
-    const source = sources.find(
-      (src) => src.name.toLowerCase() === (show.service || '').toLowerCase(),
-    );
-    return { ...show, isSuspended: !!(source && !source.isActive) };
+    const source = getSourceByServiceName(sources, show.service);
+    const blockingSource = source ? getBlockingSource(source, sources) : null;
+    return {
+      ...show,
+      isSuspended: !!blockingSource,
+      suspendedSince: blockingSource?.suspendedAt ?? null,
+    };
   });
 }
 

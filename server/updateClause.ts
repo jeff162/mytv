@@ -45,6 +45,8 @@ export const SOURCE_UPDATABLE_COLUMNS = new Set<string>([
   "type",
   "isActive",
   "networkName",
+  "aliasForSourceId",
+  "providedBySourceId",
   "suspendedAt",
 ]);
 

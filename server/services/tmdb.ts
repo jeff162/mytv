@@ -25,6 +25,10 @@ export function tmdbApiKey(): string | undefined {
   return process.env.TMDB_API_KEY;
 }
 
+export function tmdbWatchRegion(): string {
+  return (process.env.TMDB_WATCH_REGION || 'US').trim().toUpperCase();
+}
+
 // Wrap a TMDB image URL in our local image proxy so the file is
 // fetched once and cached on disk.
 export function tmdbPosterProxyUrl(posterPath: string | null | undefined, size: 'w92' | 'w500' = 'w500'): string | null {
@@ -48,6 +52,54 @@ export async function fetchShowDetails(tmdbId: number | string): Promise<any | n
   const key = tmdbApiKey();
   if (!key) return null;
   return fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
+}
+
+export async function fetchWatchProviders(tmdbId: number | string): Promise<any | null> {
+  const key = tmdbApiKey();
+  if (!key) return null;
+  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}/watch/providers?api_key=${key}`);
+}
+
+function pickFirstProvider(providers: any[] | undefined): string | null {
+  if (!Array.isArray(providers) || providers.length === 0) return null;
+  return [...providers]
+    .sort((a, b) => (a.display_priority ?? Number.MAX_SAFE_INTEGER) - (b.display_priority ?? Number.MAX_SAFE_INTEGER))[0]
+    ?.provider_name ?? null;
+}
+
+export function getSuggestedService(details: any, watchProviders: any, region = tmdbWatchRegion()): string | null {
+  const regionalProviders = watchProviders?.results?.[region];
+  const currentProvider =
+    pickFirstProvider(regionalProviders?.flatrate) ??
+    pickFirstProvider(regionalProviders?.ads) ??
+    pickFirstProvider(regionalProviders?.free);
+
+  if (currentProvider) return currentProvider;
+
+  if (details?.networks?.length) {
+    return details.networks[0]?.name ?? null;
+  }
+
+  return null;
+}
+
+export async function fetchShowDetailsWithProviders(tmdbId: number | string, region = tmdbWatchRegion()): Promise<any | null> {
+  const [details, watchProviders] = await Promise.all([
+    fetchShowDetails(tmdbId),
+    fetchWatchProviders(tmdbId),
+  ]);
+
+  if (!details) return null;
+
+  const regionalProviders = watchProviders?.results?.[region] ?? null;
+  const service = getSuggestedService(details, watchProviders, region);
+
+  return {
+    ...details,
+    service,
+    watch_region: region,
+    watch_providers: regionalProviders,
+  };
 }
 
 export async function fetchSeasonDetails(tmdbId: number | string, season: number | string): Promise<any | null> {

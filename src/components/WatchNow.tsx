@@ -17,7 +17,7 @@ import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { useToast } from '../lib/ToastContext';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, hasNewContent, getUnwatchedCount, getNextEpisodeString, getUpcomingSeason, parseTmdbData, getSeasonLabel } from '../lib/utils';
+import { formatDate, getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getUpcomingSeason, parseTmdbData, getSeasonLabel } from '../lib/utils';
 
 // "Do we have any TMDB evidence of aired episodes?" Defaults to true
 // when tmdbData is missing (the show was likely added manually with
@@ -115,7 +115,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       return false;
     }
 
-    return hasNewContent(s);
+    return s.isSuspended
+      ? hasNewContentSince(s, s.suspendedSince)
+      : hasNewContent(s);
   }), [shows]);
 
   const upcoming = useMemo(() => shows.filter(s => {
@@ -158,8 +160,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
           <div className="space-y-3 px-1">
             <AnimatePresence mode="popLayout">
               {newReleases.map((show) => {
-                const latest = hasNewContent(show);
-                if (!latest) return null;
+                const latest = show.isSuspended
+                  ? hasNewContentSince(show, show.suspendedSince)
+                  : hasNewContent(show);
+                const badge = getNewReleaseBadge(show);
+                if (!latest || !badge) return null;
 
                 return (
                   <motion.div
@@ -179,16 +184,20 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                           <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{show.title}</h3>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
-                              {getSeasonLabel(show.tmdbData, latest.season, 'long')} available
+                              {badge.type === 'season'
+                                ? `${getSeasonLabel(show.tmdbData, badge.season, 'long')} available`
+                                : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? 'episode' : 'episodes'}`}
                             </p>
-                            {show.currentSeason < latest.season && (
+                            {badge.type === 'season' && show.currentSeason < (badge.season ?? 0) && (
                               <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">New Season</span>
                             )}
                           </div>
                         </div>
                         <button
                           onClick={() => dismissNotification(show, latest.season, latest.episode)}
-                          className="text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"
+                          className={show.isSuspended
+                            ? "text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase tracking-tighter"
+                            : "text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"}
                         >
                           Dismiss
                         </button>
@@ -196,7 +205,10 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                       <div className="flex items-center gap-2 mt-2">
                         <button
                           onClick={() => startWatchingNewRelease(show)}
-                          className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
+                          disabled={!!show.isSuspended}
+                          className={show.isSuspended
+                            ? "text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 px-3 py-1 rounded-md cursor-not-allowed"
+                            : "text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"}
                         >
                           Start Watching
                         </button>
@@ -274,7 +286,10 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                           <p className="text-xs text-indigo-600 dark:text-indigo-400 font-black">
-                            Up Next: {getNextEpisodeString(show)}
+                            {(() => {
+                              const nextEpisode = getNextEpisodeString(show);
+                              return nextEpisode ? `Up Next: ${nextEpisode}` : `Last watched: ${getLastWatchedEpisodeString(show)}`;
+                            })()}
                           </p>
                           <div className="flex items-center gap-2 text-[9px] text-zinc-400 font-bold uppercase tracking-tight">
                             {show.totalSeasons && (

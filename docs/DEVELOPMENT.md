@@ -20,8 +20,11 @@
 3. Create a `.env` file based on `.env.example`:
 
    ```env
-   # Best choice for Show Search and Release Dates
+   # Best choice for Show Search, Release Dates, and current service detection
    TMDB_API_KEY="[from https://www.themoviedb.org/]"
+
+   # Optional: Region used for TMDB watch-provider suggestions
+   TMDB_WATCH_REGION=US
    
    # Optional: Try to Gemini if TMDB is not available
    GEMINI_API_KEY="your_gemini_api_key"
