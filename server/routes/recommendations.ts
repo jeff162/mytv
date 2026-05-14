@@ -9,6 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { fetchShowDetails } from "../services/tmdb";
+import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow } from "../db/types";
 
 const router = Router();
@@ -77,6 +78,28 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     const notesStr = rec.notes ? `\n\n"${rec.notes}"` : '';
     const comments = `Recommended by ${rec.recommender}${notesStr}`;
     db.prepare("UPDATE shows SET comments = ? WHERE id = ?").run(comments, newShowId);
+  }
+
+  // Auto-add the show's service to the user's sources list (mirrors
+  // the client-side auto-add in AddShowModal). Without this, a show
+  // accepted from a friend's recommendation lands with a `service`
+  // value that doesn't correspond to any row in `sources`, so the
+  // sources page can't surface it and the alias/carrier resolution
+  // has nothing to resolve. Skip the "no information" sentinels.
+  const serviceName = (rec.service || '').trim();
+  const isSentinel = !serviceName ||
+    serviceName.toLowerCase() === 'other' ||
+    serviceName.toLowerCase() === 'unknown';
+  if (!isSentinel) {
+    const sourceScopeId = getSourceScopeId(req.accountId, req.profileId);
+    const exists = db
+      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)")
+      .get(sourceScopeId, serviceName);
+    if (!exists) {
+      db.prepare(
+        "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES (?, ?, ?, ?, ?, ?)",
+      ).run(crypto.randomUUID(), req.accountId, sourceScopeId, serviceName, 'streaming', 1);
+    }
   }
 
   db.prepare("DELETE FROM recommendations WHERE id = ?").run(recId);

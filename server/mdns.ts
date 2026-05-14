@@ -42,10 +42,15 @@ export function startMdnsAdvertising(port: number) {
     let displayName = 'MyTV Tracker';
     
     if (!enableBonjour) {
-      // Add a unique ID (the last octet of the IP) to avoid startup 
-      // collisions if the user doesn't care about Bonjour. The .publish()
-      // call is needed for Linux to get mDNS to work
-      const uniqueId = ip.split('.').pop();
+      // Append 16 random bits as the per-instance suffix. This needs
+      // to be unique *both* within a machine (two instances on the
+      // same host) and across the LAN (instances on different hosts),
+      // so neither PID nor an IP-octet would do alone. 1/65536 isn't
+      // perfect, but the bonjour-service collision error is benign —
+      // it logs once and the mDNS hostname keeps working — so cutting
+      // the probability to "rare" is enough. The suffix is not stored
+      // anywhere; we generate it fresh each startup.
+      const uniqueId = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0').toUpperCase();
       displayName = `MyTV Tracker (${uniqueId})`;
     }
     const bonjour = new Bonjour();

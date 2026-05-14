@@ -400,10 +400,21 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         ) : (
           <div className="px-4 pt-4 space-y-3">
             {sortMode === 'inUse' ? (
-              (['Active', 'Suspended', 'Available'] as const).map((label) => {
+              // Active and Suspended are the user's *primary* sources —
+              // top-level rows with no alias or carrier link. Mapped
+              // pulls all alias-of / carried-by rows into their own
+              // group regardless of active state, since their state is
+              // derived from whatever they point at and showing them
+              // alongside primary sources made the Active group
+              // misleading (suspending HBO Max doesn't actually drop
+              // anything if Max is what you're watching).
+              (['Active', 'Mapped', 'Suspended', 'Available'] as const).map((label) => {
                 const groupItems = grouped.filter((item) => {
                   if (label === 'Available') return !item.source;
                   if (!item.source) return false;
+                  const isMapped = !!(item.source.aliasForSourceId || item.source.providedBySourceId);
+                  if (label === 'Mapped') return isMapped;
+                  if (isMapped) return false; // primary-only groups skip mapped rows
                   const active = getEffectiveActive(item.source, sources);
                   return label === 'Active' ? active : !active;
                 });
