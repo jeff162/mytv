@@ -1,7 +1,7 @@
 {
   "name": "mytv",
   "private": true,
-  "version": "0.8.0",
+  "version": "0.6.0",
   "description": "A self-hosted TV show tracker",
   "author": "Jeffrey Orlin <jeff162@duck.com>",
   "homepage": "https://github.com/jeff162/mytv",
