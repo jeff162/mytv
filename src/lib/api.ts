@@ -4,6 +4,7 @@
  */
 import { firebaseConfig } from './firebaseConfig';
 import type {
+  AccountSettings,
   ApiSuccess,
   AppConfig,
   Contact,
@@ -408,6 +409,12 @@ export const api = {
       body: JSON.stringify(contact)
     });
   },
+  async updateContact(id: string, updates: { name: string }): Promise<ApiSuccess> {
+    return fetchWithAuth(`/api/contacts/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(updates)
+    });
+  },
   async deleteContact(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/contacts/${id}`, {
       method: 'DELETE'
@@ -430,7 +437,7 @@ export const api = {
     });
   },
 
-  async exportData(type: 'all' | 'shows' = 'all'): Promise<ExportPayload> {
+  async exportData(type: 'all' | 'shows' | 'full' = 'all'): Promise<ExportPayload> {
     return fetchWithAuth(`/api/export?type=${type}`);
   },
 
@@ -479,6 +486,16 @@ export const api = {
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {
       method: 'DELETE',
+    });
+  },
+
+  async getAccountSettings(): Promise<AccountSettings> {
+    return fetchWithAuth(`/api/account-settings?t=${Date.now()}`);
+  },
+  async updateAccountSettings(updates: Partial<AccountSettings>): Promise<ApiSuccess> {
+    return fetchWithAuth('/api/account-settings', {
+      method: 'PUT',
+      body: JSON.stringify(updates),
     });
   },
 

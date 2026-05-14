@@ -4,13 +4,22 @@
  */
 
 import { Router } from "express";
+import { getInstanceId } from "../instance";
 
 const router = Router();
 
 router.get("/api/config", (_req, res) => {
+  const authorizationRequired = process.env.AUTHORIZATION_REQUIRED === 'true';
+  // mDNS only runs in no-auth deployments (see server/mdns.ts), so
+  // we only surface the configured name there. Defaults to 'mytv'
+  // for parity with the mDNS module — that's the same default users
+  // see at `mytv.local`.
+  const mdnsName = authorizationRequired ? null : (process.env.MDNS_NAME || 'mytv');
   res.json({
-    authorizationRequired: process.env.AUTHORIZATION_REQUIRED === 'true',
+    authorizationRequired,
     hasTmdb: !!process.env.TMDB_API_KEY,
+    instanceId: getInstanceId(),
+    mdnsName,
   });
 });
 

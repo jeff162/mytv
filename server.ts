@@ -26,7 +26,7 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-import "./server/db";                  // schema bootstrap + migrations
+import { PIDFILE_PATH, writePidfile } from "./server/db";  // schema bootstrap + migrations
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
 
@@ -42,6 +42,7 @@ import searchRoutes from "./server/routes/search";
 import tmdbRoutes from "./server/routes/tmdb";
 import imageProxyRoutes from "./server/routes/imageProxy";
 import dataIORoutes from "./server/routes/dataIO";
+import accountSettingsRoutes from "./server/routes/accountSettings";
 
 // Run the orphaned-image sweep a few seconds after startup so the
 // migrations and any first-request work have a chance to settle.
@@ -82,6 +83,7 @@ async function startServer() {
    app.use(searchRoutes);
    app.use(tmdbRoutes);
    app.use(dataIORoutes);
+   app.use(accountSettingsRoutes);
 
   // Vite/Static Setup
    const rootPath = process.env.APP_ROOT_PATH || process.cwd();
@@ -111,8 +113,22 @@ async function startServer() {
       app.get('*', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
    }
 
-   app.listen(PORT, "0.0.0.0", () => {
-      console.log(`🚀 Server running on http://localhost:${PORT}`);
+   const server = app.listen(PORT, "0.0.0.0", () => {
+      // Write the pidfile only after the port bind succeeds — a
+      // second instance racing to start will fail with EADDRINUSE
+      // before getting here, so the first writer wins and we can't
+      // clobber a healthy peer's pidfile.
+      writePidfile();
+      console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
+   });
+
+   server.on('error', (err: NodeJS.ErrnoException) => {
+      if (err.code === 'EADDRINUSE') {
+         console.error(`❌ Port ${PORT} is already in use. Is another MyTV server running? (see ${PIDFILE_PATH})`);
+      } else {
+         console.error('❌ Server listen failed:', err);
+      }
+      process.exit(1);
    });
 }
 

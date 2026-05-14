@@ -14,6 +14,7 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
+import { getDisplaySourceName } from '../lib/sourceGraph';
 import { useToast } from '../lib/ToastContext';
 import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -38,7 +39,7 @@ import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
+  const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
@@ -270,7 +271,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                     <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                       <div className="relative pr-6">
                         <div className="bg-zinc-100 dark:bg-zinc-900/50 inline-block px-1.5 py-0.5 rounded text-[8px] font-black uppercase text-zinc-500 tracking-wider mb-1">
-                          {show.service}
+                          {getDisplaySourceName(show.service, sources)}
                         </div>
                         <div className="flex items-center gap-2 min-w-0 mb-0.5">
                           <h3 className="font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate text-[15px]">

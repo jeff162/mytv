@@ -16,6 +16,9 @@ release/
 *.db-wal
 *.db-shm
 
+# Runtime
+*.pid
+
 # Cache and Assets
 cache/
 public/pwa/*.png

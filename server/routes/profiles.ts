@@ -120,6 +120,10 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
 
   db.prepare("DELETE FROM shows WHERE profileId = ?").run(id);
   db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(id);
+  // Contacts moved to profile-scope in v12; deleting a profile
+  // removes its friends list (along with any per-friend secrets
+  // that only made sense in that profile's context).
+  db.prepare("DELETE FROM contacts WHERE profileId = ?").run(id);
   db.prepare("DELETE FROM profiles WHERE id = ?").run(id);
 
   imagesToClean.forEach(cleanupCachedImage);

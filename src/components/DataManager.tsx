@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from 'react';
-import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, Download, Share2 } from 'lucide-react';
+import { ChevronLeft, LogIn, LogOut, Loader2, Trash2, Database, AlertTriangle, Download, Share2, ServerCrash } from 'lucide-react';
 import PageHeader from './PageHeader';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
@@ -12,8 +12,29 @@ import { useToast } from '../lib/ToastContext';
 import { ContactSheet } from './ContactSheet';
 import { parseImportBundle } from '../lib/bundleUtils';
 
+type ExportStrategy = 'all' | 'shows' | 'full' | 'recommendations';
+
+// File names follow `mytv-backup[-mdns]-<scope>-<content>-<date>.json`
+// where scope is the profile name (per-profile backups) or 'full'
+// (full server backup), and content is 'complete' / 'showsonly'.
+// The mDNS segment is omitted when no name is configured (Electron,
+// auth-required deployments) so the filename stays clean.
+function sanitizeForFilename(s: string): string {
+  return s.replace(/[^a-zA-Z0-9_]+/g, '-').replace(/^-+|-+$/g, '') || 'mytv';
+}
+
+function buildBackupFilename(opts: { mdnsName: string | null | undefined; scope: string; content: 'complete' | 'showsonly' }): string {
+  const date = new Date().toISOString().split('T')[0];
+  const segments = ['mytv-backup'];
+  if (opts.mdnsName) segments.push(sanitizeForFilename(opts.mdnsName));
+  segments.push(sanitizeForFilename(opts.scope));
+  segments.push(opts.content);
+  segments.push(date);
+  return segments.join('-') + '.json';
+}
+
 export default function DataManager({ onClose }: { onClose: () => void }) {
-  const { activeProfile } = useAuth();
+  const { activeProfile, serverConfig } = useAuth();
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -23,8 +44,10 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [contactAddContext, setContactAddContext] = useState<{name: string, profileId: string, secret?: string} | undefined>(undefined);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
+  const fullBackupAvailable = serverConfig?.authorizationRequired === false;
+
   const [exportStrategyModal, setExportStrategyModal] = useState(false);
-  const [exportStrategy, setExportStrategy] = useState<'all' | 'shows' | 'recommendations'>('all');
+  const [exportStrategy, setExportStrategy] = useState<ExportStrategy>('all');
 
   const executeExport = async () => {
     setExporting(true);
@@ -32,14 +55,21 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     try {
       let data;
       let filename;
-      
+
       if (exportStrategy === 'recommendations') {
         const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
         data = await api.exportRecommendations(mySecret);
         filename = `mytv-recommendations-${new Date().toISOString().split('T')[0]}.json`;
       } else {
         data = await api.exportData(exportStrategy);
-        filename = `mytv-backup-${exportStrategy}-${new Date().toISOString().split('T')[0]}.json`;
+        // Filename pattern: scope = profile name for per-profile
+        // backups, literal 'full' for the server-wide backup.
+        // Content = 'showsonly' for shows-only, 'complete' for the
+        // other two (the full server backup is conceptually a
+        // multi-profile complete snapshot).
+        const scope = exportStrategy === 'full' ? 'full' : (activeProfile?.name ?? 'profile');
+        const content = exportStrategy === 'shows' ? 'showsonly' : 'complete';
+        filename = buildBackupFilename({ mdnsName: serverConfig?.mdnsName, scope, content });
       }
 
       const jsonStr = JSON.stringify(data, null, 2).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
@@ -76,6 +106,72 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [importStrategyModal, setImportStrategyModal] = useState(false);
   const [importStrategy, setImportStrategy] = useState<'replace' | 'additive' | 'recommendations'>('additive');
   const [importRecommenderName, setImportRecommenderName] = useState<string>('');
+  // Pre-flight warning for backups whose embedded instanceId doesn't
+  // match this server's. The user can proceed past it; doing so
+  // means the backup's instanceId overwrites this server's on
+  // import (see server/instance.ts for the policy).
+  const [guidWarning, setGuidWarning] = useState<{ data: any } | null>(null);
+  // Two-tap confirm for the most destructive combo: full backup +
+  // replace strategy = server-wide nuke. Reset whenever the modal
+  // opens or strategy changes.
+  const [confirmingDestructive, setConfirmingDestructive] = useState(false);
+
+  const isBackupType = (t?: string) => t === 'mytv-backup-shows' || t === 'mytv-backup-all' || t === 'mytv-backup-full';
+  const incomingIsFull = parsedData?.type === 'mytv-backup-full';
+  const isDestructiveImport = incomingIsFull && importStrategy === 'replace';
+
+  // Reset the destructive-confirm whenever the user changes their
+  // mind about the strategy or closes the modal.
+  React.useEffect(() => {
+    setConfirmingDestructive(false);
+  }, [importStrategy, importStrategyModal]);
+
+  // Hand a parsed bundle off to the right next-step UI: friend
+  // invites open the contact sheet, recommendation files are
+  // bounced to the Recommendations page, anything resembling a
+  // backup (shows / all / full) goes through the GUID-mismatch
+  // pre-check and then the strategy modal.
+  const routeParsedBundle = (data: any) => {
+    if (data.type === 'mytv-friend-invite') {
+      setContactAddContext({
+        name: data.name || '',
+        profileId: data.profileId || '',
+        secret: data.secret || '',
+      });
+      setShowContacts(true);
+      return;
+    }
+    if (data.type === 'mytv-recommendations-file' || data.v === 1) {
+      toast.error("Recommendation files are now handled on the Recommendations page.");
+      return;
+    }
+    if (data.type === 'mytv-backup-full' && !fullBackupAvailable) {
+      toast.error("Full server backups can only be restored when AUTHORIZATION_REQUIRED is not set.");
+      return;
+    }
+    if (isBackupType(data.type) || (!data.type && Array.isArray(data.shows))) {
+      // Mismatched instanceId means the backup almost certainly
+      // came from a different MyTV install. Confirm before
+      // proceeding — particularly important for replace mode.
+      const localId = serverConfig?.instanceId;
+      const incomingId = typeof data.instanceId === 'string' ? data.instanceId : undefined;
+      const mismatched = !!localId && !!incomingId && localId !== incomingId;
+      if (mismatched) {
+        setGuidWarning({ data });
+      } else {
+        setParsedData(data);
+        // Default strategy: full backups skew toward replace
+        // (the user is actively rebuilding); per-profile skews
+        // toward additive (they're more often topping off).
+        setImportStrategy(data.type === 'mytv-backup-full' ? 'replace' : 'additive');
+        setImportStrategyModal(true);
+      }
+      return;
+    }
+    // Legacy / un-typed fallback — same path as before.
+    setParsedData(data);
+    setImportStrategyModal(true);
+  };
 
   const handleImportData = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -89,29 +185,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
         if (!data) {
           throw new Error("Invalid file format. Could not parse MyTV Bundle or JSON.");
         }
-        
-        if (data.type === 'mytv-friend-invite') {
-          // This is simply a friend invite, not a recommendation file.
-          setContactAddContext({
-             name: data.name || '',
-             profileId: data.profileId || '',
-             secret: data.secret || ''
-          });
-          setShowContacts(true);
-        } else if (data.type === 'mytv-recommendations-file' || data.v === 1) { // v===1 is legacy bundle check
-          // Recommendation files are no longer supported in this component
-          toast.error("Recommendation files are now handled on the Recommendations page.");
-        } else if (data.type === 'mytv-backup-shows' || data.type === 'mytv-backup-all') {
-          const typeStr = data.type === 'mytv-backup-all' ? 'complete backup' : 'shows-only backup';
-          if (confirm(`Do you want to import a ${typeStr}?`)) {
-              setParsedData(data);
-              setImportStrategyModal(true);
-          }
-        } else {
-          // Legacy or un-typed fallback
-          setParsedData(data);
-          setImportStrategyModal(true);
-        }
+        routeParsedBundle(data);
       } catch (err: any) {
         toast.error("Failed to parse file: " + err.message);
       } finally {
@@ -123,24 +197,41 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     reader.readAsText(file);
   };
 
+  const proceedPastGuidWarning = () => {
+    if (!guidWarning) return;
+    const data = guidWarning.data;
+    setGuidWarning(null);
+    setParsedData(data);
+    setImportStrategy(data.type === 'mytv-backup-full' ? 'replace' : 'additive');
+    setImportStrategyModal(true);
+  };
+
   const executeImport = async () => {
     if (!parsedData) return;
+    // Two-tap guard for full + replace. The user has clicked
+    // Import once; require a second tap on the now-red button to
+    // actually wipe the database.
+    if (isDestructiveImport && !confirmingDestructive) {
+      setConfirmingDestructive(true);
+      return;
+    }
     setImporting(true);
     setImportStrategyModal(false);
-    
+    setConfirmingDestructive(false);
+
     try {
       const payload = {
         ...parsedData,
         strategy: importStrategy,
-        recommenderName: importRecommenderName || 'Imported Data'
+        recommenderName: importRecommenderName || 'Imported Data',
       };
-      
+
       const res = await api.importData(payload);
       if (res.success) {
-        toast.success(`Successfully imported shows! Updating UI...`);
+        toast.success(incomingIsFull ? 'Full server backup restored. Refreshing…' : 'Import complete. Updating UI…');
         window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
       } else {
-         toast.error("Import failed: " + (res.error || "Unknown error"));
+        toast.error("Import failed: " + (res.error || "Unknown error"));
       }
     } catch (err: any) {
       toast.error("Failed to import file: " + err.message);
@@ -195,7 +286,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">Import & Export</h2>
           </div>
           <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Backup the entire MyTV database including shows, sources, and preferences, or restore from a previous backup.
+            Save your view of MyTV — shows, sources, friends, settings — to a file, or restore from a previous backup.
+            {fullBackupAvailable && ' A Full Server Backup option is also available for capturing every profile on this server.'}
           </p>
           
           <div className="flex flex-col gap-3">
@@ -243,7 +335,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
           </div>
           <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Permanently delete all of your user data. This action cannot be undone unless you have an exported backup.
+            Permanently delete this profile's data (shows, sources, recommendations, network preferences, friends). Other profiles on this server are unaffected. This cannot be undone unless you have an exported backup.
           </p>
           
           <button 
@@ -266,35 +358,51 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
           <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
             <div className="p-6">
               <h3 className="text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2">Import Strategy</h3>
-              <p className="text-sm text-zinc-500 mb-6">You are about to import <span className="font-bold text-indigo-600 dark:text-indigo-400">{parsedData?.shows?.length || 0}</span> shows. How would you like to handle this data?</p>
-              
+              <p className="text-sm text-zinc-500 mb-6">
+                {incomingIsFull ? (
+                  <>You are about to import a <span className="font-bold text-indigo-600 dark:text-indigo-400">full server backup</span> covering <span className="font-bold text-indigo-600 dark:text-indigo-400">{parsedData?.profiles?.length || 0}</span> profile(s) and <span className="font-bold text-indigo-600 dark:text-indigo-400">{parsedData?.shows?.length || 0}</span> shows. How would you like to handle it?</>
+                ) : (
+                  <>You are about to import <span className="font-bold text-indigo-600 dark:text-indigo-400">{parsedData?.shows?.length || 0}</span> shows. How would you like to handle this data?</>
+                )}
+              </p>
+
               <div className="space-y-3">
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${importStrategy === 'replace' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="strategy" value="replace" checked={importStrategy === 'replace'} onChange={() => setImportStrategy('replace')} className="mt-1" />
                   <div>
                     <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Replace (Erase & Import)</div>
-                    <div className="text-xs text-zinc-500 mt-1">Erase existing show data and use the backup as the source of truth.</div>
+                    <div className="text-xs text-zinc-500 mt-1">
+                      {incomingIsFull
+                        ? 'Wipe every profile and every account-scoped table on this server, then restore from the backup. Cannot be undone.'
+                        : 'Erase this profile’s existing data and use the backup as the source of truth.'}
+                    </div>
                   </div>
                 </label>
-                
+
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${importStrategy === 'additive' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="strategy" value="additive" checked={importStrategy === 'additive'} onChange={() => setImportStrategy('additive')} className="mt-1" />
                   <div>
                     <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Merge & Update</div>
-                    <div className="text-xs text-zinc-500 mt-1">Add shows missing from your library. Update existing shows if the backup has more recent watch progress.</div>
+                    <div className="text-xs text-zinc-500 mt-1">
+                      {incomingIsFull
+                        ? 'For each profile in the backup matched by id: add missing shows / sources / recommendations, prefer newer watch state. Profiles not on this server are created. Existing target settings and rows always win on conflict.'
+                        : 'Add shows missing from your library. Update existing shows if the backup has more recent watch progress.'}
+                    </div>
                   </div>
                 </label>
-                
-                <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${importStrategy === 'recommendations' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
-                  <input type="radio" name="strategy" value="recommendations" checked={importStrategy === 'recommendations'} onChange={() => setImportStrategy('recommendations')} className="mt-1" />
-                  <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Import as Recommendations</div>
-                    <div className="text-xs text-zinc-500 mt-1">Import shows that don't match your library as recommendations.</div>
-                  </div>
-                </label>
+
+                {!incomingIsFull && (
+                  <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${importStrategy === 'recommendations' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
+                    <input type="radio" name="strategy" value="recommendations" checked={importStrategy === 'recommendations'} onChange={() => setImportStrategy('recommendations')} className="mt-1" />
+                    <div>
+                      <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Import as Recommendations</div>
+                      <div className="text-xs text-zinc-500 mt-1">Import shows that don't match your library as recommendations.</div>
+                    </div>
+                  </label>
+                )}
               </div>
 
-              {importStrategy === 'recommendations' && (
+              {importStrategy === 'recommendations' && !incomingIsFull && (
                 <div className="mt-4">
                   <label htmlFor="data-manager-recommender-name" className="block text-xs font-bold text-zinc-700 dark:text-zinc-300 mb-2 uppercase tracking-wider">
                     Recommender Name <span className="text-zinc-400 font-normal opacity-70">(Optional)</span>
@@ -310,21 +418,79 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                   />
                 </div>
               )}
+
+              {isDestructiveImport && (
+                <div className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 text-xs text-red-700 dark:text-red-300">
+                  <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+                  <span>This will erase every profile's data on this server before restoring. The button below will require a second tap to confirm.</span>
+                </div>
+              )}
             </div>
             <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
-              <button 
+              <button
                 onClick={() => setImportStrategyModal(false)}
                 className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
               >
                 Cancel
               </button>
-              <button 
+              <button
                 onClick={executeImport}
                 disabled={importing}
-                className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all disabled:opacity-50 flex items-center gap-2"
+                className={`px-5 py-2.5 rounded-xl font-bold text-white shadow-sm transition-all disabled:opacity-50 flex items-center gap-2 ${
+                  isDestructiveImport && confirmingDestructive
+                    ? 'bg-red-600 hover:bg-red-700'
+                    : isDestructiveImport
+                      ? 'bg-red-500 hover:bg-red-600'
+                      : 'bg-indigo-600 hover:bg-indigo-700'
+                }`}
               >
                 {importing && <Loader2 className="animate-spin" size={16} />}
-                Import Now
+                {isDestructiveImport
+                  ? (confirmingDestructive ? 'Tap again to wipe & restore' : 'Erase server and restore')
+                  : 'Import Now'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {guidWarning && (
+        <div className="fixed inset-0 z-[95] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-zinc-900 rounded-3xl max-w-md w-full shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
+            <div className="p-6">
+              <div className="w-12 h-12 mx-auto mb-4 bg-amber-100 dark:bg-amber-950/40 text-amber-600 rounded-2xl flex items-center justify-center">
+                <ServerCrash size={22} />
+              </div>
+              <h3 className="text-center text-xl font-black text-zinc-900 dark:text-zinc-100 mb-2">Backup is from a different MyTV install</h3>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center">
+                The instance ID embedded in this backup doesn't match this server's. That usually means it came from another MyTV instance — different machine, different database file, or both.
+              </p>
+              <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center mt-3">
+                Proceeding will replace this server's instance ID with the backup's, so future backups will look like they came from the same source.
+              </p>
+              <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
+                  <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">This server</div>
+                  <div className="break-all text-zinc-600 dark:text-zinc-300">{serverConfig?.instanceId ?? '—'}</div>
+                </div>
+                <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
+                  <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">Backup</div>
+                  <div className="break-all text-zinc-600 dark:text-zinc-300">{guidWarning.data?.instanceId ?? '—'}</div>
+                </div>
+              </div>
+            </div>
+            <div className="p-4 bg-zinc-50 dark:bg-zinc-800/50 flex justify-end gap-3 rounded-b-3xl border-t border-zinc-100 dark:border-zinc-800">
+              <button
+                onClick={() => setGuidWarning(null)}
+                className="px-5 py-2.5 rounded-xl font-bold text-zinc-600 dark:text-zinc-400 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={proceedPastGuidWarning}
+                className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all"
+              >
+                Continue
               </button>
             </div>
           </div>
@@ -342,19 +508,29 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'all' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="exportStrategy" value="all" checked={exportStrategy === 'all'} onChange={() => setExportStrategy('all')} className="mt-1" />
                   <div>
-                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Complete Backup</div>
-                    <div className="text-xs text-zinc-500 mt-1">Export everything including shows, profiles, streaming sources, and friends. Ideal for moving to a new device or cloud storage.</div>
+                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Profile Backup</div>
+                    <div className="text-xs text-zinc-500 mt-1">This profile's shows, sources, settings, friends, and network preferences. Ideal for moving this profile to a new device or restoring after data loss.</div>
                   </div>
                 </label>
-                
+
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'shows' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="exportStrategy" value="shows" checked={exportStrategy === 'shows'} onChange={() => setExportStrategy('shows')} className="mt-1" />
                   <div>
                     <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Shows-Only Backup</div>
-                    <div className="text-xs text-zinc-500 mt-1">Export only your show data. Import will keep local profiles and streaming sources intact.</div>
+                    <div className="text-xs text-zinc-500 mt-1">This profile's show watch state only. Restoring leaves your sources, friends, and settings untouched.</div>
                   </div>
                 </label>
-                
+
+                {fullBackupAvailable && (
+                  <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'full' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
+                    <input type="radio" name="exportStrategy" value="full" checked={exportStrategy === 'full'} onChange={() => setExportStrategy('full')} className="mt-1" />
+                    <div>
+                      <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Full Server Backup</div>
+                      <div className="text-xs text-zinc-500 mt-1">Every profile on this server plus all account-scoped data. The in-app equivalent of copying the SQLite database file. Available because this deployment runs without authentication.</div>
+                    </div>
+                  </label>
+                )}
+
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'recommendations' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="exportStrategy" value="recommendations" checked={exportStrategy === 'recommendations'} onChange={() => setExportStrategy('recommendations')} className="mt-1" />
                   <div>

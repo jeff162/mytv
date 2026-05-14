@@ -78,6 +78,28 @@ export function getEffectiveSourceForShow(show: ServiceLike, sources: Source[]):
   return direct ? getEffectiveSource(direct, sources) : null;
 }
 
+// The "watch on X" name to put on a show tile.
+//
+// The stored `show.service` is the underlying network — kept verbatim
+// in the DB so it survives carrier changes (a show on Bravo stays a
+// show on Bravo even if the user switches Fubo → YouTube TV). The
+// display name is the resolved version: walk aliases to their root,
+// then if that root is provided by another source, surface the
+// carrier's alias-rooted name. If the stored service name doesn't
+// match any source the user has configured, return it unchanged.
+export function getDisplaySourceName(serviceName: string | null | undefined, sources: Source[]): string {
+  if (!serviceName) return '';
+  const direct = getSourceByServiceName(sources, serviceName);
+  if (!direct) return serviceName;
+
+  const aliasRoot = getAliasRootSource(direct, sources);
+  if (aliasRoot.providedBySourceId) {
+    const carrier = sources.find((s) => s.id === aliasRoot.providedBySourceId);
+    if (carrier) return getAliasRootSource(carrier, sources).name;
+  }
+  return aliasRoot.name;
+}
+
 export function getBlockingSource(source: Source, sources: Source[], visited = new Set<string>()): Source | null {
   if (visited.has(source.id)) return null;
   visited.add(source.id);

@@ -20,7 +20,9 @@ import PageHeader from './components/PageHeader';
 import SourceManager from './components/SourceManager';
 import DataManager from './components/DataManager';
 import { api } from './lib/api';
-import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, LayoutList, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, Github } from 'lucide-react';
+import { useAccountSettings } from './lib/useAccountSettings';
+import type { AccountSettings } from './lib/types';
+import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, Github, Home } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const subscribeToOnline = (callback: () => void) => {
@@ -134,7 +136,7 @@ function OfflineIndicator() {
 }
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
-function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => void }) {
+function Settings({ settings, updateSettings }: { settings: AccountSettings, updateSettings: (updates: Partial<AccountSettings>) => Promise<void> }) {
   const { activeProfile } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
@@ -142,6 +144,8 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [householdConfirm, setHouseholdConfirm] = useState<null | 'enable' | 'disable'>(null);
+  const [householdSaving, setHouseholdSaving] = useState(false);
 
   const handleManualRefresh = async () => {
     if (!navigator.onLine) {
@@ -162,10 +166,28 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
     }
   };
 
-  const toggleSetting = (key: string) => {
-    const newConfig = { ...config, [key]: !config[key] };
-    setConfig(newConfig);
-    localStorage.setItem('mytv_config', JSON.stringify(newConfig));
+  const toggleAI = async () => {
+    try {
+      await updateSettings({ enableAI: !settings.enableAI });
+    } catch {
+      toast.error("Failed to update setting. Try again.");
+    }
+  };
+
+  const requestHouseholdToggle = () => {
+    setHouseholdConfirm(settings.householdSources ? 'disable' : 'enable');
+  };
+
+  const confirmHouseholdToggle = async () => {
+    setHouseholdSaving(true);
+    try {
+      await updateSettings({ householdSources: !settings.householdSources });
+      setHouseholdConfirm(null);
+    } catch {
+      toast.error("Failed to update household sources. Try again.");
+    } finally {
+      setHouseholdSaving(false);
+    }
   };
 
   return (
@@ -195,30 +217,34 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
               </div>
               <span className="font-semibold text-zinc-700 dark:text-zinc-200">AI Show Search</span>
             </div>
-            <button 
-              onClick={() => toggleSetting('enableAI')}
-              className={`w-12 h-6 rounded-full transition-colors relative ${config.enableAI ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+            <button
+              onClick={toggleAI}
+              className={`w-12 h-6 rounded-full transition-colors relative ${settings.enableAI ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
             >
-              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${config.enableAI ? 'left-7' : 'left-1'}`} />
+              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.enableAI ? 'left-7' : 'left-1'}`} />
             </button>
           </div>
-          <div className="flex items-center justify-between p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-lg">
-                <LayoutList size={18} />
+          {settings.householdAvailable !== false && (
+            <div className="flex items-center justify-between p-4">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-lg">
+                  <Home size={18} />
+                </div>
+                <span className="font-semibold text-zinc-700 dark:text-zinc-200">Household Sources</span>
               </div>
-              <span className="font-semibold text-zinc-700 dark:text-zinc-200">Recommendations</span>
+              <button
+                onClick={requestHouseholdToggle}
+                className={`w-12 h-6 rounded-full transition-colors relative ${settings.householdSources ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+              >
+                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.householdSources ? 'left-7' : 'left-1'}`} />
+              </button>
             </div>
-            <button 
-              onClick={() => toggleSetting('showRecommendations')}
-              className={`w-12 h-6 rounded-full transition-colors relative ${config.showRecommendations ? 'bg-zinc-900 dark:bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
-            >
-              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${config.showRecommendations ? 'left-7' : 'left-1'}`} />
-            </button>
-          </div>
+          )}
         </div>
         <p className="text-[10px] text-zinc-400 mt-3 px-1 leading-relaxed">
-          Disabling AI Search will use manual entry by default. Disabling Recommendations will hide the recommendations tab from navigation.
+          {settings.householdAvailable !== false
+            ? "Disabling AI Search will use manual entry by default. Household Sources shares one source list across every profile in this account; each profile's own list is preserved while household mode is on and reappears when it's turned off."
+            : 'Disabling AI Search will use manual entry by default.'}
         </p>
       </div>
 
@@ -252,6 +278,55 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
         </button>
       </div>
       <AnimatePresence>
+        {householdConfirm && (
+          <Portal>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => !householdSaving && setHouseholdConfirm(null)}
+              className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
+            >
+              <motion.div
+                initial={{ y: 20, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 20, opacity: 0 }}
+                onClick={(e) => e.stopPropagation()}
+                className="w-full max-w-sm rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6"
+              >
+                <div className="w-12 h-12 mx-auto mb-4 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-2xl flex items-center justify-center">
+                  <Home size={22} />
+                </div>
+                <h3 className="text-center text-lg font-black text-zinc-900 dark:text-zinc-100">
+                  {householdConfirm === 'enable' ? 'Switch to Household Sources?' : 'Switch back to per-profile sources?'}
+                </h3>
+                <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
+                  {householdConfirm === 'enable'
+                    ? `Every profile in this account will share one source list, starting from a copy of "${activeProfile?.name ?? 'the active'}" profile's current sources. Other profiles' lists are kept in place and will reappear if household mode is turned off later.`
+                    : "Each profile's own source list will reappear, exactly as it was before household mode was turned on. Any edits made to the shared household list are not pushed back to per-profile lists."}
+                </p>
+                <div className="mt-6 flex gap-2">
+                  <button
+                    onClick={() => setHouseholdConfirm(null)}
+                    disabled={householdSaving}
+                    className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={confirmHouseholdToggle}
+                    disabled={householdSaving}
+                    className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {householdSaving && <Loader2 className="animate-spin" size={16} />}
+                    {householdConfirm === 'enable' ? 'Enable' : 'Disable'}
+                  </button>
+                </div>
+              </motion.div>
+            </motion.div>
+          </Portal>
+        )}
+
         {isSourceManagerOpen && (
           <Portal>
             <SourceManager onClose={() => setIsSourceManagerOpen(false)} />
@@ -328,18 +403,15 @@ function Settings({ config, setConfig }: { config: any, setConfig: (c: any) => v
 function Main() {
   const { account, activeProfile, loading, login, serverConfig } = useAuth();
   const { refresh } = useLibrary();
+  const { settings, update: updateSettings } = useAccountSettings();
   const [activeTab, setActiveTab] = useState('watch-now');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [config, setConfig] = useState({
-    enableAI: true,
-    showRecommendations: true
-  });
   const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const availableTabs = useMemo(() => {
-    return ['watch-now', 'library', config.showRecommendations ? 'recommendations' : null, 'settings'].filter(Boolean) as string[];
-  }, [config.showRecommendations]);
+    return ['watch-now', 'library', settings.showRecommendations ? 'recommendations' : null, 'settings'].filter(Boolean) as string[];
+  }, [settings.showRecommendations]);
 
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
@@ -385,17 +457,6 @@ function Main() {
       setPendingRecommendationsCount(0);
     }
   };
-
-  useEffect(() => {
-    const saved = localStorage.getItem('mytv_config');
-    if (saved) {
-      try {
-        setConfig(JSON.parse(saved));
-      } catch (e) {
-        console.error("Failed to load config", e);
-      }
-    }
-  }, []);
 
   useEffect(() => {
     fetchPendingCount();
@@ -497,19 +558,19 @@ function Main() {
             >
               {activeTab === 'watch-now' && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === 'library' && <ShowList onAddClick={() => setIsAddModalOpen(true)} />}
-              {activeTab === 'recommendations' && config.showRecommendations && <RecList onPendingCountChange={setPendingRecommendationsCount} />}
-              {activeTab === 'settings' && <Settings config={config} setConfig={setConfig} />}
+              {activeTab === 'recommendations' && settings.showRecommendations && <RecList onPendingCountChange={setPendingRecommendationsCount} />}
+              {activeTab === 'settings' && <Settings settings={settings} updateSettings={updateSettings} />}
             </motion.main>
           </AnimatePresence>
         </PullToRefresh>
       </div>
 
-      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={config.showRecommendations} pendingRecommendationsCount={pendingRecommendationsCount} />
-      
+      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={settings.showRecommendations} pendingRecommendationsCount={pendingRecommendationsCount} />
+
       <AnimatePresence>
         {isAddModalOpen && (
           <Portal>
-            <AddShowModal isOpen={true} onClose={() => setIsAddModalOpen(false)} enableAI={config.enableAI} />
+            <AddShowModal isOpen={true} onClose={() => setIsAddModalOpen(false)} enableAI={settings.enableAI} />
           </Portal>
         )}
       </AnimatePresence>

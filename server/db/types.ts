@@ -82,6 +82,11 @@ export interface RecommendationRow {
 export interface ContactRow {
   id: string;
   userId: string;
+  // profileId is the *owning* profile (the local user who added
+  // this friend). Nullable on the column because of the v12
+  // migration window — orphan rows from accounts with no profile
+  // get NULL — but every code path that inserts a new row sets it.
+  profileId: string | null;
   name: string;
   friendProfileId: string | null;
   secret: string | null;
@@ -94,6 +99,28 @@ export interface NetworkPreferenceRow {
   networkName: string;
   serviceName: string;
   updatedAt: string;
+}
+
+// account_settings is a generic account-scoped key/value store.
+// `value` is JSON-encoded text so booleans, numbers, and small
+// structured values can coexist; consumers should JSON.parse before
+// use. Known keys today: 'householdSources', 'enableAI',
+// 'showRecommendations'.
+export interface AccountSettingRow {
+  accountId: string;
+  key: string;
+  value: string | null;
+  updatedAt: string;
+}
+
+// instance is a server-wide singleton (the `singleton = 1` check
+// constraint enforces single-rowness). Populated lazily by
+// `server/instance.ts:getInstanceId()`. Surfaced via /api/config
+// and embedded in every backup so cross-system restores can warn.
+export interface InstanceRow {
+  singleton: 1;
+  instanceId: string;
+  createdAt: string;
 }
 
 export interface PendingRecommendationRow {

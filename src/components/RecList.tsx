@@ -17,8 +17,10 @@ import Portal from './Portal';
 import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
 import { parseImportBundle } from '../lib/bundleUtils';
+import { getDisplaySourceName } from '../lib/sourceGraph';
 
 function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key, rec: any, userShows?: any[], onDelete: (id: string) => void | Promise<void>, onAccept: (id: string) => void | Promise<void> }) {
+  const { sources } = useLibrary();
   const [details, setDetails] = useState<any>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
@@ -99,7 +101,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
         <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase tracking-tighter">
           {rec.service && (
             <>
-              <span className="truncate">{rec.service}</span>
+              <span className="truncate">{getDisplaySourceName(rec.service, sources)}</span>
               <span className="text-zinc-300 mx-0.5">•</span>
             </>
           )}

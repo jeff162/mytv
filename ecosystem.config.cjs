@@ -20,9 +20,13 @@ module.exports = {
       args: '',
       node_args: '--import tsx', // Allows running .ts files directly with Node 20+
       env: {
-        NODE_ENV: 'production',
-        PORT: 3000,
-        AUTHORIZATION_REQUIRED: 'false'
+        // PORT and AUTHORIZATION_REQUIRED are intentionally NOT set
+        // here. dotenv.config() in server.ts reads them from .env,
+        // and dotenv doesn't override existing process.env values —
+        // setting them here would silently shadow .env. NODE_ENV is
+        // kept because it's a PM2-specific concern (run the server
+        // in production mode regardless of the dev shell).
+        NODE_ENV: 'production'
       },
       // Restart on crash
       autorestart: true,

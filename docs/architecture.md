@@ -18,6 +18,8 @@ MyTV is a full-stack web application designed for flexibility:
 - **No-Auth (Default)**: Anyone reachable on the network is treated as the synthetic `local` account; users pick from SQLite-backed profiles. The right setup for household self-hosting; pair with Tailscale or similar if you want remote access without exposing the LAN.
 - **Firebase-Authenticated**: Every request must carry a valid Firebase Google login. Show data still lives in the same SQLite database — Firebase only supplies authentication and an optional `allowed_users` allowlist (Firestore). Use this mode when hosting MyTV for independent users who must not share data.
 
+A few features assume the no-auth "everyone here is the same household" model and are gated off when authorization is required — most notably household-shared sources (see *Source scoping* below). The gate lives at the `isHouseholdMode` helper in `server/sourceScope.ts` and at the settings route, so a stale flag from a prior local-mode install can't leak into an auth-required deployment.
+
 ## Major Subsystems
 
 ### Authentication & Identity Model
@@ -33,9 +35,26 @@ The schema is the same regardless of whether Firebase auth is enabled — show d
 
 - **Profiles**: Represents an end user. Includes `accountId` (used for Firebase integration/linking), `name`, and an `avatar` URL.
 - **Shows**: The primary object. Contains TMDB metadata (ID, poster, total seasons/episodes, last or next air date), user watch state (`currentSeason`, `currentEpisode`, `status`), rating, and comments. The cached TMDB blob also carries a server-injected `service` suggestion that prefers the show's current TMDB watch providers for `TMDB_WATCH_REGION` and only falls back to the original network when TMDB has no current availability for that region.
-- **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to. Sources can now also point at one another in two ways: `aliasForSourceId` for true synonyms like `HBO Max` and `Max`, and `providedBySourceId` for channels that ride on top of a base provider like DirecTV, Fubo, or YouTube TV. Availability flows through that chain, so suspending a base provider also suspends the channels mapped to it, while deleting the base provider clears the relationship and leaves the child source standing on its own again.
+- **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to. Sources can now also point at one another in two ways: `aliasForSourceId` for true synonyms like `HBO Max` and `Max`, and `providedBySourceId` for channels that ride on top of a base provider like DirecTV, Fubo, or YouTube TV. Availability flows through that chain, so suspending a base provider also suspends the channels mapped to it, while deleting the base provider clears the relationship and leaves the child source standing on its own again. Sources can be scoped per-profile or shared across the whole account — see *Source scoping (per-profile vs household)* below.
 - **Recommendations**: Hand-curated or received recommendations for new shows, storing title, recommender name, and TMDB context.
-- **Contacts**: Stores links to other user profiles to enable sharing or recommending.
+- **Contacts**: Stores links to other user profiles to enable sharing or recommending. Profile-scoped (since v12) — each profile keeps its own friends list, including its own per-friend shared secret used to decrypt incoming bundles. Bob's friends and his decryption keys aren't visible from Alice's profile, even within the same account. The v12 migration backfilled the existing per-account contacts by duplicating each row across every profile in its account, so no friend access was lost during the move.
+- **Account Settings**: A generic account-scoped key/value table (`accountId`, `key`, JSON-encoded `value`) for preferences that aren't tied to a single profile. Today it holds `householdSources`, `enableAI`, and `showRecommendations`. Lives here rather than in `localStorage` so the values survive a wipe-and-restore on a new device — they ride along in the backup payload.
+- **Instance**: A server-wide singleton row carrying a per-database GUID. Populated lazily by `server/instance.ts:getInstanceId()` on first read. Embedded in every backup payload so the import flow can warn when a backup looks like it came from a different MyTV install — see *Cross-system backup warnings* below.
+
+### Source scoping (per-profile vs household)
+
+Each source row's `profileId` column is either an actual profile id (per-profile mode, the original behavior) or the literal sentinel `'__household__'` (household mode, all profiles in the account share one list). The shape of every `WHERE profileId = ?` source query is unchanged — only the value differs.
+
+`server/sourceScope.ts` is the single place that resolves which value to use: `getSourceScopeId(accountId, profileId)` returns the sentinel when `account_settings.householdSources === true` for the account, otherwise the request's `profileId`. Routes call this instead of reading `req.profileId` directly. `isHouseholdMode` also short-circuits to `false` under `AUTHORIZATION_REQUIRED=true` so a stale flag from a prior local-mode install can never leak `__household__`-scoped rows into a multi-tenant deployment.
+
+Toggling the mode runs inside a transaction (see `server/routes/accountSettings.ts`) and is intentionally non-destructive to per-profile data:
+
+- *off → on*: the active profile's sources are **copied** (new UUIDs, intra-set alias / provider links remapped) into the household scope. Every per-profile row stays in place — the household list is an additional view, not a replacement. Any prior household-scope rows from an earlier toggle cycle are cleared first so the new snapshot is the source of truth.
+- *on → off*: the household-scope rows are deleted and each profile's preserved per-profile list resurfaces unchanged. Edits made to the shared household list during household mode are intentionally **not** pushed back to per-profile rows; folding them in would silently overwrite per-profile edits made before household mode was turned on. A user who wants that fan-out can run it as an explicit action.
+
+Trade-off: while household mode is on, the per-profile lists can go stale (the user isn't editing them). The upside is that toggling the switch can never erase user-curated data — the only thing the on→off→on cycle drops is the prior household snapshot, which is itself derived state.
+
+In household mode, suspending a source suspends it for everyone — that's the whole point of the shared list.
 
 ### Local App Hosting (Household Instance)
 
@@ -101,10 +120,29 @@ The known bundle types are:
 
 - `mytv-friend-invite` — a contact's `name` / `profileId` / `secret`, used to add someone to the friend network.
 - `mytv-recommendations-file` — an encrypted share of one or more shows from a friend, generated by `/api/share/bundle`. The envelope carries `senderId`, `iv`, `data`, `tag`, and `v: 1`. Legacy bundles predate the `type` field and are inferred from `v === 1` plus the envelope shape — see `parseImportBundle` in `src/lib/bundleUtils.ts`.
-- `mytv-backup-shows` — output of `/api/export?type=shows`.
-- `mytv-backup-all` — output of `/api/export?type=all`, the full per-profile snapshot (shows, sources, recommendations, contacts, network preferences, profile).
+- `mytv-backup-shows` — output of `/api/export?type=shows`. Just the active profile's shows.
+- `mytv-backup-all` — output of `/api/export?type=all`. The active profile's view of the database: shows, sources, recommendations, contacts, network preferences, profile row, account settings. Sources are exported under whichever scope is active for the account at export time — per-profile rows in normal mode, the shared `__household__` list in household mode. Despite the historic "all" name, this is *not* the entire SQLite database — it's a per-profile snapshot. The `mytv-backup-full` type is the actual server-wide backup.
+- `mytv-backup-full` — output of `/api/export?type=full`. Every profile's data plus every account-scoped table: profiles, shows, sources (both per-profile and `__household__`), recommendations, contacts (per-profile since v12), network preferences, account settings, and the share cross-references (show_recommenders, recommendation_recommenders, received/sent/pending recommendations). Restricted to deployments where `AUTHORIZATION_REQUIRED !== 'true'` — multi-tenant Firebase deployments would let one user dump or trample every other user's data. The in-app equivalent of copying the SQLite database file. The export runs inside a single read transaction so the snapshot is point-in-time consistent.
 
 Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (`-----BEGIN MYTV BUNDLE-----` / `-----END MYTV BUNDLE-----`) for easy copy-paste. `parseImportBundle` is the shared helper that unwraps either form, runs the legacy-type backfill, and hands the caller a tagged object. UI components (notably `DataManager` and `ContactSheet`) call it on every paste/drop and switch on `data.type` to route to the right handler — opening the contact-add modal for invites, calling `api.importShareBundle` for recommendation files, or `api.importData` for backups.
+
+**Backup import — settings and source merge rules.** `mytv-backup-all` carries an account-settings block (the `householdSources` / `enableAI` / `showRecommendations` flags). The two import strategies treat it differently because the user's mental model of each is different:
+
+- *Replace* means "use the backup as source of truth." Settings are written from the backup first, then *every* source row in the account is wiped (regardless of scope) before the backup's sources are inserted under whichever scope the new `householdSources` value selects. The "wipe all scopes" step is what prevents orphan `__household__` rows from lingering when a replace flips the toggle from on to off (or vice versa).
+- *Merge* means "fill in what's missing without disturbing what's there." Settings are not restored — the target's `householdSources` flag wins, so the source scope is whatever the target is currently using. For each source in the backup: if a same-(lowercased)-name row already exists in the target's scope, the target wins entirely (including `suspendedAt` — the live system has the more current information); if it doesn't, the backup's row is inserted with its `suspendedAt` preserved.
+
+Old backup files predate the `settings` block and parse fine — both strategies treat a missing `settings` as "leave the target's settings alone."
+
+**Full backup import — multi-profile semantics.** `mytv-backup-full` carries every profile's rows plus every account-scoped table. Both strategies preserve the backup's id columns verbatim so FK references between rows (`shows.profileId`, `show_recommenders.showId`, etc.) stay valid after restore. The per-profile importer mints fresh UUIDs because it only ever writes into the active profile, where there's no graph to preserve; the full importer cannot do that without breaking the cross-references.
+
+- *Replace* (full) wipes every account-scoped table — `profiles`, `shows`, `sources`, `recommendations`, `contacts`, `network_preferences`, `account_settings`, and all share cross-reference tables — then bulk-inserts from the backup. A single `db.transaction()` wraps the whole thing so a partway failure leaves the database untouched.
+- *Merge* (full) walks each profile in the backup and matches by id against the target. If found, the per-profile additive rules fire for that profile's rows (newer-wins for shows, target-wins for sources / recommendations on conflict). If not found, the profile row is inserted with its original id and every row that references it is inserted verbatim. Account-scoped tables follow target-wins-on-conflict (`INSERT OR IGNORE`); share cross-reference tables also use `INSERT OR IGNORE` since their primary keys already enforce uniqueness. A renamed-then-recreated profile (same name, new id on the target) will appear twice after merge — that's an accepted trade-off for keeping the matching rule simple.
+
+### Cross-system backup warnings
+
+Every backup payload carries an `instanceId` — the per-database GUID stored in the `instance` table. The DataManager compares it to the running server's instanceId before opening the import-strategy modal: if they differ, a warning modal shows both ids and lets the user back out. Proceeding past the warning means the import goes ahead *and* the backup's instanceId is written into the target's `instance` table, so subsequent backups stay tagged with the source-of-truth identity. That can leave two systems holding the same GUID if you cross-import in both directions — an accepted trade-off, since the alternative (forcing GUID preservation on the target) would defeat the "this backup is authoritative" semantics of replace mode. Backup files predating this field still parse — a missing `instanceId` skips the warning entirely.
+
+The DataManager also adds a two-tap confirm to the most destructive combo (Full backup + Replace strategy) — the first tap turns the Import button red and changes its label; the second tap commits. The existing single-profile and merge flows use the regular one-tap import.
 
 The reason for generalizing the dispatch this way: the original need was distinguishing friend invites from recommendation files (both short enough to paste), and once `parseImportBundle` existed it was trivial to extend to backups too. The cost of accepting any bundle in any drop-zone is one `switch` per import surface; the benefit is the user doesn't have to remember which screen accepts which file.
 

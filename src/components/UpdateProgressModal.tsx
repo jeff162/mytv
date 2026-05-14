@@ -10,6 +10,7 @@ import type { ShowStatus, ShowUpdate } from '../lib/types';
 import { X, Loader2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn, hasNewContent, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
+import { getDisplaySourceName } from '../lib/sourceGraph';
 import ServicePicker from './ServicePicker';
 
 interface UpdateProgressModalProps {
@@ -313,6 +314,18 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                 return tmdbMeta?.service || (tmdbMeta?.networks && tmdbMeta.networks.length > 0 ? tmdbMeta.networks[0].name : undefined);
               })()}
             />
+            {(() => {
+              // Show how this network resolves on tiles when it's
+              // carried by another source or known by a different name.
+              // Quiet when no transform applies.
+              const displayed = getDisplaySourceName(service, sources);
+              if (!service || !displayed || displayed.toLowerCase() === service.toLowerCase()) return null;
+              return (
+                <p className="text-[10px] text-zinc-400 dark:text-zinc-500 -mt-2 px-1">
+                  Tiles show this as <span className="font-bold text-zinc-500 dark:text-zinc-400">{displayed}</span>.
+                </p>
+              );
+            })()}
 
             <button
               onClick={handleSave}

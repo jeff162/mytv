@@ -202,8 +202,8 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
     // contactId) primary key keeps the rows idempotent so re-sending
     // the same bundle doesn't bloat the table.
     if (Array.isArray(contactIds) && contactIds.length > 0) {
-      const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE userId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
-        .all(req.accountId, ...contactIds) as Pick<ContactRow, 'id'>[]).map(r => r.id);
+      const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE profileId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
+        .all(req.profileId, ...contactIds) as Pick<ContactRow, 'id'>[]).map(r => r.id);
       const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, datetime('now'))");
       const insertMany = db.transaction(() => {
         for (const show of shows) {
@@ -230,9 +230,11 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
 
     const isDryRun = req.body.dryRun === true;
 
-    // Lookup contact by senderId in the plaintext envelope
-    const contact = db.prepare("SELECT * FROM contacts WHERE userId = ? AND friendProfileId = ?")
-      .get(req.accountId, envelope.senderId) as ContactRow | undefined;
+    // Lookup contact by senderId in the plaintext envelope. Scoped
+    // to the active profile because contacts are now profile-scoped
+    // (v12) — Alice's friend list is independent from Bob's.
+    const contact = db.prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+      .get(req.profileId, envelope.senderId) as ContactRow | undefined;
 
     if (!contact) {
       return res.status(401).json({
@@ -243,7 +245,10 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     // Gather candidate keys: the secret the user claims, plus every
-    // secret stored against any contact in this account.
+    // secret stored against any contact in this profile. Slightly
+    // tighter than before — pre-v12 we'd try every secret in the
+    // account; now Bob's secrets won't accidentally decrypt a
+    // bundle that happened to land on Alice's profile.
     const candidateSecrets = new Set<string>();
     const mySecret = req.body.mySecret;
     if (mySecret) {
@@ -251,7 +256,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       candidateSecrets.add(mySecret.trim());
     }
 
-    const contacts = db.prepare("SELECT secret FROM contacts WHERE userId = ? AND secret IS NOT NULL AND secret != ''").all(req.accountId) as Pick<ContactRow, 'secret'>[];
+    const contacts = db.prepare("SELECT secret FROM contacts WHERE profileId = ? AND secret IS NOT NULL AND secret != ''").all(req.profileId) as Pick<ContactRow, 'secret'>[];
     for (const c of contacts) {
       if (!c.secret) continue;
       candidateSecrets.add(c.secret);

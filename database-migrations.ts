@@ -2,6 +2,20 @@
 import Database from "better-sqlite3";
 
 /**
+ * The current schema version. Bump this when you add a migration
+ * below. The runtime assertion in `applyMigrations` will throw if
+ * this constant gets out of sync with the migrations dict — that's
+ * the footgun this constant is here to catch.
+ *
+ * Used by `server/db.ts` to short-circuit migrations on fresh
+ * installs: when the bootstrap creates tables in the latest shape
+ * (no pre-existing schema to upgrade from), we set
+ * `PRAGMA user_version` to this value directly and `applyMigrations`
+ * becomes a no-op.
+ */
+export const LATEST_SCHEMA_VERSION = 12;
+
+/**
  * Lightweight migration helper for SQLite.
  * Uses PRAGMA user_version to track schema version.
  */
@@ -229,11 +243,123 @@ export function applyMigrations(db: Database.Database) {
         console.log("[DB] Migration v9: Adding column 'providedBySourceId' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN providedBySourceId TEXT").run();
       }
+    },
+    10: (db) => {
+      // account_settings: account-scoped key/value storage. The first
+      // tenant is the household-vs-profile sources flag, but the table
+      // is intentionally generic so other account-level preferences
+      // (enableAI, showRecommendations, ...) can move here too without
+      // another migration. Values are JSON-encoded so booleans, numbers,
+      // and small structured values all coexist.
+      console.log("[DB] Migration v10: Adding account_settings table");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS account_settings (
+          accountId TEXT NOT NULL,
+          key TEXT NOT NULL,
+          value TEXT,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (accountId, key)
+        )
+      `).run();
+    },
+    11: (db) => {
+      // instance: server-wide singleton row carrying a per-database
+      // GUID. Used by backups so that restoring a backup from a
+      // different system can be flagged with a "this looks like it
+      // came from a different MyTV install" warning. The row is
+      // populated lazily by `server/instance.ts:getInstanceId()` on
+      // first use; we only create the table here so a fresh install
+      // doesn't have to worry about a missing-table error.
+      //
+      // The PRIMARY KEY on a constant column (`singleton`) enforces
+      // that there can only ever be one row.
+      console.log("[DB] Migration v11: Adding instance table");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS instance (
+          singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+          instanceId TEXT NOT NULL,
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+      `).run();
+    },
+    12: (db) => {
+      // Move contacts from account-scope to profile-scope. Friends
+      // belong to a person, not a household — so each profile gets
+      // its own friends list.
+      //
+      // Backfill rule: for each existing contact row in an account
+      // with N profiles, produce N rows (one per profile, fresh UUID
+      // per copy, same name/friendProfileId/secret). This preserves
+      // current access — nobody loses a friend they were previously
+      // sharing — at the cost of "this is the same person on each
+      // profile" no longer being a single row. That's the new model:
+      // each profile maintains its friends independently.
+      const tableInfo = db.prepare("PRAGMA table_info(contacts)").all() as Array<{ name: string }>;
+      const columns = tableInfo.map((col) => col.name);
+      if (columns.includes('profileId')) return;
+
+      console.log("[DB] Migration v12: Adding contacts.profileId + backfilling per profile");
+      db.prepare("ALTER TABLE contacts ADD COLUMN profileId TEXT").run();
+
+      const oldContacts = db.prepare("SELECT * FROM contacts").all() as Array<{
+        id: string;
+        userId: string;
+        name: string;
+        friendProfileId: string | null;
+        secret: string | null;
+        updatedAt: string;
+      }>;
+
+      const profilesByAccount = new Map<string, string[]>();
+      const allProfiles = db.prepare("SELECT id, accountId FROM profiles").all() as Array<{ id: string; accountId: string }>;
+      for (const p of allProfiles) {
+        const list = profilesByAccount.get(p.accountId) ?? [];
+        list.push(p.id);
+        profilesByAccount.set(p.accountId, list);
+      }
+
+      // Generate UUIDs without depending on `crypto` at the top of
+      // the migrations module — keep the migration file dependency-
+      // light.
+      const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+        const r = Math.random() * 16 | 0;
+        const v = c === 'x' ? r : (r & 0x3 | 0x8);
+        return v.toString(16);
+      });
+
+      const insert = db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const deleteOld = db.prepare("DELETE FROM contacts WHERE id = ?");
+
+      for (const c of oldContacts) {
+        const profileIds = profilesByAccount.get(c.userId) ?? [];
+        if (profileIds.length === 0) {
+          // Orphan contact — no profile in its account. Leave it
+          // with NULL profileId; it won't surface in any UI but
+          // also won't be silently destroyed.
+          continue;
+        }
+        deleteOld.run(c.id);
+        for (const pid of profileIds) {
+          insert.run(uuid(), c.userId, pid, c.name, c.friendProfileId, c.secret, c.updatedAt);
+        }
+      }
+
+      // Replace the old (userId-only) index with one that matches
+      // the new query pattern. The PK on `id` still serves point
+      // lookups; this index serves the per-profile listing.
+      db.prepare("DROP INDEX IF EXISTS idx_contacts_user").run();
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId)").run();
     }
   };
 
   const targetVersion = Object.keys(migrations).length;
-  
+  if (targetVersion !== LATEST_SCHEMA_VERSION) {
+    throw new Error(
+      `[DB] LATEST_SCHEMA_VERSION (${LATEST_SCHEMA_VERSION}) is out of sync with the migrations dict (${targetVersion} entries). ` +
+      `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
+    );
+  }
+
   if (version < targetVersion) {
     console.log(`[DB] Migrating from version ${version} to ${targetVersion}...`);
     for (let i = version + 1; i <= targetVersion; i++) {

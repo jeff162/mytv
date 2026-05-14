@@ -5,7 +5,7 @@
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import PageHeader from './PageHeader';
-import { X, UserPlus, Trash2, Key, Copy, Check, Users, Info, ChevronRight, ClipboardPaste } from 'lucide-react';
+import { X, UserPlus, Trash2, Key, Copy, Check, Users, Info, ChevronRight, ClipboardPaste, Edit3 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { cn } from '../lib/utils';
@@ -19,6 +19,8 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState('');
   const [error, setError] = useState<string | null>(null);
   
   // Add Friend Form
@@ -146,6 +148,34 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       await api.deleteContact(id);
       fetchContacts();
     } catch (e) {}
+  };
+
+  const beginEdit = (c: Contact) => {
+    setEditingId(c.id);
+    setEditName(c.name);
+    setDeletingId(null);
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setEditName('');
+  };
+
+  const commitEdit = async () => {
+    if (!editingId) return;
+    const trimmed = editName.trim();
+    const original = contacts.find((c) => c.id === editingId);
+    if (!trimmed || (original && trimmed === original.name)) {
+      cancelEdit();
+      return;
+    }
+    try {
+      await api.updateContact(editingId, { name: trimmed });
+      cancelEdit();
+      fetchContacts();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to rename friend');
+    }
   };
 
   const copyToClipboard = async (text: string, type: string) => {
@@ -568,34 +598,73 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                 )}
                 
                 {contacts.map(c => (
-                  <div 
+                  <div
                     key={c.id}
-                    className="flex items-center justify-between p-3 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-100 dark:border-zinc-700"
+                    className="flex items-center justify-between p-3 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-100 dark:border-zinc-700 gap-2"
                   >
-                    <div className="min-w-0">
-                      <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{c.name}</p>
-                      <p className="text-[10px] text-zinc-500 font-mono truncate">{c.friendProfileId}</p>
-                    </div>
-                    <button 
-                      onClick={() => {
-                        if (deletingId === c.id) {
-                          handleDelete(c.id);
-                          setDeletingId(null);
-                        } else {
-                          setDeletingId(c.id);
-                          setTimeout(() => setDeletingId(null), 3000);
-                        }
-                      }}
-                      className={cn(
-                        "flex items-center justify-center rounded-lg transition-all duration-300",
-                        deletingId === c.id 
-                          ? "bg-red-600 text-white min-w-[60px] flex-col py-1" 
-                          : "p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20"
-                      )}
-                    >
-                      <Trash2 size={deletingId === c.id ? 16 : 14} />
-                      {deletingId === c.id && <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>}
-                    </button>
+                    {editingId === c.id ? (
+                      <>
+                        <input
+                          autoFocus
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
+                            else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+                          }}
+                          className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2 py-1.5 text-sm font-bold text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-indigo-500 outline-none"
+                          placeholder="Friend's name"
+                        />
+                        <button
+                          onClick={commitEdit}
+                          className="p-2 text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 rounded-lg transition-colors"
+                          title="Save"
+                        >
+                          <Check size={14} />
+                        </button>
+                        <button
+                          onClick={cancelEdit}
+                          className="p-2 text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg transition-colors"
+                          title="Cancel"
+                        >
+                          <X size={14} />
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{c.name}</p>
+                          <p className="text-[10px] text-zinc-500 font-mono truncate">{c.friendProfileId}</p>
+                        </div>
+                        <button
+                          onClick={() => beginEdit(c)}
+                          className="p-2 text-zinc-300 hover:text-indigo-500 hover:bg-indigo-50 dark:hover:bg-indigo-900/20 rounded-lg transition-colors"
+                          title="Rename"
+                        >
+                          <Edit3 size={14} />
+                        </button>
+                        <button
+                          onClick={() => {
+                            if (deletingId === c.id) {
+                              handleDelete(c.id);
+                              setDeletingId(null);
+                            } else {
+                              setDeletingId(c.id);
+                              setTimeout(() => setDeletingId(null), 3000);
+                            }
+                          }}
+                          className={cn(
+                            "flex items-center justify-center rounded-lg transition-all duration-300",
+                            deletingId === c.id
+                              ? "bg-red-600 text-white min-w-[60px] flex-col py-1"
+                              : "p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20"
+                          )}
+                        >
+                          <Trash2 size={deletingId === c.id ? 16 : 14} />
+                          {deletingId === c.id && <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>}
+                        </button>
+                      </>
+                    )}
                   </div>
                 ))}
               </div>

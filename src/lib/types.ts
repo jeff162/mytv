@@ -213,6 +213,11 @@ export interface RecommendationInput {
 export interface Contact {
   id: string;
   userId?: AccountId;
+  // The owning profile id. Contacts moved from account-scope to
+  // profile-scope in DB migration v12 — each profile keeps its own
+  // friends list. Optional on the wire shape because some response
+  // projections still omit it.
+  profileId?: ProfileId;
   name: string;
   friendProfileId: ProfileId | null;
   secret: string | null;
@@ -411,16 +416,42 @@ export interface DeleteSourceResponse {
 // --- Export / import ---
 
 export interface ExportPayload {
-  type: 'mytv-backup-shows' | 'mytv-backup-all';
-  userId: string;
-  accountId: AccountId;
-  profileId: ProfileId;
-  shows: Show[];
-  sources: Source[];
-  recommendations: Recommendation[];
-  contacts: Contact[];
-  networkPrefs: NetworkPreference[];
-  profile: Profile | null;
+  type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
+  userId?: string;
+  accountId?: AccountId;
+  profileId?: ProfileId;
+  shows?: Show[];
+  sources?: Source[];
+  recommendations?: Recommendation[];
+  contacts?: Contact[];
+  networkPrefs?: NetworkPreference[];
+  profile?: Profile | null;
+  // Added in the household-sources change. Optional on read so old
+  // backup files (no `settings` field) still parse. Replace-mode
+  // import applies these; merge mode ignores them (target wins on
+  // settings — see server/routes/dataIO.ts).
+  settings?: {
+    householdSources: boolean;
+    enableAI: boolean;
+    showRecommendations: boolean;
+  };
+  // Per-database GUID. Embedded in every backup so the import
+  // flow can warn when a backup looks like it came from a different
+  // MyTV install. Optional on read so backups predating this field
+  // (and bundles received from friends) still parse.
+  instanceId?: string;
+  // Full server backup carries every profile's data + every
+  // account-scoped table. The fields below are present only on
+  // `mytv-backup-full`. profiles[] is the array of profile rows;
+  // shows / sources / recommendations / etc. above are unioned
+  // across all profiles in this case.
+  profiles?: Profile[];
+  accountSettings?: Array<{ accountId: string; key: string; value: string | null; updatedAt?: string }>;
+  showRecommenders?: Array<{ showId: string; contactId: string }>;
+  recommendationRecommenders?: Array<{ recommendationId: string; contactId: string }>;
+  receivedRecommendations?: Array<unknown>;
+  sentRecommendations?: Array<unknown>;
+  pendingRecommendations?: Array<unknown>;
 }
 
 // --- App config ---
@@ -429,9 +460,38 @@ export interface ExportPayload {
 // the deployment expects Firebase-authenticated requests and to
 // surface TMDB-dependent features. Default deployments run without
 // authentication; Firebase auth is opt-in for multi-tenant hosting.
+//
+// `instanceId` is a per-database GUID generated on first server
+// boot and embedded in every backup payload. The DataManager uses
+// it to warn before restoring a backup from a different MyTV
+// install. `mdnsName` is the configured mDNS hostname (e.g. the
+// 'mytv' in `mytv.local`); null when authorizationRequired=true,
+// since mDNS isn't running in that mode. Used as a filename hint
+// when generating backup downloads.
 export interface AppConfig {
   authorizationRequired: boolean;
   hasTmdb: boolean;
+  instanceId?: string;
+  mdnsName?: string | null;
+}
+
+// --- Account-level settings ---
+
+// Persisted server-side in `account_settings` (key/value, scoped by
+// accountId) so they ride along with backups. `householdSources`
+// also drives the source scope id resolution on every source
+// read/write — see server/sourceScope.ts.
+//
+// `householdAvailable` is environment-derived (server-only): the
+// deployment's AUTHORIZATION_REQUIRED flag. When auth is required,
+// each account is an independent user, so household-shared sources
+// don't apply — the GET masks `householdSources` to false and the
+// PUT rejects any attempt to enable it. The UI hides the toggle.
+export interface AccountSettings {
+  householdSources: boolean;
+  enableAI: boolean;
+  showRecommendations: boolean;
+  householdAvailable?: boolean;
 }
 
 // --- API client envelopes ---

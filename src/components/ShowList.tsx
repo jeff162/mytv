@@ -14,6 +14,7 @@ import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
 import { cn, formatDate, hasNewContent, isFullyWatched, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
+import { getDisplaySourceName } from '../lib/sourceGraph';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
@@ -37,6 +38,8 @@ const ShowCard = memo(({
   isShareMode,
   isSelectedForShare
 }: any) => {
+  const { sources } = useLibrary();
+  const displayService = getDisplaySourceName(show.service, sources);
   return (
     <motion.div 
       layout
@@ -66,7 +69,7 @@ const ShowCard = memo(({
           <div className="flex-1 min-w-0 pr-2">
             <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate italic tracking-tight mb-0.5">{show.title}</h3>
             <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate max-w-[100px]">{show.service}</span>
+              <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate max-w-[100px]">{displayService}</span>
               <span className="w-1 h-1 bg-zinc-200 dark:bg-zinc-700 rounded-full shrink-0" />
               <button 
                 onClick={() => setShowUpdateModal(show)}
@@ -205,7 +208,7 @@ const ShowCard = memo(({
 });
 
 export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, loading, deleteShow, restore } = useLibrary();
+  const { shows, sources, loading, deleteShow, restore } = useLibrary();
   const [activeTab, setActiveTab] = useState<'active' | 'archived' | 'suspended'>('active');
   const [filterNewOnly, setFilterNewOnly] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
@@ -256,8 +259,11 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
 
   const suspendedGroups = useMemo(() => {
     const showsToGroup = filterNewOnly ? suspendedShows.filter(hasUnacknowledgedContent) : suspendedShows;
+    // Group by the same name shown on the tile (carrier / alias-root)
+    // so a Bravo / Fox / ABC suspended under Fubo all collect under
+    // "Fubo" instead of fragmenting by underlying network.
     const groups = showsToGroup.reduce((acc: any, show) => {
-      const service = show.service || 'Other';
+      const service = getDisplaySourceName(show.service, sources) || 'Other';
       if (!acc[service]) acc[service] = [];
       acc[service].push(show);
       return acc;
@@ -273,7 +279,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     });
 
     return groups;
-  }, [suspendedShows, filterNewOnly]);
+  }, [suspendedShows, filterNewOnly, sources]);
 
   const archivedGroups = useMemo(() => {
     const showsToGroup = filterNewOnly ? archivedShows.filter(hasUnacknowledgedContent) : archivedShows;

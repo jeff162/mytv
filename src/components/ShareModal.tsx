@@ -10,6 +10,7 @@ import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
 import { useToast } from '../lib/ToastContext';
 import { cn } from '../lib/utils';
+import { getDisplaySourceName } from '../lib/sourceGraph';
 
 export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
   isOpen: boolean,
@@ -238,7 +239,7 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
                             "font-bold text-sm truncate",
                             selectedShows.includes(s.id) ? "text-indigo-700 dark:text-indigo-300" : "text-zinc-900 dark:text-zinc-100"
                           )}>{s.title}</p>
-                          <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">{s.service}</p>
+                          <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">{getDisplaySourceName(s.service, sources)}</p>
                         </div>
                       </button>
                     ))}
