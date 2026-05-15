@@ -62,7 +62,8 @@
         "AppImage",
         "deb"
       ],
-      "category": "Video"
+      "category": "Video",
+      "maintainer": "Jeffrey Orlin <jeff162@duck.com>"
     },
     "asarUnpack": [
       "**/node_modules/better-sqlite3/**/*"

@@ -105,11 +105,28 @@ async function claimCoordinator(kind: string, key: string) {
     });
   });
 
-  return await new Promise<{ owned: true; port: number; server: net.Server } | { owned: false; port: number }>((resolve, reject) => {
+  return await new Promise<{ owned: true; port: number; server: net.Server | null } | { owned: false; port: number }>((resolve, reject) => {
     server.once('error', async (err: any) => {
       if (err.code === 'EADDRINUSE') {
         await notifyExistingInstance(coordinatorPort);
         resolve({ owned: false, port: coordinatorPort });
+        return;
+      }
+      if (err.code === 'EACCES') {
+        // Windows reserves chunks of high dynamic ports for Hyper-V,
+        // WSL, and Docker Desktop. The hash-derived coordinator port
+        // can land in one of those ranges, in which case binding
+        // fails with EACCES and there's no real recovery for *this*
+        // claim's coordination slot. Proceed without coordination
+        // here — duplicate-instance detection on the actual server
+        // port (`getPort()`) is the real safety net, and the only
+        // thing lost is the "another instance is already running,
+        // bring its window to the front" affordance for this claim.
+        console.warn(
+          `[electron] Coordinator port ${coordinatorPort} bind refused (EACCES) — probably a Windows reserved port range. ` +
+          `Proceeding without single-instance coordination for claim "${kind}".`,
+        );
+        resolve({ owned: true, port: coordinatorPort, server: null });
         return;
       }
       reject(err);
@@ -133,7 +150,11 @@ async function claimInstanceOwnership() {
       }
       return { owned: false as const, conflict: claim.label };
     }
-    acquired.push(result.server);
+    // `server` may be null when the coordinator port couldn't be
+    // claimed but we chose to proceed anyway (see the EACCES path
+    // in claimCoordinator). Filter those out — nothing to close on
+    // shutdown for that claim.
+    if (result.server) acquired.push(result.server);
   }
 
   coordinatorServers = acquired;
@@ -408,6 +429,11 @@ async function startApp() {
     }
   } catch (err: any) {
     dialog.showErrorBox('App Start Error', err.message);
+    // Previously this left the Electron main process running with no
+    // window and no server — Task Manager would show a zombie. Quit
+    // explicitly so the user gets a single clear failure rather than
+    // an error dialog and a process they have to kill manually.
+    app.quit();
   }
 }
 
