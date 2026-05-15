@@ -79,6 +79,54 @@ function readAccountSettings(accountId: string): Required<BackupSettings> {
   };
 }
 
+// SHA-256 of the JSON-serialized backup payload. Backups aren't
+// encrypted, so this is an integrity check rather than a security
+// boundary — a tampered file is detectable, not prevented. The
+// round trip is stable because:
+//   - Producer constructs `payloadWithoutHash`, hashes it, then
+//     emits `{ ...payloadWithoutHash, integrityHash }`. The hash
+//     field is always last on the wire.
+//   - Consumer destructures `{ integrityHash, ...rest } = body`.
+//     V8 preserves insertion order for string keys, so `rest`
+//     re-serializes to the exact bytes the producer hashed.
+// If a future change reorders fields in the export response, the
+// hash check on older backups stays valid because the consumer
+// hashes whatever order it received.
+function computeIntegrityHash(payloadWithoutHash: object): string {
+  return crypto
+    .createHash('sha256')
+    .update(JSON.stringify(payloadWithoutHash))
+    .digest('hex');
+}
+
+interface IntegrityCheckResult {
+  ok: boolean;
+  reason?: string;
+}
+
+// Verify a backup body's `integrityHash` against a fresh hash of
+// its other fields. Backups predating this field (no `integrityHash`
+// key) skip verification and return ok — we don't want to lock
+// existing users out of their own data. Mismatch is a hard failure
+// because the alternative is silently importing a corrupted file.
+function verifyBackupIntegrity(body: { integrityHash?: unknown } & Record<string, unknown>): IntegrityCheckResult {
+  if (typeof body !== 'object' || body == null) {
+    return { ok: false, reason: 'Backup payload is not an object.' };
+  }
+  const claimed = body.integrityHash;
+  if (claimed === undefined || claimed === null) return { ok: true };
+  if (typeof claimed !== 'string') {
+    return { ok: false, reason: 'integrityHash is present but not a string.' };
+  }
+  const { integrityHash: _omit, ...rest } = body;
+  void _omit;
+  const computed = computeIntegrityHash(rest);
+  if (computed !== claimed) {
+    return { ok: false, reason: 'Backup integrity check failed — the file may be corrupt or modified.' };
+  }
+  return { ok: true };
+}
+
 router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const type = req.query.type; // 'shows' | 'all' | 'full'
@@ -112,13 +160,14 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         pendingRecommendations: db.prepare("SELECT * FROM pending_recommendations").all(),
       }))();
 
-      res.json({
+      const payload = {
         type: 'mytv-backup-full',
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         instanceId,
         ...snapshot,
-      });
+      };
+      res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
       return;
     }
 
@@ -126,7 +175,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     if (type === 'shows') {
       const payloadId = accountId === 'local' ? req.profileId : accountId;
-      res.json({
+      const payload = {
         type: 'mytv-backup-shows',
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
@@ -141,7 +190,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         networkPrefs: [],
         profile: null,
         settings: readAccountSettings(accountId),
-      });
+      };
+      res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
       return;
     }
 
@@ -158,7 +208,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     const payloadId = accountId === 'local' ? req.profileId : accountId;
 
-    res.json({
+    const payload = {
       type: 'mytv-backup-all',
       schemaVersion: LATEST_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
@@ -173,7 +223,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       networkPrefs,
       profile,
       settings: readAccountSettings(accountId),
-    });
+    };
+    res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
   } catch (e: any) {
     console.error("[ERROR] Export Data:", e);
     res.status(500).json({ error: e.message });
@@ -215,6 +266,17 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
 });
 
 router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
+  // Integrity check before any side effects. Older backups without
+  // an integrityHash skip the check and proceed (we don't want to
+  // lock anyone out of their pre-feature backups). Anything with a
+  // mismatched hash is refused with a 400 — silent partial imports
+  // of corrupted data are the worst-case outcome we're protecting
+  // against here.
+  const integrity = verifyBackupIntegrity(req.body ?? {});
+  if (!integrity.ok) {
+    return res.status(400).json({ error: integrity.reason });
+  }
+
   const { type, shows = [], sources = [], recommendations = [], contacts = [], networkPrefs = [], profile, settings, strategy = 'additive', recommenderName = 'Backup Import', instanceId: incomingInstanceId } = req.body;
   const incomingSettings: BackupSettings | undefined = settings && typeof settings === 'object' ? settings : undefined;
   const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
