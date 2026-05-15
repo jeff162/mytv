@@ -14,7 +14,7 @@
 import Database from "better-sqlite3";
 import fs from "fs";
 import path from "path";
-import { applyMigrations, LATEST_SCHEMA_VERSION } from "../database-migrations";
+import { applyMigrations, buildBaseSchema, LATEST_SCHEMA_VERSION } from "../database-migrations";
 import type { CountRow } from "./db/types";
 
 const dbName = process.env.DB_NAME || "mytv.db";
@@ -78,160 +78,38 @@ const isFreshInstall = (db
   .prepare("SELECT count(*) as count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
   .get() as CountRow).count === 0;
 
-// Schema bootstrap. CREATE TABLE IF NOT EXISTS so re-running on an
-// existing database is a no-op; the actual migration of older
-// schemas to the current shape lives in `database-migrations.ts`
-// (versioned via PRAGMA user_version) and runs at the bottom of
-// this file when `isFreshInstall` is false.
-db.exec(`
-  CREATE TABLE IF NOT EXISTS profiles (
-    id TEXT PRIMARY KEY,
-    accountId TEXT DEFAULT 'local',
-    name TEXT NOT NULL,
-    avatar TEXT,
-    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS shows (
-    id TEXT PRIMARY KEY,
-    userId TEXT NOT NULL,
-    profileId TEXT,
-    title TEXT NOT NULL,
-    service TEXT,
-    tmdbId INTEGER,
-    currentSeason INTEGER DEFAULT 1,
-    currentEpisode INTEGER DEFAULT 0,
-    status TEXT DEFAULT 'watching',
-    posterUrl TEXT,
-    nextEpisodeReleaseDate TEXT,
-    lastAiredDate TEXT,
-    totalSeasons INTEGER,
-    totalEpisodes INTEGER,
-    tmdbData TEXT,
-    isArchived BOOLEAN DEFAULT 0,
-    lastAcknowledgedEpisode TEXT,
-    rating INTEGER,
-    comments TEXT,
-    lastWatchedAt DATETIME,
-    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS sources (
-    id TEXT PRIMARY KEY,
-    userId TEXT,
-    profileId TEXT,
-    name TEXT NOT NULL,
-    type TEXT NOT NULL,
-    isActive BOOLEAN DEFAULT 1,
-    networkName TEXT,
-    aliasForSourceId TEXT,
-    providedBySourceId TEXT,
-    suspendedAt DATETIME,
-    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS recommendations (
-    id TEXT PRIMARY KEY,
-    userId TEXT NOT NULL,
-    profileId TEXT,
-    title TEXT NOT NULL,
-    recommender TEXT,
-    notes TEXT,
-    service TEXT,
-    tmdbId INTEGER,
-    posterUrl TEXT,
-    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS contacts (
-    id TEXT PRIMARY KEY,
-    userId TEXT NOT NULL,
-    profileId TEXT,
-    name TEXT NOT NULL,
-    friendProfileId TEXT,
-    secret TEXT,
-    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS show_recommenders (
-    showId TEXT NOT NULL,
-    contactId TEXT NOT NULL,
-    PRIMARY KEY (showId, contactId)
-  );
-
-  CREATE TABLE IF NOT EXISTS recommendation_recommenders (
-    recommendationId TEXT NOT NULL,
-    contactId TEXT NOT NULL,
-    PRIMARY KEY (recommendationId, contactId)
-  );
-
-  CREATE TABLE IF NOT EXISTS network_preferences (
-    userId TEXT NOT NULL,
-    profileId TEXT,
-    networkName TEXT NOT NULL,
-    serviceName TEXT NOT NULL,
-    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (userId, networkName)
-  );
-
-  CREATE TABLE IF NOT EXISTS received_recommendations (
-    id TEXT PRIMARY KEY,
-    userId TEXT NOT NULL,
-    profileId TEXT NOT NULL,
-    tmdbId INTEGER,
-    contactId TEXT NOT NULL,
-    receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE TABLE IF NOT EXISTS sent_recommendations (
-    recommendationId TEXT NOT NULL,
-    contactId TEXT NOT NULL,
-    sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (recommendationId, contactId)
-  );
-
-  CREATE TABLE IF NOT EXISTS pending_recommendations (
-    id TEXT PRIMARY KEY,
-    senderProfileId TEXT NOT NULL,
-    recipientProfileId TEXT NOT NULL,
-    recommendationIds TEXT NOT NULL,
-    sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-    status TEXT DEFAULT 'pending'
-  );
-
-  CREATE TABLE IF NOT EXISTS account_settings (
-    accountId TEXT NOT NULL,
-    key TEXT NOT NULL,
-    value TEXT,
-    updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (accountId, key)
-  );
-
-  CREATE TABLE IF NOT EXISTS instance (
-    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
-    instanceId TEXT NOT NULL,
-    createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
-  );
-
-  CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
-  CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status);
-  CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
-  CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
-  CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
-  CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
-  -- idx_contacts_profile is not in this block: on an upgrade install
-  -- the contacts.profileId column doesn't exist yet at bootstrap time
-  -- (migration v12 adds it), and the IF NOT EXISTS guard doesn't
-  -- protect against a missing column. The upgrade path gets the
-  -- index from migration v12; the fresh-install path below creates
-  -- it explicitly since it skips migrations.
-  CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
-`);
-
+// Two paths from here:
+//   - Fresh install: `buildBaseSchema(db)` creates every table and
+//     index in their latest shape, we stamp `user_version` at LATEST
+//     directly, and `applyMigrations` is skipped. The base-schema
+//     constructor is also reusable for seeding scratch databases
+//     during cross-version backup restore (see docs/TODO.md).
+//   - Existing install (any version): `applyMigrations` brings it
+//     up to LATEST. No schema bootstrap here — every migration that
+//     creates a new table or column already uses IF NOT EXISTS, so
+//     the ladder is self-contained.
 if (isFreshInstall) {
-  db.exec(`CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);`);
+  buildBaseSchema(db);
   db.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
+
+  // Seed `householdSources=true` for the synthetic `local` account
+  // on no-auth installs. The no-auth deployment is the "everyone in
+  // this house is the same group" model, so shared sources is the
+  // friendly default. Existing installs upgrading past this change
+  // hit `applyMigrations` instead and so don't get this row written;
+  // their absence of an explicit value means `isHouseholdMode` falls
+  // back to `false`, preserving their per-profile source data.
+  //
+  // Skipped under AUTHORIZATION_REQUIRED=true because in that mode
+  // accounts are independent users and `isHouseholdMode` short-
+  // circuits to `false` anyway — the row would just be dead weight.
+  if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
+    db.prepare(`
+      INSERT INTO account_settings (accountId, key, value)
+      VALUES ('local', 'householdSources', 'true')
+    `).run();
+  }
+
   console.log(`[DB] Fresh install: schema initialized at v${LATEST_SCHEMA_VERSION}`);
 } else {
   applyMigrations(db);

@@ -44,6 +44,7 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
+import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
@@ -113,6 +114,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
       res.json({
         type: 'mytv-backup-full',
+        schemaVersion: LATEST_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
         instanceId,
         ...snapshot,
       });
@@ -125,6 +128,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       const payloadId = accountId === 'local' ? req.profileId : accountId;
       res.json({
         type: 'mytv-backup-shows',
+        schemaVersion: LATEST_SCHEMA_VERSION,
+        exportedAt: new Date().toISOString(),
         instanceId,
         userId: payloadId,
         accountId,
@@ -155,6 +160,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     res.json({
       type: 'mytv-backup-all',
+      schemaVersion: LATEST_SCHEMA_VERSION,
+      exportedAt: new Date().toISOString(),
       instanceId,
       userId: payloadId,
       accountId,

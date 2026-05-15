@@ -61,6 +61,11 @@ export function isHouseholdMode(accountId: string): boolean {
   // from a prior local-mode install — source queries fall back to
   // per-profile scope. The settings route also masks the value on
   // the wire so the UI never offers to flip it.
+  //
+  // For fresh no-auth installs the default is `true`, seeded once at
+  // schema bootstrap (`server/db.ts`); existing pre-feature accounts
+  // have no row and so fall through to `false` here, which preserves
+  // their per-profile source data.
   if (process.env.AUTHORIZATION_REQUIRED === 'true') return false;
   return getAccountSetting<boolean>(accountId, "householdSources", false) === true;
 }

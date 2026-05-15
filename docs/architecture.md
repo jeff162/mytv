@@ -41,6 +41,25 @@ The schema is the same regardless of whether Firebase auth is enabled — show d
 - **Account Settings**: A generic account-scoped key/value table (`accountId`, `key`, JSON-encoded `value`) for preferences that aren't tied to a single profile. Today it holds `householdSources`, `enableAI`, and `showRecommendations`. Lives here rather than in `localStorage` so the values survive a wipe-and-restore on a new device — they ride along in the backup payload.
 - **Instance**: A server-wide singleton row carrying a per-database GUID. Populated lazily by `server/instance.ts:getInstanceId()` on first read. Embedded in every backup payload so the import flow can warn when a backup looks like it came from a different MyTV install — see *Cross-system backup warnings* below.
 
+### Schema evolution
+
+Two goals shape this subsystem:
+
+1. **Schema changes don't require users to reinstall.** The database is the user's library — a schema change is a refactor, not a reset.
+2. **Backups remain restorable across schema versions.** A backup taken under an older schema needs a deterministic path back into the current one without losing or mangling data.
+
+The moving pieces in service of those goals:
+
+- **`buildBaseSchema(db)`** in [database-migrations.ts](../database-migrations.ts) constructs the current baseline schema in an empty database — the lineage anchor. Baseline today is v12; it evolves forward as old migrations are retired (they become dead code once no databases need them).
+- **`applyMigrations(db, targetVersion?)`** is the ladder of forward-only evolutions. Each rung takes a database from v_(N-1) to v_N. The optional `targetVersion` lets a caller stop at any point — the hook for cross-version backup restore, by constructing a scratch DB at the backup's schema version, inserting verbatim, then continuing the ladder to current.
+- **Backup payload metadata** (`schemaVersion`, `exportedAt` on every export) makes backups self-describing about the schema that produced them. Without this, cross-version restore can't even diagnose what migration steps would be needed.
+
+At startup, [server/db.ts](../server/db.ts) detects whether the database is empty and picks one of two paths: fresh installs call `buildBaseSchema` and stamp `user_version = LATEST_SCHEMA_VERSION` directly; existing installs run `applyMigrations` to climb whatever ladder rungs they're missing.
+
+**Cross-version backup restore — planned, not yet wired up.** The orchestration (open a scratch DB → `buildBaseSchema` → partial ladder up to backup's version → bulk-insert backup → finish the ladder → source the live restore from the scratch DB → discard it) is described in [docs/TODO.md](./TODO.md) under *Backup migration via scratch database*. It turns on the day the first migration that isn't backwards-compatible with verbatim restore ships; until then, every backup in the wild is at the current schema and same-version restore is straightforward. The in-code reminder lives next to `LATEST_SCHEMA_VERSION` so the question gets considered at exactly the moment it matters.
+
+**Migration-authoring convention**: each rung evolves a v_(N-1) database to v_N and may assume that pre-state already exists. Migrations should not construct missing tables from scratch — that's `buildBaseSchema`'s job, and conflating the two would break the assumption that the partial ladder needs for scratch-DB restore. Use `CREATE TABLE IF NOT EXISTS` only for *new* tables a migration is itself introducing.
+
 ### Source scoping (per-profile vs household)
 
 Each source row's `profileId` column is either an actual profile id (per-profile mode, the original behavior) or the literal sentinel `'__household__'` (household mode, all profiles in the account share one list). The shape of every `WHERE profileId = ?` source query is unchanged — only the value differs.

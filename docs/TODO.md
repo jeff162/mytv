@@ -221,3 +221,25 @@ This document tracks pending tasks, known issues, and future enhancements for th
   Each PR is independently shippable. Splitting like this also lets PR #1 prove out the watched-set model with no UX change before any user-visible behavior shifts.
 
 - [ ] **(Under consideration) Push household sources out to all profiles**: When household-sources mode is on, there's currently no in-app way to write the shared list back to each profile's per-profile list. Disabling household mode restores each profile's pre-household list (which may be stale) rather than seeding from the household snapshot — that's the intentional non-destructive behavior. An optional explicit action — a button in Settings near the household toggle, visible only when household mode is on — would copy the current household source list into every profile (new UUIDs, intra-set alias / provider links remapped), replacing each profile's existing per-profile list after a confirmation step. Skipped during the May 2026 household-toggle rework because "either way is fine" per the design discussion; revisit if a real use case surfaces — e.g. a user curates the household list for a while, then wants to keep that list as everyone's per-profile baseline before turning household mode off.
+
+- [ ] **Backup migration via scratch database**: At present, every database in the wild is at the same schema version (v12), so importing a backup is always a same-version restore and nothing needs migrating. The first schema change that isn't backwards-compatible with verbatim restore (a column rename, a row fan-out, anything where the bytes-on-disk for v_N data wouldn't sit cleanly in a v_(N+1) schema) is the trigger point for this work.
+
+  **The plan.** Pre-built infrastructure is already in place:
+
+  - Backups carry `schemaVersion` and `exportedAt` fields ([server/routes/dataIO.ts](../server/routes/dataIO.ts)).
+  - `buildBaseSchema(db)` in [database-migrations.ts](../database-migrations.ts) constructs the current baseline schema from an empty database. Today that baseline is v12; it'll move forward as old migrations get retired. It's the lineage anchor: any later schema version is reached by calling this function and then applying migrations forward to that version.
+  - `applyMigrations(db, targetVersion?)` accepts an optional target so a caller can run a partial slice of the ladder — `applyMigrations(scratchDb, BASE)` is a no-op when the scratch DB is already at the base, and `applyMigrations(scratchDb, BASE + k)` runs the next k migrations.
+
+  **Orchestration to write.** A new function, probably `restoreBackupViaScratch(backup)` in dataIO.ts:
+
+  1. Open a scratch SQLite database (`new Database(':memory:')` or a temp file).
+  2. Call `buildBaseSchema(scratchDb)`. The scratch DB is now at the current baseline.
+  3. If `backup.schemaVersion > baseline` (future case): `applyMigrations(scratchDb, backup.schemaVersion)`. Now the scratch DB matches the backup's schema.
+  4. Bulk-insert the backup's rows verbatim into the scratch DB — schemas match, no transforms needed.
+  5. `applyMigrations(scratchDb)` to bring the scratch DB to LATEST. Each migration's data-transformation logic runs against real rows (the v_N → v_(N+1) transforms are exactly what the SQL ladder was designed for).
+  6. Read every row out of the scratch DB and apply to the live DB via the existing replace / merge helpers.
+  7. Close and delete the scratch DB.
+
+  **Why this rather than a JS-side row transformer.** The SQL migrations become the single source of truth for data-shape evolution. No parallel codebase to keep in sync; every future migration automatically powers backup migration too.
+
+  **Until this lands.** When the first backwards-incompatible migration ships, the importer should refuse to restore backups with `schemaVersion < <breaking version>` and surface a clear error rather than silently inserting mis-shaped rows. The hint comment near `LATEST_SCHEMA_VERSION` in [database-migrations.ts](../database-migrations.ts) is the reminder to add that check at the moment it's needed.

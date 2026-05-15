@@ -8,18 +8,215 @@ import Database from "better-sqlite3";
  * the footgun this constant is here to catch.
  *
  * Used by `server/db.ts` to short-circuit migrations on fresh
- * installs: when the bootstrap creates tables in the latest shape
- * (no pre-existing schema to upgrade from), we set
+ * installs: when `buildBaseSchema` creates tables in the latest
+ * shape (no pre-existing schema to upgrade from), we set
  * `PRAGMA user_version` to this value directly and `applyMigrations`
  * becomes a no-op.
+ *
+ * BACKUP-COMPATIBILITY NOTE FOR FUTURE MIGRATIONS: backups carry a
+ * `schemaVersion` field as of this writing. When you add a new
+ * migration, consider whether a backup made under the previous
+ * schema can be restored verbatim under the new one. Two common
+ * shapes:
+ *
+ *   - Pure additive (ALTER TABLE ADD COLUMN with a sensible default
+ *     or NULL): old backups still import cleanly. No action needed.
+ *   - Rename / split / fan-out / semantic shift: an old backup
+ *     can't be restored into the new schema without data
+ *     transformation. When you ship such a migration, also enable
+ *     the scratch-DB restore path described in `docs/TODO.md`
+ *     ("Backup migration via scratch database"). Until that path
+ *     exists, refuse to import backups whose `schemaVersion` is
+ *     older than the migration that introduced the break — better
+ *     a clear error than silent data corruption.
  */
 export const LATEST_SCHEMA_VERSION = 12;
 
 /**
+ * Constructs the current baseline schema in an empty database.
+ *
+ * The baseline today happens to be v12 — that's an accident of
+ * timing, not a permanent contract. As old migrations get retired
+ * (once no databases need them, they become dead code) this
+ * function evolves forward to the new baseline. The migration
+ * ladder layered on top continues from wherever the baseline lands.
+ *
+ * Used in two places:
+ *   - `server/db.ts` on fresh installs to construct the latest
+ *     schema directly, then stamp `user_version = LATEST` so
+ *     `applyMigrations` is a no-op.
+ *   - The planned scratch-DB backup-restore path (`docs/TODO.md`):
+ *     seed an empty scratch DB at the baseline, then apply
+ *     migrations forward to reach the backup's schema version.
+ *
+ * Idempotent on a baseline-or-newer database (every CREATE uses
+ * IF NOT EXISTS), so it's safe to call as a safety-net bootstrap.
+ */
+export function buildBaseSchema(db: Database.Database): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS profiles (
+      id TEXT PRIMARY KEY,
+      accountId TEXT DEFAULT 'local',
+      name TEXT NOT NULL,
+      avatar TEXT,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS shows (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT,
+      title TEXT NOT NULL,
+      service TEXT,
+      tmdbId INTEGER,
+      currentSeason INTEGER DEFAULT 1,
+      currentEpisode INTEGER DEFAULT 0,
+      status TEXT DEFAULT 'watching',
+      posterUrl TEXT,
+      nextEpisodeReleaseDate TEXT,
+      lastAiredDate TEXT,
+      totalSeasons INTEGER,
+      totalEpisodes INTEGER,
+      tmdbData TEXT,
+      isArchived BOOLEAN DEFAULT 0,
+      lastAcknowledgedEpisode TEXT,
+      rating INTEGER,
+      comments TEXT,
+      lastWatchedAt DATETIME,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS sources (
+      id TEXT PRIMARY KEY,
+      userId TEXT,
+      profileId TEXT,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      isActive BOOLEAN DEFAULT 1,
+      networkName TEXT,
+      aliasForSourceId TEXT,
+      providedBySourceId TEXT,
+      suspendedAt DATETIME,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS recommendations (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT,
+      title TEXT NOT NULL,
+      recommender TEXT,
+      notes TEXT,
+      service TEXT,
+      tmdbId INTEGER,
+      posterUrl TEXT,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS contacts (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT,
+      name TEXT NOT NULL,
+      friendProfileId TEXT,
+      secret TEXT,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS show_recommenders (
+      showId TEXT NOT NULL,
+      contactId TEXT NOT NULL,
+      PRIMARY KEY (showId, contactId)
+    );
+
+    CREATE TABLE IF NOT EXISTS recommendation_recommenders (
+      recommendationId TEXT NOT NULL,
+      contactId TEXT NOT NULL,
+      PRIMARY KEY (recommendationId, contactId)
+    );
+
+    CREATE TABLE IF NOT EXISTS network_preferences (
+      userId TEXT NOT NULL,
+      profileId TEXT,
+      networkName TEXT NOT NULL,
+      serviceName TEXT NOT NULL,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (userId, networkName)
+    );
+
+    CREATE TABLE IF NOT EXISTS received_recommendations (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      tmdbId INTEGER,
+      contactId TEXT NOT NULL,
+      receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS sent_recommendations (
+      recommendationId TEXT NOT NULL,
+      contactId TEXT NOT NULL,
+      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (recommendationId, contactId)
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_recommendations (
+      id TEXT PRIMARY KEY,
+      senderProfileId TEXT NOT NULL,
+      recipientProfileId TEXT NOT NULL,
+      recommendationIds TEXT NOT NULL,
+      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      status TEXT DEFAULT 'pending'
+    );
+
+    CREATE TABLE IF NOT EXISTS account_settings (
+      accountId TEXT NOT NULL,
+      key TEXT NOT NULL,
+      value TEXT,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (accountId, key)
+    );
+
+    CREATE TABLE IF NOT EXISTS instance (
+      singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+      instanceId TEXT NOT NULL,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status);
+    CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
+    CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
+    CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
+    CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
+    CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
+  `);
+}
+
+/**
  * Lightweight migration helper for SQLite.
  * Uses PRAGMA user_version to track schema version.
+ *
+ * `targetVersion` (optional) lets the caller stop the ladder at a
+ * specific version rather than running all the way to LATEST. Used
+ * by the planned scratch-DB backup-restore path: build at the
+ * backup's schema version, insert verbatim, then run the rest.
+ * Defaults to LATEST when omitted (the normal live-DB case).
+ *
+ * MIGRATION-AUTHORING CONVENTION: each entry in `migrations` below
+ * evolves a database from version N-1 to version N. It may assume
+ * the v_(N-1) schema is already in place — either from `buildBaseSchema`
+ * (on fresh installs and scratch DBs) or from the prior entries in
+ * this ladder (on real upgrades). Migrations should NOT try to
+ * construct missing tables from scratch; that's `buildBaseSchema`'s
+ * job, and conflating the two breaks the assumption that lets us
+ * run a partial ladder against a scratch DB during backup restore.
+ * Use `CREATE TABLE IF NOT EXISTS` only for *new* tables the
+ * migration is itself introducing.
  */
-export function applyMigrations(db: Database.Database) {
+export function applyMigrations(db: Database.Database, targetVersion?: number) {
   // Get current version
   const version = db.pragma("user_version", { simple: true }) as number;
   console.log(`[DB] Current schema version: ${version}`);
@@ -352,17 +549,24 @@ export function applyMigrations(db: Database.Database) {
     }
   };
 
-  const targetVersion = Object.keys(migrations).length;
-  if (targetVersion !== LATEST_SCHEMA_VERSION) {
+  const highestKnownVersion = Object.keys(migrations).length;
+  if (highestKnownVersion !== LATEST_SCHEMA_VERSION) {
     throw new Error(
-      `[DB] LATEST_SCHEMA_VERSION (${LATEST_SCHEMA_VERSION}) is out of sync with the migrations dict (${targetVersion} entries). ` +
+      `[DB] LATEST_SCHEMA_VERSION (${LATEST_SCHEMA_VERSION}) is out of sync with the migrations dict (${highestKnownVersion} entries). ` +
       `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
     );
   }
 
-  if (version < targetVersion) {
-    console.log(`[DB] Migrating from version ${version} to ${targetVersion}...`);
-    for (let i = version + 1; i <= targetVersion; i++) {
+  const ceiling = targetVersion ?? LATEST_SCHEMA_VERSION;
+  if (ceiling < 0 || ceiling > LATEST_SCHEMA_VERSION) {
+    throw new Error(
+      `[DB] applyMigrations targetVersion=${ceiling} is out of range (0..${LATEST_SCHEMA_VERSION}).`,
+    );
+  }
+
+  if (version < ceiling) {
+    console.log(`[DB] Migrating from version ${version} to ${ceiling}...`);
+    for (let i = version + 1; i <= ceiling; i++) {
       if (migrations[i]) {
         try {
           db.transaction(() => {
