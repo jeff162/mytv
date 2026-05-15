@@ -6,6 +6,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { AuthProvider, useAuth } from './lib/AuthContext';
 import { LibraryProvider, useLibrary } from './lib/LibraryContext';
+import { RecsProvider, useRecs } from './lib/RecsContext';
 import { ToastProvider, useToast } from './lib/ToastContext';
 import Navigation from './components/Navigation';
 import WatchNow from './components/WatchNow';
@@ -403,10 +404,10 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
 function Main() {
   const { account, activeProfile, loading, login, serverConfig } = useAuth();
   const { refresh } = useLibrary();
+  const { pendingDotCount, markPendingSeen } = useRecs();
   const { settings, update: updateSettings } = useAccountSettings();
   const [activeTab, setActiveTab] = useState('watch-now');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
 
   const availableTabs = useMemo(() => {
@@ -416,6 +417,12 @@ function Main() {
   const handleTabChange = (tabId: string) => {
     setActiveTab(tabId);
     setIsAddModalOpen(false);
+    // Visiting the Recs tab clears the "you have new recs" dot, even
+    // if the user doesn't accept/decline any pending items. New recs
+    // arriving after the visit will push the dot back on.
+    if (tabId === 'recommendations') {
+      markPendingSeen();
+    }
   };
 
   const handleSwipeLeft = () => {
@@ -446,21 +453,6 @@ function Main() {
       console.warn("Pull refresh background update failed", e);
     }
   };
-
-  const fetchPendingCount = async () => {
-    if (!activeProfile) return;
-    try {
-      const pending = await api.getPendingRecommendations();
-      setPendingRecommendationsCount(pending.length);
-    } catch (e) {
-      console.warn("Failed to fetch pending recommendations count", e);
-      setPendingRecommendationsCount(0);
-    }
-  };
-
-  useEffect(() => {
-    fetchPendingCount();
-  }, [activeProfile]);
 
   if (loading) {
     return (
@@ -558,14 +550,14 @@ function Main() {
             >
               {activeTab === 'watch-now' && <WatchNow onAddClick={() => setIsAddModalOpen(true)} />}
               {activeTab === 'library' && <ShowList onAddClick={() => setIsAddModalOpen(true)} />}
-              {activeTab === 'recommendations' && settings.showRecommendations && <RecList onPendingCountChange={setPendingRecommendationsCount} />}
+              {activeTab === 'recommendations' && settings.showRecommendations && <RecList />}
               {activeTab === 'settings' && <Settings settings={settings} updateSettings={updateSettings} />}
             </motion.main>
           </AnimatePresence>
         </PullToRefresh>
       </div>
 
-      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={settings.showRecommendations} pendingRecommendationsCount={pendingRecommendationsCount} />
+      <Navigation activeTab={activeTab} onTabChange={handleTabChange} showRecommendations={settings.showRecommendations} pendingRecommendationsCount={pendingDotCount} />
 
       <AnimatePresence>
         {isAddModalOpen && (
@@ -592,7 +584,9 @@ export default function App() {
       <ToastProvider>
         <AuthProvider>
           <LibraryProvider>
-            <Main />
+            <RecsProvider>
+              <Main />
+            </RecsProvider>
           </LibraryProvider>
         </AuthProvider>
       </ToastProvider>

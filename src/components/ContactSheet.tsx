@@ -8,13 +8,19 @@ import PageHeader from './PageHeader';
 import { X, UserPlus, Trash2, Key, Copy, Check, Users, Info, ChevronRight, ClipboardPaste, Edit3 } from 'lucide-react';
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
+import { useRecs } from '../lib/RecsContext';
 import { cn } from '../lib/utils';
 import { parseImportBundle } from '../lib/bundleUtils';
 import type { Contact } from '../lib/types';
 
 export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: boolean, onClose: () => void, initialAddContext?: { name: string, profileId: string, secret?: string } }) => {
   const { activeProfile } = useAuth();
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const {
+    contacts,
+    addContact: ctxAddContact,
+    updateContact: ctxUpdateContact,
+    deleteContact: ctxDeleteContact,
+  } = useRecs();
   const [suggestions, setSuggestions] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
@@ -80,7 +86,12 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
 
   useEffect(() => {
     if (isOpen) {
-      fetchContacts();
+      // Contacts come from RecsContext; we only fetch the
+      // "suggested names" list (free-text recommender names from the
+      // recs table that don't yet have a matching contact). That one
+      // is read-only and only needed inside this sheet, so it stays
+      // local.
+      fetchSuggestions();
     } else {
       setIsAdding(false);
       setIsImporting(false);
@@ -92,13 +103,9 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     }
   }, [isOpen]);
 
-  const fetchContacts = async () => {
+  const fetchSuggestions = async () => {
     try {
-      const [data, suggData] = await Promise.all([
-        api.getContacts(),
-        api.getContactSuggestions()
-      ]);
-      setContacts(data);
+      const suggData = await api.getContactSuggestions();
       setSuggestions(suggData);
     } catch (e) {}
   };
@@ -125,17 +132,19 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     setLoading(true);
     try {
       if (existingByProfile && existingByProfile.secret !== newSecret) {
-        await api.deleteContact(existingByProfile.id);
-        await api.addContact({ name: newName, friendProfileId: newProfileId, secret: newSecret || '' });
-        setError(null);
-      } else {
-        await api.addContact({ name: newName, friendProfileId: newProfileId || '', secret: newSecret || '' });
+        await ctxDeleteContact(existingByProfile.id);
       }
+      const created = await ctxAddContact({
+        name: newName,
+        friendProfileId: newProfileId || null,
+        secret: newSecret || null,
+      });
+      if (!created) throw new Error("Failed to add friend");
+      setError(null);
       setNewName('');
       setNewProfileId('');
       setNewSecret('');
       setIsAdding(false);
-      fetchContacts();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add friend");
     } finally {
@@ -145,8 +154,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
 
   const handleDelete = async (id: string) => {
     try {
-      await api.deleteContact(id);
-      fetchContacts();
+      await ctxDeleteContact(id);
     } catch (e) {}
   };
 
@@ -170,9 +178,8 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       return;
     }
     try {
-      await api.updateContact(editingId, { name: trimmed });
+      await ctxUpdateContact(editingId, { name: trimmed });
       cancelEdit();
-      fetchContacts();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to rename friend');
     }

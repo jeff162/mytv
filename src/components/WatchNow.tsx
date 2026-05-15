@@ -5,20 +5,22 @@
 
 // --- Home Screen Coordination ---
 // This is the main "triage" view for the user's active library.
-// Shows are bucketed into three states based on progress and TMDB air dates:
+// Shows are bucketed into two states based on progress and TMDB air dates:
 // 1. New Releases: Shows that are archived, suspended, or "caught-up", but
 //    TMDB indicates a newer episode is now available. We require explicit dismissal
 //    of these notifications.
 // 2. Available Now: Shows currently being watched ("watching").
-// 3. Upcoming Episodes: Shows that are fully caught up and waiting for future seasons.
+//
+// Caught-up shows waiting for future seasons live in the Library tab,
+// not here — WatchNow is for things to watch *now*.
 
 import { useState, useEffect, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { getDisplaySourceName } from '../lib/sourceGraph';
 import { useToast } from '../lib/ToastContext';
-import { CheckCircle2, Calendar, Plus, Archive, Edit3 } from 'lucide-react';
+import { CheckCircle2, Plus, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { formatDate, getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getUpcomingSeason, parseTmdbData, getSeasonLabel } from '../lib/utils';
+import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, parseTmdbData, getSeasonLabel } from '../lib/utils';
 
 // "Do we have any TMDB evidence of aired episodes?" Defaults to true
 // when tmdbData is missing (the show was likely added manually with
@@ -31,7 +33,6 @@ function hasAiredSeasonData(show: AnnotatedShow): boolean {
     (s) => (s.season_number ?? 0) > 0 && s.air_date != null && new Date(s.air_date) <= new Date(),
   );
 }
-import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
 
@@ -42,7 +43,6 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
-  const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
 
   // Wrapper around the LibraryContext markWatched that also shows
@@ -119,15 +119,6 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     return s.isSuspended
       ? hasNewContentSince(s, s.suspendedSince)
       : hasNewContent(s);
-  }), [shows]);
-
-  const upcoming = useMemo(() => shows.filter(s => {
-    if (s.isArchived || s.isSuspended || hasNewContent(s)) return false;
-    if (s.status === 'caught-up') return true;
-    if (s.status === 'watching') {
-      if (getUnwatchedCount(s) === 0 && hasAiredSeasonData(s)) return true;
-    }
-    return false;
   }), [shows]);
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
@@ -321,74 +312,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         </div>
       </section>
 
-      <section>
-        <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50 flex items-center">
-          <h2 className="text-xs uppercase tracking-[0.2em] text-zinc-400 font-black">Upcoming Episodes</h2>
-        </div>
-        <div className="grid gap-3 px-1">
-          {upcoming.length > 0 ? (
-            upcoming.map((show) => {
-              const upcomingSeason = getUpcomingSeason(show);
-              return (
-              <div
-                key={show.id}
-                className="group flex items-center gap-4 p-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-xl border border-dashed border-zinc-200 dark:border-zinc-700"
-              >
-                <div className="w-10 h-14 bg-zinc-200 dark:bg-zinc-700 rounded flex-shrink-0 overflow-hidden">
-                  {show.posterUrl && <img src={show.posterUrl} className="w-full h-full object-cover grayscale opacity-50" referrerPolicy="no-referrer" />}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <h3 className="font-bold text-zinc-800 dark:text-zinc-200 text-sm truncate">{show.title}</h3>
-                    {upcomingSeason && (
-                      <span className="text-[8px] bg-indigo-100 dark:bg-indigo-900/50 text-indigo-600 dark:text-indigo-400 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded font-black uppercase tracking-wider whitespace-nowrap hidden sm:inline-block">
-                        {getSeasonLabel(show.tmdbData, upcomingSeason.seasonNumber)}{' '}
-                        {upcomingSeason.status === 'scheduled' && upcomingSeason.airDate
-                          ? `Coming ${formatDate(upcomingSeason.airDate)}`
-                          : 'Announced'}
-                      </span>
-                    )}
-                    <button
-                      onClick={() => setShowUpdateModal(show)}
-                      className="p-1 text-zinc-400 hover:text-indigo-500 transition-all ml-auto sm:ml-0"
-                      title="Edit show details"
-                    >
-                      <Edit3 size={12} />
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-1.5 text-xs text-zinc-500 font-medium mt-0.5">
-                    <Calendar size={12} />
-                    {show.nextEpisodeReleaseDate ? (
-                      <span>Next: {formatDate(show.nextEpisodeReleaseDate)}</span>
-                    ) : (
-                      <span className="italic">Return date unknown</span>
-                    )}
-                  </div>
-                </div>
-                <button
-                  onClick={() => setShowArchiveModal(show)}
-                  className="p-2 text-zinc-400 hover:text-indigo-500 transition-opacity ml-auto shrink-0"
-                  title="Archive completed show"
-                >
-                  <Archive size={16} />
-                </button>
-              </div>
-            )})
-          ) : (
-            <p className="text-sm text-zinc-400 italic text-center py-4">No upcoming shows tracked.</p>
-          )}
-        </div>
-      </section>
-
       <AnimatePresence>
-        {showArchiveModal && (
-          <Portal>
-            <ArchiveModal
-              show={showArchiveModal}
-              onClose={() => setShowArchiveModal(null)}
-            />
-          </Portal>
-        )}
         {showUpdateModal && (
           <Portal>
             <UpdateProgressModal

@@ -3,9 +3,10 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
+import { useRecs } from '../lib/RecsContext';
 import { useToast } from '../lib/ToastContext';
 import { api } from '../lib/api';
 import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste } from 'lucide-react';
@@ -140,12 +141,22 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
   );
 }
 
-export default function RecList({ onPendingCountChange }: { onPendingCountChange?: (count: number) => void }) {
+export default function RecList() {
   const { activeProfile } = useAuth();
-  const { shows, refetch: refetchLibrary } = useLibrary();
+  const { shows } = useLibrary();
+  const {
+    recs,
+    contacts,
+    pendingRecommendations,
+    loading,
+    refetch,
+    addRecommendation,
+    deleteRecommendation,
+    acceptRecommendation,
+    acceptPendingRecommendation,
+    declinePendingRecommendation,
+  } = useRecs();
   const toast = useToast();
-  const [recs, setRecs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
   const [isAdding, setIsAdding] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
@@ -156,12 +167,8 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
   const [contactAddContext, setContactAddContext] = useState<{name: string, profileId: string, secret?: string} | undefined>(undefined);
   const [newRec, setNewRec] = useState({ title: '', recommender: '', notes: '', service: '' });
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [contacts, setContacts] = useState<any[] | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
-  const [pendingRecommendationsCount, setPendingRecommendationsCount] = useState(0);
-  const [pendingRecommendations, setPendingRecommendations] = useState<any[]>([]);
-  const [loadingInbox, setLoadingInbox] = useState(false);
   const [showManualPaste, setShowManualPaste] = useState(false);
   const disableSuggestions = useRef(false);
 
@@ -193,79 +200,22 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
     return () => clearTimeout(timer);
   }, [newRec.title, isAdding]);
 
-  // Recommendations and contacts are not managed by LibraryContext
-  // (they're a separate domain). Shows come from the context, but
-  // this component still owns the recs + contacts fetch and its own
-  // force-refresh subscription so offline-queued mutations on those
-  // tables surface here when the queue flushes.
-  const fetchRecsAndContacts = useCallback(async () => {
-    if (!activeProfile) return;
-    try {
-      const [recsData, contactsData] = await Promise.all([
-        api.getRecommendations(),
-        api.getContacts(),
-      ]);
-
-      if (Array.isArray(recsData)) {
-        setRecs(recsData);
-      } else {
-        console.error("Recommendations API returned non-array data:", recsData);
-        setRecs([]);
-      }
-
-      if (Array.isArray(contactsData)) {
-        setContacts(contactsData);
-      } else {
-        setContacts([]);
-      }
-    } catch (error) {
-      console.error(error);
-      setRecs([]);
-      setContacts([]);
-    } finally {
-      setLoading(false);
-    }
-  }, [activeProfile]);
-
-  const fetchPendingCount = async () => {
-    try {
-      const pending = await api.getPendingRecommendations();
-      setPendingRecommendations(pending);
-      setPendingRecommendationsCount(pending.length);
-      onPendingCountChange?.(pending.length);
-    } catch (e) {
-      // Ignore errors, just don't show badge
-      setPendingRecommendations([]);
-      setPendingRecommendationsCount(0);
-      onPendingCountChange?.(0);
-    }
-  };
-
-  useEffect(() => {
-    fetchRecsAndContacts();
-    fetchPendingCount();
-
-    const handleForceRefresh = () => {
-      fetchRecsAndContacts();
-      fetchPendingCount();
-    };
-    window.addEventListener('mytv-force-refresh-data', handleForceRefresh);
-    return () => window.removeEventListener('mytv-force-refresh-data', handleForceRefresh);
-  }, [fetchRecsAndContacts]);
+  // Recs / contacts / pending state and their fetch + force-refresh
+  // wiring live in RecsContext now. RecList just reads from useRecs()
+  // and calls its mutators.
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeProfile || !newRec.title) return;
 
-    try {
-      await api.addRecommendation(newRec);
-      setNewRec({ title: '', recommender: '', notes: '', service: '' });
-      disableSuggestions.current = false;
-      setIsAdding(false);
-      fetchRecsAndContacts();
-    } catch (error) {
-      console.error(error);
+    const created = await addRecommendation(newRec);
+    if (!created) {
+      toast.error('Failed to add recommendation.');
+      return;
     }
+    setNewRec({ title: '', recommender: '', notes: '', service: '' });
+    disableSuggestions.current = false;
+    setIsAdding(false);
   };
 
   const runImport = async (rawPayload: string) => {
@@ -318,7 +268,7 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
                setImportSuccess(`Imported ${finalRes.count || 0} show${finalRes.count === 1 ? '' : 's'} from ${finalRes.from || 'friend'}!`);
                setImportPayload('');
                setTimeout(() => { setIsImporting(false); setImportSuccess(null); }, 2000);
-               fetchRecsAndContacts();
+               await refetch();
              }
          } else {
              setImportError("Failed to analyze bundle.");
@@ -367,8 +317,7 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
 
   const deleteRec = async (id: string) => {
     try {
-      await api.deleteRecommendation(id);
-      fetchRecsAndContacts();
+      await deleteRecommendation(id);
     } catch (error) {
       console.error(error);
       toast.error("Failed to delete recommendation.");
@@ -376,22 +325,18 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
   };
 
   const handleAcceptPending = async (id: string) => {
-    try {
-      const result = await api.acceptPendingRecommendation(id);
-      toast.success(`Accepted ${result.importedCount} recommendation${result.importedCount === 1 ? '' : 's'}!`);
-      fetchPendingCount();
-      fetchRecsAndContacts();
-      refetchLibrary();
-    } catch (e: any) {
-      toast.error("Failed to accept: " + e.message);
+    const importedCount = await acceptPendingRecommendation(id);
+    if (importedCount == null) {
+      toast.error("Failed to accept pending recommendation.");
+      return;
     }
+    toast.success(`Accepted ${importedCount} recommendation${importedCount === 1 ? '' : 's'}!`);
   };
 
   const handleDeclinePending = async (id: string) => {
     try {
-      await api.declinePendingRecommendation(id);
+      await declinePendingRecommendation(id);
       toast.success("Declined recommendation");
-      fetchPendingCount();
     } catch (e: any) {
       toast.error("Failed to decline: " + e.message);
     }
@@ -429,9 +374,9 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
               title="Import Recommendations"
             >
               <Download size={18} />
-              {pendingRecommendationsCount > 0 && (
+              {pendingRecommendations.length > 0 && (
                 <div className="absolute -top-1 -right-1 w-5 h-5 bg-red-500 text-white text-[10px] rounded-full flex items-center justify-center font-bold">
-                  {pendingRecommendationsCount}
+                  {pendingRecommendations.length}
                 </div>
               )}
             </button>
@@ -530,7 +475,7 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
                 onChange={e => setNewRec({...newRec, recommender: e.target.value})}
               />
               <datalist id="recommenders-list">
-                {contacts?.map(c => (
+                {contacts.map(c => (
                   <option key={c.id} value={c.name} />
                 ))}
               </datalist>
@@ -711,33 +656,28 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
               onAccept={async (id) => {
                 // Snapshot the rec so the undo can re-create it if the user changes their mind.
                 const snapshot = recs.find((r) => r.id === id);
-                try {
-                  const result = await api.acceptRecommendation(id);
-                  fetchRecsAndContacts();
-                  refetchLibrary();
-                  if (snapshot) {
-                    toast.undo(`Accepted: ${snapshot.title}`, async () => {
-                      try {
-                        await api.deleteShow(result.showId);
-                        await api.addRecommendation({
-                          title: snapshot.title,
-                          recommender: snapshot.recommender,
-                          notes: snapshot.notes,
-                          service: snapshot.service,
-                          tmdbId: snapshot.tmdbId,
-                          posterUrl: snapshot.posterUrl,
-                        });
-                        fetchRecsAndContacts();
-                        refetchLibrary();
-                      } catch (undoErr) {
-                        console.error('Undo accept failed', undoErr);
-                        toast.error('Could not undo. Recommendation may need to be re-added manually.');
-                      }
-                    });
-                  }
-                } catch (e) {
-                  console.error(e);
+                const newShowId = await acceptRecommendation(id);
+                if (!newShowId) {
                   toast.error("Failed to accept recommendation");
+                  return;
+                }
+                if (snapshot) {
+                  toast.undo(`Accepted: ${snapshot.title}`, async () => {
+                    try {
+                      await api.deleteShow(newShowId);
+                      await addRecommendation({
+                        title: snapshot.title,
+                        recommender: snapshot.recommender,
+                        notes: snapshot.notes,
+                        service: snapshot.service,
+                        tmdbId: snapshot.tmdbId,
+                        posterUrl: snapshot.posterUrl,
+                      });
+                    } catch (undoErr) {
+                      console.error('Undo accept failed', undoErr);
+                      toast.error('Could not undo. Recommendation may need to be re-added manually.');
+                    }
+                  });
                 }
               }}
             />
@@ -756,7 +696,8 @@ export default function RecList({ onPendingCountChange }: { onPendingCountChange
       <ContactSheet isOpen={showContacts} initialAddContext={contactAddContext} onClose={() => {
         setShowContacts(false);
         setContactAddContext(undefined);
-        fetchRecsAndContacts();
+        // ContactSheet drives all of its add/edit/delete through the
+        // RecsContext mutators, so no manual refetch is needed here.
       }} />
       
       <AnimatePresence>

@@ -8,6 +8,7 @@ import { X, Send, Check, Copy, Share2, User, Users, ChevronLeft } from 'lucide-r
 import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
+import { useRecs } from '../lib/RecsContext';
 import { useToast } from '../lib/ToastContext';
 import { cn } from '../lib/utils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
@@ -19,10 +20,10 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
 }) => {
   const { activeProfile } = useAuth();
   const { shows, sources } = useLibrary();
+  const { contacts } = useRecs();
   const toast = useToast();
   const [selectedShows, setSelectedShows] = useState<string[]>(initialShowIds);
   const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
-  const [contacts, setContacts] = useState<any[]>([]);
   const [localProfiles, setLocalProfiles] = useState<any[]>([]);
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -38,10 +39,12 @@ export const ShareModal = ({ isOpen, onClose, initialShowIds = [] }: {
       setStep('pick');
       setPayload('');
       setShareMode('external');
-      Promise.all([
-        api.getContacts().then(setContacts).catch(() => setContacts([])),
-        api.getProfiles().then(profiles => setLocalProfiles(profiles.filter(p => p.id !== activeProfile?.id))).catch(() => setLocalProfiles([])),
-      ]);
+      // Contacts come from RecsContext (already loaded at app boot).
+      // We only need to fetch profiles here for the "share with another
+      // local profile on this server" flow.
+      api.getProfiles()
+        .then(profiles => setLocalProfiles(profiles.filter(p => p.id !== activeProfile?.id)))
+        .catch(() => setLocalProfiles([]));
     }
   }, [isOpen, initialShowIds, activeProfile?.id]);
 

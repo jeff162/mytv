@@ -43,13 +43,8 @@ export function startMdnsAdvertising(port: number) {
     
     if (!enableBonjour) {
       // Append 16 random bits as the per-instance suffix. This needs
-      // to be unique *both* within a machine (two instances on the
-      // same host) and across the LAN (instances on different hosts),
-      // so neither PID nor an IP-octet would do alone. 1/65536 isn't
-      // perfect, but the bonjour-service collision error is benign —
-      // it logs once and the mDNS hostname keeps working — so cutting
-      // the probability to "rare" is enough. The suffix is not stored
-      // anywhere; we generate it fresh each startup.
+      // to be unique across the LAN to avoid a console error message 
+      // from deep in the bonjour code which is benign but hard to suppress. 
       const uniqueId = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0').toUpperCase();
       displayName = `MyTV Tracker (${uniqueId})`;
     }
