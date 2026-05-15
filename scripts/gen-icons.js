@@ -22,6 +22,12 @@ import pngToIco from 'png-to-ico';
 
 const PROJECT_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SOURCE = path.join(PROJECT_ROOT, 'build', 'icon.png');
+// Optional simplified variant for the smallest .ico entries (16/24/32 px).
+// At those sizes the full source loses all detail to mush; a simplified
+// version (TV silhouette + antennas, flat colors, no waveform / glow)
+// reads much better in the Windows taskbar. If this file isn't present
+// the script falls back to using the main source for every size.
+const SMALL_SOURCE = path.join(PROJECT_ROOT, 'build', 'icon-small.png');
 
 // PNG outputs for the PWA manifest. These render at large sizes
 // (home-screen icon, install splash) so resampling is straightforward.
@@ -30,12 +36,10 @@ const PWA_TARGETS = [
   { size: 512, out: 'public/icon-512.png' },
 ];
 
-// Sizes embedded in build/icon.ico. The small end (16/24/32) is where
-// detail goes mushy regardless — see the comment at the top. If the
-// auto-resampled small sizes still bother you, replace those PNG
-// buffers with hand-tuned simplified variants before packing them
-// into the .ico.
+// Sizes embedded in build/icon.ico. Entries ≤ SMALL_THRESHOLD use
+// `icon-small.png` when it exists; everything else uses `icon.png`.
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+const SMALL_THRESHOLD = 32;
 
 if (!fs.existsSync(SOURCE)) {
   console.error(`[gen-icons] Source not found: ${SOURCE}`);
@@ -51,12 +55,12 @@ if (sourceMeta.width < 512 || sourceMeta.height < 512) {
   );
 }
 
-// Resample the source to a target size with the best-quality settings
-// we have. Lanczos3 preserves more high-frequency detail than the
-// default `cubic` / `mitchell` kernels, and a small sharpen pass
-// recovers some of the edges that downscaling softens.
-async function resample(size) {
-  return sharp(SOURCE)
+// Resample a given source PNG to a target size with the best-quality
+// settings we have. Lanczos3 preserves more high-frequency detail
+// than the default `cubic` / `mitchell` kernels, and a small sharpen
+// pass recovers some of the edges that downscaling softens.
+async function resample(sourcePath, size) {
+  return sharp(sourcePath)
     .resize(size, size, {
       fit: 'contain',
       kernel: 'lanczos3',
@@ -67,16 +71,27 @@ async function resample(size) {
     .toBuffer();
 }
 
-// --- PWA PNGs ---
+const smallSourceExists = fs.existsSync(SMALL_SOURCE);
+if (smallSourceExists) {
+  console.log(`[gen-icons] Using build/icon-small.png for ICO sizes ≤ ${SMALL_THRESHOLD} px`);
+} else {
+  console.log(`[gen-icons] No build/icon-small.png; using build/icon.png at every ICO size`);
+}
+
+// --- PWA PNGs (always from the full source — these sizes don't need simplification) ---
 for (const { size, out } of PWA_TARGETS) {
   const outPath = path.join(PROJECT_ROOT, out);
-  const buffer = await resample(size);
+  const buffer = await resample(SOURCE, size);
   fs.writeFileSync(outPath, buffer);
   console.log(`[gen-icons] Wrote ${out} (${size}x${size})`);
 }
 
 // --- Windows ICO (multi-resolution) ---
-const icoBuffers = await Promise.all(ICO_SIZES.map(resample));
+const icoBuffers = await Promise.all(
+  ICO_SIZES.map((size) =>
+    resample(smallSourceExists && size <= SMALL_THRESHOLD ? SMALL_SOURCE : SOURCE, size),
+  ),
+);
 const icoData = await pngToIco(icoBuffers);
 const icoPath = path.join(PROJECT_ROOT, 'build', 'icon.ico');
 fs.writeFileSync(icoPath, icoData);
