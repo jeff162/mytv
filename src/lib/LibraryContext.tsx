@@ -147,9 +147,27 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const updateShow = useCallback(async (id: string, updates: ShowUpdate) => {
     const previous = rawShows;
-    setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
+    // Mirror the server's PATCH rule (server/routes/shows.ts): when
+    // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
+    // `lastWatchedAt` is bumped to now. We replicate that here so the
+    // optimistic local state matches what the server will eventually
+    // return. Without this, the WatchNow "Available Now" sort uses a
+    // stale `lastWatchedAt` until the next refetch, and the order
+    // visibly shifts when the daily refresh / queue flush reconciles
+    // the real timestamp. An explicit `lastWatchedAt` in `updates`
+    // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
+    const enriched: ShowUpdate = { ...updates };
+    if (
+      enriched.lastWatchedAt === undefined &&
+      (enriched.currentEpisode !== undefined ||
+        enriched.currentSeason !== undefined ||
+        enriched.isArchived === 1)
+    ) {
+      enriched.lastWatchedAt = new Date().toISOString();
+    }
+    setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...enriched } : s)));
     try {
-      await api.updateShow(id, updates);
+      await api.updateShow(id, enriched);
     } catch (e) {
       console.error('updateShow failed, refetching', e);
       setRawShows(previous);

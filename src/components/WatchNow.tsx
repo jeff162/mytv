@@ -50,11 +50,17 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   // can be reversed even if the user has marked watched on other
   // shows in the meantime.
   const handleMarkWatched = (show: AnnotatedShow) => {
+    // Capture lastWatchedAt explicitly so undo reverts the sort
+    // position too — without it, the undo path would bump
+    // lastWatchedAt to "now" (via updateShow's optimistic rule) and
+    // the show would stay at the top of Available Now even after
+    // the undo, which defeats the point.
     const snapshot = {
       currentSeason: show.currentSeason,
       currentEpisode: show.currentEpisode,
       status: show.status,
       isArchived: show.isArchived,
+      lastWatchedAt: show.lastWatchedAt,
     };
     markWatched(show);
     toast.undo(`Marked watched: ${show.title}`, () => {
