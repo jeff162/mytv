@@ -39,7 +39,7 @@ const PWA_TARGETS = [
 // Sizes embedded in build/icon.ico. Entries ≤ SMALL_THRESHOLD use
 // `icon-small.png` when it exists; everything else uses `icon.png`.
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
-const SMALL_THRESHOLD = 32;
+const SMALL_THRESHOLD =48;
 
 if (!fs.existsSync(SOURCE)) {
   console.error(`[gen-icons] Source not found: ${SOURCE}`);
