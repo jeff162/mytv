@@ -4,6 +4,15 @@
 
 MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
 
+## Trust Model & Deployment Assumptions
+
+MyTV is designed for **household-LAN deployment** and assumes physical-presence trust by default. Before deploying, know what that means for your data:
+
+- **No-auth mode (default)** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
+- **Firebase-authenticated mode** — Set `AUTHORIZATION_REQUIRED=true` to require a valid Firebase Google login on every request. Use this when hosting MyTV for independent users who must not share each other's data.
+- **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
+- **Friend-share bundles are encrypted** end-to-end with the per-friend shared secret negotiated when you exchange profile IDs, so paste-and-send via any channel (email, Signal, etc.) remains private as long as the secret stays private.
+
 ## 🚀 Quick Start
 
 ### Option 1: Pre-built Binary (Easiest)
@@ -153,6 +162,12 @@ MyTV is designed as a **Progressive Web App (PWA)**.
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## Acknowledgements
+
+This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not endorsed or certified by TMDB. Show metadata, posters, watch-provider information, and air-date data are sourced from TMDB. You'll need your own TMDB API key (free, see [Development Docs](./docs/DEVELOPMENT.md)) to run MyTV.
+
+(Optional) Google Gemini is used as a fallback for show metadata when TMDB has no match.
 
 ## Requirements & Platform Support
 

@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Open-ended question or discussion
+    url: https://github.com/jeff162/mytv/discussions
+    about: For design questions, "is this the right approach", or anything that isn't clearly a bug or a feature request.

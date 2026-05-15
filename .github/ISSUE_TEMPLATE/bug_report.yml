@@ -1,0 +1,80 @@
+name: Bug report
+description: Something in MyTV isn't behaving as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug. The more specific you can be about how to reproduce it, the better the chance someone can fix it.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, what did you see instead?
+      placeholder: |
+        e.g. I pressed the Watched button on a show in Available Now. The show jumped to the top as expected, but a moment later it moved back down to its old position.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Numbered steps if possible. Include any state required (e.g., "a show with no aired episodes yet").
+      placeholder: |
+        1. Open Available Now
+        2. Press Watched on a show
+        3. Wait ~30 seconds
+        4. Show reorders unexpectedly
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: MyTV version
+      description: From the About modal in Settings, or the `version` field in package.json.
+      placeholder: 0.6.0
+    validations:
+      required: true
+
+  - type: dropdown
+    id: deployment
+    attributes:
+      label: How are you running MyTV?
+      options:
+        - Node.js server (npm start / pm2)
+        - Desktop app (Electron, macOS)
+        - Desktop app (Electron, Windows)
+        - Desktop app (Electron, Linux)
+        - Dev mode (npm run dev)
+        - Other (please describe)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where did the bug show up?
+      options:
+        - Web browser (desktop)
+        - PWA on iOS
+        - PWA on Android
+        - Electron control window
+        - Server log only (no UI involved)
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant logs / console output
+      description: Server log (`logs/error.log`, `logs/out.log`) or browser console messages, if any. Trim to the relevant lines.
+      render: shell
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else worth knowing?
+      description: Workarounds you tried, related behavior, screenshots, etc.
