@@ -23,7 +23,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 - **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
 - **Friend-share bundles are encrypted** end-to-end with the per-friend shared secret negotiated when you exchange profile IDs, so paste-and-send via any channel (email, Signal, etc.) remains private as long as the secret stays private.
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Option 1: Pre-built Binary (Easiest)
 
