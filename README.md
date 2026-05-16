@@ -4,11 +4,15 @@
 
 MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
 
-<p align="center">
-  <img src="docs/screenshots/watch-now.png" width="240" alt="Watch Now — your next-to-watch episodes in one view"/>
-  <img src="docs/screenshots/library.png" width="240" alt="Library — every show you've added, grouped by status"/>
-  <img src="docs/screenshots/recs.png" width="240" alt="Recommendations — incoming and outgoing show recs from friends"/>
-</p>
+<div align="center">
+  <table>
+    <tr>
+      <td><img src="docs/screenshots/watch-now.png" width="240" alt="Watch Now — your next-to-watch episodes in one view"/></td>
+      <td><img src="docs/screenshots/library.png" width="240" alt="Library — every show you've added, grouped by status"/></td>
+      <td><img src="docs/screenshots/recs.png" width="240" alt="Recommendations — incoming and outgoing show recs from friends"/></td>
+    </tr>
+  </table>
+</div>
 
 ## Trust Model & Deployment Assumptions
 
