@@ -13,7 +13,7 @@
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
-import { cn, formatDate, hasNewContent, isFullyWatched, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
+import { cn, formatDate, hasNewContent, isFullyWatched, isCaughtUp, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
@@ -96,16 +96,35 @@ const ShowCard = memo(({
                 </span>
               );
             })()}
-            <span className={cn(
-              "text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tighter shrink-0",
-              hasUnacknowledgedContent(show) ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
-              show.status === 'watching' ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
-              show.status === 'caught-up' ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" :
-              show.status === 'completed' ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400" :
-              "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400"
-            )}>
-              {hasUnacknowledgedContent(show) ? 'New Episodes' : show.isArchived && !isFullyWatched(show) ? 'Archived' : show.status.replace('-', ' ')}
-            </span>
+            {(() => {
+              // Status badge: the stored `status` column and the
+              // derived "are you actually caught up?" state can
+              // disagree when the user manually advances position
+              // without flipping status. We treat effectively-caught-
+              // up as if it were the explicit 'caught-up' value here
+              // so the badge matches reality.
+              const newContent = hasUnacknowledgedContent(show);
+              const effectiveStatus =
+                newContent ? 'new' :
+                show.isArchived && !isFullyWatched(show) ? 'archived' :
+                isCaughtUp(show) ? 'caught-up' :
+                show.status;
+              const color =
+                effectiveStatus === 'new' ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
+                effectiveStatus === 'watching' ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
+                effectiveStatus === 'caught-up' ? "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" :
+                effectiveStatus === 'completed' ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400" :
+                "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400";
+              const label =
+                effectiveStatus === 'new' ? 'New Episodes' :
+                effectiveStatus === 'archived' ? 'Archived' :
+                effectiveStatus.replace('-', ' ');
+              return (
+                <span className={cn("text-[8px] px-1.5 py-0.5 rounded-full font-bold uppercase tracking-tighter shrink-0", color)}>
+                  {label}
+                </span>
+              );
+            })()}
           </div>
         </div>
 
@@ -139,7 +158,7 @@ const ShowCard = memo(({
               }}
               className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
             >
-              {show.status === 'caught-up' || isFullyWatched(show) ? 'Archive Completed' : 'Archive Early'} <ChevronRight size={10} />
+              {isCaughtUp(show) || isFullyWatched(show) ? 'Archive Completed' : 'Archive Early'} <ChevronRight size={10} />
             </button>
             <button 
               onClick={() => onShare(show.id)}

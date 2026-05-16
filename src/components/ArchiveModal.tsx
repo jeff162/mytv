@@ -153,7 +153,13 @@ export default function ArchiveModal({ show, onClose, onSuccess, mode = 'archive
           <div className="flex gap-3">
             <button
               type="submit"
-              disabled={submitting || rating === 0}
+              // Rating is required for explicit "Review" mode (the
+              // user opened this specifically to enter one) but
+              // optional for Archive mode — the goal there is moving
+              // the show off the active list, and forcing a rating
+              // turned that into a chore. Users can add a review
+              // later from the archived-tab Review button.
+              disabled={submitting || (mode === 'review' && rating === 0)}
               className="flex-1 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl font-bold text-lg shadow-xl shadow-zinc-200 dark:shadow-none hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
             >
               {mode === 'review' ? 'Save Review' : (show.isArchived ? 'Update Archive' : 'Archive Show')}

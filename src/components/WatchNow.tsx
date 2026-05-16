@@ -20,19 +20,7 @@ import { getDisplaySourceName } from '../lib/sourceGraph';
 import { useToast } from '../lib/ToastContext';
 import { CheckCircle2, Plus, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, parseTmdbData, getSeasonLabel } from '../lib/utils';
-
-// "Do we have any TMDB evidence of aired episodes?" Defaults to true
-// when tmdbData is missing (the show was likely added manually with
-// no TMDB lookup), so manually-tracked shows still surface in the
-// "Available Now" / "Upcoming" buckets that gate on this signal.
-function hasAiredSeasonData(show: AnnotatedShow): boolean {
-  const data = parseTmdbData(show.tmdbData);
-  if (!data) return true;
-  return (data.seasons ?? []).some(
-    (s) => (s.season_number ?? 0) > 0 && s.air_date != null && new Date(s.air_date) <= new Date(),
-  );
-}
+import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getSeasonLabel, hasAiredSeasonData } from '../lib/utils';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
 
