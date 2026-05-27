@@ -17,10 +17,15 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import pngToIco from 'png-to-ico';
 
-const PROJECT_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+// `fileURLToPath` handles the Windows quirk where `new URL(...).pathname`
+// returns `/C:/...` (leading slash + drive letter) and path.resolve then
+// prepends cwd → `C:\C:\...`. The native helper produces the correct
+// platform path on both Windows and POSIX systems.
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE = path.join(PROJECT_ROOT, 'build', 'icon.png');
 // Optional simplified variant for the smallest .ico entries (16/24/32 px).
 // At those sizes the full source loses all detail to mush; a simplified
