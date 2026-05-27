@@ -101,18 +101,32 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
         await addSource({ name: service, type: 'streaming', isActive: 1 });
       }
 
+      // Reconcile stored status with the chosen position when one of
+      // them is implied by the other. The status dropdown defaults
+      // to the previous value, so without this the user has to flip
+      // it manually after advancing to the last aired episode —
+      // which everyone forgets. Reverse direction too: if the user
+      // rewinds from caught-up to mid-season, status should reflect
+      // that. `completed` and `archived` are explicit terminal-ish
+      // choices we leave alone.
+      const latest = getLatestEpisodeFromData(show.tmdbData);
+      let effectiveStatus: ShowStatus = status;
+      if (latest && (status === 'watching' || status === 'caught-up')) {
+        const atOrPastLatest =
+          season > latest.season ||
+          (season === latest.season && episode >= latest.episode);
+        effectiveStatus = atOrPastLatest ? 'caught-up' : 'watching';
+      }
+
       const updatePayload: ShowUpdate = {
         currentSeason: season,
         currentEpisode: episode,
-        status: status,
+        status: effectiveStatus,
         service: service,
       };
 
-      if (status === 'caught-up') {
-        const latest = getLatestEpisodeFromData(show.tmdbData);
-        if (latest) {
-          updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
-        }
+      if (effectiveStatus === 'caught-up' && latest) {
+        updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
       }
 
       await updateShow(show.id, updatePayload);

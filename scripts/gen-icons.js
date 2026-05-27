@@ -15,6 +15,7 @@
 //
 // Run via `npm run gen-icons` after editing build/icon.png.
 
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -84,11 +85,18 @@ if (smallSourceExists) {
 }
 
 // --- PWA PNGs (always from the full source — these sizes don't need simplification) ---
+// Hashes capture the icon's content so we can append ?v=<hash> to the
+// URLs in the manifest and index.html. The query string defeats the
+// URL-keyed HTTP cache and the service worker's precache when the
+// icon content actually changes, without renaming the file itself.
+// Unchanged icons keep their hash → no spurious cache invalidation.
+const iconHashes = {};
 for (const { size, out } of PWA_TARGETS) {
   const outPath = path.join(PROJECT_ROOT, out);
   const buffer = await resample(SOURCE, size);
   fs.writeFileSync(outPath, buffer);
-  console.log(`[gen-icons] Wrote ${out} (${size}x${size})`);
+  iconHashes[size] = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 8);
+  console.log(`[gen-icons] Wrote ${out} (${size}x${size}, hash=${iconHashes[size]})`);
 }
 
 // --- Windows ICO (multi-resolution) ---
@@ -101,3 +109,56 @@ const icoData = await pngToIco(icoBuffers);
 const icoPath = path.join(PROJECT_ROOT, 'build', 'icon.ico');
 fs.writeFileSync(icoPath, icoData);
 console.log(`[gen-icons] Wrote build/icon.ico (${ICO_SIZES.join(', ')} px)`);
+
+// --- Cache-bust the icon URLs in manifest.json and index.html ---
+// On iOS / Safari, the PWA "Add to Home Screen" flow caches the
+// fetched icon at the URL level. Without a content-keyed query
+// string the same URL keeps serving the previously-cached bytes
+// even after rebuild + reinstall. Hashing into ?v=<hash> means a
+// changed icon also changes its URL, forcing a re-fetch. The fix
+// is purely on the wire — the file on disk stays at /icon-NNN.png.
+
+function rewriteManifest() {
+  const manifestPath = path.join(PROJECT_ROOT, 'public', 'manifest.json');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  let touched = false;
+  for (const icon of manifest.icons || []) {
+    const m = String(icon.src || '').match(/^\/icon-(\d+)\.png(\?.*)?$/);
+    if (!m) continue;
+    const size = parseInt(m[1], 10);
+    const hash = iconHashes[size];
+    if (!hash) continue;
+    const next = `/icon-${size}.png?v=${hash}`;
+    if (icon.src !== next) {
+      icon.src = next;
+      touched = true;
+    }
+  }
+  if (touched) {
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+    console.log(`[gen-icons] Updated public/manifest.json`);
+  } else {
+    console.log(`[gen-icons] public/manifest.json already current`);
+  }
+}
+
+function rewriteIndexHtml() {
+  const indexPath = path.join(PROJECT_ROOT, 'index.html');
+  const before = fs.readFileSync(indexPath, 'utf8');
+  const after = before.replace(
+    /(href|src)="\/icon-(\d+)\.png(\?[^"]*)?"/g,
+    (match, attr, sizeStr) => {
+      const hash = iconHashes[parseInt(sizeStr, 10)];
+      return hash ? `${attr}="/icon-${sizeStr}.png?v=${hash}"` : match;
+    },
+  );
+  if (after !== before) {
+    fs.writeFileSync(indexPath, after);
+    console.log(`[gen-icons] Updated index.html`);
+  } else {
+    console.log(`[gen-icons] index.html already current`);
+  }
+}
+
+rewriteManifest();
+rewriteIndexHtml();

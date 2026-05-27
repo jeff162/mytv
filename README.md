@@ -4,6 +4,16 @@
 
 MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
 
+<div align="center">
+  <table>
+    <tr>
+      <td><img src="docs/screenshots/watch-now.png" width="240" alt="Watch Now — your next-to-watch episodes in one view"/></td>
+      <td><img src="docs/screenshots/library.png" width="240" alt="Library — every show you've added, grouped by status"/></td>
+      <td><img src="docs/screenshots/recs.png" width="240" alt="Recommendations — incoming and outgoing show recs from friends"/></td>
+    </tr>
+  </table>
+</div>
+
 ## Trust Model & Deployment Assumptions
 
 MyTV is designed for **household-LAN deployment** and assumes physical-presence trust by default. Before deploying, know what that means for your data:
@@ -13,7 +23,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 - **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
 - **Friend-share bundles are encrypted** end-to-end with the per-friend shared secret negotiated when you exchange profile IDs, so paste-and-send via any channel (email, Signal, etc.) remains private as long as the secret stays private.
 
-## 🚀 Quick Start
+## Quick Start
 
 ### Option 1: Pre-built Binary (Easiest)
 

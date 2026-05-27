@@ -344,3 +344,31 @@ export function isFullyWatched(show: Show) {
 export function getUnwatchedCount(show: Show) {
   return getWatchProgress(show).unwatched;
 }
+
+// "Do we have any TMDB evidence of aired episodes?" — defaults to true
+// when tmdbData is missing (manually-added shows with no TMDB lookup
+// shouldn't get auto-classified as caught-up just because we have no
+// season data to compare against).
+export function hasAiredSeasonData(show: Show): boolean {
+  const data = parseTmdbData(show.tmdbData);
+  if (!data) return true;
+  return (data.seasons ?? []).some(
+    (s) => (s.season_number ?? 0) > 0 && s.air_date != null && new Date(s.air_date) <= new Date(),
+  );
+}
+
+// Whether the user is effectively caught up on this show. Combines two
+// signals because they can disagree:
+//   1. The stored `status` column: 'caught-up' is the explicit answer.
+//   2. Derived from position: zero unwatched aired episodes is the
+//      implicit answer.
+// The disagreement happens when the user manually sets their position
+// to the latest episode without flipping status to 'caught-up' (e.g.
+// via UpdateProgressModal with the status field left at 'watching').
+// WatchNow's "Available Now" filter already handles this case; the
+// Library views need the same lens for their badge and archive-link
+// labels.
+export function isCaughtUp(show: Show): boolean {
+  if (show.status === 'caught-up') return true;
+  return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);
+}

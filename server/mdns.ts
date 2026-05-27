@@ -11,7 +11,7 @@
 //
 // We respond manually to mDNS A queries via `multicast-dns` rather
 // than relying on Bonjour's auto-respond, because Bonjour's
-// behaviour around mixed-case hostnames and trailing dots was
+// behavior around mixed-case hostnames and trailing dots was
 // unreliable across iOS / Android / mDNS resolvers on Linux.
 
 import { Bonjour } from 'bonjour-service';
