@@ -32,7 +32,7 @@ export function getLocalIp() {
   return '127.0.0.1';
 }
 
-export function startMdnsAdvertising(port: number) {
+export function startMdnsAdvertising(port: number, httpsPort?: number) {
   const mdnsName = process.env.MDNS_NAME || 'mytv';
   const fullHost = `${mdnsName}.local`;
   const enableBonjour = process.env.ENABLE_BONJOUR === 'true';
@@ -55,6 +55,14 @@ export function startMdnsAdvertising(port: number) {
       port,
       host: fullHost,
     });
+    if (httpsPort) {
+      bonjour.publish({
+        name: displayName,
+        type: 'https',
+        port: httpsPort,
+        host: fullHost,
+      });
+    }
 
     const m = mdns({
       interface: ip, // Bind specifically to the primary network interface
@@ -79,6 +87,10 @@ export function startMdnsAdvertising(port: number) {
     console.log(`📡 Local network discovery active:`);
     console.log(`   - Hostname: http://${fullHost}:${port}`);
     console.log(`   - IP Address: http://${ip}:${port}`);
+    if (httpsPort) {
+      console.log(`   - Hostname (HTTPS): https://${fullHost}:${httpsPort}`);
+      console.log(`   - IP Address (HTTPS): https://${ip}:${httpsPort}`);
+    }
     if (enableBonjour) {
       console.log(`   - Bonjour service discovery: enabled`);
     }

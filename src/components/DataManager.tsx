@@ -102,6 +102,27 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const downloadCaProfile = async (format: 'mobileconfig' | 'pem' = 'mobileconfig') => {
+    try {
+      const url = `/api/https/ca?format=${encodeURIComponent(format)}`;
+      const resp = await fetch(url);
+      if (!resp.ok) {
+        throw new Error(await resp.text());
+      }
+      const blob = await resp.blob();
+      const downloadUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = format === 'pem' ? 'mytv-rootCA.pem' : 'mytv-ca.mobileconfig';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(downloadUrl);
+    } catch (e: any) {
+      toast.error('Failed to download CA profile: ' + (e.message || e));
+    }
+  };
+
   const [parsedData, setParsedData] = useState<any>(null);
   const [importStrategyModal, setImportStrategyModal] = useState(false);
   const [importStrategy, setImportStrategy] = useState<'replace' | 'additive' | 'recommendations'>('additive');
@@ -298,6 +319,13 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             >
               {exporting ? <Loader2 className="animate-spin" size={18} /> : <div className="rotate-90"><LogIn size={18} /></div>}
               Export Data
+            </button>
+            <button
+              onClick={() => downloadCaProfile('mobileconfig')}
+              className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+            >
+              <ServerCrash size={18} />
+              Download CA Cert
             </button>
             
             <button 

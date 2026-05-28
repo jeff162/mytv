@@ -67,6 +67,20 @@ MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS
   - Ensure the server's firewall allows incoming connections on port **3000**.
   - If `mytv.local` fails, try using the server's IP address directly (shown in the server console or debug log on startup).
 
+### Optional HTTPS for iOS / PWA
+
+MyTV can optionally expose a second secure listener for LAN access. This is useful for iOS and other devices that require `https://` to register a service worker reliably.
+
+To enable it, set the following env vars and point them at a valid TLS cert/key pair:
+
+```env
+HTTPS_CERT_PATH=./certs/cert.pem
+HTTPS_KEY_PATH=./certs/key.pem
+HTTPS_PORT=3443
+```
+
+When HTTPS is active, the app continues serving the regular HTTP endpoint on `PORT` so Electron and `localhost` access still work.
+
 ### Data Storage Locations & Backups
 
 Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`. The location of these files depends on your platform:

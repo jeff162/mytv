@@ -30,6 +30,9 @@ public/pwa/*.png
 .env.local
 .env.*.local
 
+# Generated TLS certificates for optional HTTPS support
+certs/
+
 # System
 .DS_Store
 Thumbs.db
