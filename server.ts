@@ -55,8 +55,8 @@ async function startServer() {
    const app = express();
    const PORT = Number(process.env.PORT) || 3000;
    const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443;
-   const HTTPS_CERT_PATH = process.env.HTTPS_CERT_PATH;
-   const HTTPS_KEY_PATH = process.env.HTTPS_KEY_PATH;
+   const HTTPS_CERT_PATH = process.env.HTTPS_CERT_PATH || path.resolve(process.cwd(), 'certs', 'cert.pem');
+   const HTTPS_KEY_PATH = process.env.HTTPS_KEY_PATH || path.resolve(process.cwd(), 'certs', 'key.pem');
 
    function tryCreateHttpsServer(app: express.Express): https.Server | null {
       if (!HTTPS_CERT_PATH || !HTTPS_KEY_PATH) {

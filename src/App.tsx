@@ -138,7 +138,7 @@ function OfflineIndicator() {
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
 function Settings({ settings, updateSettings }: { settings: AccountSettings, updateSettings: (updates: Partial<AccountSettings>) => Promise<void> }) {
-  const { activeProfile } = useAuth();
+  const { activeProfile, serverConfig } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
@@ -327,7 +327,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
           Manage Data
         </button>
 
-        {!isHttpsPage && (
+        {!isHttpsPage && serverConfig?.httpsConfigured && (
           <>
             <button
               onClick={() => generateHttps(false)}
@@ -341,6 +341,11 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
               Use this only when HTTPS is not already working. If your browser is already connected over HTTPS, the button will be hidden.
             </p>
           </>
+        )}
+        {serverConfig && !serverConfig.httpsConfigured && !isHttpsPage && (
+          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-2 leading-relaxed">
+            HTTPS is not configured on this server. Set HTTPS_CERT_PATH and HTTPS_KEY_PATH in your environment and restart the app.
+          </p>
         )}
 
         <AnimatePresence>

@@ -473,6 +473,9 @@ export interface AppConfig {
   hasTmdb: boolean;
   instanceId?: string;
   mdnsName?: string | null;
+  httpsConfigured?: boolean;
+  httpsAvailable?: boolean;
+  httpsPort?: number;
 }
 
 // --- Account-level settings ---
