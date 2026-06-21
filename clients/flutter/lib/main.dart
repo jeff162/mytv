@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
+import 'src/config/config_precedence_service.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/session/session_bootstrap.dart';
@@ -62,6 +63,13 @@ class _HomeScreenState extends State<_HomeScreen> {
 
   Future<_HomeSnapshot> _initializeAndLoad() async {
     await _authService.initialize();
+    
+    // Bootstrap config with precedence rules (env > app_settings > defaults)
+    final configPrecedenceService = ConfigPrecedenceService(
+      database: LocalDatabase.instance,
+    );
+    await configPrecedenceService.bootstrapConfig();
+    
     _bootstrapService = SessionBootstrapService(
       database: LocalDatabase.instance,
       authState: _authService.currentState,
