@@ -28,11 +28,12 @@ Implemented in this scaffold:
 - App-managed client config persistence (server URL + discovery preference) in local app settings
 - Session bootstrap against `/api/config` + `/api/profiles` with active-profile persistence in lib/src/session/session_bootstrap.dart
 - Auth service with account identity + token persistence in lib/src/auth/auth_service.dart
+- Stable per-installation device identity persisted in lib/src/device/device_identity_service.dart
 - Lightweight on-focus scheduler (SchedulerService) in lib/src/scheduler/scheduler_service.dart
   - Tasks persist to app_settings with interval tracking (lastRunAt)
   - Three default tasks: sync (30m), date-rollover (24h), tmdb-refresh (6h)
   - Evaluated on startup and when app gains focus via AppLifecycleListener; no background threads
-  - Sync and TMDB refresh requests send the active account/profile headers
+  - Sync and TMDB refresh requests send the active account/profile headers and stable device ID
   - TMDB refresh uses `/api/shows/refresh` and then rehydrates local show rows from `/api/shows`
 - Home screen UI with manual sync button and task status
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
@@ -47,7 +48,6 @@ Implemented in this scaffold:
 Next implementation steps:
 1. Add conflict handling and multi-device sync precedence.
 2. Expand UI with show/source/recommendation CRUD operations.
-3. Replace the hardcoded device ID with a persisted per-device identifier.
 
 ## Local Setup (WSL/Linux)
 

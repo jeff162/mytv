@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
+import 'src/device/device_identity_service.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/scheduler/scheduler_service.dart';
@@ -42,9 +43,11 @@ class _HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _serverUrlController = TextEditingController();
   late final AuthService _authService;
+  late final DeviceIdentityService _deviceIdentityService;
   late final SchedulerService _schedulerService;
   SessionBootstrapService? _bootstrapService;
   late Future<_HomeSnapshot> _snapshotFuture;
+  late final Future<String> _deviceIdFuture;
   String? _activeProfileId;
   bool _useMdnsDiscovery = true;
   bool _savingConfig = false;
@@ -55,7 +58,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _authService = AuthService(database: LocalDatabase.instance);
+    _deviceIdentityService = DeviceIdentityService(database: LocalDatabase.instance);
     _schedulerService = SchedulerService(database: LocalDatabase.instance);
+    _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
   }
 
@@ -176,9 +181,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<SyncClient> _buildSyncClient() async {
     final config = await LocalDatabase.instance.getClientConfig();
+    final deviceId = await _deviceIdFuture;
     return SyncClient(
       baseUrl: config.serverBaseUrl,
-      deviceId: 'flutter-device',
+      deviceId: deviceId,
       authTokenProvider: () async => _authService.currentState.token,
       accountIdProvider: () async => _authService.currentState.accountId,
       profileIdProvider: _getStoredActiveProfileId,
