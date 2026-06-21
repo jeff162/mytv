@@ -242,6 +242,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _showCreateShowDialog() async {
     final titleController = TextEditingController();
     final serviceController = TextEditingController();
+    final statusController = TextEditingController(text: 'watching');
 
     final created = await showDialog<bool>(
       context: context,
@@ -267,6 +268,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: statusController,
+                decoration: const InputDecoration(
+                  labelText: 'Status (watching/completed/paused)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
             ],
           ),
           actions: [
@@ -278,12 +287,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               onPressed: () async {
                 final title = titleController.text.trim();
                 final service = serviceController.text.trim();
+                final status = statusController.text.trim();
                 if (title.isEmpty) {
                   return;
                 }
                 await _createLocalShow(
                   title: title,
                   service: service.isEmpty ? null : service,
+                  status: status.isEmpty ? 'watching' : status,
                 );
                 if (!context.mounted) return;
                 Navigator.of(context).pop(true);
@@ -297,6 +308,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     titleController.dispose();
     serviceController.dispose();
+  statusController.dispose();
 
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -308,6 +320,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _showEditShowDialog(LocalShow show) async {
     final titleController = TextEditingController(text: show.title);
     final serviceController = TextEditingController(text: show.service ?? '');
+    final statusController = TextEditingController(text: show.status);
 
     final saved = await showDialog<bool>(
       context: context,
@@ -333,6 +346,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   border: OutlineInputBorder(),
                 ),
               ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: statusController,
+                decoration: const InputDecoration(
+                  labelText: 'Status (watching/completed/paused)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
             ],
           ),
           actions: [
@@ -344,6 +365,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               onPressed: () async {
                 final title = titleController.text.trim();
                 final service = serviceController.text.trim();
+                final status = statusController.text.trim();
                 if (title.isEmpty) {
                   return;
                 }
@@ -351,6 +373,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   show,
                   title: title,
                   service: service.isEmpty ? null : service,
+                  status: status.isEmpty ? show.status : status,
                   isArchived: show.isArchived,
                 );
                 if (!context.mounted) return;
@@ -365,6 +388,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     titleController.dispose();
     serviceController.dispose();
+  statusController.dispose();
 
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -378,6 +402,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       show,
       title: show.title,
       service: show.service,
+      status: show.status,
       isArchived: !show.isArchived,
     );
 
@@ -426,6 +451,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _createLocalShow({
     required String title,
     required String? service,
+    required String status,
   }) async {
     final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
     final now = DateTime.now().toUtc().toIso8601String();
@@ -436,7 +462,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'profileId': profileId,
       'title': title,
       'service': service,
-      'status': 'watching',
+      'status': status,
       'isArchived': false,
       'updatedAt': now,
     };
@@ -446,7 +472,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         id: showId,
         profileId: profileId,
         title: title,
-        status: 'watching',
+        status: status,
         updatedAt: now,
         service: service,
         rawJson: jsonEncode(payload),
@@ -475,6 +501,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     LocalShow show, {
     required String title,
     required String? service,
+    required String status,
     required bool isArchived,
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
@@ -483,7 +510,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'profileId': show.profileId,
       'title': title,
       'service': service,
-      'status': show.status,
+      'status': status,
       'isArchived': isArchived,
       'updatedAt': now,
     };
@@ -493,7 +520,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         id: show.id,
         profileId: show.profileId,
         title: title,
-        status: show.status,
+        status: status,
         updatedAt: now,
         service: service,
         isArchived: isArchived,
@@ -1152,18 +1179,43 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _showEditContactDialog(LocalContact contact) async {
     final nameController = TextEditingController(text: contact.name);
+    final friendProfileIdController = TextEditingController(text: contact.friendProfileId ?? '');
+    final secretController = TextEditingController(text: contact.secret ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
           title: const Text('Edit Contact'),
-          content: TextField(
-            controller: nameController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Name',
-              border: OutlineInputBorder(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: friendProfileIdController,
+                  decoration: const InputDecoration(
+                    labelText: 'Friend Profile ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: secretController,
+                  decoration: const InputDecoration(
+                    labelText: 'Shared Secret (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
             ),
           ),
           actions: [
@@ -1177,7 +1229,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 if (name.isEmpty) {
                   return;
                 }
-                await _updateLocalContact(contact, name: name);
+                await _updateLocalContact(
+                  contact,
+                  name: name,
+                  friendProfileId: friendProfileIdController.text.trim().isEmpty
+                      ? null
+                      : friendProfileIdController.text.trim(),
+                  secret: secretController.text.trim().isEmpty
+                      ? null
+                      : secretController.text.trim(),
+                );
                 if (!context.mounted) return;
                 Navigator.of(context).pop(true);
               },
@@ -1189,6 +1250,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     nameController.dispose();
+  friendProfileIdController.dispose();
+  secretController.dispose();
 
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1248,12 +1311,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _updateLocalContact(
     LocalContact contact, {
     required String name,
+    required String? friendProfileId,
+    required String? secret,
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
     final payload = <String, Object?>{
       'id': contact.id,
       'profileId': contact.profileId,
       'name': name,
+      'friendProfileId': friendProfileId,
+      'secret': secret,
       'updatedAt': now,
     };
 
@@ -1263,8 +1330,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         profileId: contact.profileId,
         name: name,
         updatedAt: now,
-        friendProfileId: contact.friendProfileId,
-        secret: contact.secret,
+        friendProfileId: friendProfileId,
+        secret: secret,
         rawJson: jsonEncode(payload),
       ),
     );
@@ -1334,6 +1401,153 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Contact deleted locally and queued for sync.')),
     );
+  }
+
+  Future<void> _showEditRecommendationDialog(LocalRecommendation recommendation) async {
+    final titleController = TextEditingController(text: recommendation.title);
+    final recommenderController = TextEditingController(text: recommendation.recommender ?? '');
+    final serviceController = TextEditingController(text: recommendation.service ?? '');
+    final notesController = TextEditingController(text: recommendation.notes ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Recommendation'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: recommenderController,
+                  decoration: const InputDecoration(
+                    labelText: 'Recommender (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: serviceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Service (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: notesController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final title = titleController.text.trim();
+                if (title.isEmpty) {
+                  return;
+                }
+                await _updateLocalRecommendation(
+                  recommendation,
+                  title: title,
+                  recommender: recommenderController.text.trim().isEmpty
+                      ? null
+                      : recommenderController.text.trim(),
+                  service: serviceController.text.trim().isEmpty
+                      ? null
+                      : serviceController.text.trim(),
+                  notes: notesController.text.trim().isEmpty
+                      ? null
+                      : notesController.text.trim(),
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    titleController.dispose();
+    recommenderController.dispose();
+    serviceController.dispose();
+    notesController.dispose();
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recommendation updated locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _updateLocalRecommendation(
+    LocalRecommendation recommendation, {
+    required String title,
+    required String? recommender,
+    required String? service,
+    required String? notes,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, Object?>{
+      'id': recommendation.id,
+      'profileId': recommendation.profileId,
+      'title': title,
+      'recommender': recommender,
+      'service': service,
+      'notes': notes,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertRecommendation(
+      LocalRecommendation(
+        id: recommendation.id,
+        profileId: recommendation.profileId,
+        title: title,
+        updatedAt: now,
+        recommender: recommender,
+        service: service,
+        notes: notes,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: recommendation.profileId,
+        entityType: 'recommendation',
+        entityId: recommendation.id,
+        action: 'update',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
   }
 
   Future<void> _saveConfig() async {
@@ -1695,11 +1909,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                         ),
                         trailing: PopupMenuButton<String>(
                           onSelected: (value) {
+                            if (value == 'edit') {
+                              _showEditRecommendationDialog(recommendation);
+                            }
                             if (value == 'delete') {
                               _confirmDeleteRecommendation(recommendation);
                             }
                           },
                           itemBuilder: (context) => const [
+                            PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text('Edit'),
+                            ),
                             PopupMenuItem<String>(
                               value: 'delete',
                               child: Text('Delete'),

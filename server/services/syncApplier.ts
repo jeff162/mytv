@@ -230,6 +230,33 @@ function applyRecommendationOperation(
     return { status: 'applied' };
   }
 
+  if (operation.action === 'update') {
+    if (!payload || typeof payload.title !== 'string') {
+      return { status: 'skipped', reason: 'missing recommendation update payload' };
+    }
+
+    db.prepare(`
+      UPDATE recommendations
+      SET title = ?,
+          recommender = ?,
+          notes = ?,
+          service = ?,
+          tmdbId = ?,
+          posterUrl = ?
+      WHERE id = ? AND profileId = ?
+    `).run(
+      payload.title,
+      nullableString(payload.recommender),
+      nullableString(payload.notes),
+      nullableString(payload.service),
+      nullableNumber(payload.tmdbId),
+      nullableString(payload.posterUrl),
+      id,
+      context.profileId,
+    );
+    return { status: 'applied' };
+  }
+
   return { status: 'skipped', reason: `unsupported recommendation action ${operation.action}` };
 }
 
