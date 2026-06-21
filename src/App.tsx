@@ -23,7 +23,7 @@ import DataManager from './components/DataManager';
 import { api } from './lib/api';
 import { useAccountSettings } from './lib/useAccountSettings';
 import type { AccountSettings } from './lib/types';
-import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, Github, Home, DownloadCloud, Key } from 'lucide-react';
+import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, Github, Home } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const subscribeToOnline = (callback: () => void) => {
@@ -138,44 +138,15 @@ function OfflineIndicator() {
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
 function Settings({ settings, updateSettings }: { settings: AccountSettings, updateSettings: (updates: Partial<AccountSettings>) => Promise<void> }) {
-  const { activeProfile, serverConfig } = useAuth();
+  const { activeProfile } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
-  const [generatingHttps, setGeneratingHttps] = useState(false);
-  const [certResult, setCertResult] = useState<null | { cert?: string; key?: string; ca?: string; restartRequired?: boolean; error?: string }>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [householdConfirm, setHouseholdConfirm] = useState<null | 'enable' | 'disable'>(null);
   const [householdSaving, setHouseholdSaving] = useState(false);
-
-  const downloadFile = async (url: string, filename: string) => {
-    const resp = await fetch(url);
-    if (!resp.ok) {
-      throw new Error(await resp.text());
-    }
-    const blob = await resp.blob();
-    const anchor = document.createElement('a');
-    anchor.href = URL.createObjectURL(blob);
-    anchor.download = filename;
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(anchor.href);
-  };
-
-  const copyRestartCommand = async () => {
-    const command = 'npm run dev\n# or systemctl restart mytv\n# or pm2 restart mytv';
-    try {
-      await navigator.clipboard.writeText(command);
-      toast.success('Restart command copied to clipboard');
-    } catch (err) {
-      console.error('Clipboard copy failed', err);
-      toast.error('Copy failed — see console for restart command');
-      console.log(command);
-    }
-  };
 
   const handleManualRefresh = async () => {
     if (!navigator.onLine) {
@@ -206,36 +177,6 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
 
   const requestHouseholdToggle = () => {
     setHouseholdConfirm(settings.householdSources ? 'disable' : 'enable');
-  };
-
-  const isHttpsPage = window.location.protocol === 'https:';
-
-  const generateHttps = async (force = false) => {
-    if (!navigator.onLine) {
-      toast.info('You are currently offline. Cannot generate certificates.');
-      return;
-    }
-    if (generatingHttps) return;
-    setGeneratingHttps(true);
-    try {
-      const url = `/api/https/setup${force ? '?force=true' : ''}`;
-      const resp = await fetch(url, { method: 'POST' });
-      const data = await resp.json().catch(() => ({}));
-      if (!resp.ok) {
-        toast.error(data?.error || 'Failed to generate HTTPS certs');
-        setCertResult({ error: data?.error || 'Failed to generate HTTPS certs' });
-        setGeneratingHttps(false);
-        return;
-      }
-      setCertResult(data);
-      toast.success('HTTPS certs generated.');
-    } catch (e) {
-      console.error(e);
-      toast.error('HTTPS generation failed');
-      setCertResult({ error: 'HTTPS generation failed' });
-    } finally {
-      setGeneratingHttps(false);
-    }
   };
 
   const confirmHouseholdToggle = async () => {
@@ -325,124 +266,6 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
         >
           <Database size={20} />
           Manage Data
-        </button>
-
-        {!isHttpsPage && serverConfig?.httpsConfigured && (
-          <>
-            <button
-              onClick={() => generateHttps(false)}
-              disabled={generatingHttps}
-              className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-            >
-              <Key size={20} />
-              {generatingHttps ? 'Generating HTTPS...' : 'Enable HTTPS'}
-            </button>
-            <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-2 leading-relaxed">
-              Use this only when HTTPS is not already working. If your browser is already connected over HTTPS, the button will be hidden.
-            </p>
-          </>
-        )}
-        {serverConfig && !serverConfig.httpsConfigured && !isHttpsPage && (
-          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 px-2 leading-relaxed">
-            HTTPS is not configured on this server. Set HTTPS_CERT_PATH and HTTPS_KEY_PATH in your environment and restart the app.
-          </p>
-        )}
-
-        <AnimatePresence>
-          {certResult && (
-            <Portal>
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="fixed inset-0 z-[95] bg-black/50 backdrop-blur-sm flex items-center justify-center p-4"
-              >
-                <motion.div
-                  initial={{ y: 20, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={{ y: 20, opacity: 0 }}
-                  onClick={(e) => e.stopPropagation()}
-                  className="w-full max-w-md rounded-3xl bg-white dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 shadow-2xl p-6"
-                >
-                  <h3 className="text-lg font-black text-zinc-900 dark:text-zinc-100">HTTPS Setup</h3>
-                  <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
-                    {certResult.error ? (
-                      <>Failed to generate certificates: {certResult.error}</>
-                    ) : certResult.restartRequired ? (
-                      <>Certificates were written to disk but the server needs a restart to load them.</>
-                    ) : (
-                      <>Certificates installed and loaded. Reload the page to start using HTTPS.</>
-                    )}
-                  </p>
-                  <div className="mt-4">
-                    {!certResult.error && certResult.ca && (
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          try {
-                            await downloadFile('/api/https/ca?format=mobileconfig', 'mytv-ca.mobileconfig');
-                          } catch (err: any) {
-                            toast.error('Download failed: ' + (err?.message || err));
-                          }
-                        }}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 text-white font-bold"
-                      >
-                        Download CA Profile
-                      </button>
-                    )}
-                  </div>
-                  <div className="mt-6 flex gap-2">
-                    <button
-                      onClick={() => setCertResult(null)}
-                      className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors"
-                    >
-                      Close
-                    </button>
-                    {!certResult.error ? (
-                      certResult.restartRequired ? (
-                        <button
-                          onClick={copyRestartCommand}
-                          className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors"
-                        >
-                          Restart Server
-                        </button>
-                      ) : (
-                        <button
-                          onClick={() => window.location.reload()}
-                          className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors"
-                        >
-                          Reload Page
-                        </button>
-                      )
-                    ) : (
-                      certResult.error?.includes('already exists') ? (
-                        <button
-                          onClick={() => generateHttps(true)}
-                          disabled={generatingHttps}
-                          className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50"
-                        >
-                          Force Regenerate
-                        </button>
-                      ) : null)}
-                  </div>
-                </motion.div>
-              </motion.div>
-            </Portal>
-          )}
-        </AnimatePresence>
-
-        <button
-          onClick={async () => {
-            try {
-              await downloadFile('/api/https/ca?format=mobileconfig', 'mytv-ca.mobileconfig');
-            } catch (err: any) {
-              toast.error('Download failed: ' + (err?.message || err));
-            }
-          }}
-          className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
-        >
-          <DownloadCloud size={20} />
-          Download CA Cert
         </button>
       </div>
       
@@ -582,7 +405,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
 // Re-mounting the layout component utilizing refreshKey supports the 
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
-  const { account, activeProfile, loading, login, serverConfig } = useAuth();
+  const { account, activeProfile, loading, login } = useAuth();
   const { refresh } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
   const { settings, update: updateSettings } = useAccountSettings();

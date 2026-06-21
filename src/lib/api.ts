@@ -3,6 +3,17 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 import { firebaseConfig } from './firebaseConfig';
+import {
+  clearOfflineQueue,
+  createLocalEntityId,
+  getDefaultDeviceName,
+  getDeviceId,
+  queueOfflineRequest,
+  readOfflineQueue,
+  writeOfflineQueue,
+  type OfflineRequestOptions,
+  type SyncOperation,
+} from './syncOperations';
 import type {
   AccountSettings,
   ApiSuccess,
@@ -40,6 +51,7 @@ import type {
 
 let isServerReachable = true;
 let pingInterval: any = null;
+const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
 
 async function checkServerPing() {
   if (!navigator.onLine) return;
@@ -78,6 +90,18 @@ function setServerReachable(reachable: boolean) {
       pingInterval = null;
     }
   }
+}
+
+function isMutatingRequest(method: string | undefined): boolean {
+  return method ? MUTATING_METHODS.includes(method.toUpperCase()) : false;
+}
+
+function serializeOfflineOptions(options: RequestInit, headers: Record<string, string>): OfflineRequestOptions {
+  return {
+    method: options.method,
+    headers,
+    body: typeof options.body === 'string' ? options.body : undefined,
+  };
 }
 
 async function fetchWithAuth(url: string, options: RequestInit = {}) {
@@ -119,14 +143,12 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
   if (profileId) headers['x-profile-id'] = profileId;
 
   if (!navigator.onLine || !isServerReachable) {
-    if (options.method && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(options.method)) {
+    if (isMutatingRequest(options.method)) {
       console.log("Queueing offline request:", url);
-      const queue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
-      queue.push({ url, options: { ...options, headers }, timestamp: Date.now() });
-      localStorage.setItem('mytv_sync_queue', JSON.stringify(queue));
+      const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
       
       window.dispatchEvent(new CustomEvent('offline-action-queued'));
-      return { success: true, offline: true, id: `offline-${Date.now()}` };
+      return { success: true, offline: true, id: item.operation.operationId };
     }
     if (!options.method || options.method === 'GET') {
       const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
@@ -155,14 +177,12 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
       console.log("Fetch failed, entering unreachable state");
       setServerReachable(false);
 
-      if (options.method && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(options.method)) {
+      if (isMutatingRequest(options.method)) {
         console.log("Queueing offline request:", url);
-        const queue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
-        queue.push({ url, options: { ...options, headers }, timestamp: Date.now() });
-        localStorage.setItem('mytv_sync_queue', JSON.stringify(queue));
+        const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
         
         window.dispatchEvent(new CustomEvent('offline-action-queued'));
-        return { success: true, offline: true, id: `offline-${Date.now()}` };
+        return { success: true, offline: true, id: item.operation.operationId };
       }
       if (!options.method || options.method === 'GET') {
         const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
@@ -247,10 +267,10 @@ export const api = {
     try {
       const queueJson = localStorage.getItem('mytv_sync_queue');
       if (!queueJson) return;
-      const queue = JSON.parse(queueJson);
+      const queue = readOfflineQueue();
       if (queue.length === 0) return;
       console.log(`Processing ${queue.length} queued offline actions...`);
-      localStorage.removeItem('mytv_sync_queue');
+      clearOfflineQueue();
       
       let allSuccess = true;
       for (const item of queue) {
@@ -261,15 +281,15 @@ export const api = {
           clearTimeout(timeoutId);
         } catch (e: any) {
           console.error("Failed to sync queued item:", item, e);
-          const currentQueue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
+          const currentQueue = readOfflineQueue();
           currentQueue.push(item);
-          localStorage.setItem('mytv_sync_queue', JSON.stringify(currentQueue));
+          writeOfflineQueue(currentQueue);
           setServerReachable(false); // Make sure it goes back to false!
           // We must break to avoid re-queueing everything else out of order with waiting
           const remaining = queue.slice(queue.indexOf(item) + 1);
           if (remaining.length > 0) {
-            const upQueue = JSON.parse(localStorage.getItem('mytv_sync_queue') || '[]');
-            localStorage.setItem('mytv_sync_queue', JSON.stringify([...upQueue, ...remaining]));
+            const upQueue = readOfflineQueue();
+            writeOfflineQueue([...upQueue, ...remaining]);
           }
           allSuccess = false;
           break;
@@ -290,9 +310,10 @@ export const api = {
     return fetchWithAuth(`/api/shows?t=${Date.now()}`);
   },
   async addShow(show: ShowInput): Promise<Show> {
+    const input = { ...show, id: show.id || createLocalEntityId('show') };
     return fetchWithAuth('/api/shows', {
       method: 'POST',
-      body: JSON.stringify(show),
+      body: JSON.stringify(input),
     });
   },
   async updateShow(id: string, updates: ShowUpdate): Promise<ApiSuccess> {
@@ -310,9 +331,10 @@ export const api = {
     return fetchWithAuth(`/api/recommendations?t=${Date.now()}`);
   },
   async addRecommendation(rec: RecommendationInput): Promise<Recommendation> {
+    const input = { ...rec, id: rec.id || createLocalEntityId('recommendation') };
     return fetchWithAuth('/api/recommendations', {
       method: 'POST',
-      body: JSON.stringify(rec),
+      body: JSON.stringify(input),
     });
   },
   async deleteRecommendation(id: string): Promise<ApiSuccess> {
@@ -348,9 +370,10 @@ export const api = {
     return fetchWithAuth(`/api/sources?t=${Date.now()}`);
   },
   async addSource(source: SourceInput): Promise<Source> {
+    const input = { ...source, id: source.id || createLocalEntityId('source') };
     return fetchWithAuth('/api/sources', {
       method: 'POST',
-      body: JSON.stringify(source)
+      body: JSON.stringify(input)
     });
   },
   async updateSource(id: string, updates: SourceUpdate): Promise<ApiSuccess | { status: string }> {
@@ -404,9 +427,10 @@ export const api = {
     return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
   },
   async addContact(contact: ContactInput): Promise<Contact> {
+    const input = { ...contact, id: contact.id || createLocalEntityId('contact') };
     return fetchWithAuth('/api/contacts', {
       method: 'POST',
-      body: JSON.stringify(contact)
+      body: JSON.stringify(input)
     });
   },
   async updateContact(id: string, updates: { name: string }): Promise<ApiSuccess> {
@@ -472,9 +496,10 @@ export const api = {
     return fetchWithAuth('/api/profiles');
   },
   async createProfile(input: ProfileInput): Promise<Profile> {
+    const profile = { ...input, id: input.id || createLocalEntityId('profile') };
     return fetchWithAuth('/api/profiles', {
       method: 'POST',
-      body: JSON.stringify(input),
+      body: JSON.stringify(profile),
     });
   },
   async updateProfile(id: string, updates: ProfileUpdate): Promise<Profile> {
@@ -499,9 +524,74 @@ export const api = {
     });
   },
 
+  async pushSyncOperations(operations: SyncOperation[]): Promise<{
+    success: true;
+    accepted: number;
+    applied: number;
+    storedOnly: number;
+    skipped: number;
+    errors: Array<{ operationId: string | null; error: string }>;
+    cursor: number;
+  }> {
+    return fetchWithAuth('/api/sync/push', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId: getDeviceId(), deviceName: getDefaultDeviceName(), operations }),
+    });
+  },
+
+  async registerSyncDevice(name = getDefaultDeviceName()): Promise<{
+    success: true;
+    device: SyncDevice | null;
+  }> {
+    return fetchWithAuth('/api/sync/devices', {
+      method: 'POST',
+      body: JSON.stringify({ deviceId: getDeviceId(), name }),
+    });
+  },
+
+  async getSyncDevices(): Promise<{ success: true; devices: SyncDevice[] }> {
+    return fetchWithAuth('/api/sync/devices');
+  },
+
+  async updateSyncCursor(cursor: number): Promise<{
+    success: true;
+    device: SyncDevice | null;
+  }> {
+    return fetchWithAuth(`/api/sync/devices/${encodeURIComponent(getDeviceId())}/cursor`, {
+      method: 'PATCH',
+      body: JSON.stringify({ cursor }),
+    });
+  },
+
+  async pullSyncOperations(options: { since?: number; excludeDeviceId?: string; limit?: number; useDeviceCursor?: boolean } = {}): Promise<{
+    success: true;
+    cursor: number;
+    latestSequence: number;
+    hasMore: boolean;
+    operations: Array<SyncOperation & { sequence: number; receivedAt: string }>;
+  }> {
+    const params = new URLSearchParams();
+    params.set('since', String(options.since ?? 0));
+    if (options.useDeviceCursor !== false) params.set('deviceId', getDeviceId());
+    if (options.excludeDeviceId) params.set('excludeDeviceId', options.excludeDeviceId);
+    if (options.limit !== undefined) params.set('limit', String(options.limit));
+    return fetchWithAuth(`/api/sync/pull?${params.toString()}`);
+  },
+
   isServerReachable(): boolean {
     return isServerReachable;
   }
 };
 
 export type { AppConfig };
+
+export interface SyncDevice {
+  deviceId: string;
+  accountId: string;
+  profileId: string;
+  name: string | null;
+  lastPulledSequence: number;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt: string;
+}

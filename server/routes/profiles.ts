@@ -31,14 +31,14 @@ router.get("/api/profiles", (req, res) => {
 
 router.post("/api/profiles", (req, res) => {
   const accountId = (req.headers['x-account-id'] as string) || 'local';
-  const { name, avatar } = req.body;
+  const { id: requestedId, name, avatar } = req.body;
 
   const existing = db.prepare("SELECT id FROM profiles WHERE accountId = ? AND LOWER(name) = LOWER(?)").get(accountId, name.trim());
   if (existing) {
     return res.status(400).json({ error: `Profile "${name}" already exists.` });
   }
 
-  const id = crypto.randomUUID();
+  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
   const bgColors = ["ad1457", "6a1b9a", "283593", "0277bd", "00695c", "2e7d32", "ef6c00", "37474f"];
   const randomColor = bgColors[Math.floor(Math.random() * bgColors.length)];
   const initials = getInitials(name);

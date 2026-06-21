@@ -1,0 +1,355 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+import { Router } from "express";
+import { db } from "../db";
+import { authMiddleware, type AuthedRequest } from "../auth";
+import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
+import { applySyncOperation } from "../services/syncApplier";
+
+interface IncomingSyncOperation {
+  operationId?: unknown;
+  deviceId?: unknown;
+  profileId?: unknown;
+  entityType?: unknown;
+  entityId?: unknown;
+  action?: unknown;
+  payload?: unknown;
+  createdAt?: unknown;
+  appliedAt?: unknown;
+  request?: {
+    method?: unknown;
+    url?: unknown;
+  };
+}
+
+const router = Router();
+const MAX_PULL_LIMIT = 500;
+const DEFAULT_PULL_LIMIT = 100;
+
+router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before registering a device." });
+  }
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+  const deviceId = asString(req.body?.deviceId);
+  if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
+
+  const name = asString(req.body?.name);
+  db.prepare(`
+    INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
+      name = COALESCE(excluded.name, sync_devices.name),
+      lastSeenAt = CURRENT_TIMESTAMP,
+      updatedAt = CURRENT_TIMESTAMP
+  `).run(deviceId, accountId, profileId, name);
+
+  const device = getDevice(accountId, profileId, deviceId);
+  return res.json({ success: true, device });
+});
+
+router.get("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before listing devices." });
+  }
+  const devices = db.prepare(`
+    SELECT *
+    FROM sync_devices
+    WHERE accountId = ? AND profileId = ?
+    ORDER BY lastSeenAt DESC
+  `).all(req.accountId, req.profileId) as SyncDeviceRow[];
+
+  return res.json({ success: true, devices });
+});
+
+router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before updating a sync cursor." });
+  }
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+  const deviceId = req.params.deviceId;
+  const cursor = parseNonNegativeInt(req.body?.cursor, -1);
+  if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
+
+  ensureDevice(accountId, profileId, deviceId, null);
+  db.prepare(`
+    UPDATE sync_devices
+    SET lastPulledSequence = MAX(lastPulledSequence, ?),
+        lastSeenAt = CURRENT_TIMESTAMP,
+        updatedAt = CURRENT_TIMESTAMP
+    WHERE accountId = ? AND profileId = ? AND deviceId = ?
+  `).run(cursor, accountId, profileId, deviceId);
+
+  const device = getDevice(accountId, profileId, deviceId);
+  return res.json({ success: true, device });
+});
+
+router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before syncing." });
+  }
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+
+  const operations = parseOperations(req.body?.operations);
+  if (!operations) {
+    return res.status(400).json({ error: "Expected body.operations to be an array." });
+  }
+  const pushingDeviceId = asString(req.body?.deviceId);
+  if (pushingDeviceId) ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
+
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO sync_operations (
+      operationId,
+      accountId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId,
+      action,
+      payload,
+      createdAt,
+      appliedAt,
+      requestMethod,
+      requestUrl
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let accepted = 0;
+  let applied = 0;
+  let skipped = 0;
+  let storedOnly = 0;
+  const errors: Array<{ operationId: string | null; error: string }> = [];
+
+  const transaction = db.transaction(() => {
+    for (const operation of operations) {
+      const normalized = normalizeOperation(operation, profileId);
+      if (!normalized.ok) {
+        errors.push({ operationId: normalized.operationId, error: normalized.error });
+        continue;
+      }
+      ensureDevice(accountId, profileId, normalized.operation.deviceId, null);
+
+      const result = insert.run(
+        normalized.operation.operationId,
+        accountId,
+        profileId,
+        normalized.operation.deviceId,
+        normalized.operation.entityType,
+        normalized.operation.entityId,
+        normalized.operation.action,
+        JSON.stringify(normalized.operation.payload ?? null),
+        normalized.operation.createdAt,
+        normalized.operation.appliedAt,
+        normalized.operation.requestMethod,
+        normalized.operation.requestUrl,
+      );
+
+      if (result.changes === 0) {
+        skipped++;
+        continue;
+      }
+
+      accepted++;
+      const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
+      if (applyResult.status === 'applied') {
+        applied++;
+        db.prepare("UPDATE sync_operations SET appliedAt = ? WHERE operationId = ?")
+          .run(new Date().toISOString(), normalized.operation.operationId);
+      } else {
+        storedOnly++;
+      }
+    }
+  });
+
+  transaction();
+
+  const cursor = getLatestSequence(accountId, profileId);
+  return res.json({ success: true, accepted, applied, storedOnly, skipped, errors, cursor });
+});
+
+router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before syncing." });
+  }
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+
+  const since = parseNonNegativeInt(req.query.since, 0);
+  const limit = Math.min(parseNonNegativeInt(req.query.limit, DEFAULT_PULL_LIMIT), MAX_PULL_LIMIT);
+  const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId : '';
+  const excludeDeviceId = typeof req.query.excludeDeviceId === 'string' ? req.query.excludeDeviceId : deviceId;
+  const deviceCursor = deviceId ? getDeviceCursor(accountId, profileId, deviceId) : 0;
+  const effectiveSince = Math.max(since, deviceCursor);
+
+  const rows = db.prepare(`
+    SELECT *
+    FROM sync_operations
+    WHERE accountId = ?
+      AND profileId = ?
+      AND sequence > ?
+      AND (? = '' OR deviceId != ?)
+    ORDER BY sequence ASC
+    LIMIT ?
+  `).all(accountId, profileId, effectiveSince, excludeDeviceId, excludeDeviceId, limit) as SyncOperationRow[];
+
+  const operations = rows.map(rowToOperation);
+  const latestSequence = getLatestSequence(accountId, profileId);
+  const cursor = rows.length > 0 ? rows[rows.length - 1].sequence : effectiveSince;
+
+  if (deviceId) {
+    ensureDevice(accountId, profileId, deviceId, null);
+    db.prepare(`
+      UPDATE sync_devices
+      SET lastPulledSequence = MAX(lastPulledSequence, ?),
+          lastSeenAt = CURRENT_TIMESTAMP,
+          updatedAt = CURRENT_TIMESTAMP
+      WHERE accountId = ? AND profileId = ? AND deviceId = ?
+    `).run(cursor, accountId, profileId, deviceId);
+  }
+
+  return res.json({
+    success: true,
+    cursor,
+    latestSequence,
+    hasMore: cursor < latestSequence,
+    operations,
+  });
+});
+
+function ensureDevice(accountId: string, profileId: string, deviceId: string, name: string | null) {
+  db.prepare(`
+    INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
+    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
+      name = COALESCE(excluded.name, sync_devices.name),
+      lastSeenAt = CURRENT_TIMESTAMP,
+      updatedAt = CURRENT_TIMESTAMP
+  `).run(deviceId, accountId, profileId, name);
+}
+
+function getDevice(accountId: string, profileId: string, deviceId: string): SyncDeviceRow | null {
+  return db.prepare(`
+    SELECT *
+    FROM sync_devices
+    WHERE accountId = ? AND profileId = ? AND deviceId = ?
+  `).get(accountId, profileId, deviceId) as SyncDeviceRow | undefined ?? null;
+}
+
+function getDeviceCursor(accountId: string, profileId: string, deviceId: string): number {
+  const device = getDevice(accountId, profileId, deviceId);
+  return device?.lastPulledSequence ?? 0;
+}
+
+function parseOperations(value: unknown): IncomingSyncOperation[] | null {
+  return Array.isArray(value) ? value as IncomingSyncOperation[] : null;
+}
+
+function normalizeOperation(operation: IncomingSyncOperation, activeProfileId: string): (
+  | { ok: true; operation: NormalizedSyncOperation }
+  | { ok: false; operationId: string | null; error: string }
+) {
+  const operationId = asString(operation.operationId);
+  if (!operationId) return { ok: false, operationId: null, error: "operationId is required." };
+
+  const profileId = asString(operation.profileId);
+  if (!profileId) return { ok: false, operationId, error: "profileId is required." };
+  if (profileId !== activeProfileId) {
+    return { ok: false, operationId, error: "operation profileId does not match active profile." };
+  }
+
+  const deviceId = asString(operation.deviceId);
+  if (!deviceId) return { ok: false, operationId, error: "deviceId is required." };
+
+  const entityType = asString(operation.entityType);
+  if (!entityType) return { ok: false, operationId, error: "entityType is required." };
+
+  const action = asString(operation.action);
+  if (!action) return { ok: false, operationId, error: "action is required." };
+
+  return {
+    ok: true,
+    operation: {
+      operationId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId: asString(operation.entityId),
+      action,
+      payload: operation.payload ?? null,
+      createdAt: asString(operation.createdAt) || new Date().toISOString(),
+      appliedAt: asString(operation.appliedAt),
+      requestMethod: asString(operation.request?.method),
+      requestUrl: asString(operation.request?.url),
+    },
+  };
+}
+
+interface NormalizedSyncOperation {
+  operationId: string;
+  profileId: string;
+  deviceId: string;
+  entityType: string;
+  entityId: string | null;
+  action: string;
+  payload: unknown;
+  createdAt: string;
+  appliedAt: string | null;
+  requestMethod: string | null;
+  requestUrl: string | null;
+}
+
+function rowToOperation(row: SyncOperationRow) {
+  return {
+    sequence: row.sequence,
+    operationId: row.operationId,
+    deviceId: row.deviceId,
+    profileId: row.profileId,
+    entityType: row.entityType,
+    entityId: row.entityId,
+    action: row.action,
+    payload: parsePayload(row.payload),
+    createdAt: row.createdAt,
+    receivedAt: row.receivedAt,
+    appliedAt: row.appliedAt,
+    request: {
+      method: row.requestMethod,
+      url: row.requestUrl,
+    },
+  };
+}
+
+function getLatestSequence(accountId: string, profileId: string): number {
+  const row = db.prepare(`
+    SELECT COALESCE(MAX(sequence), 0) as sequence
+    FROM sync_operations
+    WHERE accountId = ? AND profileId = ?
+  `).get(accountId, profileId) as { sequence: number };
+  return row.sequence;
+}
+
+function parsePayload(value: string | null): unknown {
+  if (value == null) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
+}
+
+function parseNonNegativeInt(value: unknown, fallback: number): number {
+  const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : NaN;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+function asString(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+export default router;

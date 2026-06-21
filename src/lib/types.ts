@@ -42,6 +42,7 @@ export interface Profile {
 }
 
 export interface ProfileInput {
+  id?: ProfileId;
   name: string;
   avatar?: string;
 }
@@ -91,6 +92,7 @@ export interface Show {
 
 // Shape accepted by `POST /api/shows`. Aligns with `addShow` callers.
 export interface ShowInput {
+  id?: string;
   title: string;
   service?: string | null;
   tmdbId?: number | null;
@@ -151,6 +153,7 @@ export interface Source {
 }
 
 export interface SourceInput {
+  id?: string;
   name: string;
   type: SourceType;
   isActive?: 0 | 1;
@@ -189,6 +192,7 @@ export interface Recommendation {
 }
 
 export interface RecommendationInput {
+  id?: string;
   title: string;
   recommender?: string | null;
   notes?: string | null;
@@ -225,6 +229,7 @@ export interface Contact {
 }
 
 export interface ContactInput {
+  id?: string;
   name: string;
   friendProfileId?: ProfileId | null;
   secret?: string | null;
@@ -473,9 +478,6 @@ export interface AppConfig {
   hasTmdb: boolean;
   instanceId?: string;
   mdnsName?: string | null;
-  httpsConfigured?: boolean;
-  httpsAvailable?: boolean;
-  httpsPort?: number;
 }
 
 // --- Account-level settings ---

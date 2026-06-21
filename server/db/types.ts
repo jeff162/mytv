@@ -123,6 +123,34 @@ export interface InstanceRow {
   createdAt: string;
 }
 
+export interface SyncOperationRow {
+  sequence: number;
+  operationId: string;
+  accountId: string;
+  profileId: string;
+  deviceId: string;
+  entityType: string;
+  entityId: string | null;
+  action: string;
+  payload: string | null;
+  createdAt: string;
+  receivedAt: string;
+  appliedAt: string | null;
+  requestMethod: string | null;
+  requestUrl: string | null;
+}
+
+export interface SyncDeviceRow {
+  deviceId: string;
+  accountId: string;
+  profileId: string;
+  name: string | null;
+  lastPulledSequence: number;
+  createdAt: string;
+  updatedAt: string;
+  lastSeenAt: string;
+}
+
 export interface PendingRecommendationRow {
   id: string;
   senderProfileId: string;

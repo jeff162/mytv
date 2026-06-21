@@ -42,9 +42,9 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   // `friendProfileId` is the friend's profile id (the sender when a
   // share bundle arrives). Backward-compatible with offline-queued
   // requests that still use the old `profileId` field name.
-  const { name, friendProfileId, profileId, secret } = req.body;
+  const { id: requestedId, name, friendProfileId, profileId, secret } = req.body;
   const friendId = friendProfileId ?? profileId ?? null;
-  const id = crypto.randomUUID();
+  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
   db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?, ?)")
     .run(id, req.accountId, req.profileId, name, friendId, secret);
   res.json({ id, name, friendProfileId: friendId, secret });

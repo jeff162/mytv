@@ -27,6 +27,17 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import { api } from './api';
+import {
+  addLocalShow,
+  addLocalSource,
+  deleteLocalShow,
+  deleteLocalSource,
+  ensureLocalLibrarySeeded,
+  getLocalLibrarySnapshot,
+  syncLocalLibrary,
+  updateLocalShow,
+  updateLocalSource,
+} from './localLibrarySync';
 import { parseTmdbData } from './utils';
 import { getBlockingSource, getEffectiveActive, getSourceByServiceName } from './sourceGraph';
 import type {
@@ -101,6 +112,10 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
+  const shouldUseLocalLibrary = useMemo(() => {
+    return localStorage.getItem('mytv_local_first_library') === '1';
+  }, []);
+
   // Annotated view derived from raw state — auto-recomputes when
   // either shows or sources change, so toggling a source's
   // `isActive` instantly re-derives `isSuspended` for every show.
@@ -115,6 +130,26 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setError(null);
+
+      if (shouldUseLocalLibrary) {
+        await ensureLocalLibrarySeeded(activeProfile.id, async () => {
+          const [serverShows, serverSources] = await Promise.all([
+            api.getShows(),
+            api.getSources(),
+          ]);
+          return {
+            shows: Array.isArray(serverShows) ? serverShows : [],
+            sources: Array.isArray(serverSources) ? serverSources : [],
+          };
+        });
+
+        await syncLocalLibrary(activeProfile.id);
+        const snapshot = getLocalLibrarySnapshot(activeProfile.id);
+        setRawShows(Array.isArray(snapshot.shows) ? snapshot.shows : []);
+        setSources(Array.isArray(snapshot.sources) ? snapshot.sources : []);
+        return;
+      }
+
       const [showsData, sourcesData] = await Promise.all([
         api.getShows(),
         api.getSources(),
@@ -127,7 +162,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [activeProfile]);
+  }, [activeProfile, shouldUseLocalLibrary]);
 
   // Refetch when the active profile changes.
   useEffect(() => {
@@ -167,31 +202,48 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     }
     setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...enriched } : s)));
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        updateLocalShow(activeProfile.id, id, enriched);
+        await syncLocalLibrary(activeProfile.id);
+        return;
+      }
       await api.updateShow(id, enriched);
     } catch (e) {
       console.error('updateShow failed, refetching', e);
       setRawShows(previous);
       await refetch();
     }
-  }, [rawShows, refetch]);
+  }, [activeProfile, rawShows, refetch, shouldUseLocalLibrary]);
 
   const deleteShow = useCallback(async (id: string) => {
     const previous = rawShows;
     setRawShows((prev) => prev.filter((s) => s.id !== id));
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        deleteLocalShow(activeProfile.id, id);
+        await syncLocalLibrary(activeProfile.id);
+        return;
+      }
       await api.deleteShow(id);
     } catch (e) {
       console.error('deleteShow failed, refetching', e);
       setRawShows(previous);
       await refetch();
     }
-  }, [rawShows, refetch]);
+  }, [activeProfile, rawShows, refetch, shouldUseLocalLibrary]);
 
   // Adds aren't optimistic — the server assigns the id, and
   // forecasting it would just complicate temp-id replacement. Refetch
   // on success picks up the canonical row.
   const addShow = useCallback(async (input: ShowInput): Promise<Show | null> => {
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        const created = addLocalShow(activeProfile.id, input);
+        await syncLocalLibrary(activeProfile.id);
+        const snapshot = getLocalLibrarySnapshot(activeProfile.id);
+        setRawShows(Array.isArray(snapshot.shows) ? snapshot.shows : []);
+        return created;
+      }
       const created = await api.addShow(input);
       await refetch();
       return created as Show;
@@ -199,7 +251,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       console.error('addShow failed', e);
       return null;
     }
-  }, [refetch]);
+  }, [activeProfile, refetch, shouldUseLocalLibrary]);
 
   const markWatched = useCallback(async (show: AnnotatedShow) => {
     let nextEpisode = (show.currentEpisode ?? 0) + 1;
@@ -243,6 +295,13 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const addSource = useCallback(async (input: SourceInput): Promise<Source | null> => {
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        const created = addLocalSource(activeProfile.id, input);
+        await syncLocalLibrary(activeProfile.id);
+        const snapshot = getLocalLibrarySnapshot(activeProfile.id);
+        setSources(Array.isArray(snapshot.sources) ? snapshot.sources : []);
+        return created;
+      }
       const created = await api.addSource(input);
       await refetch();
       return created as Source;
@@ -250,31 +309,41 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       console.error('addSource failed', e);
       return null;
     }
-  }, [refetch]);
+  }, [activeProfile, refetch, shouldUseLocalLibrary]);
 
   const updateSource = useCallback(async (id: string, updates: SourceUpdate) => {
     const previous = sources;
     setSources((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        updateLocalSource(activeProfile.id, id, updates);
+        await syncLocalLibrary(activeProfile.id);
+        return;
+      }
       await api.updateSource(id, updates);
     } catch (e) {
       console.error('updateSource failed, refetching', e);
       setSources(previous);
       await refetch();
     }
-  }, [sources, refetch]);
+  }, [activeProfile, refetch, shouldUseLocalLibrary, sources]);
 
   const deleteSource = useCallback(async (id: string) => {
     const previous = sources;
     setSources((prev) => prev.filter((s) => s.id !== id));
     try {
+      if (shouldUseLocalLibrary && activeProfile) {
+        deleteLocalSource(activeProfile.id, id);
+        await syncLocalLibrary(activeProfile.id);
+        return;
+      }
       await api.deleteSource(id);
     } catch (e) {
       console.error('deleteSource failed, refetching', e);
       setSources(previous);
       await refetch();
     }
-  }, [sources, refetch]);
+  }, [activeProfile, refetch, shouldUseLocalLibrary, sources]);
 
   const refresh = useCallback(async () => {
     await api.refreshShows();

@@ -21,7 +21,6 @@
 
 import express from "express";
 import fs from "fs";
-import https from "https";
 import path from "path";
 import dotenv from "dotenv";
 
@@ -44,7 +43,7 @@ import tmdbRoutes from "./server/routes/tmdb";
 import imageProxyRoutes from "./server/routes/imageProxy";
 import dataIORoutes from "./server/routes/dataIO";
 import accountSettingsRoutes from "./server/routes/accountSettings";
-import httpsRoutes from "./server/routes/https";
+import syncRoutes from "./server/routes/sync";
 
 // Run the orphaned-image sweep a few seconds after startup so the
 // migrations and any first-request work have a chance to settle.
@@ -54,25 +53,6 @@ async function startServer() {
    console.log("🚀 startServer() called");
    const app = express();
    const PORT = Number(process.env.PORT) || 3000;
-   const HTTPS_PORT = Number(process.env.HTTPS_PORT) || 3443;
-   const HTTPS_CERT_PATH = process.env.HTTPS_CERT_PATH || path.resolve(process.cwd(), 'certs', 'cert.pem');
-   const HTTPS_KEY_PATH = process.env.HTTPS_KEY_PATH || path.resolve(process.cwd(), 'certs', 'key.pem');
-
-   function tryCreateHttpsServer(app: express.Express): https.Server | null {
-      if (!HTTPS_CERT_PATH || !HTTPS_KEY_PATH) {
-         console.log('⚠️ HTTPS disabled: set HTTPS_CERT_PATH and HTTPS_KEY_PATH to enable secure LAN access.');
-         return null;
-      }
-      try {
-         const cert = fs.readFileSync(path.resolve(HTTPS_CERT_PATH));
-         const key = fs.readFileSync(path.resolve(HTTPS_KEY_PATH));
-         return https.createServer({ cert, key }, app);
-      } catch (err) {
-         console.warn('⚠️ HTTPS certificate setup failed. Running HTTP only.');
-         console.warn(err);
-         return null;
-      }
-   }
 
    if (process.env.LOCAL_DB_MODE !== undefined) {
       console.warn(
@@ -81,31 +61,13 @@ async function startServer() {
       );
    }
    const authorizationRequired = process.env.AUTHORIZATION_REQUIRED === 'true';
-   // Try to create HTTPS server and support hot-reload via httpsManager
-   const httpsManager = await import('./server/httpsManager');
-   const httpsServer = httpsManager.createHttpsServerIfAvailable(app, HTTPS_CERT_PATH, HTTPS_KEY_PATH, HTTPS_PORT as number | undefined);
 
    if (!authorizationRequired) {
-      startMdnsAdvertising(PORT, httpsServer ? HTTPS_PORT : undefined);
+      startMdnsAdvertising(PORT);
    }
 
    app.use(express.json({ limit: '50mb' }));
    app.use('/cache', express.static(CACHE_DIR));
-
-     // Redirect plain HTTP requests to HTTPS for LAN hosts when HTTPS is enabled.
-     // Skip this redirect for localhost/127.0.0.1 and packaged Electron to avoid
-     // interfering with local development and the Electron runtime.
-     app.use((req, res, next) => {
-        if (!httpsServer) return next();
-        const host = (req.headers.host || '').split(':')[0];
-        if (!host) return next();
-        if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return next();
-        if (process.env.MYTV_ELECTRON_RUNTIME === 'packaged') return next();
-        if (req.secure || req.headers['x-forwarded-proto'] === 'https') return next();
-        const httpsPort = Number(process.env.HTTPS_PORT) || 3443;
-        const portSuffix = httpsPort === 443 ? '' : `:${httpsPort}`;
-        return res.redirect(307, `https://${host}${portSuffix}${req.originalUrl}`);
-     });
 
    // Order matters for the auth middleware: routes that don't
    // require an authenticated profile are mounted first so the
@@ -123,7 +85,7 @@ async function startServer() {
    app.use(tmdbRoutes);
    app.use(dataIORoutes);
    app.use(accountSettingsRoutes);
-   app.use(httpsRoutes);
+   app.use(syncRoutes);
 
   // Vite/Static Setup
    const rootPath = process.env.APP_ROOT_PATH || process.cwd();
@@ -170,18 +132,6 @@ async function startServer() {
       }
       process.exit(1);
    });
-
-   // httpsManager already listened if certs were present. If not, nothing to do.
-   if (httpsServer) {
-      httpsServer.on('error', (err: NodeJS.ErrnoException) => {
-         if (err.code === 'EADDRINUSE') {
-            console.error(`❌ HTTPS port ${HTTPS_PORT} is already in use.`);
-         } else {
-            console.error('❌ HTTPS server listen failed:', err);
-         }
-         process.exit(1);
-      });
-   }
 }
 
 startServer().catch((err) => {

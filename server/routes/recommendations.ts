@@ -20,8 +20,8 @@ router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => 
 });
 
 router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
-  const { title, recommender, notes, service, tmdbId, posterUrl } = req.body;
-  const id = crypto.randomUUID();
+  const { id: requestedId, title, recommender, notes, service, tmdbId, posterUrl } = req.body;
+  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
   const stmt = db.prepare(`
     INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)

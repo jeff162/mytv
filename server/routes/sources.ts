@@ -34,7 +34,7 @@ router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   const incoming = normalizeSourceLinks(req.body ?? {});
-  const { name, type, isActive, networkName, aliasForSourceId, providedBySourceId } = incoming;
+  const { id: requestedId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId } = incoming;
 
   try {
     const accountId = req.accountId || 'local';
@@ -47,7 +47,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
       return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
     }
 
-    const id = crypto.randomUUID();
+    const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
     const allSources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(scopeId) as SourceRow[];
     const validationError = validateSourceLinks(id, [...allSources, {
       id,

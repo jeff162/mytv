@@ -14,98 +14,45 @@ This document tracks pending tasks, known issues, and future enhancements for th
 
 - [ ] **AuthContext profiles fallback narrower than before**: Pre-code-review, `AuthContext.fetchProfiles` fell back to a private `mytv_profiles_cache` localStorage entry on **any** failure (timeout, 5xx, parse error). Post-migration, `api.getProfiles()` only falls back via the shared `mytv_fallback_/api/profiles` cache, which kicks in only when `navigator.onLine === false` or the server returns a 504. On other server errors the call now throws and AuthContext sets `profiles = []`. Rare in practice — the household-LAN deployment basically never hits "server reachable but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cacheOnError: true` option on `fetchWithAuth` so the broader fallback can be opted into per-call. Surfaced during item #5 of the May 2026 review; deferred as low-priority.
 
-- [ ] **Optional HTTPS support for LAN / iOS PWA offline**: iOS Safari refuses to register a service worker over HTTP except on `localhost`. That blocks the only path to a real offline experience for phones hitting a household instance via `http://mytv.local:3000` — when the user swipe-discards the Safari page and reopens it while the server is down, Safari shows its native "can't connect" error instead of the cached app shell. (See *Symptoms* below for how this manifests.) Fix is to serve HTTPS, which means the user supplies a cert. Should be opt-in so a fresh `npm install && npm run dev` keeps working with no setup, and so Electron's bundled-server scenario keeps loading its window over `http://localhost:PORT` without cert plumbing.
+- [ ] **Local-device-first household sync roadmap**: HTTPS/PWA caching turned out to be a brittle way to get reliable phone/tablet offline behavior, especially on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all have to line up. The strategic direction is to make each installed device own a local database. A household server can exist as a sync coordinator, backup target, profile directory, and optional browser frontend, but it should not be required for the installed app to open or manage local state.
 
-  **Symptoms today**
+  **Intended product shape**
 
-  - App open + server goes offline → "Offline Mode" banner shows; in-memory state keeps working.
-  - Switch to another iOS app and back → still works (WebKit page is alive).
-  - Swipe-discard the Safari page, reopen offline → "Safari can't open the page because it couldn't connect to the server." Sometimes Safari's HTTP cache opportunistically serves something recent, which is why it's described as "works inconsistently."
+  - A device can open and manage an already-synced library without a network connection.
+  - The household server remains useful, but as an optional rendezvous point: profile/device registry, sync operation store, local profile directory, backup target, and optional hosted browser UI.
+  - Refresh-on-open is sufficient. Background refresh and push notifications are not required for this app's current behavior.
+  - No-auth household mode remains intentionally simple: a new device discovers the server, lists local profiles, joins an existing profile or creates one, then receives/sends that profile's sync operations.
+  - A profile may have multiple devices. Devices get stable IDs so sync can identify duplicate replays, self-originated operations, and per-device cursors.
+  - Local sharing/recommendations can be preserved by treating the household server's profile list as the local directory of available users. Contacts can be bootstrapped from local profiles instead of requiring out-of-band invite bundles for people already in the house.
 
-  **Server changes**
+  **Initial sync model**
 
-  - Read `HTTPS_CERT_PATH`, `HTTPS_KEY_PATH`, and `HTTPS_PORT` (default `3443`) from `.env`.
-  - When both cert vars are set and the files are readable: spin up an additional `https.createServer(...)` listener on `0.0.0.0:HTTPS_PORT` alongside the existing HTTP listener. Don't drop HTTP — Electron's window relies on HTTP-on-localhost being a Chromium secure context.
-  - When unset or the files are missing: log a friendly "running HTTP only — see README for HTTPS setup" hint and behave exactly like today.
-  - On startup, log both URLs separately if dual-listening, with the HTTPS one flagged for phone use.
+  - Add a durable operation shape: `operationId`, `deviceId`, `profileId`, `entityType`, `entityId`, `action`, `payload`, `createdAt`, `appliedAt`.
+  - Promote the current `mytv_sync_queue` from raw HTTP request replay to first-class domain operations. That keeps the migration incremental: the browser client can keep using the existing API while the operation model is introduced.
+  - Add server sync endpoints, `POST /api/sync/push` and `GET /api/sync/pull?since=...`, backed by a SQLite `sync_operations` table.
+  - Make operation application idempotent by enforcing unique `operationId`s on both client and server.
+  - Track device cursors so each device can ask "what changed since I last synced?" without diffing entire tables.
 
-  **mDNS / advertisement**
+  **Conflict rules to start with**
 
-  - `server/mdns.ts` should advertise the HTTPS port when HTTPS is active. Bonjour publish takes a single port, so either swap to HTTPS-only when configured or publish two services (`_http._tcp` and `_https._tcp`).
-  - The startup banner (`📡 Local network discovery active: http://mytv.local:3000`) should show the right scheme.
+  - Simple show/source/profile fields: last-write-wins by operation timestamp, with server receipt time as a tiebreaker.
+  - Deletes: tombstones, not hard deletes during sync, so older devices do not resurrect removed rows.
+  - Watched progress: model as explicit watched/unwatched episode operations once the watched-set work lands; until then, current-season/current-episode updates can use last-write-wins.
+  - TMDB metadata and posters: cache/refresh data, not user-owned data. It can be replaced by the newest successful metadata refresh.
+  - Recommendations and local sharing: preserve IDs and received/sent state through operations; local household profiles can be discoverable contacts, while external sharing can continue using encrypted bundles.
 
-  **Electron**
+  **Implementation sequence**
 
-  - No code changes required. Electron continues loading `http://127.0.0.1:PORT`. `localhost` is a Chromium secure context regardless of HTTPS, so SW registration in the desktop window keeps working.
-  - The "share these URLs to phones" UI in the Electron app should show the HTTPS URL when HTTPS is configured. (One-line change in whatever component prints those URLs.)
+  1. Define operation types and capture them beside today's offline HTTP replay queue. **Started:** `src/lib/syncOperations.ts` now generates stable device IDs and sync operation envelopes.
+  2. Add server-side operation storage and push/pull endpoints. **Started:** `sync_operations`, `POST /api/sync/push`, and `GET /api/sync/pull?since=...` exist as an optional companion-server transport.
+  3. Add a small in-process operation applier for core entities. **Started:** the server applier handles stable-ID operations for shows, sources, recommendations, and contacts, while retaining unsupported operations for future clients.
+  4. Add explicit device registration and per-profile device cursors. **Started:** `sync_devices` stores registered devices and `lastPulledSequence`; `GET /api/sync/pull?deviceId=...` advances the cursor for returned operations.
+  5. Add a local database adapter for client installs, then route React data access through local storage plus sync instead of direct server reads. **In progress:** `src/lib/localLibrarySync.ts` now provides a profile-scoped local store + operation queue for shows, sources, recommendations, and contacts. `LibraryContext` and `RecsContext` can read/write through it when `mytv_local_first_library=1` (no Electron-specific runtime requirement). Pending share inbox rows still come from the server route (`/api/share/inbox`) because those records are currently transport-driven rather than operation-modeled.
+  6. Revisit Capacitor/native packaging once the data layer can run without a live HTTP backend.
 
-  **Cert generation — three documented paths**
+  The goal is not to make the household server disappear. It remains a good simple sync hub, especially for multiple independent household users who each have multiple devices. The important change is that the app should not need that server to be reachable in order to load and manage local state.
 
-  Do **not** ship a cert or a CA in the repo. Every install gets its own key. Provide a helper script (`scripts/setup-cert.sh`) that wraps the simplest path (mkcert) and prints the resulting `HTTPS_CERT_PATH` / `HTTPS_KEY_PATH` lines for the user to drop into `.env`. The script should:
-
-  - Detect / install mkcert via the local package manager (apt/brew) — print install instructions if missing rather than auto-installing.
-  - Run `mkcert -install` (idempotent) to set up the local CA.
-  - Generate a cert covering `localhost`, `127.0.0.1`, the configured `MDNS_NAME.local`, and any LAN IP discovered via `getLocalIp()`. Multi-SAN so one cert covers all the names a household instance answers to.
-  - Write the cert + key to `./certs/` (gitignored) and emit the env-var lines to copy.
-
-  README should document all three paths so users can choose:
-
-  1. **mkcert + local CA** (the helper script). Trust the CA on each device once. ~3 min on iOS via profile install. Cert lifetime ~2 years.
-  2. **Real domain + Let's Encrypt via DNS-01.** No device-side trust needed. Requires owning a domain and a DNS provider with API support. Auto-renew every 60 days via certbot/Caddy/lego. The domain's A record points at the LAN IP; the server doesn't need public reachability — DNS-01 validates via DNS TXT record only.
-  3. **Tailscale.** Tailscale issues real Let's Encrypt certs for tailnet hostnames automatically. Each device joins the tailnet (iOS app fine). Zero cert management on the server side. Costs nothing for personal use.
-
-  **`.env.example`**
-
-  Add commented-out entries:
-
-  ```env
-  # Optional HTTPS — required for iOS PWA offline support over LAN.
-  # See README "HTTPS setup" for cert generation. Without these, the
-  # server runs HTTP only and iOS Safari won't register the SW.
-  # HTTPS_CERT_PATH=./certs/cert.pem
-  # HTTPS_KEY_PATH=./certs/key.pem
-  # HTTPS_PORT=3443
-  ```
-
-  **Edge cases worth noting at implementation time**
-
-  - On cert renewal, the server has to reload the cert. Either watch the file with `fs.watch` and recreate the HTTPS server on change, or just document "restart the server after renewing." Latter is simpler and acceptable for a 90-day Let's Encrypt cycle.
-  - HSTS header: only enable when the cert is publicly trusted (Let's Encrypt path). For mkcert, omit — HSTS would brick the site if the user later disabled HTTPS.
-  - HTTP-to-HTTPS redirect: optional, gate on a separate env var. Default off so HTTP-only deployments keep working.
-  - The Electron-built installers (Mac/Windows) bundle the server. They probably shouldn't try to set up certs themselves; their localhost-HTTP path is fine.
-
-  Surfaced during the post-code-review hardening pass on iOS PWA offline behavior.
-
-  **Stretch: in-app cert generation flow**
-
-  After the basic dual-listen + cert helper script lands, a nicer UX would be a "Set up HTTPS" button in Settings that:
-
-  1. Calls a new server endpoint (e.g., `POST /api/https/setup`, gated by `authMiddleware`) which generates a CA + server cert in-process via `node-forge` or `selfsigned` — no mkcert binary required. Cert covers `localhost`, `127.0.0.1`, `MDNS_NAME.local`, and the result of `getLocalIp()`. CA key written 0600 to `./certs/ca-key.pem`; cert + key for the server written to `./certs/cert.pem` / `./certs/key.pem`.
-  2. Hot-binds a new `https.createServer(...)` listener on the configured port. The HTTP listener stays up, so the in-progress session isn't broken. Subsequent reloads from any client land on whichever URL they navigate to.
-  3. Convention-over-env: when `./certs/cert.pem` and `./certs/key.pem` exist, the server uses them on next start regardless of `HTTPS_CERT_PATH` being set. The env vars stay as optional overrides for users who want certs in a different location.
-  4. Exposes `GET /api/https/ca` returning the CA root as a `.mobileconfig` profile (correct MIME type) so iOS shows the install-profile flow on tap. Per-device the user still has to walk through Settings → General → VPN & Device Management → install, then Certificate Trust Settings → enable. That's an Apple policy, not something the server can bypass.
-  5. Settings UI shows post-generation instructions with a per-device "Download CA cert" link. Done once per device, then forgotten.
-
-  Authorization: cert generation must be gated. Currently `authMiddleware` trusts any LAN client when `AUTHORIZATION_REQUIRED` is unset, which is too lax for this — a hostile LAN visitor could re-issue and effectively brick HTTPS for the household. Either require an admin secret (one-time prompt on first setup) or refuse to regenerate when a cert already exists (regenerate-only-if-empty pattern).
-
-  Security caveat to document in README: a CA key on the household server means a server-compromise lets the attacker mint trusted certs for any hostname on devices that trust this CA — including `google.com` etc., enabling MITM if they can also influence DNS. Modern browser Certificate Transparency checks reduce but don't eliminate this. Same trade-off as running mkcert manually; just more visible because the server code does it. Acceptable for a household-LAN setup with physical-trust assumptions; recommend the Let's Encrypt path instead for less-trusted deployments.
-
-  **CA-key handling: destroy after issuance**
-
-  The running server only needs `cert.pem` + `key.pem` (the server cert and the server's private key) for ongoing HTTPS. The CA private key is needed only at *issuance* time — for the initial cert. After that, it has no further role for this use case: a household instance is one server, not a fleet, so we never need to issue more certs from the same CA.
-
-  So the in-app flow should generate the CA in memory, sign the server cert with it, write only the server cert + key to disk, and **discard the CA key immediately**. It never gets persisted. The CA root *certificate* (public — the one users install on phones) stays around so the chain remains verifiable, but the *private key* is gone.
-
-  Renewal / regeneration when the cert expires (or when the user wants to rotate) is then a clean "start over": generate a fresh CA + server cert, install the new profile on each device, optionally remove the old expired profiles from device Settings → Profiles. Old CAs that accumulate on devices are harmless once expired.
-
-  Why this is the right model for this use case:
-
-  - "Issue more certs from the same CA" essentially never comes up for a household instance — one server, one cert, full lifecycle.
-  - Worst-case server compromise can't mint new certs without first generating a new CA, which would force re-trusting on every device — visible to the user.
-  - Implementation is simpler: no "upload existing CA" UI, no persistent CA key file, no key management at all.
-  - Pick a long server-cert lifetime (5–10 years is fine for a household self-signed root — public CAs cap at ~13 months because they handle revocation, but trust here is local). Re-trusting on every family device once a decade is acceptable friction.
-
-  This is strictly more conservative than mkcert's default UX, which keeps the CA key in `~/.local/share/mkcert/rootCA-key.pem` on the install machine and offers no rotation flow. Discard-immediately means there's no CA key to leak.
+- [x] **Removed HTTPS compatibility path**: The optional LAN HTTPS/certificate workflow was retired. The server now runs HTTP-only and local-first progress focuses on native client data ownership plus sync, not PWA certificate setup.
 
 - [ ] **Watched-set model + TVmaze fallback + cross-provider reconciliation**: Three changes that share a root cause — TMDB's `currentSeason`/`currentEpisode` position counter is brittle in three real-world cases the app currently handles badly:
 

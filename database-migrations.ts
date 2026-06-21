@@ -30,7 +30,7 @@ import Database from "better-sqlite3";
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
  */
-export const LATEST_SCHEMA_VERSION = 12;
+export const LATEST_SCHEMA_VERSION = 14;
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -184,6 +184,35 @@ export function buildBaseSchema(db: Database.Database): void {
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
+    CREATE TABLE IF NOT EXISTS sync_operations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      operationId TEXT NOT NULL UNIQUE,
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      deviceId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT,
+      action TEXT NOT NULL,
+      payload TEXT,
+      createdAt TEXT NOT NULL,
+      receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      appliedAt TEXT,
+      requestMethod TEXT,
+      requestUrl TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_devices (
+      deviceId TEXT NOT NULL,
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      name TEXT,
+      lastPulledSequence INTEGER DEFAULT 0,
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      lastSeenAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (deviceId, accountId, profileId)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
     CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status);
     CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
@@ -192,6 +221,9 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
     CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
     CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
+    CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence);
+    CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence);
+    CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC);
   `);
 }
 
@@ -546,6 +578,56 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // lookups; this index serves the per-profile listing.
       db.prepare("DROP INDEX IF EXISTS idx_contacts_user").run();
       db.prepare("CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId)").run();
+    },
+    13: (db) => {
+      // sync_operations is the optional household sync-server's
+      // append-only transport log. Devices can push locally generated
+      // operations and later pull everything after their last sequence
+      // cursor. Domain application is intentionally separate: this
+      // table records durable intent first, then local/server appliers
+      // can consume it idempotently by operationId.
+      console.log("[DB] Migration v13: Adding sync_operations table");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS sync_operations (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+          operationId TEXT NOT NULL UNIQUE,
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          deviceId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT,
+          action TEXT NOT NULL,
+          payload TEXT,
+          createdAt TEXT NOT NULL,
+          receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          appliedAt TEXT,
+          requestMethod TEXT,
+          requestUrl TEXT
+        )
+      `).run();
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)").run();
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)").run();
+    },
+    14: (db) => {
+      // sync_devices tracks the devices attached to each profile and
+      // gives each one a durable pull cursor. A self-contained app can
+      // still run without ever registering here; this table exists
+      // only when the optional household sync server is present.
+      console.log("[DB] Migration v14: Adding sync_devices table");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS sync_devices (
+          deviceId TEXT NOT NULL,
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          name TEXT,
+          lastPulledSequence INTEGER DEFAULT 0,
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          lastSeenAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (deviceId, accountId, profileId)
+        )
+      `).run();
+      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)").run();
     }
   };
 

@@ -63,8 +63,8 @@ router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
-  const { title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments } = req.body;
-  const id = crypto.randomUUID();
+  const { id: requestedId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments } = req.body;
+  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
   const posterProxy = (posterUrl && !posterUrl.includes('/api/image-proxy'))
     ? `/api/image-proxy?url=${encodeURIComponent(posterUrl)}`
     : (posterUrl || '');
