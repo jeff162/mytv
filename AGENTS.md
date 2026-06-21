@@ -23,6 +23,16 @@ If fulfilling a request uncovers technical debt, a duplicated pattern, or a brit
 
 Prefer clear behavior and readable code over clever or overly abstract solutions. Preserve existing product conventions unless there is a deliberate reason to change them. Interfaces should support natural workflows.
 
+### 5. Decision Rigor Matches Risk
+
+Calibrate care to blast radius. Reversible and user-visible changes can move quickly with clear reporting. Low-observability, hard-to-reverse, or high-cost changes require explicit verification and conservative choices.
+
+### 6. Workflow Guardrails
+
+- Do not run git write operations (`git add`, `git commit`, `git push`, `git reset`, `git revert`, branch rewrites) unless the user explicitly asks for that action.
+- Default delivery flow is: implement changes, run relevant validation, report results, and stop.
+- If a change introduces uncertainty about scope or behavior, surface options instead of silently choosing a risky path.
+
 ## AI Collaboration & Code Quality
 
 ### 1. Code Commenting
@@ -35,12 +45,19 @@ Prefer clear behavior and readable code over clever or overly abstract solutions
 
 - If a change introduces or alters a shared system, persistence rule, UI pattern, or invariant, **update the relevant markdown files** (`docs/architecture.md`, `docs/ui-patterns.md`, or this `AGENTS.md` file) so future agents understand the new architecture.
 - **Context Over Dictates**: When updating documentation, capture the *why*, the thought process, and the intended behavior rather than just writing out rules (e.g. "Do this", "Don't do that"). Provide context so future agents can make the right decisions when maintaining or extending functionality.
+- When docs and implementation diverge, resolve the mismatch as part of the work or explicitly flag the discrepancy.
 
 ### 3. Component Strategy & Architecture
 
 - Prefer reusing shared components and transient interactions over duplicating page-specific variants.
 - Assume optimistic UI is acceptable when it keeps local interaction smooth and failures are low-risk.
 - Review `docs/architecture.md` and `docs/ui-patterns.md` before implementing major structural changes.
+- Do not modify shared components as a page-specific workaround. Either extend shared behavior with a clear contract or keep the change local.
+
+### 4. Commenting Signal Quality
+
+- Prefer a few high-value comments that explain system intent, constraints, and invariants.
+- Avoid line-by-line narration and redundant comments that restate obvious code.
 
 ## General Information
 

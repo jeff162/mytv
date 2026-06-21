@@ -17,3 +17,10 @@
 - Use meaningful variable and function names that clearly describe their purpose
 - Include helpful comments for complex logic
 - Add error handling for user inputs and API calls
+
+## Agent Behavior
+
+- Calibrate implementation rigor to risk: low-observability or hard-to-reverse changes require stronger verification before completion.
+- Prefer shared components and established patterns over page-specific duplication.
+- If implementation and documentation diverge, update docs or explicitly call out the mismatch.
+- Do not perform git write actions (`git add`, `git commit`, `git push`, history rewrites) unless the user explicitly requests them.
