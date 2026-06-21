@@ -2,7 +2,9 @@
 
 [![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
 
-MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, seamlessly syncing changes once you reconnect to your server.
+MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, syncing changes once you reconnect to your household server.
+
+Strategic client direction: Flutter native clients (iOS, Android, Windows) are the planned primary installed apps. The current React web app and Electron wrapper remain supported transition paths while the native client data layer is completed.
 
 <div align="center">
   <table>
@@ -43,9 +45,9 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 - **One-Click Tracking**: Quickly mark episodes as watched.
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
 - **Friend Recommendations**: Exchange recommendations.
-- **Desktop App**: An optional standalone build provides a self-contained server and control window, making it easy to run without building from source (requires Node).
+- **Desktop App (Current Path)**: An optional Electron standalone build provides a self-contained server and control window, making it easy to run without building from source (requires Node).
 - **Self-Hosted Database**: SQLite (`mytv.db`);
-- **Cross-Platform**: Works as a Web App on iOS and Android.
+- **Web Client (Current Path)**: Works as a browser app/PWA on iOS and Android.
 - **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
 - **Multiple users**: Anyone with local network access can pick their own profile.  Firebase authentication is available to host a MyTV server for independent users who must not share data. Firebase authentication is not sufficient by itself to run an internet facing server. For outside access to a household instance, Tailscale or a similar VPN should be used.
 
