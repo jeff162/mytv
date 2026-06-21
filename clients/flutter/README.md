@@ -29,11 +29,21 @@ Implemented in this scaffold:
 - Session bootstrap against `/api/config` + `/api/profiles` with active-profile persistence in lib/src/session/session_bootstrap.dart
 - Auth service with account identity + token persistence in lib/src/auth/auth_service.dart
 - Background sync scheduling with timer-based orchestration in lib/src/sync/background_sync_* (ready for WorkManager on mobile)
+- Background sync UI controls (toggle, interval selector, manual sync button) with last sync time display
+- Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
+
+**Home Screen UI includes:**
+- Entity counts (shows, sources, recommendations, contacts, queued operations)
+- Session info and active profile selector
+- Client config form (server URL, mDNS toggle, save)
+- Background sync configuration (enable/disable, interval 5m-24h, manual sync)
 
 Next implementation steps:
-1. Add background sync UI controls (enable/disable, interval configuration).
-2. Add startup precedence between app settings and server-provided defaults/overrides.
-3. Add background sync for iOS with native Background Tasks.
+1. Add iOS background task scheduler (native Background Tasks framework).
+2. Add Android WorkManager integration for persistent background sync.
+3. Add conflict handling and multi-device sync precedence.
+4. Add Firebase auth integration (for auth-required deployments).
+5. Expand UI with show/source/recommendation CRUD operations.
 
 ## Local Setup (WSL/Linux)
 
