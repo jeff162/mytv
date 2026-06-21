@@ -1,0 +1,96 @@
+import 'dart:convert';
+
+import '../local/local_database.dart';
+import 'scheduled_task.dart';
+
+/// Manages a queue of scheduled tasks that execute on intervals.
+/// Tasks are persisted to app_settings; check isDue() and update lastRunAt
+/// when the app gains focus.
+class SchedulerService {
+  SchedulerService({
+    required this.database,
+  });
+
+  final LocalDatabase database;
+  static const String _queueKey = 'scheduler.taskQueue';
+
+  /// Load all tasks from storage
+  Future<List<ScheduledTask>> loadTasks() async {
+    final stored = await database.getSetting(_queueKey);
+    if (stored == null || stored.isEmpty) {
+      return [];
+    }
+
+    try {
+      final list = jsonDecode(stored) as List<dynamic>;
+      return list
+          .map((item) => ScheduledTask.fromJson(item as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  /// Save all tasks to storage
+  Future<void> saveTasks(List<ScheduledTask> tasks) async {
+    final json = jsonEncode(tasks.map((t) => t.toJson()).toList());
+    await database.setSetting(key: _queueKey, value: json);
+  }
+
+  /// Get or create a task by id
+  Future<ScheduledTask> ensureTask(
+    String id,
+    Duration interval,
+  ) async {
+    final tasks = await loadTasks();
+    final existing = tasks.firstWhereOrNull((t) => t.id == id);
+
+    if (existing != null) {
+      return existing;
+    }
+
+    final newTask = ScheduledTask(id: id, interval: interval);
+    await saveTasks([...tasks, newTask]);
+    return newTask;
+  }
+
+  /// Get tasks that are due to run
+  Future<List<ScheduledTask>> getDueTasks() async {
+    final tasks = await loadTasks();
+    return tasks.where((t) => t.isDue()).toList();
+  }
+
+  /// Update a task's lastRunAt timestamp
+  Future<void> markTaskComplete(String taskId) async {
+    final tasks = await loadTasks();
+    final index = tasks.indexWhere((t) => t.id == taskId);
+
+    if (index >= 0) {
+      tasks[index] = tasks[index].copyWith(lastRunAt: DateTime.now());
+      await saveTasks(tasks);
+    }
+  }
+
+  /// Evaluate the queue and return tasks that need running now
+  /// Does not execute them — caller is responsible for that
+  Future<List<ScheduledTask>> checkDueAndReturn() async {
+    return getDueTasks();
+  }
+
+  /// Ensure standard tasks exist with configured intervals
+  Future<void> ensureStandardTasks() async {
+    await ensureTask('sync', Duration(minutes: 30));
+    await ensureTask('date-rollover', Duration(hours: 24));
+    await ensureTask('tmdb-refresh', Duration(hours: 6));
+  }
+}
+
+// Extension method to use firstWhereOrNull on List
+extension FirstWhereOrNull<T> on List<T> {
+  T? firstWhereOrNull(bool Function(T) test) {
+    for (final item in this) {
+      if (test(item)) return item;
+    }
+    return null;
+  }
+}

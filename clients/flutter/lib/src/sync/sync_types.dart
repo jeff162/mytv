@@ -1,0 +1,186 @@
+class SyncOperation {
+  const SyncOperation({
+    required this.operationId,
+    required this.deviceId,
+    required this.profileId,
+    required this.entityType,
+    required this.action,
+    required this.createdAt,
+    this.entityId,
+    this.payload,
+    this.appliedAt,
+    this.request,
+  });
+
+  final String operationId;
+  final String deviceId;
+  final String profileId;
+  final String entityType;
+  final String? entityId;
+  final String action;
+  final Map<String, Object?>? payload;
+  final String createdAt;
+  final String? appliedAt;
+  final SyncRequestMeta? request;
+
+  Map<String, Object?> toJson() {
+    return {
+      'operationId': operationId,
+      'deviceId': deviceId,
+      'profileId': profileId,
+      'entityType': entityType,
+      'entityId': entityId,
+      'action': action,
+      'payload': payload,
+      'createdAt': createdAt,
+      'appliedAt': appliedAt,
+      'request': request?.toJson(),
+    };
+  }
+
+  factory SyncOperation.fromJson(Map<String, Object?> json) {
+    final requestJson = json['request'];
+    return SyncOperation(
+      operationId: json['operationId'] as String,
+      deviceId: json['deviceId'] as String,
+      profileId: json['profileId'] as String,
+      entityType: json['entityType'] as String,
+      entityId: json['entityId'] as String?,
+      action: json['action'] as String,
+      payload: (json['payload'] as Map?)?.cast<String, Object?>(),
+      createdAt: json['createdAt'] as String,
+      appliedAt: json['appliedAt'] as String?,
+      request: requestJson is Map<String, Object?>
+          ? SyncRequestMeta.fromJson(requestJson)
+          : null,
+    );
+  }
+}
+
+class SyncRequestMeta {
+  const SyncRequestMeta({
+    this.method,
+    this.url,
+  });
+
+  final String? method;
+  final String? url;
+
+  Map<String, Object?> toJson() {
+    return {
+      'method': method,
+      'url': url,
+    };
+  }
+
+  factory SyncRequestMeta.fromJson(Map<String, Object?> json) {
+    return SyncRequestMeta(
+      method: json['method'] as String?,
+      url: json['url'] as String?,
+    );
+  }
+}
+
+class SyncDevice {
+  const SyncDevice({
+    required this.deviceId,
+    required this.accountId,
+    required this.profileId,
+    required this.lastPulledSequence,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.lastSeenAt,
+    this.name,
+  });
+
+  final String deviceId;
+  final String accountId;
+  final String profileId;
+  final String? name;
+  final int lastPulledSequence;
+  final String createdAt;
+  final String updatedAt;
+  final String lastSeenAt;
+
+  factory SyncDevice.fromJson(Map<String, Object?> json) {
+    return SyncDevice(
+      deviceId: json['deviceId'] as String,
+      accountId: json['accountId'] as String,
+      profileId: json['profileId'] as String,
+      name: json['name'] as String?,
+      lastPulledSequence: (json['lastPulledSequence'] as num).toInt(),
+      createdAt: json['createdAt'] as String,
+      updatedAt: json['updatedAt'] as String,
+      lastSeenAt: json['lastSeenAt'] as String,
+    );
+  }
+}
+
+class PullSyncResponse {
+  const PullSyncResponse({
+    required this.success,
+    required this.cursor,
+    required this.latestSequence,
+    required this.hasMore,
+    required this.operations,
+  });
+
+  final bool success;
+  final int cursor;
+  final int latestSequence;
+  final bool hasMore;
+  final List<SyncOperationWithSequence> operations;
+
+  factory PullSyncResponse.fromJson(Map<String, Object?> json) {
+    final ops = (json['operations'] as List<dynamic>? ?? <dynamic>[])
+        .whereType<Map<String, Object?>>()
+        .map(SyncOperationWithSequence.fromJson)
+        .toList();
+
+    return PullSyncResponse(
+      success: (json['success'] as bool?) ?? false,
+      cursor: (json['cursor'] as num).toInt(),
+      latestSequence: (json['latestSequence'] as num).toInt(),
+      hasMore: (json['hasMore'] as bool?) ?? false,
+      operations: ops,
+    );
+  }
+}
+
+class SyncOperationWithSequence extends SyncOperation {
+  const SyncOperationWithSequence({
+    required super.operationId,
+    required super.deviceId,
+    required super.profileId,
+    required super.entityType,
+    required super.action,
+    required super.createdAt,
+    required this.sequence,
+    required this.receivedAt,
+    super.entityId,
+    super.payload,
+    super.appliedAt,
+    super.request,
+  });
+
+  final int sequence;
+  final String receivedAt;
+
+  factory SyncOperationWithSequence.fromJson(Map<String, Object?> json) {
+    final base = SyncOperation.fromJson(json);
+    return SyncOperationWithSequence(
+      operationId: base.operationId,
+      deviceId: base.deviceId,
+      profileId: base.profileId,
+      entityType: base.entityType,
+      action: base.action,
+      createdAt: base.createdAt,
+      entityId: base.entityId,
+      payload: base.payload,
+      appliedAt: base.appliedAt,
+      request: base.request,
+      sequence: (json['sequence'] as num).toInt(),
+      receivedAt: json['receivedAt'] as String,
+    );
+  }
+}

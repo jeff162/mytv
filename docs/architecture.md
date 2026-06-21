@@ -14,7 +14,7 @@ MyTV is a full-stack web application designed for flexibility:
 
 **Strategic direction: local-device-first sync.** The current application treats the household server as the live source of truth, with browser offline support layered on top. The long-term direction is to invert that dependency: each installed device should own a local SQLite database and remain usable without network access. A household server is optional in that model. When present, it can coordinate synchronization, backups, a local profile directory, and maybe a browser UI; when absent, the installed app should still be self-contained and fully usable with its local data.
 
-Native-client direction: Flutter is the chosen path for the new installed clients (iOS, Android, Windows). The goal is one native runtime across those platforms so local database + sync behavior is tested in parallel rather than split between mobile-native and desktop web-wrapper implementations.
+Native-client direction: Flutter is the chosen path for the new installed clients (iOS, Android, Windows, Linux). The goal is one native runtime across those platforms so local database + sync behavior is tested in parallel rather than split between mobile-native and desktop web-wrapper implementations.
 
 ## Authorization Modes
 
@@ -105,7 +105,7 @@ The existing offline queue in `src/lib/api.ts` is a useful bridge toward this mo
 
 An initial client-side local adapter exists at `src/lib/localLibrarySync.ts` for shows, sources, recommendations, and contacts. It keeps a profile-scoped local snapshot and operation queue in browser storage, pushes queued operations via `/api/sync/push`, and reconciles remote changes via `/api/sync/pull`. `LibraryContext` and `RecsContext` can route through this adapter when `mytv_local_first_library=1`.
 
-This browser-storage path is a transition harness for validating sync semantics in the existing web stack. It is not the end-state local database design. The target implementation is a Flutter-native adapter backed by app-owned storage (SQLite) on iOS/Android/Windows, with the same operation model.
+This browser-storage path is a transition harness for validating sync semantics in the existing web stack. It is not the end-state local database design. The target implementation is a Flutter-native adapter backed by app-owned storage (SQLite) on iOS/Android/Windows/Linux, with the same operation model. The initial Flutter scaffold lives in `clients/flutter/` and includes typed sync DTOs plus API client stubs mapped to `/api/sync/*`.
 
 The optional household sync server stores pushed operations in `sync_operations` before applying them. `server/services/syncApplier.ts` is deliberately partial and idempotent: it currently handles stable-ID create/update/delete operations for shows, sources, recommendations, and contacts, while unsupported operations are still retained as transport records for future clients. This keeps sync durable without pretending every product workflow has a conflict rule yet.
 

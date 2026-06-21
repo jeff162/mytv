@@ -4,7 +4,7 @@
 
 MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, syncing changes once you reconnect to your household server.
 
-Strategic client direction: Flutter native clients (iOS, Android, Windows) are the planned primary installed apps. The current React web app and Electron wrapper remain supported transition paths while the native client data layer is completed.
+Strategic client direction: Flutter native clients (iOS, Android, Windows, Linux) are the planned primary installed apps. The current React web app and Electron wrapper remain supported transition paths while the native client data layer is completed.
 
 <div align="center">
   <table>
@@ -37,6 +37,20 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 1. Clone the repo.
 2. Run `npm install` and `npm run dev`.
 3. See [Development Docs](./docs/DEVELOPMENT.md) for details.
+
+## Flutter Client (WIP)
+
+The initial Flutter-native scaffold lives in [clients/flutter](./clients/flutter).
+
+- Current status: typed sync DTOs and HTTP client stubs are implemented against the existing `/api/sync/*` endpoints.
+- Next status: SQLite-backed local adapter and full auth/bootstrap wiring.
+
+Once Flutter SDK is installed locally:
+
+1. `cd clients/flutter`
+2. `flutter pub get`
+3. `flutter run -d linux` (WSL/Linux)
+4. `flutter run -d windows` (Windows host)
 
 ## Features
 

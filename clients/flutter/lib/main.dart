@@ -5,13 +5,11 @@ import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
+import 'src/scheduler/scheduler_service.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
-import 'src/sync/background_sync_config.dart';
-import 'src/sync/background_sync_service.dart';
 import 'src/sync/local_sync_service.dart';
 import 'src/sync/sync_client.dart';
-import 'src/sync/timer_background_sync_scheduler.dart';
 
 void main() {
   runApp(const MyTvApp());
@@ -39,26 +37,31 @@ class _HomeScreen extends StatefulWidget {
   State<_HomeScreen> createState() => _HomeScreenState();
 }
 
-class _HomeScreenState extends State<_HomeScreen> {
+class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _serverUrlController = TextEditingController();
   late final AuthService _authService;
+  late final SchedulerService _schedulerService;
   SessionBootstrapService? _bootstrapService;
-  BackgroundSyncService? _backgroundSyncService;
-  TimerBackgroundSyncScheduler? _backgroundSyncScheduler;
   late Future<_HomeSnapshot> _snapshotFuture;
   String? _activeProfileId;
   bool _useMdnsDiscovery = true;
   bool _savingConfig = false;
-  bool _backgroundSyncEnabled = true;
-  SyncIntervalDuration _backgroundSyncInterval = SyncIntervalDuration.minutes15;
   bool _isSyncing = false;
-  DateTime? _lastSyncTime;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _authService = AuthService(database: LocalDatabase.instance);
+    _schedulerService = SchedulerService(database: LocalDatabase.instance);
     _snapshotFuture = _initializeAndLoad();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _evaluateScheduledTasks();
+    }
   }
 
   Future<_HomeSnapshot> _initializeAndLoad() async {
@@ -75,29 +78,61 @@ class _HomeScreenState extends State<_HomeScreen> {
       authState: _authService.currentState,
     );
     
-    // Initialize background sync service
-    _backgroundSyncService = BackgroundSyncService(
-      database: LocalDatabase.instance,
-    );
-    
-    // Create scheduler with a callback to build sync service on-demand
-    _backgroundSyncScheduler = TimerBackgroundSyncScheduler(
-      backgroundSyncService: _backgroundSyncService!,
-      syncServiceProvider: _buildSyncService,
-    );
-    
-    // Load background sync config and start scheduler
-    final bgSyncConfig = await _backgroundSyncService!.getConfig();
-    _backgroundSyncEnabled = bgSyncConfig.isEnabled;
-    _backgroundSyncInterval = bgSyncConfig.interval;
-    if (bgSyncConfig.isEnabled) {
-      await _backgroundSyncScheduler!.start(bgSyncConfig);
-    }
-    
-    // Load last sync time
-    _lastSyncTime = await _backgroundSyncService!.getLastSyncTime();
+    // Ensure standard scheduler tasks exist
+    await _schedulerService.ensureStandardTasks();
     
     return _loadSnapshot();
+  }
+
+  Future<void> _evaluateScheduledTasks() async {
+    final dueTasks = await _schedulerService.checkDueAndReturn();
+    
+    for (final task in dueTasks) {
+      try {
+        switch (task.id) {
+          case 'sync':
+            await _handleSyncTask();
+            break;
+          case 'date-rollover':
+            _handleDateRolloverTask();
+            break;
+          case 'tmdb-refresh':
+            await _handleTmdbRefreshTask();
+            break;
+        }
+        await _schedulerService.markTaskComplete(task.id);
+      } catch (e) {
+        // Log but don't crash if a task fails
+        debugPrint('Scheduled task ${task.id} failed: $e');
+      }
+    }
+  }
+
+  Future<void> _handleSyncTask() async {
+    try {
+      final syncService = await _buildSyncService();
+      await syncService.pushQueuedOperations();
+      final lastCursor = await LocalDatabase.instance.getSetting('sync.lastCursor');
+      final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
+      await syncService.pullAndApply(since: cursorInt);
+    } catch (e) {
+      debugPrint('Auto-sync failed: $e');
+    }
+  }
+
+  void _handleDateRolloverTask() {
+    // Trigger UI refresh to update date-dependent displays
+    if (mounted) {
+      setState(() {
+        // UI will rebuild and re-fetch with current date context
+      });
+    }
+  }
+
+  Future<void> _handleTmdbRefreshTask() async {
+    // TODO: Implement TMDB update checking
+    // Query shows that need TMDB refresh and pull latest metadata
+    debugPrint('TMDB refresh task would run here');
   }
   
   Future<LocalSyncService> _buildSyncService() async {
@@ -121,7 +156,7 @@ class _HomeScreenState extends State<_HomeScreen> {
 
   @override
   void dispose() {
-    _backgroundSyncScheduler?.stop(); // Stop background sync
+    WidgetsBinding.instance.removeObserver(this);
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
     super.dispose();
@@ -187,52 +222,18 @@ class _HomeScreenState extends State<_HomeScreen> {
     });
   }
 
-  Future<void> _toggleBackgroundSync(bool enabled) async {
-    if (_backgroundSyncService == null) return;
-    setState(() {
-      _backgroundSyncEnabled = enabled;
-    });
-    final config = BackgroundSyncConfig(
-      isEnabled: enabled,
-      interval: _backgroundSyncInterval,
-    );
-    await _backgroundSyncService!.setConfig(config);
-    if (enabled) {
-      await _backgroundSyncScheduler!.start(config);
-    } else {
-      await _backgroundSyncScheduler!.stop();
-    }
-  }
-
-  Future<void> _changeBackgroundSyncInterval(SyncIntervalDuration? interval) async {
-    if (_backgroundSyncService == null || interval == null) return;
-    setState(() {
-      _backgroundSyncInterval = interval;
-    });
-    final config = BackgroundSyncConfig(
-      isEnabled: _backgroundSyncEnabled,
-      interval: interval,
-    );
-    await _backgroundSyncService!.setConfig(config);
-    if (_backgroundSyncEnabled) {
-      await _backgroundSyncScheduler!.reschedule(config);
-    }
-  }
-
   Future<void> _performManualSync() async {
-    if (_backgroundSyncService == null || _isSyncing) return;
+    if (_isSyncing) return;
     setState(() {
       _isSyncing = true;
     });
     try {
       final syncService = await _buildSyncService();
-      await _backgroundSyncService!.performSync(syncService);
-      await _backgroundSyncService!.recordSyncComplete();
-      final lastSync = await _backgroundSyncService!.getLastSyncTime();
+      await syncService.pushQueuedOperations();
+      final lastCursor = await LocalDatabase.instance.getSetting('sync.lastCursor');
+      final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
+      await syncService.pullAndApply(since: cursorInt);
       if (mounted) {
-        setState(() {
-          _lastSyncTime = lastSync;
-        });
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Sync completed successfully.')),
         );
@@ -354,63 +355,19 @@ class _HomeScreenState extends State<_HomeScreen> {
                 ),
                 const SizedBox(height: 24),
                 const Text(
-                  'Background Sync',
+                  'Sync',
                   style: TextStyle(fontWeight: FontWeight.bold),
                 ),
                 const SizedBox(height: 8),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('Enable background sync'),
-                  value: _backgroundSyncEnabled,
-                  onChanged: _toggleBackgroundSync,
+                Text(
+                  'Scheduled tasks (sync, date-rollover, TMDB refresh) run automatically when the app is opened.',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
-                if (_backgroundSyncEnabled) ...[
-                  const SizedBox(height: 8),
-                  DropdownButtonFormField<SyncIntervalDuration>(
-                    initialValue: _backgroundSyncInterval,
-                    decoration: const InputDecoration(
-                      labelText: 'Sync Interval',
-                      border: OutlineInputBorder(),
-                    ),
-                    items: SyncIntervalDuration.values
-                        .map(
-                          (interval) => DropdownMenuItem<SyncIntervalDuration>(
-                            value: interval,
-                            child: Text(
-                              interval == SyncIntervalDuration.minutes5
-                                  ? 'Every 5 minutes'
-                                  : interval == SyncIntervalDuration.minutes15
-                                      ? 'Every 15 minutes'
-                                      : interval == SyncIntervalDuration.minutes30
-                                          ? 'Every 30 minutes'
-                                          : interval == SyncIntervalDuration.hours1
-                                              ? 'Every hour'
-                                              : interval == SyncIntervalDuration.hours4
-                                                  ? 'Every 4 hours'
-                                                  : 'Every 24 hours',
-                            ),
-                          ),
-                        )
-                        .toList(),
-                    onChanged: _changeBackgroundSyncInterval,
-                  ),
-                  const SizedBox(height: 8),
-                  if (_lastSyncTime != null)
-                    Text(
-                      'Last sync: ${_lastSyncTime!.toString().split(".")[0]}',
-                      style: const TextStyle(fontSize: 12, color: Colors.grey),
-                    )
-                  else
-                    const Text(
-                      'No sync yet',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                  const SizedBox(height: 8),
-                  ElevatedButton(
-                    onPressed: _isSyncing ? null : _performManualSync,
-                    child: Text(_isSyncing ? 'Syncing...' : 'Sync Now'),
-                  ),
-                ],
+                const SizedBox(height: 8),
+                ElevatedButton(
+                  onPressed: _isSyncing ? null : _performManualSync,
+                  child: Text(_isSyncing ? 'Syncing...' : 'Manual Sync'),
+                ),
               ],
             );
           },

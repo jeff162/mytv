@@ -1,0 +1,123 @@
+class LocalShow {
+  const LocalShow({
+    required this.id,
+    required this.profileId,
+    required this.title,
+    required this.status,
+    required this.updatedAt,
+    this.service,
+    this.isArchived = false,
+    this.rawJson,
+  });
+
+  final String id;
+  final String profileId;
+  final String title;
+  final String status;
+  final String updatedAt;
+  final String? service;
+  final bool isArchived;
+  final String? rawJson;
+}
+
+class LocalSource {
+  const LocalSource({
+    required this.id,
+    required this.profileId,
+    required this.name,
+    required this.type,
+    required this.isActive,
+    required this.updatedAt,
+    this.networkName,
+    this.rawJson,
+  });
+
+  final String id;
+  final String profileId;
+  final String name;
+  final String type;
+  final bool isActive;
+  final String updatedAt;
+  final String? networkName;
+  final String? rawJson;
+}
+
+class LocalRecommendation {
+  const LocalRecommendation({
+    required this.id,
+    required this.profileId,
+    required this.title,
+    required this.updatedAt,
+    this.recommender,
+    this.notes,
+    this.service,
+    this.rawJson,
+  });
+
+  final String id;
+  final String profileId;
+  final String title;
+  final String updatedAt;
+  final String? recommender;
+  final String? notes;
+  final String? service;
+  final String? rawJson;
+}
+
+class LocalContact {
+  const LocalContact({
+    required this.id,
+    required this.profileId,
+    required this.name,
+    required this.updatedAt,
+    this.friendProfileId,
+    this.secret,
+    this.rawJson,
+  });
+
+  final String id;
+  final String profileId;
+  final String name;
+  final String updatedAt;
+  final String? friendProfileId;
+  final String? secret;
+  final String? rawJson;
+}
+
+class LocalSyncQueueItem {
+  const LocalSyncQueueItem({
+    required this.operationId,
+    required this.profileId,
+    required this.entityType,
+    required this.action,
+    required this.createdAt,
+    this.entityId,
+    this.payloadJson,
+    this.appliedAt,
+  });
+
+  final String operationId;
+  final String profileId;
+  final String entityType;
+  final String action;
+  final String createdAt;
+  final String? entityId;
+  final String? payloadJson;
+  final String? appliedAt;
+}
+
+class LocalEntityCounts {
+  const LocalEntityCounts({
+    required this.shows,
+    required this.sources,
+    required this.recommendations,
+    required this.contacts,
+    required this.queuedOperations,
+  });
+
+  final int shows;
+  final int sources;
+  final int recommendations;
+  final int contacts;
+  final int queuedOperations;
+}
