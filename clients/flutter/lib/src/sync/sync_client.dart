@@ -9,18 +9,27 @@ class SyncClient {
     required this.baseUrl,
     required this.deviceId,
     required this.authTokenProvider,
+    required this.accountIdProvider,
+    required this.profileIdProvider,
     http.Client? httpClient,
   }) : _httpClient = httpClient ?? http.Client();
 
   final String baseUrl;
   final String deviceId;
   final Future<String?> Function() authTokenProvider;
+  final Future<String> Function() accountIdProvider;
+  final Future<String?> Function() profileIdProvider;
   final http.Client _httpClient;
 
   Future<Map<String, String>> _headers() async {
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
+    headers['x-account-id'] = await accountIdProvider();
+    final profileId = await profileIdProvider();
+    if (profileId != null && profileId.isNotEmpty) {
+      headers['x-profile-id'] = profileId;
+    }
     final token = await authTokenProvider();
     if (token != null && token.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
@@ -100,6 +109,39 @@ class SyncClient {
     );
     final payload = _expectSuccess(response);
     return PullSyncResponse.fromJson(payload);
+  }
+
+  Future<int> refreshShowsMetadata() async {
+    final response = await _httpClient.post(
+      _uri('/api/shows/refresh'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    return payload['updatedCount'] as int? ?? 0;
+  }
+
+  Future<List<Map<String, Object?>>> fetchShows() async {
+    final response = await _httpClient.get(
+      _uri('/api/shows'),
+      headers: await _headers(),
+    );
+    final decoded = jsonDecode(response.body);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, Object?>
+          ? decoded['error'] as String? ?? response.reasonPhrase ?? 'Request failed'
+          : response.reasonPhrase ?? 'Request failed';
+      throw SyncClientException(message, response.statusCode);
+    }
+    if (decoded is! List<dynamic>) {
+      throw SyncClientException(
+        'Invalid JSON list returned from /api/shows',
+        response.statusCode,
+      );
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map((row) => row.cast<String, Object?>())
+        .toList();
   }
 
   Map<String, Object?> _expectSuccess(http.Response response) {

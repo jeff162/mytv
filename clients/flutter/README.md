@@ -31,7 +31,9 @@ Implemented in this scaffold:
 - Lightweight on-focus scheduler (SchedulerService) in lib/src/scheduler/scheduler_service.dart
   - Tasks persist to app_settings with interval tracking (lastRunAt)
   - Three default tasks: sync (30m), date-rollover (24h), tmdb-refresh (6h)
-  - Evaluated when app gains focus via AppLifecycleListener; no background threads
+  - Evaluated on startup and when app gains focus via AppLifecycleListener; no background threads
+  - Sync and TMDB refresh requests send the active account/profile headers
+  - TMDB refresh uses `/api/shows/refresh` and then rehydrates local show rows from `/api/shows`
 - Home screen UI with manual sync button and task status
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
@@ -43,9 +45,9 @@ Implemented in this scaffold:
 - Task execution happens automatically when app is opened
 
 Next implementation steps:
-1. Implement TMDB update fetching in _handleTmdbRefreshTask() (currently a placeholder).
-2. Add conflict handling and multi-device sync precedence.
-3. Expand UI with show/source/recommendation CRUD operations.
+1. Add conflict handling and multi-device sync precedence.
+2. Expand UI with show/source/recommendation CRUD operations.
+3. Replace the hardcoded device ID with a persisted per-device identifier.
 
 ## Local Setup (WSL/Linux)
 

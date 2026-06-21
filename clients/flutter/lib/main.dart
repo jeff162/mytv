@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'src/auth/auth_service.dart';
@@ -80,6 +82,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     
     // Ensure standard scheduler tasks exist
     await _schedulerService.ensureStandardTasks();
+    await _evaluateScheduledTasks();
     
     return _loadSnapshot();
   }
@@ -110,47 +113,91 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _handleSyncTask() async {
     try {
-      final syncService = await _buildSyncService();
-      await syncService.pushQueuedOperations();
-      final lastCursor = await LocalDatabase.instance.getSetting('sync.lastCursor');
-      final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
-      await syncService.pullAndApply(since: cursorInt);
+      await _synchronizeNow();
     } catch (e) {
       debugPrint('Auto-sync failed: $e');
     }
   }
 
   void _handleDateRolloverTask() {
-    // Trigger UI refresh to update date-dependent displays
     if (mounted) {
       setState(() {
-        // UI will rebuild and re-fetch with current date context
+        _snapshotFuture = _loadSnapshot();
       });
     }
   }
 
   Future<void> _handleTmdbRefreshTask() async {
-    // TODO: Implement TMDB update checking
-    // Query shows that need TMDB refresh and pull latest metadata
-    debugPrint('TMDB refresh task would run here');
+    final syncClient = await _buildSyncClient();
+    final updatedCount = await syncClient.refreshShowsMetadata();
+    if (updatedCount <= 0) {
+      return;
+    }
+
+    final shows = await syncClient.fetchShows();
+    for (final show in shows) {
+      final id = show['id']?.toString();
+      final profileId = show['profileId']?.toString();
+      final title = show['title']?.toString();
+      if (id == null || id.isEmpty || profileId == null || profileId.isEmpty || title == null || title.isEmpty) {
+        continue;
+      }
+
+      await LocalDatabase.instance.upsertShow(
+        LocalShow(
+          id: id,
+          profileId: profileId,
+          title: title,
+          status: show['status']?.toString() ?? 'watching',
+          updatedAt: show['updatedAt']?.toString() ?? DateTime.now().toIso8601String(),
+          service: show['service']?.toString(),
+          isArchived: show['isArchived'] == true || show['isArchived'] == 1,
+          rawJson: jsonEncode(show),
+        ),
+      );
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
   }
   
   Future<LocalSyncService> _buildSyncService() async {
-    // Get current config and active profile from app state
-    final config = await LocalDatabase.instance.getClientConfig();
-    final activeProfileId = await LocalDatabase.instance.getSetting('session.activeProfileId') ?? 'flutter-demo-profile';
-    
-    // Build sync client with current auth state
-    final syncClient = SyncClient(
-      baseUrl: config.serverBaseUrl,
-      deviceId: 'flutter-device', // TODO: Use unique device ID from settings
-      authTokenProvider: () async => _authService.currentState.token,
-    );
-    
+    final activeProfileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
+    final syncClient = await _buildSyncClient();
+
     return LocalSyncService(
       database: LocalDatabase.instance,
       syncClient: syncClient,
       profileId: activeProfileId,
+    );
+  }
+
+  Future<SyncClient> _buildSyncClient() async {
+    final config = await LocalDatabase.instance.getClientConfig();
+    return SyncClient(
+      baseUrl: config.serverBaseUrl,
+      deviceId: 'flutter-device',
+      authTokenProvider: () async => _authService.currentState.token,
+      accountIdProvider: () async => _authService.currentState.accountId,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+  }
+
+  Future<String?> _getStoredActiveProfileId() async {
+    return LocalDatabase.instance.getSetting('session.activeProfileId');
+  }
+
+  Future<void> _synchronizeNow() async {
+    final syncService = await _buildSyncService();
+    await syncService.pushQueuedOperations();
+    final lastCursor = await LocalDatabase.instance.getSetting('sync.lastCursor');
+    final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
+    final result = await syncService.pullAndApply(since: cursorInt);
+    await LocalDatabase.instance.setSetting(
+      key: 'sync.lastCursor',
+      value: result.cursor.toString(),
     );
   }
 
@@ -228,11 +275,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _isSyncing = true;
     });
     try {
-      final syncService = await _buildSyncService();
-      await syncService.pushQueuedOperations();
-      final lastCursor = await LocalDatabase.instance.getSetting('sync.lastCursor');
-      final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
-      await syncService.pullAndApply(since: cursorInt);
+      await _synchronizeNow();
+      if (mounted) {
+        setState(() {
+          _snapshotFuture = _loadSnapshot();
+        });
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Sync completed successfully.')),
