@@ -306,6 +306,49 @@ class _HomeScreenState extends State<_HomeScreen> {
                   onPressed: _savingConfig ? null : _saveConfig,
                   child: Text(_savingConfig ? 'Saving...' : 'Save Client Config'),
                 ),
+                const SizedBox(height: 24),
+                const Text(
+                  'Background Sync',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 8),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Enable background sync'),
+                  value: _backgroundSyncEnabled,
+                  onChanged: _toggleBackgroundSync,
+                ),
+                if (_backgroundSyncEnabled) ...[
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<SyncIntervalDuration>(
+                    initialValue: _backgroundSyncInterval,
+                    decoration: const InputDecoration(
+                      labelText: 'Sync Interval',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: SyncIntervalDuration.values
+                        .map(
+                          (interval) => DropdownMenuItem<SyncIntervalDuration>(
+                            value: interval,
+                            child: Text(
+                              interval == SyncIntervalDuration.minutes5
+                                  ? 'Every 5 minutes'
+                                  : interval == SyncIntervalDuration.minutes15
+                                      ? 'Every 15 minutes'
+                                      : interval == SyncIntervalDuration.minutes30
+                                          ? 'Every 30 minutes'
+                                          : interval == SyncIntervalDuration.hours1
+                                              ? 'Every hour'
+                                              : interval == SyncIntervalDuration.hours4
+                                                  ? 'Every 4 hours'
+                                                  : 'Every 24 hours',
+                            ),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: _changeBackgroundSyncInterval,
+                  ),
+                ],
               ],
             );
           },
