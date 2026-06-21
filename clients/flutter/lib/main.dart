@@ -299,6 +299,124 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  Future<void> _showEditShowDialog(LocalShow show) async {
+    final titleController = TextEditingController(text: show.title);
+    final serviceController = TextEditingController(text: show.service ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Show'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Title',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: serviceController,
+                decoration: const InputDecoration(
+                  labelText: 'Service (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final title = titleController.text.trim();
+                final service = serviceController.text.trim();
+                if (title.isEmpty) {
+                  return;
+                }
+                await _updateLocalShow(
+                  show,
+                  title: title,
+                  service: service.isEmpty ? null : service,
+                  isArchived: show.isArchived,
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    titleController.dispose();
+    serviceController.dispose();
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Show updated locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _toggleArchived(LocalShow show) async {
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      isArchived: !show.isArchived,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          show.isArchived
+              ? 'Show restored locally and queued for sync.'
+              : 'Show archived locally and queued for sync.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteShow(LocalShow show) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Show'),
+          content: Text('Delete "${show.title}" locally and queue the delete for sync?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    await _deleteLocalShow(show);
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Show deleted locally and queued for sync.')),
+    );
+  }
+
   Future<void> _createLocalShow({
     required String title,
     required String? service,
@@ -337,6 +455,79 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         entityId: showId,
         action: 'create',
         payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _updateLocalShow(
+    LocalShow show, {
+    required String title,
+    required String? service,
+    required bool isArchived,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, Object?>{
+      'id': show.id,
+      'profileId': show.profileId,
+      'title': title,
+      'service': service,
+      'status': show.status,
+      'isArchived': isArchived,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertShow(
+      LocalShow(
+        id: show.id,
+        profileId: show.profileId,
+        title: title,
+        status: show.status,
+        updatedAt: now,
+        service: service,
+        isArchived: isArchived,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: show.profileId,
+        entityType: 'show',
+        entityId: show.id,
+        action: 'update',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _deleteLocalShow(LocalShow show) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await LocalDatabase.instance.deleteEntity(table: 'shows', id: show.id);
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: show.profileId,
+        entityType: 'show',
+        entityId: show.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': show.id,
+          'profileId': show.profileId,
+          'updatedAt': now,
+        }),
         createdAt: now,
       ),
     );
@@ -571,6 +762,35 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                             if (show.service != null && show.service!.isNotEmpty) show.service!,
                             if (show.isArchived) 'archived',
                           ].join(' • '),
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            switch (value) {
+                              case 'edit':
+                                _showEditShowDialog(show);
+                                break;
+                              case 'archive':
+                                _toggleArchived(show);
+                                break;
+                              case 'delete':
+                                _confirmDeleteShow(show);
+                                break;
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text('Edit'),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'archive',
+                              child: Text(show.isArchived ? 'Restore' : 'Archive'),
+                            ),
+                            const PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
                         ),
                       ),
                     ),

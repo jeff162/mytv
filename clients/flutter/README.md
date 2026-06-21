@@ -39,7 +39,8 @@ Implemented in this scaffold:
 - Home screen UI with manual sync button and task status
 - First local show CRUD slice on the home screen
   - List locally stored shows for the active profile
-  - Create a show locally and enqueue a `show:create` sync operation
+  - Create, edit, archive/restore, and delete shows locally
+  - Queue `show:create`, `show:update`, and `show:delete` sync operations
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
 **Home Screen UI includes:**
@@ -51,14 +52,24 @@ Implemented in this scaffold:
 
 Next implementation steps:
 1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Expand show CRUD beyond create/list into edit/archive/delete.
-3. Add source and recommendation CRUD surfaces.
+2. Add source and recommendation CRUD surfaces.
+3. Add richer show metadata editing beyond title/service/archive state.
 
 ## Local Setup (WSL/Linux)
 
 From this directory:
 
+```bash
 flutter pub get
 flutter run -d linux
+```
+
+To build a Linux binary bundle:
+
+```bash
+flutter build linux --debug
+# or
+flutter build linux --release
+```
 
 For mobile and Windows targets, use normal Flutter platform setup on a compatible host.
