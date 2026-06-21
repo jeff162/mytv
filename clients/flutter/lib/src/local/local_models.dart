@@ -88,6 +88,19 @@ class LocalRecommendation {
   final String? notes;
   final String? service;
   final String? rawJson;
+
+  factory LocalRecommendation.fromRow(Map<String, Object?> row) {
+    return LocalRecommendation(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      title: row['title'] as String,
+      updatedAt: row['updatedAt'] as String,
+      recommender: row['recommender'] as String?,
+      notes: row['notes'] as String?,
+      service: row['service'] as String?,
+      rawJson: row['rawJson'] as String?,
+    );
+  }
 }
 
 class LocalContact {

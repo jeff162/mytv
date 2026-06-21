@@ -224,12 +224,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final counts = await LocalDatabase.instance.getCounts(profileId: effectiveProfileId);
     final shows = await LocalDatabase.instance.getShows(profileId: effectiveProfileId);
     final sources = await LocalDatabase.instance.getSources(profileId: effectiveProfileId);
+    final recommendations = await LocalDatabase.instance.getRecommendations(profileId: effectiveProfileId);
     final config = await LocalDatabase.instance.getClientConfig();
     _activeProfileId = session.activeProfileId;
     return _HomeSnapshot(
       counts: counts,
       shows: shows,
       sources: sources,
+      recommendations: recommendations,
       config: config,
       session: session,
     );
@@ -867,6 +869,203 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _showCreateRecommendationDialog() async {
+    final titleController = TextEditingController();
+    final recommenderController = TextEditingController();
+    final serviceController = TextEditingController();
+    final notesController = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Add Recommendation'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Title',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: recommenderController,
+                  decoration: const InputDecoration(
+                    labelText: 'Recommender (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: serviceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Service (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: notesController,
+                  minLines: 2,
+                  maxLines: 4,
+                  decoration: const InputDecoration(
+                    labelText: 'Notes (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final title = titleController.text.trim();
+                if (title.isEmpty) {
+                  return;
+                }
+                await _createLocalRecommendation(
+                  title: title,
+                  recommender: recommenderController.text.trim().isEmpty
+                      ? null
+                      : recommenderController.text.trim(),
+                  service: serviceController.text.trim().isEmpty
+                      ? null
+                      : serviceController.text.trim(),
+                  notes: notesController.text.trim().isEmpty
+                      ? null
+                      : notesController.text.trim(),
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    titleController.dispose();
+    recommenderController.dispose();
+    serviceController.dispose();
+    notesController.dispose();
+
+    if (created == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Recommendation created locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _createLocalRecommendation({
+    required String title,
+    required String? recommender,
+    required String? service,
+    required String? notes,
+  }) async {
+    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final recommendationId = _uuid.v4();
+    final operationId = _uuid.v4();
+    final payload = <String, Object?>{
+      'id': recommendationId,
+      'profileId': profileId,
+      'title': title,
+      'recommender': recommender,
+      'service': service,
+      'notes': notes,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertRecommendation(
+      LocalRecommendation(
+        id: recommendationId,
+        profileId: profileId,
+        title: title,
+        updatedAt: now,
+        recommender: recommender,
+        service: service,
+        notes: notes,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: operationId,
+        profileId: profileId,
+        entityType: 'recommendation',
+        entityId: recommendationId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _confirmDeleteRecommendation(LocalRecommendation recommendation) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Recommendation'),
+          content: Text('Delete "${recommendation.title}" locally and queue the delete for sync?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await LocalDatabase.instance.deleteEntity(table: 'recommendations', id: recommendation.id);
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: recommendation.profileId,
+        entityType: 'recommendation',
+        entityId: recommendation.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': recommendation.id,
+          'profileId': recommendation.profileId,
+          'updatedAt': now,
+        }),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Recommendation deleted locally and queued for sync.')),
+    );
+  }
+
   Future<void> _saveConfig() async {
     final rawUrl = _serverUrlController.text.trim();
     if (rawUrl.isEmpty) {
@@ -965,6 +1164,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             final counts = data.counts;
             final shows = data.shows;
             final sources = data.sources;
+            final recommendations = data.recommendations;
             final config = data.config;
             final session = data.session;
 
@@ -1188,6 +1388,56 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Local Recommendations',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _showCreateRecommendationDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (recommendations.isEmpty)
+                  const Text('No local recommendations yet. Add one to test recommendation syncing.')
+                else
+                  ...recommendations.map(
+                    (recommendation) => Card(
+                      child: ListTile(
+                        title: Text(recommendation.title),
+                        subtitle: Text(
+                          [
+                            if (recommendation.recommender != null && recommendation.recommender!.isNotEmpty)
+                              'from ${recommendation.recommender!}',
+                            if (recommendation.service != null && recommendation.service!.isNotEmpty)
+                              recommendation.service!,
+                            if (recommendation.notes != null && recommendation.notes!.isNotEmpty)
+                              recommendation.notes!,
+                          ].join(' • '),
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            if (value == 'delete') {
+                              _confirmDeleteRecommendation(recommendation);
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -1202,6 +1452,7 @@ class _HomeSnapshot {
     required this.counts,
     required this.shows,
     required this.sources,
+    required this.recommendations,
     required this.config,
     required this.session,
   });
@@ -1209,6 +1460,7 @@ class _HomeSnapshot {
   final LocalEntityCounts counts;
   final List<LocalShow> shows;
   final List<LocalSource> sources;
+  final List<LocalRecommendation> recommendations;
   final ClientAppConfig config;
   final SessionBootstrapResult session;
 }
