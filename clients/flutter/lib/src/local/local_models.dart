@@ -121,6 +121,18 @@ class LocalContact {
   final String? friendProfileId;
   final String? secret;
   final String? rawJson;
+
+  factory LocalContact.fromRow(Map<String, Object?> row) {
+    return LocalContact(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      name: row['name'] as String,
+      updatedAt: row['updatedAt'] as String,
+      friendProfileId: row['friendProfileId'] as String?,
+      secret: row['secret'] as String?,
+      rawJson: row['rawJson'] as String?,
+    );
+  }
 }
 
 class LocalSyncQueueItem {

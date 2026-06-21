@@ -225,6 +225,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final shows = await LocalDatabase.instance.getShows(profileId: effectiveProfileId);
     final sources = await LocalDatabase.instance.getSources(profileId: effectiveProfileId);
     final recommendations = await LocalDatabase.instance.getRecommendations(profileId: effectiveProfileId);
+    final contacts = await LocalDatabase.instance.getContacts(profileId: effectiveProfileId);
     final config = await LocalDatabase.instance.getClientConfig();
     _activeProfileId = session.activeProfileId;
     return _HomeSnapshot(
@@ -232,6 +233,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       shows: shows,
       sources: sources,
       recommendations: recommendations,
+      contacts: contacts,
       config: config,
       session: session,
     );
@@ -1066,6 +1068,274 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _showCreateContactDialog() async {
+    final nameController = TextEditingController();
+    final friendProfileIdController = TextEditingController();
+    final secretController = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Add Contact'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: friendProfileIdController,
+                  decoration: const InputDecoration(
+                    labelText: 'Friend Profile ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: secretController,
+                  decoration: const InputDecoration(
+                    labelText: 'Shared Secret (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+                if (name.isEmpty) {
+                  return;
+                }
+                await _createLocalContact(
+                  name: name,
+                  friendProfileId: friendProfileIdController.text.trim().isEmpty
+                      ? null
+                      : friendProfileIdController.text.trim(),
+                  secret: secretController.text.trim().isEmpty
+                      ? null
+                      : secretController.text.trim(),
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+    friendProfileIdController.dispose();
+    secretController.dispose();
+
+    if (created == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contact created locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _showEditContactDialog(LocalContact contact) async {
+    final nameController = TextEditingController(text: contact.name);
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Contact'),
+          content: TextField(
+            controller: nameController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Name',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+                if (name.isEmpty) {
+                  return;
+                }
+                await _updateLocalContact(contact, name: name);
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Contact updated locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _createLocalContact({
+    required String name,
+    required String? friendProfileId,
+    required String? secret,
+  }) async {
+    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final contactId = _uuid.v4();
+    final operationId = _uuid.v4();
+    final payload = <String, Object?>{
+      'id': contactId,
+      'profileId': profileId,
+      'name': name,
+      'friendProfileId': friendProfileId,
+      'secret': secret,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertContact(
+      LocalContact(
+        id: contactId,
+        profileId: profileId,
+        name: name,
+        updatedAt: now,
+        friendProfileId: friendProfileId,
+        secret: secret,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: operationId,
+        profileId: profileId,
+        entityType: 'contact',
+        entityId: contactId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _updateLocalContact(
+    LocalContact contact, {
+    required String name,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, Object?>{
+      'id': contact.id,
+      'profileId': contact.profileId,
+      'name': name,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertContact(
+      LocalContact(
+        id: contact.id,
+        profileId: contact.profileId,
+        name: name,
+        updatedAt: now,
+        friendProfileId: contact.friendProfileId,
+        secret: contact.secret,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: contact.profileId,
+        entityType: 'contact',
+        entityId: contact.id,
+        action: 'update',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _confirmDeleteContact(LocalContact contact) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Contact'),
+          content: Text('Delete "${contact.name}" locally and queue the delete for sync?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await LocalDatabase.instance.deleteEntity(table: 'contacts', id: contact.id);
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: contact.profileId,
+        entityType: 'contact',
+        entityId: contact.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': contact.id,
+          'profileId': contact.profileId,
+          'updatedAt': now,
+        }),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Contact deleted locally and queued for sync.')),
+    );
+  }
+
   Future<void> _saveConfig() async {
     final rawUrl = _serverUrlController.text.trim();
     if (rawUrl.isEmpty) {
@@ -1165,6 +1435,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             final shows = data.shows;
             final sources = data.sources;
             final recommendations = data.recommendations;
+            final contacts = data.contacts;
             final config = data.config;
             final session = data.session;
 
@@ -1438,6 +1709,63 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Local Contacts',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _showCreateContactDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (contacts.isEmpty)
+                  const Text('No local contacts yet. Add one to test contact syncing and sharing setup.')
+                else
+                  ...contacts.map(
+                    (contact) => Card(
+                      child: ListTile(
+                        title: Text(contact.name),
+                        subtitle: Text(
+                          [
+                            if (contact.friendProfileId != null && contact.friendProfileId!.isNotEmpty)
+                              'profile ${contact.friendProfileId!}',
+                            if (contact.secret != null && contact.secret!.isNotEmpty)
+                              'has secret',
+                          ].join(' • '),
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            switch (value) {
+                              case 'edit':
+                                _showEditContactDialog(contact);
+                                break;
+                              case 'delete':
+                                _confirmDeleteContact(contact);
+                                break;
+                            }
+                          },
+                          itemBuilder: (context) => const [
+                            PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text('Edit Name'),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -1453,6 +1781,7 @@ class _HomeSnapshot {
     required this.shows,
     required this.sources,
     required this.recommendations,
+    required this.contacts,
     required this.config,
     required this.session,
   });
@@ -1461,6 +1790,7 @@ class _HomeSnapshot {
   final List<LocalShow> shows;
   final List<LocalSource> sources;
   final List<LocalRecommendation> recommendations;
+  final List<LocalContact> contacts;
   final ClientAppConfig config;
   final SessionBootstrapResult session;
 }

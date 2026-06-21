@@ -358,6 +358,17 @@ class LocalDatabase {
     return rows.map(LocalRecommendation.fromRow).toList();
   }
 
+  Future<List<LocalContact>> getContacts({required String profileId}) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'contacts',
+      where: 'profileId = ?',
+      whereArgs: [profileId],
+      orderBy: 'updatedAt DESC',
+    );
+    return rows.map(LocalContact.fromRow).toList();
+  }
+
   Future<String?> getSetting(String key) async {
     final db = await _requireDb();
     final rows = await db.query(

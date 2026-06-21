@@ -50,6 +50,10 @@ Implemented in this scaffold:
   - Create and delete recommendations locally
   - Queue `recommendation:create` and `recommendation:delete` sync operations
   - Recommendation update editing is intentionally deferred until server sync update support is added
+- First local contact CRUD slice on the home screen
+  - List locally stored contacts for the active profile
+  - Create, edit name, and delete contacts locally
+  - Queue `contact:create`, `contact:update`, and `contact:delete` sync operations
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
 **Home Screen UI includes:**
@@ -61,9 +65,8 @@ Implemented in this scaffold:
 
 Next implementation steps:
 1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Add contact CRUD surfaces.
-3. Add recommendation update support end-to-end (server + sync appliers + Flutter UI).
-4. Add richer show/source metadata editing beyond the current basic fields.
+2. Add recommendation update support end-to-end (server + sync appliers + Flutter UI).
+3. Add richer show/source/contact metadata editing beyond the current basic fields.
 
 ## Local Setup (WSL/Linux)
 
