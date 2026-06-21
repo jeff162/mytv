@@ -50,6 +50,8 @@ class _HomeScreenState extends State<_HomeScreen> {
   bool _savingConfig = false;
   bool _backgroundSyncEnabled = true;
   SyncIntervalDuration _backgroundSyncInterval = SyncIntervalDuration.minutes15;
+  bool _isSyncing = false;
+  DateTime? _lastSyncTime;
 
   @override
   void initState() {
@@ -83,6 +85,9 @@ class _HomeScreenState extends State<_HomeScreen> {
     if (bgSyncConfig.isEnabled) {
       await _backgroundSyncScheduler!.start(bgSyncConfig);
     }
+    
+    // Load last sync time
+    _lastSyncTime = await _backgroundSyncService!.getLastSyncTime();
     
     return _loadSnapshot();
   }
@@ -203,6 +208,39 @@ class _HomeScreenState extends State<_HomeScreen> {
     await _backgroundSyncService!.setConfig(config);
     if (_backgroundSyncEnabled) {
       await _backgroundSyncScheduler!.reschedule(config);
+    }
+  }
+
+  Future<void> _performManualSync() async {
+    if (_backgroundSyncService == null || _isSyncing) return;
+    setState(() {
+      _isSyncing = true;
+    });
+    try {
+      final syncService = await _buildSyncService();
+      await _backgroundSyncService!.performSync(syncService);
+      await _backgroundSyncService!.recordSyncComplete();
+      final lastSync = await _backgroundSyncService!.getLastSyncTime();
+      if (mounted) {
+        setState(() {
+          _lastSyncTime = lastSync;
+        });
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Sync completed successfully.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Sync failed: $e')),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+        });
+      }
     }
   }
 
@@ -347,6 +385,22 @@ class _HomeScreenState extends State<_HomeScreen> {
                         )
                         .toList(),
                     onChanged: _changeBackgroundSyncInterval,
+                  ),
+                  const SizedBox(height: 8),
+                  if (_lastSyncTime != null)
+                    Text(
+                      'Last sync: ${_lastSyncTime!.toString().split(".")[0]}',
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
+                    )
+                  else
+                    const Text(
+                      'No sync yet',
+                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    ),
+                  const SizedBox(height: 8),
+                  ElevatedButton(
+                    onPressed: _isSyncing ? null : _performManualSync,
+                    child: Text(_isSyncing ? 'Syncing...' : 'Sync Now'),
                   ),
                 ],
               ],
