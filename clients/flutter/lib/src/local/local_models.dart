@@ -18,6 +18,19 @@ class LocalShow {
   final String? service;
   final bool isArchived;
   final String? rawJson;
+
+  factory LocalShow.fromRow(Map<String, Object?> row) {
+    return LocalShow(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      title: row['title'] as String,
+      status: row['status'] as String,
+      updatedAt: row['updatedAt'] as String,
+      service: row['service'] as String?,
+      isArchived: row['isArchived'] == 1 || row['isArchived'] == true,
+      rawJson: row['rawJson'] as String?,
+    );
+  }
 }
 
 class LocalSource {

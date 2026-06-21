@@ -37,6 +37,9 @@ Implemented in this scaffold:
   - Sync and TMDB refresh requests send the active account/profile headers and stable device ID
   - TMDB refresh uses `/api/shows/refresh` and then rehydrates local show rows from `/api/shows`
 - Home screen UI with manual sync button and task status
+- First local show CRUD slice on the home screen
+  - List locally stored shows for the active profile
+  - Create a show locally and enqueue a `show:create` sync operation
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
 **Home Screen UI includes:**
@@ -48,7 +51,8 @@ Implemented in this scaffold:
 
 Next implementation steps:
 1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Expand UI with show/source/recommendation CRUD operations.
+2. Expand show CRUD beyond create/list into edit/archive/delete.
+3. Add source and recommendation CRUD surfaces.
 
 ## Local Setup (WSL/Linux)
 

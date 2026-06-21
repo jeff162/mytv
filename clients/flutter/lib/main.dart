@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:uuid/uuid.dart';
 
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
@@ -42,6 +43,7 @@ class _HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _serverUrlController = TextEditingController();
+  final _uuid = const Uuid();
   late final AuthService _authService;
   late final DeviceIdentityService _deviceIdentityService;
   late final SchedulerService _schedulerService;
@@ -220,13 +222,129 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final session = await _bootstrapService!.bootstrap();
     final effectiveProfileId = session.activeProfileId ?? 'flutter-demo-profile';
     final counts = await LocalDatabase.instance.getCounts(profileId: effectiveProfileId);
+    final shows = await LocalDatabase.instance.getShows(profileId: effectiveProfileId);
     final config = await LocalDatabase.instance.getClientConfig();
     _activeProfileId = session.activeProfileId;
     return _HomeSnapshot(
       counts: counts,
+      shows: shows,
       config: config,
       session: session,
     );
+  }
+
+  Future<void> _showCreateShowDialog() async {
+    final titleController = TextEditingController();
+    final serviceController = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Add Show'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: titleController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Title',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: serviceController,
+                decoration: const InputDecoration(
+                  labelText: 'Service (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final title = titleController.text.trim();
+                final service = serviceController.text.trim();
+                if (title.isEmpty) {
+                  return;
+                }
+                await _createLocalShow(
+                  title: title,
+                  service: service.isEmpty ? null : service,
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    titleController.dispose();
+    serviceController.dispose();
+
+    if (created == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Show created locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _createLocalShow({
+    required String title,
+    required String? service,
+  }) async {
+    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final showId = _uuid.v4();
+    final operationId = _uuid.v4();
+    final payload = <String, Object?>{
+      'id': showId,
+      'profileId': profileId,
+      'title': title,
+      'service': service,
+      'status': 'watching',
+      'isArchived': false,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertShow(
+      LocalShow(
+        id: showId,
+        profileId: profileId,
+        title: title,
+        status: 'watching',
+        updatedAt: now,
+        service: service,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: operationId,
+        profileId: profileId,
+        entityType: 'show',
+        entityId: showId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
   }
 
   Future<void> _saveConfig() async {
@@ -325,6 +443,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
             final data = snapshot.data!;
             final counts = data.counts;
+            final shows = data.shows;
             final config = data.config;
             final session = data.session;
 
@@ -422,6 +541,40 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   onPressed: _isSyncing ? null : _performManualSync,
                   child: Text(_isSyncing ? 'Syncing...' : 'Manual Sync'),
                 ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Local Shows',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _showCreateShowDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (shows.isEmpty)
+                  const Text('No local shows yet. Add one here to test local-first editing and sync queueing.')
+                else
+                  ...shows.map(
+                    (show) => Card(
+                      child: ListTile(
+                        title: Text(show.title),
+                        subtitle: Text(
+                          [
+                            show.status,
+                            if (show.service != null && show.service!.isNotEmpty) show.service!,
+                            if (show.isArchived) 'archived',
+                          ].join(' • '),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -434,11 +587,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 class _HomeSnapshot {
   const _HomeSnapshot({
     required this.counts,
+    required this.shows,
     required this.config,
     required this.session,
   });
 
   final LocalEntityCounts counts;
+  final List<LocalShow> shows;
   final ClientAppConfig config;
   final SessionBootstrapResult session;
 }
