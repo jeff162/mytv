@@ -28,22 +28,24 @@ Implemented in this scaffold:
 - App-managed client config persistence (server URL + discovery preference) in local app settings
 - Session bootstrap against `/api/config` + `/api/profiles` with active-profile persistence in lib/src/session/session_bootstrap.dart
 - Auth service with account identity + token persistence in lib/src/auth/auth_service.dart
-- Background sync scheduling with timer-based orchestration in lib/src/sync/background_sync_* (ready for WorkManager on mobile)
-- Background sync UI controls (toggle, interval selector, manual sync button) with last sync time display
+- Lightweight on-focus scheduler (SchedulerService) in lib/src/scheduler/scheduler_service.dart
+  - Tasks persist to app_settings with interval tracking (lastRunAt)
+  - Three default tasks: sync (30m), date-rollover (24h), tmdb-refresh (6h)
+  - Evaluated when app gains focus via AppLifecycleListener; no background threads
+- Home screen UI with manual sync button and task status
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
 **Home Screen UI includes:**
 - Entity counts (shows, sources, recommendations, contacts, queued operations)
 - Session info and active profile selector
 - Client config form (server URL, mDNS toggle, save)
-- Background sync configuration (enable/disable, interval 5m-24h, manual sync)
+- Manual sync button (triggers push + pull immediately)
+- Task execution happens automatically when app is opened
 
 Next implementation steps:
-1. Add iOS background task scheduler (native Background Tasks framework).
-2. Add Android WorkManager integration for persistent background sync.
-3. Add conflict handling and multi-device sync precedence.
-4. Add Firebase auth integration (for auth-required deployments).
-5. Expand UI with show/source/recommendation CRUD operations.
+1. Implement TMDB update fetching in _handleTmdbRefreshTask() (currently a placeholder).
+2. Add conflict handling and multi-device sync precedence.
+3. Expand UI with show/source/recommendation CRUD operations.
 
 ## Local Setup (WSL/Linux)
 
