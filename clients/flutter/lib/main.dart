@@ -223,11 +223,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final effectiveProfileId = session.activeProfileId ?? 'flutter-demo-profile';
     final counts = await LocalDatabase.instance.getCounts(profileId: effectiveProfileId);
     final shows = await LocalDatabase.instance.getShows(profileId: effectiveProfileId);
+    final sources = await LocalDatabase.instance.getSources(profileId: effectiveProfileId);
     final config = await LocalDatabase.instance.getClientConfig();
     _activeProfileId = session.activeProfileId;
     return _HomeSnapshot(
       counts: counts,
       shows: shows,
+      sources: sources,
       config: config,
       session: session,
     );
@@ -538,6 +540,333 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
   }
 
+  Future<void> _showCreateSourceDialog() async {
+    final nameController = TextEditingController();
+    final typeController = TextEditingController(text: 'streaming');
+    final networkController = TextEditingController();
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Add Source'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: typeController,
+                decoration: const InputDecoration(
+                  labelText: 'Type',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: networkController,
+                decoration: const InputDecoration(
+                  labelText: 'Network (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+                final type = typeController.text.trim();
+                final network = networkController.text.trim();
+                if (name.isEmpty || type.isEmpty) {
+                  return;
+                }
+                await _createLocalSource(
+                  name: name,
+                  type: type,
+                  networkName: network.isEmpty ? null : network,
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+    typeController.dispose();
+    networkController.dispose();
+
+    if (created == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Source created locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _showEditSourceDialog(LocalSource source) async {
+    final nameController = TextEditingController(text: source.name);
+    final typeController = TextEditingController(text: source.type);
+    final networkController = TextEditingController(text: source.networkName ?? '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Edit Source'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: nameController,
+                autofocus: true,
+                decoration: const InputDecoration(
+                  labelText: 'Name',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: typeController,
+                decoration: const InputDecoration(
+                  labelText: 'Type',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: networkController,
+                decoration: const InputDecoration(
+                  labelText: 'Network (optional)',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final name = nameController.text.trim();
+                final type = typeController.text.trim();
+                final network = networkController.text.trim();
+                if (name.isEmpty || type.isEmpty) {
+                  return;
+                }
+                await _updateLocalSource(
+                  source,
+                  name: name,
+                  type: type,
+                  networkName: network.isEmpty ? null : network,
+                  isActive: source.isActive,
+                );
+                if (!context.mounted) return;
+                Navigator.of(context).pop(true);
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    nameController.dispose();
+    typeController.dispose();
+    networkController.dispose();
+
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Source updated locally and queued for sync.')),
+      );
+    }
+  }
+
+  Future<void> _createLocalSource({
+    required String name,
+    required String type,
+    required String? networkName,
+  }) async {
+    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final sourceId = _uuid.v4();
+    final operationId = _uuid.v4();
+    final payload = <String, Object?>{
+      'id': sourceId,
+      'profileId': profileId,
+      'name': name,
+      'type': type,
+      'isActive': true,
+      'networkName': networkName,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertSource(
+      LocalSource(
+        id: sourceId,
+        profileId: profileId,
+        name: name,
+        type: type,
+        isActive: true,
+        networkName: networkName,
+        updatedAt: now,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: operationId,
+        profileId: profileId,
+        entityType: 'source',
+        entityId: sourceId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _updateLocalSource(
+    LocalSource source, {
+    required String name,
+    required String type,
+    required String? networkName,
+    required bool isActive,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = <String, Object?>{
+      'id': source.id,
+      'profileId': source.profileId,
+      'name': name,
+      'type': type,
+      'isActive': isActive,
+      'networkName': networkName,
+      'updatedAt': now,
+    };
+
+    await LocalDatabase.instance.upsertSource(
+      LocalSource(
+        id: source.id,
+        profileId: source.profileId,
+        name: name,
+        type: type,
+        isActive: isActive,
+        networkName: networkName,
+        updatedAt: now,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: source.profileId,
+        entityType: 'source',
+        entityId: source.id,
+        action: 'update',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  Future<void> _toggleSourceActive(LocalSource source) async {
+    await _updateLocalSource(
+      source,
+      name: source.name,
+      type: source.type,
+      networkName: source.networkName,
+      isActive: !source.isActive,
+    );
+
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          source.isActive
+              ? 'Source disabled locally and queued for sync.'
+              : 'Source enabled locally and queued for sync.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmDeleteSource(LocalSource source) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Delete Source'),
+          content: Text('Delete "${source.name}" locally and queue the delete for sync?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await LocalDatabase.instance.deleteEntity(table: 'sources', id: source.id);
+    await LocalDatabase.instance.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: source.profileId,
+        entityType: 'source',
+        entityId: source.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': source.id,
+          'profileId': source.profileId,
+          'updatedAt': now,
+        }),
+        createdAt: now,
+      ),
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _snapshotFuture = _loadSnapshot();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Source deleted locally and queued for sync.')),
+    );
+  }
+
   Future<void> _saveConfig() async {
     final rawUrl = _serverUrlController.text.trim();
     if (rawUrl.isEmpty) {
@@ -635,6 +964,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             final data = snapshot.data!;
             final counts = data.counts;
             final shows = data.shows;
+            final sources = data.sources;
             final config = data.config;
             final session = data.session;
 
@@ -795,6 +1125,69 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                       ),
                     ),
                   ),
+                const SizedBox(height: 24),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Local Sources',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                    ),
+                    FilledButton.icon(
+                      onPressed: _showCreateSourceDialog,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Add'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (sources.isEmpty)
+                  const Text('No local sources yet. Add one here to test source syncing and editing.')
+                else
+                  ...sources.map(
+                    (source) => Card(
+                      child: ListTile(
+                        title: Text(source.name),
+                        subtitle: Text(
+                          [
+                            source.type,
+                            source.isActive ? 'active' : 'inactive',
+                            if (source.networkName != null && source.networkName!.isNotEmpty) source.networkName!,
+                          ].join(' • '),
+                        ),
+                        trailing: PopupMenuButton<String>(
+                          onSelected: (value) {
+                            switch (value) {
+                              case 'edit':
+                                _showEditSourceDialog(source);
+                                break;
+                              case 'toggle':
+                                _toggleSourceActive(source);
+                                break;
+                              case 'delete':
+                                _confirmDeleteSource(source);
+                                break;
+                            }
+                          },
+                          itemBuilder: (context) => [
+                            const PopupMenuItem<String>(
+                              value: 'edit',
+                              child: Text('Edit'),
+                            ),
+                            PopupMenuItem<String>(
+                              value: 'toggle',
+                              child: Text(source.isActive ? 'Disable' : 'Enable'),
+                            ),
+                            const PopupMenuItem<String>(
+                              value: 'delete',
+                              child: Text('Delete'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             );
           },
@@ -808,12 +1201,14 @@ class _HomeSnapshot {
   const _HomeSnapshot({
     required this.counts,
     required this.shows,
+    required this.sources,
     required this.config,
     required this.session,
   });
 
   final LocalEntityCounts counts;
   final List<LocalShow> shows;
+  final List<LocalSource> sources;
   final ClientAppConfig config;
   final SessionBootstrapResult session;
 }

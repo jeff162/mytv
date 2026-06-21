@@ -53,6 +53,19 @@ class LocalSource {
   final String updatedAt;
   final String? networkName;
   final String? rawJson;
+
+  factory LocalSource.fromRow(Map<String, Object?> row) {
+    return LocalSource(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      name: row['name'] as String,
+      type: row['type'] as String,
+      isActive: row['isActive'] == 1 || row['isActive'] == true,
+      updatedAt: row['updatedAt'] as String,
+      networkName: row['networkName'] as String?,
+      rawJson: row['rawJson'] as String?,
+    );
+  }
 }
 
 class LocalRecommendation {

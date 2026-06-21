@@ -41,6 +41,10 @@ Implemented in this scaffold:
   - List locally stored shows for the active profile
   - Create, edit, archive/restore, and delete shows locally
   - Queue `show:create`, `show:update`, and `show:delete` sync operations
+- First local source CRUD slice on the home screen
+  - List locally stored sources for the active profile
+  - Create, edit, enable/disable, and delete sources locally
+  - Queue `source:create`, `source:update`, and `source:delete` sync operations
 - Configuration precedence rules (env variables > app_settings > defaults) in lib/src/config/config_precedence_service.dart
 
 **Home Screen UI includes:**
@@ -52,8 +56,8 @@ Implemented in this scaffold:
 
 Next implementation steps:
 1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Add source and recommendation CRUD surfaces.
-3. Add richer show metadata editing beyond title/service/archive state.
+2. Add recommendation and contact CRUD surfaces.
+3. Add richer show/source metadata editing beyond the current basic fields.
 
 ## Local Setup (WSL/Linux)
 
