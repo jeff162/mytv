@@ -57,21 +57,30 @@ function applyShowOperation(
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
   if (!id) return { status: 'skipped', reason: 'missing show id' };
+  const existingUpdatedAt = getExistingTimestamp('shows', id, context.profileId, 'updatedAt');
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
 
   if (operation.action === 'delete') {
+    if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
+      return { status: 'skipped', reason: 'stale show delete' };
+    }
     db.prepare("DELETE FROM shows WHERE id = ? AND profileId = ?").run(id, context.profileId);
     return { status: 'applied' };
   }
 
   if (operation.action === 'update') {
     if (!payload) return { status: 'skipped', reason: 'missing show update payload' };
+    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
+      return { status: 'skipped', reason: 'stale show update' };
+    }
     const updates = normalizeShowPayload(payload);
     if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
       updates.lastWatchedAt = updates.lastWatchedAt || operation.createdAt;
     }
+    updates.updatedAt = incomingUpdatedAt;
     const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
     if (!built) return { status: 'skipped', reason: 'no supported show updates' };
-    db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`)
+    db.prepare(`UPDATE shows SET ${built.setClause} WHERE id = ? AND profileId = ?`)
       .run(...built.values, id, context.profileId);
     return { status: 'applied' };
   }
@@ -88,7 +97,7 @@ function applyShowOperation(
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
         comments, lastWatchedAt, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       context.accountId,
@@ -111,6 +120,7 @@ function applyShowOperation(
       nullableString(show.comments),
       nullableString(show.lastWatchedAt),
       operation.createdAt,
+      incomingUpdatedAt,
     );
     return { status: 'applied' };
   }
@@ -126,8 +136,13 @@ function applySourceOperation(
   const id = stableEntityId(operation, payload);
   const scopeId = getSourceScopeId(context.accountId, context.profileId);
   if (!id) return { status: 'skipped', reason: 'missing source id' };
+  const existingUpdatedAt = getExistingTimestamp('sources', id, scopeId, 'updatedAt');
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
 
   if (operation.action === 'delete') {
+    if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
+      return { status: 'skipped', reason: 'stale source delete' };
+    }
     db.prepare("UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?").run(scopeId, id);
     db.prepare("UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?").run(scopeId, id);
     db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
@@ -136,11 +151,15 @@ function applySourceOperation(
 
   if (operation.action === 'update') {
     if (!payload) return { status: 'skipped', reason: 'missing source update payload' };
+    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
+      return { status: 'skipped', reason: 'stale source update' };
+    }
     const updates = { ...payload };
     if (typeof updates.name === 'string') updates.name = updates.name.trim();
+    updates.updatedAt = incomingUpdatedAt;
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
     if (!built) return { status: 'skipped', reason: 'no supported source updates' };
-    db.prepare(`UPDATE sources SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`)
+    db.prepare(`UPDATE sources SET ${built.setClause} WHERE id = ? AND profileId = ?`)
       .run(...built.values, id, scopeId);
     return { status: 'applied' };
   }
@@ -154,7 +173,7 @@ function applySourceOperation(
         id, userId, profileId, name, type, isActive, networkName,
         aliasForSourceId, providedBySourceId, suspendedAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       context.accountId,
@@ -166,6 +185,7 @@ function applySourceOperation(
       nullableString(payload.aliasForSourceId),
       payload.aliasForSourceId ? null : nullableString(payload.providedBySourceId),
       nullableString(payload.suspendedAt),
+      incomingUpdatedAt,
     );
     return { status: 'applied' };
   }
@@ -220,8 +240,13 @@ function applyContactOperation(
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
   if (!id) return { status: 'skipped', reason: 'missing contact id' };
+  const existingUpdatedAt = getExistingTimestamp('contacts', id, context.profileId, 'updatedAt');
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
 
   if (operation.action === 'delete') {
+    if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
+      return { status: 'skipped', reason: 'stale contact delete' };
+    }
     db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(id, context.profileId);
     return { status: 'applied' };
   }
@@ -230,8 +255,11 @@ function applyContactOperation(
     if (!payload || typeof payload.name !== 'string' || !payload.name.trim()) {
       return { status: 'skipped', reason: 'missing contact update payload' };
     }
-    db.prepare("UPDATE contacts SET name = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?")
-      .run(payload.name.trim(), id, context.profileId);
+    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
+      return { status: 'skipped', reason: 'stale contact update' };
+    }
+    db.prepare("UPDATE contacts SET name = ?, updatedAt = ? WHERE id = ? AND profileId = ?")
+      .run(payload.name.trim(), incomingUpdatedAt, id, context.profileId);
     return { status: 'applied' };
   }
 
@@ -241,7 +269,7 @@ function applyContactOperation(
     }
     db.prepare(`
       INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       context.accountId,
@@ -249,6 +277,7 @@ function applyContactOperation(
       payload.name.trim(),
       nullableString(payload.friendProfileId) ?? nullableString(payload.profileId),
       nullableString(payload.secret),
+      incomingUpdatedAt,
     );
     return { status: 'applied' };
   }
@@ -276,6 +305,38 @@ function normalizeShowPayload(payload: Record<string, unknown>): Record<string, 
 function normalizeJsonText(value: unknown): string | null {
   if (value == null || value === '') return null;
   return typeof value === 'string' ? value : JSON.stringify(value);
+}
+
+function incomingTimestamp(
+  payload: Record<string, unknown> | null,
+  fallback: string,
+  key: 'updatedAt',
+): string {
+  const payloadTimestamp = nullableString(payload?.[key]);
+  return payloadTimestamp || fallback;
+}
+
+function shouldApplyIncomingChange(existingTimestamp: string | null, incomingTimestampValue: string): boolean {
+  if (!existingTimestamp) return true;
+
+  const existing = Date.parse(existingTimestamp);
+  const incoming = Date.parse(incomingTimestampValue);
+  if (Number.isNaN(existing) || Number.isNaN(incoming)) {
+    return true;
+  }
+
+  return incoming >= existing;
+}
+
+function getExistingTimestamp(
+  table: 'shows' | 'sources' | 'contacts',
+  id: string,
+  profileId: string,
+  column: 'updatedAt',
+): string | null {
+  const row = db.prepare(`SELECT ${column} FROM ${table} WHERE id = ? AND profileId = ?`)
+    .get(id, profileId) as Record<string, unknown> | undefined;
+  return nullableString(row?.[column]);
 }
 
 function nullableString(value: unknown): string | null {

@@ -74,6 +74,13 @@ class LocalSyncService {
     if (_isDeleteAction(action)) {
       final table = _tableForEntityType(entityType);
       if (table == null) return false;
+      final existing = await database.getEntityRow(table: table, id: entityId);
+      if (!_shouldApplyIncomingChange(
+        existing: existing,
+        incomingUpdatedAt: operation.createdAt,
+      )) {
+        return false;
+      }
       await database.deleteEntity(table: table, id: entityId);
       return true;
     }
@@ -100,6 +107,13 @@ class LocalSyncService {
 
   Future<void> _applyShow(String id, Map<String, Object?> payload, String createdAt) async {
     final existing = await database.getEntityRow(table: 'shows', id: id);
+    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    if (!_shouldApplyIncomingChange(
+      existing: existing,
+      incomingUpdatedAt: incomingUpdatedAt,
+    )) {
+      return;
+    }
     await database.upsertShow(
       LocalShow(
         id: id,
@@ -108,7 +122,7 @@ class LocalSyncService {
         status: _asString(payload['status']) ?? _asString(existing?['status']) ?? 'watching',
         service: _asString(payload['service']) ?? _asString(existing?['service']),
         isArchived: _asBool(payload['isArchived']) ?? _asBool(existing?['isArchived']) ?? false,
-        updatedAt: _asString(payload['updatedAt']) ?? _asString(existing?['updatedAt']) ?? createdAt,
+        updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
@@ -116,6 +130,13 @@ class LocalSyncService {
 
   Future<void> _applySource(String id, Map<String, Object?> payload, String createdAt) async {
     final existing = await database.getEntityRow(table: 'sources', id: id);
+    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    if (!_shouldApplyIncomingChange(
+      existing: existing,
+      incomingUpdatedAt: incomingUpdatedAt,
+    )) {
+      return;
+    }
     await database.upsertSource(
       LocalSource(
         id: id,
@@ -124,7 +145,7 @@ class LocalSyncService {
         type: _asString(payload['type']) ?? _asString(existing?['type']) ?? 'streaming',
         isActive: _asBool(payload['isActive']) ?? _asBool(existing?['isActive']) ?? true,
         networkName: _asString(payload['networkName']) ?? _asString(existing?['networkName']),
-        updatedAt: _asString(payload['updatedAt']) ?? _asString(existing?['updatedAt']) ?? createdAt,
+        updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
@@ -132,6 +153,13 @@ class LocalSyncService {
 
   Future<void> _applyRecommendation(String id, Map<String, Object?> payload, String createdAt) async {
     final existing = await database.getEntityRow(table: 'recommendations', id: id);
+    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    if (!_shouldApplyIncomingChange(
+      existing: existing,
+      incomingUpdatedAt: incomingUpdatedAt,
+    )) {
+      return;
+    }
     await database.upsertRecommendation(
       LocalRecommendation(
         id: id,
@@ -140,7 +168,7 @@ class LocalSyncService {
         recommender: _asString(payload['recommender']) ?? _asString(existing?['recommender']),
         notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
         service: _asString(payload['service']) ?? _asString(existing?['service']),
-        updatedAt: _asString(payload['updatedAt']) ?? _asString(existing?['updatedAt']) ?? createdAt,
+        updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
@@ -148,6 +176,13 @@ class LocalSyncService {
 
   Future<void> _applyContact(String id, Map<String, Object?> payload, String createdAt) async {
     final existing = await database.getEntityRow(table: 'contacts', id: id);
+    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    if (!_shouldApplyIncomingChange(
+      existing: existing,
+      incomingUpdatedAt: incomingUpdatedAt,
+    )) {
+      return;
+    }
     await database.upsertContact(
       LocalContact(
         id: id,
@@ -155,10 +190,28 @@ class LocalSyncService {
         name: _asString(payload['name']) ?? _asString(existing?['name']) ?? 'Unknown',
         friendProfileId: _asString(payload['friendProfileId']) ?? _asString(existing?['friendProfileId']),
         secret: _asString(payload['secret']) ?? _asString(existing?['secret']),
-        updatedAt: _asString(payload['updatedAt']) ?? _asString(existing?['updatedAt']) ?? createdAt,
+        updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
+  }
+
+  bool _shouldApplyIncomingChange({
+    required Map<String, Object?>? existing,
+    required String incomingUpdatedAt,
+  }) {
+    final existingUpdatedAt = _asString(existing?['updatedAt']);
+    if (existingUpdatedAt == null || existingUpdatedAt.isEmpty) {
+      return true;
+    }
+
+    final incomingTime = DateTime.tryParse(incomingUpdatedAt)?.toUtc();
+    final existingTime = DateTime.tryParse(existingUpdatedAt)?.toUtc();
+    if (incomingTime == null || existingTime == null) {
+      return true;
+    }
+
+    return !incomingTime.isBefore(existingTime);
   }
 
   String? _tableForEntityType(String entityType) {

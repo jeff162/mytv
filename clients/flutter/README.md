@@ -25,6 +25,7 @@ Implemented in this scaffold:
 - SQLite local store in lib/src/local/local_database.dart with entity tables + sync queue
 - Local queue push service in lib/src/sync/local_sync_service.dart
 - Pull-side operation apply for core entity tables in lib/src/sync/local_sync_service.dart
+  - Incoming operations now use timestamp-based last-write-wins for updates and deletes
 - App-managed client config persistence (server URL + discovery preference) in local app settings
 - Session bootstrap against `/api/config` + `/api/profiles` with active-profile persistence in lib/src/session/session_bootstrap.dart
 - Auth service with account identity + token persistence in lib/src/auth/auth_service.dart
@@ -46,7 +47,7 @@ Implemented in this scaffold:
 - Task execution happens automatically when app is opened
 
 Next implementation steps:
-1. Add conflict handling and multi-device sync precedence.
+1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
 2. Expand UI with show/source/recommendation CRUD operations.
 
 ## Local Setup (WSL/Linux)
