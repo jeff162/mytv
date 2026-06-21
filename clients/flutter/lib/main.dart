@@ -6,6 +6,11 @@ import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
+import 'src/sync/background_sync_config.dart';
+import 'src/sync/background_sync_service.dart';
+import 'src/sync/local_sync_service.dart';
+import 'src/sync/sync_client.dart';
+import 'src/sync/timer_background_sync_scheduler.dart';
 
 void main() {
   runApp(const MyTvApp());
@@ -37,10 +42,14 @@ class _HomeScreenState extends State<_HomeScreen> {
   final _serverUrlController = TextEditingController();
   late final AuthService _authService;
   SessionBootstrapService? _bootstrapService;
+  BackgroundSyncService? _backgroundSyncService;
+  TimerBackgroundSyncScheduler? _backgroundSyncScheduler;
   late Future<_HomeSnapshot> _snapshotFuture;
   String? _activeProfileId;
   bool _useMdnsDiscovery = true;
   bool _savingConfig = false;
+  bool _backgroundSyncEnabled = true;
+  SyncIntervalDuration _backgroundSyncInterval = SyncIntervalDuration.minutes15;
 
   @override
   void initState() {
@@ -55,11 +64,51 @@ class _HomeScreenState extends State<_HomeScreen> {
       database: LocalDatabase.instance,
       authState: _authService.currentState,
     );
+    
+    // Initialize background sync service
+    _backgroundSyncService = BackgroundSyncService(
+      database: LocalDatabase.instance,
+    );
+    
+    // Create scheduler with a callback to build sync service on-demand
+    _backgroundSyncScheduler = TimerBackgroundSyncScheduler(
+      backgroundSyncService: _backgroundSyncService!,
+      syncServiceProvider: _buildSyncService,
+    );
+    
+    // Load background sync config and start scheduler
+    final bgSyncConfig = await _backgroundSyncService!.getConfig();
+    _backgroundSyncEnabled = bgSyncConfig.isEnabled;
+    _backgroundSyncInterval = bgSyncConfig.interval;
+    if (bgSyncConfig.isEnabled) {
+      await _backgroundSyncScheduler!.start(bgSyncConfig);
+    }
+    
     return _loadSnapshot();
+  }
+  
+  Future<LocalSyncService> _buildSyncService() async {
+    // Get current config and active profile from app state
+    final config = await LocalDatabase.instance.getClientConfig();
+    final activeProfileId = await LocalDatabase.instance.getSetting('session.activeProfileId') ?? 'flutter-demo-profile';
+    
+    // Build sync client with current auth state
+    final syncClient = SyncClient(
+      baseUrl: config.serverBaseUrl,
+      deviceId: 'flutter-device', // TODO: Use unique device ID from settings
+      authTokenProvider: () async => _authService.currentState.token,
+    );
+    
+    return LocalSyncService(
+      database: LocalDatabase.instance,
+      syncClient: syncClient,
+      profileId: activeProfileId,
+    );
   }
 
   @override
   void dispose() {
+    _backgroundSyncScheduler?.stop(); // Stop background sync
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
     super.dispose();
@@ -123,6 +172,38 @@ class _HomeScreenState extends State<_HomeScreen> {
       _activeProfileId = profileId;
       _snapshotFuture = _loadSnapshot();
     });
+  }
+
+  Future<void> _toggleBackgroundSync(bool enabled) async {
+    if (_backgroundSyncService == null) return;
+    setState(() {
+      _backgroundSyncEnabled = enabled;
+    });
+    final config = BackgroundSyncConfig(
+      isEnabled: enabled,
+      interval: _backgroundSyncInterval,
+    );
+    await _backgroundSyncService!.setConfig(config);
+    if (enabled) {
+      await _backgroundSyncScheduler!.start(config);
+    } else {
+      await _backgroundSyncScheduler!.stop();
+    }
+  }
+
+  Future<void> _changeBackgroundSyncInterval(SyncIntervalDuration? interval) async {
+    if (_backgroundSyncService == null || interval == null) return;
+    setState(() {
+      _backgroundSyncInterval = interval;
+    });
+    final config = BackgroundSyncConfig(
+      isEnabled: _backgroundSyncEnabled,
+      interval: interval,
+    );
+    await _backgroundSyncService!.setConfig(config);
+    if (_backgroundSyncEnabled) {
+      await _backgroundSyncScheduler!.reschedule(config);
+    }
   }
 
   @override
