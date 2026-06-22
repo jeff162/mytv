@@ -44,6 +44,7 @@ Implemented in this scaffold:
 - First local source CRUD slice on the home screen
   - List locally stored sources for the active profile
   - Create, edit, enable/disable, and delete sources locally
+  - Source editing includes network, alias source linkage, provider source linkage, and optional suspension timestamp metadata
   - Queue `source:create`, `source:update`, and `source:delete` sync operations
 - First local recommendation CRUD slice on the home screen
   - List locally stored recommendations for the active profile
@@ -65,8 +66,8 @@ Implemented in this scaffold:
 
 Next implementation steps:
 1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Add richer source metadata editing beyond the current basic fields.
-3. Refactor `lib/main.dart` into smaller feature-focused widgets/services for maintainability.
+2. Refactor `lib/main.dart` into smaller feature-focused widgets/services for maintainability.
+3. Add targeted integration tests for source/recommendation/contact edit queue payload coverage.
 
 ## Local Setup (WSL/Linux)
 

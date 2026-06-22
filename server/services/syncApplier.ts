@@ -5,7 +5,13 @@
 
 import { db } from "../db";
 import { getSourceScopeId } from "../sourceScope";
-import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, SOURCE_UPDATABLE_COLUMNS } from "../updateClause";
+import {
+  buildUpdateClause,
+  CONTACT_UPDATABLE_COLUMNS,
+  RECOMMENDATION_UPDATABLE_COLUMNS,
+  SHOW_UPDATABLE_COLUMNS,
+  SOURCE_UPDATABLE_COLUMNS,
+} from "../updateClause";
 
 export interface ApplySyncOperationInput {
   operationId: string;
@@ -77,11 +83,10 @@ function applyShowOperation(
     if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
       updates.lastWatchedAt = updates.lastWatchedAt || operation.createdAt;
     }
-    updates.updatedAt = incomingUpdatedAt;
     const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
     if (!built) return { status: 'skipped', reason: 'no supported show updates' };
-    db.prepare(`UPDATE shows SET ${built.setClause} WHERE id = ? AND profileId = ?`)
-      .run(...built.values, id, context.profileId);
+    db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
+      .run(...built.values, incomingUpdatedAt, id, context.profileId);
     return { status: 'applied' };
   }
 
@@ -156,11 +161,10 @@ function applySourceOperation(
     }
     const updates = { ...payload };
     if (typeof updates.name === 'string') updates.name = updates.name.trim();
-    updates.updatedAt = incomingUpdatedAt;
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
     if (!built) return { status: 'skipped', reason: 'no supported source updates' };
-    db.prepare(`UPDATE sources SET ${built.setClause} WHERE id = ? AND profileId = ?`)
-      .run(...built.values, id, scopeId);
+    db.prepare(`UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
+      .run(...built.values, incomingUpdatedAt, id, scopeId);
     return { status: 'applied' };
   }
 
@@ -200,8 +204,13 @@ function applyRecommendationOperation(
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
   if (!id) return { status: 'skipped', reason: 'missing recommendation id' };
+  const existingUpdatedAt = getExistingTimestamp('recommendations', id, context.profileId, 'updatedAt');
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
 
   if (operation.action === 'delete') {
+    if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
+      return { status: 'skipped', reason: 'stale recommendation delete' };
+    }
     db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(id, context.profileId);
     return { status: 'applied' };
   }
@@ -212,9 +221,9 @@ function applyRecommendationOperation(
     }
     db.prepare(`
       INSERT OR IGNORE INTO recommendations (
-        id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt
+        id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       id,
       context.accountId,
@@ -226,6 +235,7 @@ function applyRecommendationOperation(
       nullableNumber(payload.tmdbId),
       nullableString(payload.posterUrl),
       operation.createdAt,
+      incomingUpdatedAt,
     );
     return { status: 'applied' };
   }
@@ -234,26 +244,21 @@ function applyRecommendationOperation(
     if (!payload || typeof payload.title !== 'string') {
       return { status: 'skipped', reason: 'missing recommendation update payload' };
     }
+    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
+      return { status: 'skipped', reason: 'stale recommendation update' };
+    }
 
-    db.prepare(`
-      UPDATE recommendations
-      SET title = ?,
-          recommender = ?,
-          notes = ?,
-          service = ?,
-          tmdbId = ?,
-          posterUrl = ?
-      WHERE id = ? AND profileId = ?
-    `).run(
-      payload.title,
-      nullableString(payload.recommender),
-      nullableString(payload.notes),
-      nullableString(payload.service),
-      nullableNumber(payload.tmdbId),
-      nullableString(payload.posterUrl),
-      id,
-      context.profileId,
-    );
+    const updates = {
+      ...payload,
+      title: payload.title.trim(),
+    };
+
+    const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, updates);
+    if (!built) return { status: 'skipped', reason: 'no supported recommendation updates' };
+
+    db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
+      .run(...built.values, incomingUpdatedAt, id, context.profileId);
+
     return { status: 'applied' };
   }
 
@@ -285,8 +290,17 @@ function applyContactOperation(
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
       return { status: 'skipped', reason: 'stale contact update' };
     }
-    db.prepare("UPDATE contacts SET name = ?, updatedAt = ? WHERE id = ? AND profileId = ?")
-      .run(payload.name.trim(), incomingUpdatedAt, id, context.profileId);
+
+    const updates = {
+      ...payload,
+      name: payload.name.trim(),
+    };
+
+    const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
+    if (!built) return { status: 'skipped', reason: 'no supported contact updates' };
+
+    db.prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
+      .run(...built.values, incomingUpdatedAt, id, context.profileId);
     return { status: 'applied' };
   }
 
@@ -356,7 +370,7 @@ function shouldApplyIncomingChange(existingTimestamp: string | null, incomingTim
 }
 
 function getExistingTimestamp(
-  table: 'shows' | 'sources' | 'contacts',
+  table: 'shows' | 'sources' | 'recommendations' | 'contacts',
   id: string,
   profileId: string,
   column: 'updatedAt',

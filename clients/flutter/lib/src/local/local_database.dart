@@ -12,7 +12,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 1;
+  static const int _schemaVersion = 2;
   Database? _db;
 
   Future<void> initialize() async {
@@ -39,8 +39,17 @@ class LocalDatabase {
         if (oldVersion < 1) {
           await _createSchema(db);
         }
+        if (oldVersion < 2) {
+          await _migrateToVersion2(db);
+        }
       },
     );
+  }
+
+  Future<void> _migrateToVersion2(Database db) async {
+    await db.execute('ALTER TABLE sources ADD COLUMN aliasForSourceId TEXT');
+    await db.execute('ALTER TABLE sources ADD COLUMN providedBySourceId TEXT');
+    await db.execute('ALTER TABLE sources ADD COLUMN suspendedAt TEXT');
   }
 
   Future<void> _createSchema(Database db) async {
@@ -66,6 +75,9 @@ class LocalDatabase {
         type TEXT NOT NULL,
         isActive INTEGER NOT NULL,
         networkName TEXT,
+        aliasForSourceId TEXT,
+        providedBySourceId TEXT,
+        suspendedAt TEXT,
         updatedAt TEXT NOT NULL,
         rawJson TEXT
       )
@@ -157,6 +169,9 @@ class LocalDatabase {
         'type': source.type,
         'isActive': source.isActive ? 1 : 0,
         'networkName': source.networkName,
+        'aliasForSourceId': source.aliasForSourceId,
+        'providedBySourceId': source.providedBySourceId,
+        'suspendedAt': source.suspendedAt,
         'updatedAt': source.updatedAt,
         'rawJson': source.rawJson,
       },

@@ -11,6 +11,7 @@ import { cleanupCachedImage } from "../imageCache";
 import { fetchShowDetails } from "../services/tmdb";
 import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow } from "../db/types";
+import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 
 const router = Router();
 
@@ -28,6 +29,35 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   `);
   stmt.run(id, req.accountId, req.profileId, title, recommender, notes, service, tmdbId || null, posterUrl || null);
   res.json({ id, ...req.body });
+});
+
+router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
+  const payload = req.body as Record<string, unknown>;
+  if (payload.title !== undefined && (typeof payload.title !== 'string' || !payload.title.trim())) {
+    return res.status(400).json({ error: "title must be a non-empty string when provided" });
+  }
+
+  const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  if (payload.title !== undefined) {
+    updates.title = typeof payload.title === 'string' ? payload.title.trim() : payload.title;
+  }
+  if (payload.recommender !== undefined) updates.recommender = payload.recommender;
+  if (payload.notes !== undefined) updates.notes = payload.notes;
+  if (payload.service !== undefined) updates.service = payload.service;
+  if (payload.tmdbId !== undefined) updates.tmdbId = payload.tmdbId;
+  if (payload.posterUrl !== undefined) updates.posterUrl = payload.posterUrl;
+
+  const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, updates);
+  if (!built) {
+    return res.json({ success: true, status: "no updates" });
+  }
+
+  const stmt = db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
+  const result = stmt.run(...built.values, req.params.id, req.profileId);
+  if (result.changes === 0) {
+    return res.status(404).json({ error: "Recommendation not found" });
+  }
+  res.json({ success: true });
 });
 
 router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {

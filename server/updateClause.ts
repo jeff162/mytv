@@ -50,6 +50,21 @@ export const SOURCE_UPDATABLE_COLUMNS = new Set<string>([
   "suspendedAt",
 ]);
 
+export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
+  "title",
+  "recommender",
+  "notes",
+  "service",
+  "tmdbId",
+  "posterUrl",
+]);
+
+export const CONTACT_UPDATABLE_COLUMNS = new Set<string>([
+  "name",
+  "friendProfileId",
+  "secret",
+]);
+
 export function buildUpdateClause(
   allowed: Set<string>,
   updates: Record<string, any>,

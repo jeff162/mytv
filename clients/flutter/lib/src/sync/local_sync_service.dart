@@ -145,6 +145,10 @@ class LocalSyncService {
         type: _asString(payload['type']) ?? _asString(existing?['type']) ?? 'streaming',
         isActive: _asBool(payload['isActive']) ?? _asBool(existing?['isActive']) ?? true,
         networkName: _asString(payload['networkName']) ?? _asString(existing?['networkName']),
+        aliasForSourceId: _asString(payload['aliasForSourceId']) ?? _asString(existing?['aliasForSourceId']),
+        providedBySourceId:
+            _asString(payload['providedBySourceId']) ?? _asString(existing?['providedBySourceId']),
+        suspendedAt: _asString(payload['suspendedAt']) ?? _asString(existing?['suspendedAt']),
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),

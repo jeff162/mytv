@@ -308,7 +308,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     titleController.dispose();
     serviceController.dispose();
-  statusController.dispose();
+    statusController.dispose();
 
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -388,7 +388,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     titleController.dispose();
     serviceController.dispose();
-  statusController.dispose();
+    statusController.dispose();
 
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -575,40 +575,69 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final nameController = TextEditingController();
     final typeController = TextEditingController(text: 'streaming');
     final networkController = TextEditingController();
+    final aliasForSourceController = TextEditingController();
+    final providedBySourceController = TextEditingController();
+    final suspendedAtController = TextEditingController();
 
     final created = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
           title: const Text('Add Source'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Name',
-                  border: OutlineInputBorder(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: typeController,
-                decoration: const InputDecoration(
-                  labelText: 'Type',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: typeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Type',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: networkController,
-                decoration: const InputDecoration(
-                  labelText: 'Network (optional)',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: networkController,
+                  decoration: const InputDecoration(
+                    labelText: 'Network (optional)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: aliasForSourceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Alias For Source ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: providedBySourceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Provided By Source ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: suspendedAtController,
+                  decoration: const InputDecoration(
+                    labelText: 'Suspended At ISO timestamp (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -620,6 +649,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 final name = nameController.text.trim();
                 final type = typeController.text.trim();
                 final network = networkController.text.trim();
+                final aliasForSourceId = aliasForSourceController.text.trim();
+                final providedBySourceId = providedBySourceController.text.trim();
+                final suspendedAt = suspendedAtController.text.trim();
                 if (name.isEmpty || type.isEmpty) {
                   return;
                 }
@@ -627,6 +659,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   name: name,
                   type: type,
                   networkName: network.isEmpty ? null : network,
+                  aliasForSourceId: aliasForSourceId.isEmpty ? null : aliasForSourceId,
+                  providedBySourceId: providedBySourceId.isEmpty ? null : providedBySourceId,
+                  suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
                 );
                 if (!context.mounted) return;
                 Navigator.of(context).pop(true);
@@ -641,6 +676,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     nameController.dispose();
     typeController.dispose();
     networkController.dispose();
+    aliasForSourceController.dispose();
+    providedBySourceController.dispose();
+    suspendedAtController.dispose();
 
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -653,40 +691,69 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final nameController = TextEditingController(text: source.name);
     final typeController = TextEditingController(text: source.type);
     final networkController = TextEditingController(text: source.networkName ?? '');
+    final aliasForSourceController = TextEditingController(text: source.aliasForSourceId ?? '');
+    final providedBySourceController = TextEditingController(text: source.providedBySourceId ?? '');
+    final suspendedAtController = TextEditingController(text: source.suspendedAt ?? '');
 
     final saved = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
           title: const Text('Edit Source'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: nameController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Name',
-                  border: OutlineInputBorder(),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: nameController,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: 'Name',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: typeController,
-                decoration: const InputDecoration(
-                  labelText: 'Type',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: typeController,
+                  decoration: const InputDecoration(
+                    labelText: 'Type',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: networkController,
-                decoration: const InputDecoration(
-                  labelText: 'Network (optional)',
-                  border: OutlineInputBorder(),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: networkController,
+                  decoration: const InputDecoration(
+                    labelText: 'Network (optional)',
+                    border: OutlineInputBorder(),
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextField(
+                  controller: aliasForSourceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Alias For Source ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: providedBySourceController,
+                  decoration: const InputDecoration(
+                    labelText: 'Provided By Source ID (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: suspendedAtController,
+                  decoration: const InputDecoration(
+                    labelText: 'Suspended At ISO timestamp (optional)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
           ),
           actions: [
             TextButton(
@@ -698,6 +765,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 final name = nameController.text.trim();
                 final type = typeController.text.trim();
                 final network = networkController.text.trim();
+                final aliasForSourceId = aliasForSourceController.text.trim();
+                final providedBySourceId = providedBySourceController.text.trim();
+                final suspendedAt = suspendedAtController.text.trim();
                 if (name.isEmpty || type.isEmpty) {
                   return;
                 }
@@ -706,6 +776,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   name: name,
                   type: type,
                   networkName: network.isEmpty ? null : network,
+                  aliasForSourceId: aliasForSourceId.isEmpty ? null : aliasForSourceId,
+                  providedBySourceId: providedBySourceId.isEmpty ? null : providedBySourceId,
+                  suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
                   isActive: source.isActive,
                 );
                 if (!context.mounted) return;
@@ -721,6 +794,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     nameController.dispose();
     typeController.dispose();
     networkController.dispose();
+    aliasForSourceController.dispose();
+    providedBySourceController.dispose();
+    suspendedAtController.dispose();
 
     if (saved == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -733,11 +809,25 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String name,
     required String type,
     required String? networkName,
+    required String? aliasForSourceId,
+    required String? providedBySourceId,
+    required String? suspendedAt,
   }) async {
     final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
     final now = DateTime.now().toUtc().toIso8601String();
     final sourceId = _uuid.v4();
     final operationId = _uuid.v4();
+    final normalizedAliasForSourceId = aliasForSourceId == null || aliasForSourceId.trim().isEmpty
+        ? null
+        : aliasForSourceId.trim();
+    final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
+        ? null
+        : (providedBySourceId == null || providedBySourceId.trim().isEmpty
+            ? null
+            : providedBySourceId.trim());
+    final normalizedSuspendedAt = suspendedAt == null || suspendedAt.trim().isEmpty
+        ? null
+        : suspendedAt.trim();
     final payload = <String, Object?>{
       'id': sourceId,
       'profileId': profileId,
@@ -745,6 +835,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'type': type,
       'isActive': true,
       'networkName': networkName,
+      'aliasForSourceId': normalizedAliasForSourceId,
+      'providedBySourceId': normalizedProvidedBySourceId,
+      'suspendedAt': normalizedSuspendedAt,
       'updatedAt': now,
     };
 
@@ -756,6 +849,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         type: type,
         isActive: true,
         networkName: networkName,
+        aliasForSourceId: normalizedAliasForSourceId,
+        providedBySourceId: normalizedProvidedBySourceId,
+        suspendedAt: normalizedSuspendedAt,
         updatedAt: now,
         rawJson: jsonEncode(payload),
       ),
@@ -784,9 +880,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String name,
     required String type,
     required String? networkName,
+    required String? aliasForSourceId,
+    required String? providedBySourceId,
+    required String? suspendedAt,
     required bool isActive,
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
+    final normalizedAliasForSourceId = aliasForSourceId == null || aliasForSourceId.trim().isEmpty
+        ? null
+        : aliasForSourceId.trim();
+    final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
+        ? null
+        : (providedBySourceId == null || providedBySourceId.trim().isEmpty
+            ? null
+            : providedBySourceId.trim());
+    final normalizedSuspendedAt = suspendedAt == null || suspendedAt.trim().isEmpty
+        ? null
+        : suspendedAt.trim();
     final payload = <String, Object?>{
       'id': source.id,
       'profileId': source.profileId,
@@ -794,6 +904,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'type': type,
       'isActive': isActive,
       'networkName': networkName,
+      'aliasForSourceId': normalizedAliasForSourceId,
+      'providedBySourceId': normalizedProvidedBySourceId,
+      'suspendedAt': normalizedSuspendedAt,
       'updatedAt': now,
     };
 
@@ -805,6 +918,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         type: type,
         isActive: isActive,
         networkName: networkName,
+        aliasForSourceId: normalizedAliasForSourceId,
+        providedBySourceId: normalizedProvidedBySourceId,
+        suspendedAt: normalizedSuspendedAt,
         updatedAt: now,
         rawJson: jsonEncode(payload),
       ),
@@ -834,6 +950,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       name: source.name,
       type: source.type,
       networkName: source.networkName,
+      aliasForSourceId: source.aliasForSourceId,
+      providedBySourceId: source.providedBySourceId,
+      suspendedAt: source.suspendedAt,
       isActive: !source.isActive,
     );
 
@@ -895,6 +1014,285 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('Source deleted locally and queued for sync.')),
+    );
+  }
+
+  Widget _buildSourceSection(List<LocalSource> sources) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Local Sources',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _showCreateSourceDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (sources.isEmpty)
+          const Text('No local sources yet. Add one here to test source syncing and editing.')
+        else
+          ...sources.map(_buildSourceCard),
+      ],
+    );
+  }
+
+  Widget _buildRecommendationSection(List<LocalRecommendation> recommendations) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Local Recommendations',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _showCreateRecommendationDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (recommendations.isEmpty)
+          const Text('No local recommendations yet. Add one to test recommendation syncing.')
+        else
+          ...recommendations.map(_buildRecommendationCard),
+      ],
+    );
+  }
+
+  Widget _buildRecommendationCard(LocalRecommendation recommendation) {
+    return Card(
+      child: ListTile(
+        title: Text(recommendation.title),
+        subtitle: Text(
+          [
+            if (recommendation.recommender != null && recommendation.recommender!.isNotEmpty)
+              'from ${recommendation.recommender!}',
+            if (recommendation.service != null && recommendation.service!.isNotEmpty)
+              recommendation.service!,
+            if (recommendation.notes != null && recommendation.notes!.isNotEmpty)
+              recommendation.notes!,
+          ].join(' • '),
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            if (value == 'edit') {
+              _showEditRecommendationDialog(recommendation);
+            }
+            if (value == 'delete') {
+              _confirmDeleteRecommendation(recommendation);
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem<String>(
+              value: 'edit',
+              child: Text('Edit'),
+            ),
+            PopupMenuItem<String>(
+              value: 'delete',
+              child: Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContactSection(List<LocalContact> contacts) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Local Contacts',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _showCreateContactDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (contacts.isEmpty)
+          const Text('No local contacts yet. Add one to test contact syncing and sharing setup.')
+        else
+          ...contacts.map(_buildContactCard),
+      ],
+    );
+  }
+
+  Widget _buildContactCard(LocalContact contact) {
+    return Card(
+      child: ListTile(
+        title: Text(contact.name),
+        subtitle: Text(
+          [
+            if (contact.friendProfileId != null && contact.friendProfileId!.isNotEmpty)
+              'profile ${contact.friendProfileId!}',
+            if (contact.secret != null && contact.secret!.isNotEmpty) 'has secret',
+          ].join(' • '),
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            switch (value) {
+              case 'edit':
+                _showEditContactDialog(contact);
+                break;
+              case 'delete':
+                _confirmDeleteContact(contact);
+                break;
+            }
+          },
+          itemBuilder: (context) => const [
+            PopupMenuItem<String>(
+              value: 'edit',
+              child: Text('Edit Name'),
+            ),
+            PopupMenuItem<String>(
+              value: 'delete',
+              child: Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSourceCard(LocalSource source) {
+    return Card(
+      child: ListTile(
+        title: Text(source.name),
+        subtitle: Text(_buildSourceSubtitle(source)),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            switch (value) {
+              case 'edit':
+                _showEditSourceDialog(source);
+                break;
+              case 'toggle':
+                _toggleSourceActive(source);
+                break;
+              case 'delete':
+                _confirmDeleteSource(source);
+                break;
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem<String>(
+              value: 'edit',
+              child: Text('Edit'),
+            ),
+            PopupMenuItem<String>(
+              value: 'toggle',
+              child: Text(source.isActive ? 'Disable' : 'Enable'),
+            ),
+            const PopupMenuItem<String>(
+              value: 'delete',
+              child: Text('Delete'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _buildSourceSubtitle(LocalSource source) {
+    return [
+      source.type,
+      source.isActive ? 'active' : 'inactive',
+      if (source.networkName != null && source.networkName!.isNotEmpty) source.networkName!,
+      if (source.aliasForSourceId != null && source.aliasForSourceId!.isNotEmpty)
+        'alias:${source.aliasForSourceId!}',
+      if (source.providedBySourceId != null && source.providedBySourceId!.isNotEmpty)
+        'provider:${source.providedBySourceId!}',
+      if (source.suspendedAt != null && source.suspendedAt!.isNotEmpty)
+        'suspended:${source.suspendedAt!}',
+    ].join(' • ');
+  }
+
+  Widget _buildShowSection(List<LocalShow> shows) {
+    return Column(
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'Local Shows',
+                style: TextStyle(fontWeight: FontWeight.bold),
+              ),
+            ),
+            FilledButton.icon(
+              onPressed: _showCreateShowDialog,
+              icon: const Icon(Icons.add),
+              label: const Text('Add'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (shows.isEmpty)
+          const Text('No local shows yet. Add one here to test local-first editing and sync queueing.')
+        else
+          ...shows.map(_buildShowCard),
+      ],
+    );
+  }
+
+  Widget _buildShowCard(LocalShow show) {
+    return Card(
+      child: ListTile(
+        title: Text(show.title),
+        subtitle: Text(
+          [
+            show.status,
+            if (show.service != null && show.service!.isNotEmpty) show.service!,
+            if (show.isArchived) 'archived',
+          ].join(' • '),
+        ),
+        trailing: PopupMenuButton<String>(
+          onSelected: (value) {
+            switch (value) {
+              case 'edit':
+                _showEditShowDialog(show);
+                break;
+              case 'archive':
+                _toggleArchived(show);
+                break;
+              case 'delete':
+                _confirmDeleteShow(show);
+                break;
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem<String>(
+              value: 'edit',
+              child: Text('Edit'),
+            ),
+            PopupMenuItem<String>(
+              value: 'archive',
+              child: Text(show.isArchived ? 'Restore' : 'Archive'),
+            ),
+            const PopupMenuItem<String>(
+              value: 'delete',
+              child: Text('Delete'),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -1748,245 +2146,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   child: Text(_isSyncing ? 'Syncing...' : 'Manual Sync'),
                 ),
                 const SizedBox(height: 24),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Local Shows',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _showCreateShowDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (shows.isEmpty)
-                  const Text('No local shows yet. Add one here to test local-first editing and sync queueing.')
-                else
-                  ...shows.map(
-                    (show) => Card(
-                      child: ListTile(
-                        title: Text(show.title),
-                        subtitle: Text(
-                          [
-                            show.status,
-                            if (show.service != null && show.service!.isNotEmpty) show.service!,
-                            if (show.isArchived) 'archived',
-                          ].join(' • '),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'edit':
-                                _showEditShowDialog(show);
-                                break;
-                              case 'archive':
-                                _toggleArchived(show);
-                                break;
-                              case 'delete':
-                                _confirmDeleteShow(show);
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            const PopupMenuItem<String>(
-                              value: 'edit',
-                              child: Text('Edit'),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'archive',
-                              child: Text(show.isArchived ? 'Restore' : 'Archive'),
-                            ),
-                            const PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildShowSection(shows),
                 const SizedBox(height: 24),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Local Sources',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _showCreateSourceDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (sources.isEmpty)
-                  const Text('No local sources yet. Add one here to test source syncing and editing.')
-                else
-                  ...sources.map(
-                    (source) => Card(
-                      child: ListTile(
-                        title: Text(source.name),
-                        subtitle: Text(
-                          [
-                            source.type,
-                            source.isActive ? 'active' : 'inactive',
-                            if (source.networkName != null && source.networkName!.isNotEmpty) source.networkName!,
-                          ].join(' • '),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'edit':
-                                _showEditSourceDialog(source);
-                                break;
-                              case 'toggle':
-                                _toggleSourceActive(source);
-                                break;
-                              case 'delete':
-                                _confirmDeleteSource(source);
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) => [
-                            const PopupMenuItem<String>(
-                              value: 'edit',
-                              child: Text('Edit'),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'toggle',
-                              child: Text(source.isActive ? 'Disable' : 'Enable'),
-                            ),
-                            const PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildSourceSection(sources),
                 const SizedBox(height: 24),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Local Recommendations',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _showCreateRecommendationDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (recommendations.isEmpty)
-                  const Text('No local recommendations yet. Add one to test recommendation syncing.')
-                else
-                  ...recommendations.map(
-                    (recommendation) => Card(
-                      child: ListTile(
-                        title: Text(recommendation.title),
-                        subtitle: Text(
-                          [
-                            if (recommendation.recommender != null && recommendation.recommender!.isNotEmpty)
-                              'from ${recommendation.recommender!}',
-                            if (recommendation.service != null && recommendation.service!.isNotEmpty)
-                              recommendation.service!,
-                            if (recommendation.notes != null && recommendation.notes!.isNotEmpty)
-                              recommendation.notes!,
-                          ].join(' • '),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) {
-                            if (value == 'edit') {
-                              _showEditRecommendationDialog(recommendation);
-                            }
-                            if (value == 'delete') {
-                              _confirmDeleteRecommendation(recommendation);
-                            }
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem<String>(
-                              value: 'edit',
-                              child: Text('Edit'),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildRecommendationSection(recommendations),
                 const SizedBox(height: 24),
-                Row(
-                  children: [
-                    const Expanded(
-                      child: Text(
-                        'Local Contacts',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                    ),
-                    FilledButton.icon(
-                      onPressed: _showCreateContactDialog,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Add'),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (contacts.isEmpty)
-                  const Text('No local contacts yet. Add one to test contact syncing and sharing setup.')
-                else
-                  ...contacts.map(
-                    (contact) => Card(
-                      child: ListTile(
-                        title: Text(contact.name),
-                        subtitle: Text(
-                          [
-                            if (contact.friendProfileId != null && contact.friendProfileId!.isNotEmpty)
-                              'profile ${contact.friendProfileId!}',
-                            if (contact.secret != null && contact.secret!.isNotEmpty)
-                              'has secret',
-                          ].join(' • '),
-                        ),
-                        trailing: PopupMenuButton<String>(
-                          onSelected: (value) {
-                            switch (value) {
-                              case 'edit':
-                                _showEditContactDialog(contact);
-                                break;
-                              case 'delete':
-                                _confirmDeleteContact(contact);
-                                break;
-                            }
-                          },
-                          itemBuilder: (context) => const [
-                            PopupMenuItem<String>(
-                              value: 'edit',
-                              child: Text('Edit Name'),
-                            ),
-                            PopupMenuItem<String>(
-                              value: 'delete',
-                              child: Text('Delete'),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
+                _buildContactSection(contacts),
               ],
             );
           },

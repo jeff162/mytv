@@ -42,6 +42,9 @@ class LocalSource {
     required this.isActive,
     required this.updatedAt,
     this.networkName,
+    this.aliasForSourceId,
+    this.providedBySourceId,
+    this.suspendedAt,
     this.rawJson,
   });
 
@@ -52,6 +55,9 @@ class LocalSource {
   final bool isActive;
   final String updatedAt;
   final String? networkName;
+  final String? aliasForSourceId;
+  final String? providedBySourceId;
+  final String? suspendedAt;
   final String? rawJson;
 
   factory LocalSource.fromRow(Map<String, Object?> row) {
@@ -63,6 +69,9 @@ class LocalSource {
       isActive: row['isActive'] == 1 || row['isActive'] == true,
       updatedAt: row['updatedAt'] as String,
       networkName: row['networkName'] as String?,
+      aliasForSourceId: row['aliasForSourceId'] as String?,
+      providedBySourceId: row['providedBySourceId'] as String?,
+      suspendedAt: row['suspendedAt'] as String?,
       rawJson: row['rawJson'] as String?,
     );
   }

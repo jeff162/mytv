@@ -77,6 +77,7 @@ export interface RecommendationRow {
   tmdbId: number | null;
   posterUrl: string | null;
   createdAt: string;
+  updatedAt: string;
 }
 
 export interface ContactRow {

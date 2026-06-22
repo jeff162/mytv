@@ -24,3 +24,4 @@
 - Prefer shared components and established patterns over page-specific duplication.
 - If implementation and documentation diverge, update docs or explicitly call out the mismatch.
 - Do not perform git write actions (`git add`, `git commit`, `git push`, history rewrites) unless the user explicitly requests them.
+- Prefer refactors that solve a concrete maintainability problem; do not split code into smaller pieces purely for the sake of decomposition.

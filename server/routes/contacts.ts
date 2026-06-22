@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { ContactRow, RecommendationRow } from "../db/types";
+import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 
 const router = Router();
 
@@ -51,16 +52,34 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  // Only the display name is editable today. friendProfileId and
-  // secret can't change without breaking incoming share decryption,
-  // so re-adding the contact is the right path for that.
-  const { name } = req.body as { name?: unknown };
-  if (typeof name !== 'string' || !name.trim()) {
-    return res.status(400).json({ error: "name is required and must be a non-empty string" });
+  const payload = req.body as Record<string, unknown>;
+  if (payload.name !== undefined && (typeof payload.name !== 'string' || !payload.name.trim())) {
+    return res.status(400).json({ error: "name must be a non-empty string when provided" });
   }
+
+  const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  if (payload.name !== undefined) {
+    updates.name = typeof payload.name === 'string' ? payload.name.trim() : payload.name;
+  }
+  if (payload.friendProfileId !== undefined) {
+    updates.friendProfileId = typeof payload.friendProfileId === 'string' && payload.friendProfileId.trim()
+      ? payload.friendProfileId.trim()
+      : null;
+  }
+  if (payload.secret !== undefined) {
+    updates.secret = typeof payload.secret === 'string' && payload.secret.trim()
+      ? payload.secret.trim()
+      : null;
+  }
+
+  const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
+  if (!built) {
+    return res.json({ success: true, status: "no updates" });
+  }
+
   const result = db
-    .prepare("UPDATE contacts SET name = ?, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?")
-    .run(name.trim(), req.params.id, req.profileId);
+    .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`)
+    .run(...built.values, req.params.id, req.profileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Contact not found" });
   }

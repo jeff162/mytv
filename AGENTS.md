@@ -59,6 +59,12 @@ Calibrate care to blast radius. Reversible and user-visible changes can move qui
 - Prefer a few high-value comments that explain system intent, constraints, and invariants.
 - Avoid line-by-line narration and redundant comments that restate obvious code.
 
+### 5. Refactor With Purpose
+
+- Prioritize code quality and clear ownership, but do not split code into smaller pieces unless the decomposition removes real duplication, reduces risk, or makes a shared behavior easier to reason about.
+- Stop refactoring when the remaining change is mostly structural churn or stylistic preference rather than a concrete maintainability gain.
+- Treat smaller helpers as a tool, not an end state.
+
 ## General Information
 
 For details on the architecture, backend patterns, and notification systems, see `docs/architecture.md`.

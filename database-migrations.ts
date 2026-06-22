@@ -30,7 +30,7 @@ import Database from "better-sqlite3";
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
  */
-export const LATEST_SCHEMA_VERSION = 14;
+export const LATEST_SCHEMA_VERSION = 15;
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -111,7 +111,8 @@ export function buildBaseSchema(db: Database.Database): void {
       service TEXT,
       tmdbId INTEGER,
       posterUrl TEXT,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
     CREATE TABLE IF NOT EXISTS contacts (
@@ -628,6 +629,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         )
       `).run();
       db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)").run();
+    },
+    15: (db) => {
+      // recommendations gain an updatedAt column so sync can use the
+      // same last-write-wins rules as shows, sources, and contacts.
+      // Older databases backfill from createdAt, preserving the most
+      // recent known edit time without inventing a separate clock.
+      console.log("[DB] Migration v15: Adding recommendations.updatedAt");
+      db.prepare("ALTER TABLE recommendations ADD COLUMN updatedAt DATETIME").run();
+      db.prepare("UPDATE recommendations SET updatedAt = COALESCE(updatedAt, createdAt, CURRENT_TIMESTAMP)").run();
     }
   };
 
