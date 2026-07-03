@@ -351,163 +351,173 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               }
             }
 
-            return AlertDialog(
-              title: const Text('Add Show'),
-              content: ConstrainedBox(
+            return Dialog(
+              child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    TextField(
-                      controller: titleController,
-                      autofocus: true,
-                      decoration: InputDecoration(
-                        labelText: 'Title',
-                        border: const OutlineInputBorder(),
-                        suffixIcon: IconButton(
-                          onPressed: isSearching ? null : runTmdbSearch,
-                          icon: isSearching
-                              ? const SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.search),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Add Show', style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: titleController,
+                        autofocus: true,
+                        decoration: InputDecoration(
+                          labelText: 'Title',
+                          border: const OutlineInputBorder(),
+                          suffixIcon: IconButton(
+                            onPressed: isSearching ? null : runTmdbSearch,
+                            icon: isSearching
+                                ? const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.search),
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: serviceController,
-                      decoration: const InputDecoration(
-                        labelText: 'Service (optional)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: statusController,
-                      decoration: const InputDecoration(
-                        labelText: 'Status (watching/completed/paused)',
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (searchError.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      Text(
-                        searchError,
-                        style: const TextStyle(color: Colors.redAccent),
+                      TextField(
+                        controller: serviceController,
+                        decoration: const InputDecoration(
+                          labelText: 'Service (optional)',
+                          border: OutlineInputBorder(),
+                        ),
                       ),
-                    ],
-                    if (searchResults.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text(
+                      TextField(
+                        controller: statusController,
+                        decoration: const InputDecoration(
+                          labelText: 'Status (watching/completed/paused)',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      if (searchError.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          searchError,
+                          style: const TextStyle(color: Colors.redAccent),
+                        ),
+                      ],
+                      if (searchResults.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        const Text(
                           'TMDB Results',
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 220,
-                        child: ListView.builder(
-                          itemCount: searchResults.length,
-                          itemBuilder: (context, index) {
-                            final result = searchResults[index];
-                            final isSelected =
-                                selectedResult?.tmdbId == result.tmdbId;
-                            return Card(
-                              color: isSelected
-                                  ? Theme.of(
-                                      context,
-                                    ).colorScheme.secondaryContainer
-                                  : null,
-                              child: ListTile(
-                                leading: _buildShowPoster(result.posterUrl),
-                                title: Text(result.title),
-                                subtitle: Text(result.year ?? 'Unknown year'),
-                                trailing: isSelected
-                                    ? const Icon(Icons.check_circle)
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 220,
+                          child: ListView.builder(
+                            itemCount: searchResults.length,
+                            itemBuilder: (context, index) {
+                              final result = searchResults[index];
+                              final isSelected =
+                                  selectedResult?.tmdbId == result.tmdbId;
+                              return Card(
+                                color: isSelected
+                                    ? Theme.of(
+                                        context,
+                                      ).colorScheme.secondaryContainer
                                     : null,
-                                onTap: () {
-                                  setDialogState(() {
-                                    selectedResult = result;
-                                    titleController.text = result.title;
-                                  });
-                                },
-                              ),
-                            );
-                          },
+                                child: ListTile(
+                                  leading: _buildShowPoster(result.posterUrl),
+                                  title: Text(result.title),
+                                  subtitle: Text(result.year ?? 'Unknown year'),
+                                  trailing: isSelected
+                                      ? const Icon(Icons.check_circle)
+                                      : null,
+                                  onTap: () {
+                                    setDialogState(() {
+                                      selectedResult = result;
+                                      titleController.text = result.title;
+                                    });
+                                  },
+                                ),
+                              );
+                            },
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: isSaving
+                                ? null
+                                : () => Navigator.of(context).pop(false),
+                            child: const Text('Cancel'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton(
+                            onPressed: isSaving
+                                ? null
+                                : () async {
+                                    final title = titleController.text.trim();
+                                    final service = serviceController.text.trim();
+                                    final status = statusController.text.trim();
+                                    if (title.isEmpty) {
+                                      return;
+                                    }
+
+                                    setDialogState(() {
+                                      isSaving = true;
+                                      searchError = '';
+                                    });
+
+                                    try {
+                                      TmdbShowBundle? tmdbBundle;
+                                      var resolvedTitle = title;
+                                      var resolvedService = service.isEmpty
+                                          ? null
+                                          : service;
+                                      if (selectedResult != null) {
+                                        tmdbBundle = await _tmdbService
+                                            .fetchShowBundle(
+                                              selectedResult!.tmdbId,
+                                            );
+                                        resolvedTitle =
+                                            ShowPayloadHelper.asStringValue(
+                                              tmdbBundle.rawDetails['name'],
+                                            ) ??
+                                            resolvedTitle;
+                                        resolvedService =
+                                            tmdbBundle.suggestedService ??
+                                            resolvedService;
+                                      }
+
+                                      await _createLocalShow(
+                                        title: resolvedTitle,
+                                        service: resolvedService,
+                                        status: status.isEmpty
+                                            ? 'watching'
+                                            : status,
+                                        tmdbBundle: tmdbBundle,
+                                      );
+                                      if (!context.mounted) return;
+                                      Navigator.of(context).pop(true);
+                                    } catch (e) {
+                                      setDialogState(() {
+                                        searchError = e.toString();
+                                        isSaving = false;
+                                      });
+                                    }
+                                  },
+                            child: Text(isSaving ? 'Saving...' : 'Save'),
+                          ),
+                        ],
                       ),
                     ],
-                  ],
+                  ),
                 ),
               ),
-              actions: [
-                TextButton(
-                  onPressed: isSaving
-                      ? null
-                      : () => Navigator.of(context).pop(false),
-                  child: const Text('Cancel'),
-                ),
-                FilledButton(
-                  onPressed: isSaving
-                      ? null
-                      : () async {
-                          final title = titleController.text.trim();
-                          final service = serviceController.text.trim();
-                          final status = statusController.text.trim();
-                          if (title.isEmpty) {
-                            return;
-                          }
-
-                          setDialogState(() {
-                            isSaving = true;
-                            searchError = '';
-                          });
-
-                          try {
-                            TmdbShowBundle? tmdbBundle;
-                            var resolvedTitle = title;
-                            var resolvedService = service.isEmpty
-                                ? null
-                                : service;
-                            if (selectedResult != null) {
-                              tmdbBundle = await _tmdbService.fetchShowBundle(
-                                selectedResult!.tmdbId,
-                              );
-                              resolvedTitle =
-                                  ShowPayloadHelper.asStringValue(
-                                    tmdbBundle.rawDetails['name'],
-                                  ) ??
-                                  resolvedTitle;
-                              resolvedService =
-                                  tmdbBundle.suggestedService ??
-                                  resolvedService;
-                            }
-
-                            await _createLocalShow(
-                              title: resolvedTitle,
-                              service: resolvedService,
-                              status: status.isEmpty ? 'watching' : status,
-                              tmdbBundle: tmdbBundle,
-                            );
-                            if (!context.mounted) return;
-                            Navigator.of(context).pop(true);
-                          } catch (e) {
-                            setDialogState(() {
-                              searchError = e.toString();
-                              isSaving = false;
-                            });
-                          }
-                        },
-                  child: Text(isSaving ? 'Saving...' : 'Save'),
-                ),
-              ],
             );
           },
         );
