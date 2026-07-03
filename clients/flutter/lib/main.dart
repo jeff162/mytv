@@ -9,6 +9,7 @@ import 'src/contacts/contact_mutation_service.dart';
 import 'src/device/device_identity_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
+import 'src/home/library_tab_content.dart';
 import 'src/home/recs_tab_content.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
@@ -18,7 +19,6 @@ import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
-import 'src/sources/source_helper.dart';
 import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_service.dart';
 import 'src/settings/settings_tab.dart';
@@ -360,7 +360,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Add Show', style: Theme.of(context).textTheme.titleLarge),
+                      Text(
+                        'Add Show',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                       const SizedBox(height: 12),
                       TextField(
                         controller: titleController,
@@ -461,7 +464,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                                 ? null
                                 : () async {
                                     final title = titleController.text.trim();
-                                    final service = serviceController.text.trim();
+                                    final service = serviceController.text
+                                        .trim();
                                     final status = statusController.text.trim();
                                     if (title.isEmpty) {
                                       return;
@@ -1039,259 +1043,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     _refreshSnapshot();
     _showMessage('Source deleted locally and queued for sync.');
-  }
-
-  Widget _buildSourceSection(List<LocalSource> sources) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Local Sources',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _showCreateSourceDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (sources.isEmpty)
-          const Text(
-            'No local sources yet. Add one here to test source syncing and editing.',
-          )
-        else
-          ...sources.map(_buildSourceCard),
-      ],
-    );
-  }
-
-  Widget _buildSourceCard(LocalSource source) {
-    final subtitle = _buildSourceSubtitle(source);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE7EEF8),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                source.type.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF4B5D73),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    source.name,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: source.isActive
-                        ? const Color(0xFFE8F4EC)
-                        : const Color(0xFFF2E8E8),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    source.isActive ? 'ACTIVE' : 'INACTIVE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: source.isActive
-                          ? const Color(0xFF2F6F46)
-                          : const Color(0xFF7A4A4A),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: () {
-                    _showEditSourceDialog(source);
-                  },
-                  child: const Text('Edit'),
-                ),
-                OutlinedButton(
-                  onPressed: () {
-                    _toggleSourceActive(source);
-                  },
-                  child: Text(source.isActive ? 'Disable' : 'Enable'),
-                ),
-                FilledButton.tonal(
-                  onPressed: () {
-                    _confirmDeleteSource(source);
-                  },
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _buildSourceSubtitle(LocalSource source) {
-    return SourceHelper.buildSubtitle(source);
-  }
-
-  Widget _buildShowSection(
-    List<LocalShow> shows, {
-    String title = 'Local Shows',
-    String emptyMessage =
-        'No local shows yet. Add one here to test local-first editing and sync queueing.',
-  }) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                title,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _showCreateShowDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (shows.isEmpty) Text(emptyMessage) else ...shows.map(_buildShowCard),
-      ],
-    );
-  }
-
-  Widget _buildShowCard(LocalShow show) {
-    final statusLabel = show.status.replaceAll('-', ' ');
-    final serviceName = show.service?.trim();
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (serviceName != null && serviceName.isNotEmpty)
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFE7EEF8),
-                  borderRadius: BorderRadius.circular(999),
-                ),
-                child: Text(
-                  serviceName.toUpperCase(),
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Color(0xFF4B5D73),
-                  ),
-                ),
-              ),
-            if (serviceName != null && serviceName.isNotEmpty)
-              const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    show.title,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: show.isArchived
-                        ? const Color(0xFFF2E8E8)
-                        : const Color(0xFFE8F4EC),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    show.isArchived ? 'ARCHIVED' : statusLabel.toUpperCase(),
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: show.isArchived
-                          ? const Color(0xFF7A4A4A)
-                          : const Color(0xFF2F6F46),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: () {
-                    _showEditShowDialog(show);
-                  },
-                  child: const Text('Edit'),
-                ),
-                OutlinedButton(
-                  onPressed: () {
-                    _toggleArchived(show);
-                  },
-                  child: Text(show.isArchived ? 'Restore' : 'Archive'),
-                ),
-                FilledButton.tonal(
-                  onPressed: () {
-                    _confirmDeleteShow(show);
-                  },
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
   }
 
   Future<void> _showCreateRecommendationDialog() async {
@@ -2470,41 +2221,32 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         ? activeShows
         : (_libraryBucketIndex == 1 ? suspendedShows : archivedShows);
 
-    return ListView(
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: List.generate(bucketLabels.length, (index) {
-            return ChoiceChip(
-              label: Text(bucketLabels[index]),
-              selected: _libraryBucketIndex == index,
-              onSelected: (selected) {
-                if (!selected) return;
-                setState(() {
-                  _libraryBucketIndex = index;
-                });
-              },
-            );
-          }),
-        ),
-        const SizedBox(height: 12),
-        _buildShowSection(
-          visibleShows,
-          title: _libraryBucketIndex == 0
-              ? 'Active Shows'
-              : (_libraryBucketIndex == 1
-                    ? 'Suspended Shows'
-                    : 'Archived Shows'),
-          emptyMessage: _libraryBucketIndex == 0
-              ? 'No active shows yet. Add one to start your library.'
-              : (_libraryBucketIndex == 1
-                    ? 'No suspended shows right now.'
-                    : 'No archived shows right now.'),
-        ),
-        const SizedBox(height: 24),
-        _buildSourceSection(data.sources),
-      ],
+    return LibraryTabContent(
+      bucketLabels: bucketLabels,
+      selectedBucketIndex: _libraryBucketIndex,
+      onBucketSelected: (index) {
+        setState(() {
+          _libraryBucketIndex = index;
+        });
+      },
+      visibleShows: visibleShows,
+      showsSectionTitle: _libraryBucketIndex == 0
+          ? 'Active Shows'
+          : (_libraryBucketIndex == 1 ? 'Suspended Shows' : 'Archived Shows'),
+      showsEmptyMessage: _libraryBucketIndex == 0
+          ? 'No active shows yet. Add one to start your library.'
+          : (_libraryBucketIndex == 1
+                ? 'No suspended shows right now.'
+                : 'No archived shows right now.'),
+      sources: data.sources,
+      onAddShow: _showCreateShowDialog,
+      onEditShow: _showEditShowDialog,
+      onToggleArchived: _toggleArchived,
+      onDeleteShow: _confirmDeleteShow,
+      onAddSource: _showCreateSourceDialog,
+      onEditSource: _showEditSourceDialog,
+      onToggleSourceActive: _toggleSourceActive,
+      onDeleteSource: _confirmDeleteSource,
     );
   }
 
