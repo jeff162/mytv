@@ -16,6 +16,14 @@ class AppProfile {
       avatar: json['avatar'] as String?,
     );
   }
+
+  Map<String, Object?> toJson() {
+    return {
+      'id': id,
+      'name': name,
+      'avatar': avatar,
+    };
+  }
 }
 
 class SessionBootstrapResult {

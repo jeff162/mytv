@@ -71,6 +71,27 @@ class SchedulerService {
     }
   }
 
+  /// Defer a task's next run by a retry delay.
+  ///
+  /// `ScheduledTask.isDue()` uses `now - lastRunAt >= interval`, so to schedule
+  /// the next run for `retryDelay` from now we set:
+  /// `lastRunAt = now - interval + retryDelay`.
+  Future<void> deferTask(String taskId, {required Duration retryDelay}) async {
+    final tasks = await loadTasks();
+    final index = tasks.indexWhere((t) => t.id == taskId);
+    if (index < 0) {
+      return;
+    }
+
+    final task = tasks[index];
+    final boundedDelay = retryDelay < Duration.zero
+        ? Duration.zero
+        : (retryDelay > task.interval ? task.interval : retryDelay);
+    final nextLastRunAt = DateTime.now().subtract(task.interval).add(boundedDelay);
+    tasks[index] = task.copyWith(lastRunAt: nextLastRunAt);
+    await saveTasks(tasks);
+  }
+
   /// Evaluate the queue and return tasks that need running now
   /// Does not execute them — caller is responsible for that
   Future<List<ScheduledTask>> checkDueAndReturn() async {

@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:async';
+import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
@@ -17,11 +19,35 @@ class SessionBootstrapService {
   final LocalDatabase database;
   final AuthState authState;
   final http.Client _httpClient;
+  static const String _localProfilesKey = 'session.localProfilesJson';
+  static const Duration _startupNetworkBudget = Duration(milliseconds: 750);
+  static const Duration _requestTimeout = Duration(seconds: 5);
 
   Future<SessionBootstrapResult> bootstrap() async {
     final clientConfig = await database.getClientConfig();
     final accountId = await _resolveAccountId();
+    final fallback = await _fallbackSession(accountId: accountId);
 
+    try {
+      return await _bootstrapFromServer(
+        clientConfig: clientConfig,
+        accountId: accountId,
+      ).timeout(_startupNetworkBudget);
+    } on SessionBootstrapException {
+      return fallback;
+    } on TimeoutException {
+      return fallback;
+    } on SocketException {
+      return fallback;
+    } on http.ClientException {
+      return fallback;
+    }
+  }
+
+  Future<SessionBootstrapResult> _bootstrapFromServer({
+    required ClientAppConfig clientConfig,
+    required String accountId,
+  }) async {
     final configJson = await _getJson(
       clientConfig: clientConfig,
       path: '/api/config',
@@ -55,8 +81,138 @@ class SessionBootstrapService {
     );
   }
 
+  Future<SessionBootstrapResult> _fallbackSession({required String accountId}) async {
+    var activeProfileId = await database.getSetting('session.activeProfileId');
+    if (activeProfileId == null || activeProfileId.isEmpty) {
+      activeProfileId = 'local-device-profile';
+      await database.setSetting(key: 'session.activeProfileId', value: activeProfileId);
+    }
+
+    final storedProfilesRaw = await database.getSetting(_localProfilesKey);
+    final localProfiles = _parseLocalProfiles(storedProfilesRaw);
+
+    if (localProfiles.isEmpty) {
+      localProfiles.add(
+        AppProfile(
+          id: activeProfileId,
+          name: 'Local Device Profile',
+        ),
+      );
+    }
+
+    final hasActiveProfile = localProfiles.any((profile) => profile.id == activeProfileId);
+    if (!hasActiveProfile) {
+      activeProfileId = localProfiles.first.id;
+      await database.setSetting(key: 'session.activeProfileId', value: activeProfileId);
+    }
+
+    await database.setSetting(
+      key: _localProfilesKey,
+      value: jsonEncode(localProfiles.map((profile) => profile.toJson()).toList()),
+    );
+
+    return SessionBootstrapResult(
+      authorizationRequired: false,
+      accountId: accountId,
+      instanceId: '',
+      mdnsName: null,
+      profiles: localProfiles,
+      activeProfileId: activeProfileId,
+    );
+  }
+
+  List<AppProfile> _parseLocalProfiles(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return <AppProfile>[];
+    }
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List<dynamic>) {
+        return <AppProfile>[];
+      }
+
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map((row) => AppProfile.fromJson(row.cast<String, Object?>()))
+          .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return <AppProfile>[];
+    }
+  }
+
   Future<void> setActiveProfileId(String profileId) async {
     await database.setSetting(key: 'session.activeProfileId', value: profileId);
+  }
+
+  Future<AppProfile> createLocalProfile({required String name}) async {
+    final profiles = await _loadLocalProfilesForEditing();
+    final profile = AppProfile(
+      id: 'local-${DateTime.now().microsecondsSinceEpoch}',
+      name: name,
+    );
+    profiles.add(profile);
+    await _saveLocalProfiles(profiles);
+    return profile;
+  }
+
+  Future<void> renameLocalProfile({
+    required String profileId,
+    required String name,
+  }) async {
+    final profiles = await _loadLocalProfilesForEditing();
+    final index = profiles.indexWhere((profile) => profile.id == profileId);
+    if (index < 0) {
+      return;
+    }
+
+    profiles[index] = AppProfile(
+      id: profiles[index].id,
+      name: name,
+      avatar: profiles[index].avatar,
+    );
+    await _saveLocalProfiles(profiles);
+  }
+
+  Future<bool> deleteLocalProfile(String profileId) async {
+    final profiles = await _loadLocalProfilesForEditing();
+    if (profiles.length <= 1) {
+      return false;
+    }
+
+    profiles.removeWhere((profile) => profile.id == profileId);
+    await _saveLocalProfiles(profiles);
+
+    final activeProfileId = await database.getSetting('session.activeProfileId');
+    if (activeProfileId == profileId && profiles.isNotEmpty) {
+      await database.setSetting(key: 'session.activeProfileId', value: profiles.first.id);
+    }
+
+    return true;
+  }
+
+  Future<List<AppProfile>> _loadLocalProfilesForEditing() async {
+    final storedProfilesRaw = await database.getSetting(_localProfilesKey);
+    final profiles = _parseLocalProfiles(storedProfilesRaw);
+    if (profiles.isNotEmpty) {
+      return profiles;
+    }
+
+    final activeProfileId = await database.getSetting('session.activeProfileId') ?? 'local-device-profile';
+    return [
+      AppProfile(
+        id: activeProfileId,
+        name: 'Local Device Profile',
+      ),
+    ];
+  }
+
+  Future<void> _saveLocalProfiles(List<AppProfile> profiles) async {
+    await database.setSetting(
+      key: _localProfilesKey,
+      value: jsonEncode(profiles.map((profile) => profile.toJson()).toList()),
+    );
   }
 
   Future<String> _resolveAccountId() async {
@@ -74,10 +230,12 @@ class SessionBootstrapService {
     if (authState.isAuthenticated && authState.token != null && authState.token!.isNotEmpty) {
       headers['authorization'] = 'Bearer ${authState.token}';
     }
-    final response = await _httpClient.get(
-      _uri(clientConfig.serverBaseUrl, path),
-      headers: headers,
-    );
+    final response = await _httpClient
+        .get(
+          _uri(clientConfig.serverBaseUrl, path),
+          headers: headers,
+        )
+        .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
         'Request failed for $path: ${response.statusCode} ${response.reasonPhrase}',
@@ -101,10 +259,12 @@ class SessionBootstrapService {
     if (authState.isAuthenticated && authState.token != null && authState.token!.isNotEmpty) {
       headers['authorization'] = 'Bearer ${authState.token}';
     }
-    final response = await _httpClient.get(
-      _uri(clientConfig.serverBaseUrl, path),
-      headers: headers,
-    );
+    final response = await _httpClient
+        .get(
+          _uri(clientConfig.serverBaseUrl, path),
+          headers: headers,
+        )
+        .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
         'Request failed for $path: ${response.statusCode} ${response.reasonPhrase}',

@@ -14,8 +14,23 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
   static const int _schemaVersion = 2;
   Database? _db;
+  Future<void>? _initializing;
 
   Future<void> initialize() async {
+    if (_db != null) return;
+    if (_initializing != null) {
+      return _initializing!;
+    }
+
+    _initializing = _initialize();
+    try {
+      await _initializing;
+    } finally {
+      _initializing = null;
+    }
+  }
+
+  Future<void> _initialize() async {
     if (_db != null) return;
 
     if (kIsWeb) {
@@ -47,9 +62,53 @@ class LocalDatabase {
   }
 
   Future<void> _migrateToVersion2(Database db) async {
-    await db.execute('ALTER TABLE sources ADD COLUMN aliasForSourceId TEXT');
-    await db.execute('ALTER TABLE sources ADD COLUMN providedBySourceId TEXT');
-    await db.execute('ALTER TABLE sources ADD COLUMN suspendedAt TEXT');
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'aliasForSourceId',
+      definition: 'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'providedBySourceId',
+      definition: 'TEXT',
+    );
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'suspendedAt',
+      definition: 'TEXT',
+    );
+  }
+
+  Future<void> _addColumnIfMissing(
+    Database db, {
+    required String table,
+    required String column,
+    required String definition,
+  }) async {
+    final hasColumn = await _hasColumn(db, table: table, column: column);
+    if (hasColumn) {
+      return;
+    }
+
+    await db.execute('ALTER TABLE $table ADD COLUMN $column $definition');
+  }
+
+  Future<bool> _hasColumn(
+    Database db, {
+    required String table,
+    required String column,
+  }) async {
+    final tableInfo = await db.rawQuery('PRAGMA table_info($table)');
+    for (final row in tableInfo) {
+      if (row['name'] == column) {
+        return true;
+      }
+    }
+
+    return false;
   }
 
   Future<void> _createSchema(Database db) async {
@@ -431,5 +490,17 @@ class LocalDatabase {
       key: 'discovery.useMdns',
       value: config.useMdnsDiscovery ? 'true' : 'false',
     );
+  }
+
+  Future<void> resetAllData() async {
+    final db = await _requireDb();
+    await db.transaction((txn) async {
+      await txn.delete('shows');
+      await txn.delete('sources');
+      await txn.delete('recommendations');
+      await txn.delete('contacts');
+      await txn.delete('sync_queue');
+      await txn.delete('app_settings');
+    });
   }
 }
