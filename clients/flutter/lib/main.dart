@@ -1,21 +1,30 @@
-import 'dart:convert';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:uuid/uuid.dart';
 
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
+import 'src/contacts/contact_mutation_service.dart';
 import 'src/device/device_identity_service.dart';
+import 'src/home/home_snapshot.dart';
+import 'src/home/home_snapshot_service.dart';
+import 'src/home/recs_tab_content.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
+import 'src/recommendations/recommendation_mutation_service.dart';
 import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
+import 'src/shows/show_mutation_service.dart';
+import 'src/shows/show_payload_helper.dart';
+import 'src/sources/source_helper.dart';
+import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_service.dart';
+import 'src/settings/settings_tab.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
+import 'src/session/session_profile_service.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_service.dart';
@@ -51,16 +60,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _serverUrlController = TextEditingController();
   final _tmdbApiKeyController = TextEditingController();
   final _tmdbWatchRegionController = TextEditingController();
-  final _uuid = const Uuid();
   late final AuthService _authService;
   late final DeviceIdentityService _deviceIdentityService;
   late final SchedulerService _schedulerService;
   late final SecureSettingsService _secureSettingsService;
   late final DeviceSettingsService _deviceSettingsService;
+  late final ShowMutationService _showMutationService;
+  late final RecommendationMutationService _recommendationMutationService;
+  late final ContactMutationService _contactMutationService;
+  late final SourceMutationService _sourceMutationService;
+  late final SessionProfileService _sessionProfileService;
   late final SyncOrchestrator _syncOrchestrator;
   late final TmdbService _tmdbService;
+  HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
-  late Future<_HomeSnapshot> _snapshotFuture;
+  late Future<HomeSnapshot> _snapshotFuture;
   late final Future<String> _deviceIdFuture;
   String? _activeProfileId;
   bool _useMdnsDiscovery = true;
@@ -72,7 +86,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   int _libraryBucketIndex = 0;
   bool _hasHydratedUiFromSnapshot = false;
 
-  void _hydrateUiFromSnapshot(_HomeSnapshot data) {
+  void _hydrateUiFromSnapshot(HomeSnapshot data) {
     if (_hasHydratedUiFromSnapshot) {
       return;
     }
@@ -90,7 +104,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _authService = AuthService(database: LocalDatabase.instance);
-    _deviceIdentityService = DeviceIdentityService(database: LocalDatabase.instance);
+    _deviceIdentityService = DeviceIdentityService(
+      database: LocalDatabase.instance,
+    );
     _schedulerService = SchedulerService(database: LocalDatabase.instance);
     _secureSettingsService = SecureSettingsService();
     _deviceSettingsService = DeviceSettingsService(
@@ -105,8 +121,26 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
     );
-    _tmdbService = TmdbService(
-      secureSettings: _secureSettingsService,
+    _tmdbService = TmdbService(secureSettings: _secureSettingsService);
+    _showMutationService = ShowMutationService(
+      database: LocalDatabase.instance,
+      tmdbService: _tmdbService,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _recommendationMutationService = RecommendationMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _contactMutationService = ContactMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _sourceMutationService = SourceMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _sessionProfileService = SessionProfileService(
+      bootstrapServiceProvider: () => _bootstrapService!,
     );
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
@@ -119,10 +153,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<_HomeSnapshot> _initializeAndLoad() async {
+  Future<HomeSnapshot> _initializeAndLoad() async {
     await LocalDatabase.instance.initialize();
     await _authService.initialize();
-    await _secureSettingsService.migrateLegacyTmdbApiKeyFromDatabase(LocalDatabase.instance);
+    await _secureSettingsService.migrateLegacyTmdbApiKeyFromDatabase(
+      LocalDatabase.instance,
+    );
 
     // Bootstrap config with precedence rules (app_settings > env fallback > defaults)
     final configPrecedenceService = ConfigPrecedenceService(
@@ -133,6 +169,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _bootstrapService = SessionBootstrapService(
       database: LocalDatabase.instance,
       authState: _authService.currentState,
+    );
+    _homeSnapshotService = HomeSnapshotService(
+      database: LocalDatabase.instance,
+      bootstrapService: _bootstrapService!,
+      secureSettingsService: _secureSettingsService,
     );
 
     // Ensure standard scheduler tasks exist
@@ -185,7 +226,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  void _scheduleUiHydration(_HomeSnapshot data) {
+  void _scheduleUiHydration(HomeSnapshot data) {
     if (_hasHydratedUiFromSnapshot || !mounted) {
       return;
     }
@@ -206,212 +247,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   void _handleDateRolloverTask() {
-    if (mounted) {
-      setState(() {
-        _snapshotFuture = _loadSnapshot();
-      });
-    }
+    _refreshSnapshot();
   }
 
   Future<void> _handleTmdbRefreshTask() async {
-    if (!await _tmdbService.isConfigured()) {
-      return;
-    }
-
-    final activeProfileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
-    final shows = await LocalDatabase.instance.getShows(profileId: activeProfileId);
-    var updatedCount = 0;
-
-    for (final show in shows) {
-      final tmdbId = _extractTmdbIdFromShow(show);
-      if (tmdbId == null) {
-        continue;
-      }
-
-      final bundle = await _tmdbService.fetchShowBundle(tmdbId);
-      final mergedPayload = _buildShowPayload(
-        id: show.id,
-        profileId: show.profileId,
-        title: _asStringValue(bundle.rawDetails['name']) ?? show.title,
-        service: show.service ?? bundle.suggestedService,
-        status: show.status,
-        isArchived: show.isArchived,
-        updatedAt: show.updatedAt,
-        existingPayload: _decodeObjectMap(show.rawJson),
-        tmdbBundle: bundle,
-      );
-
-      await LocalDatabase.instance.upsertShow(
-        LocalShow(
-          id: show.id,
-          profileId: show.profileId,
-          title: _asStringValue(mergedPayload['title']) ?? show.title,
-          status: _asStringValue(mergedPayload['status']) ?? show.status,
-          updatedAt: show.updatedAt,
-          service: _asStringValue(mergedPayload['service']),
-          isArchived: show.isArchived,
-          rawJson: jsonEncode(mergedPayload),
-        ),
-      );
-      updatedCount++;
-    }
+    final updatedCount = await _showMutationService
+        .refreshTmdbMetadataForActiveProfile();
 
     if (updatedCount <= 0) {
       return;
     }
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
-  
+
   Future<String?> _getStoredActiveProfileId() async {
     return LocalDatabase.instance.getSetting('session.activeProfileId');
-  }
-
-  Map<String, Object?> _decodeObjectMap(String? rawJson) {
-    if (rawJson == null || rawJson.isEmpty) {
-      return <String, Object?>{};
-    }
-
-    try {
-      final decoded = jsonDecode(rawJson);
-      if (decoded is Map<String, dynamic>) {
-        return decoded.cast<String, Object?>();
-      }
-      if (decoded is Map) {
-        return decoded.cast<String, Object?>();
-      }
-    } catch (_) {
-      return <String, Object?>{};
-    }
-
-    return <String, Object?>{};
-  }
-
-  int? _asIntValue(Object? value) {
-    if (value is int) return value;
-    if (value is num) return value.toInt();
-    if (value is String) return int.tryParse(value);
-    return null;
-  }
-
-  String? _asStringValue(Object? value) {
-    if (value == null) return null;
-    final text = value.toString().trim();
-    if (text.isEmpty) {
-      return null;
-    }
-    return text;
-  }
-
-  Map<String, Object?>? _extractTmdbData(Map<String, Object?> payload) {
-    final tmdbData = payload['tmdbData'];
-    if (tmdbData is Map<String, dynamic>) {
-      return tmdbData.cast<String, Object?>();
-    }
-    if (tmdbData is Map) {
-      return tmdbData.cast<String, Object?>();
-    }
-    return null;
-  }
-
-  int? _extractTmdbIdFromShow(LocalShow show) {
-    final payload = _decodeObjectMap(show.rawJson);
-    return _asIntValue(payload['tmdbId']) ?? _asIntValue(_extractTmdbData(payload)?['id']);
-  }
-
-  int? _estimateEpisodesRemaining(
-    Map<String, Object?>? tmdbData,
-    int currentSeason,
-    int currentEpisode,
-  ) {
-    if (tmdbData == null) {
-      return null;
-    }
-
-    final seasonsValue = tmdbData['seasons'];
-    if (seasonsValue is! List<dynamic>) {
-      return null;
-    }
-
-    final now = DateTime.now();
-    var aired = 0;
-    var watched = 0;
-
-    for (final season in seasonsValue.whereType<Map>()) {
-      final seasonMap = season.cast<String, Object?>();
-      final seasonNumber = _asIntValue(seasonMap['season_number']) ?? _asIntValue(seasonMap['seasonNumber']);
-      if (seasonNumber == null) {
-        continue;
-      }
-
-      final episodeCount = _asIntValue(seasonMap['episode_count']) ?? _asIntValue(seasonMap['episodeCount']) ?? 0;
-      final airDateText = _asStringValue(seasonMap['air_date']) ?? _asStringValue(seasonMap['airDate']);
-      final airDate = airDateText == null ? null : DateTime.tryParse(airDateText);
-      final hasAired = airDate == null || !airDate.isAfter(now);
-      if (!hasAired) {
-        continue;
-      }
-
-      aired += episodeCount;
-      if (seasonNumber < currentSeason) {
-        watched += episodeCount;
-      } else if (seasonNumber == currentSeason) {
-        watched += currentEpisode.clamp(0, episodeCount);
-      }
-    }
-
-    return (aired - watched).clamp(0, aired);
-  }
-
-  Map<String, Object?> _buildShowPayload({
-    required String id,
-    required String profileId,
-    required String title,
-    required String? service,
-    required String status,
-    required bool isArchived,
-    required String updatedAt,
-    required Map<String, Object?> existingPayload,
-    TmdbShowBundle? tmdbBundle,
-  }) {
-    final payload = <String, Object?>{...existingPayload};
-    final tmdbData = tmdbBundle?.rawDetails ?? _extractTmdbData(payload);
-    final currentSeason = _asIntValue(payload['currentSeason']) ?? 1;
-    final currentEpisode = _asIntValue(payload['currentEpisode']) ?? 0;
-
-    payload['id'] = id;
-    payload['profileId'] = profileId;
-    payload['title'] = title;
-    payload['service'] = service;
-    payload['status'] = status;
-    payload['isArchived'] = isArchived;
-    payload['updatedAt'] = updatedAt;
-    payload['currentSeason'] = currentSeason;
-    payload['currentEpisode'] = currentEpisode;
-
-    if (tmdbBundle != null) {
-      payload['tmdbId'] = tmdbBundle.tmdbId;
-      payload['posterUrl'] = tmdbBundle.posterUrl;
-      payload['tmdbData'] = tmdbBundle.rawDetails;
-      payload['totalSeasons'] = _asIntValue(tmdbBundle.rawDetails['number_of_seasons']);
-      payload['totalEpisodes'] = _asIntValue(tmdbBundle.rawDetails['number_of_episodes']);
-      payload['nextEpisodeReleaseDate'] = _asStringValue(
-        (tmdbBundle.rawDetails['next_episode_to_air'] as Map?)?['air_date'],
-      );
-      payload['lastAiredDate'] = _asStringValue(
-        (tmdbBundle.rawDetails['last_episode_to_air'] as Map?)?['air_date'],
-      );
-    }
-
-    final remaining = _estimateEpisodesRemaining(tmdbData, currentSeason, currentEpisode);
-    if (remaining != null) {
-      payload['episodesRemaining'] = remaining;
-    }
-
-    return payload;
   }
 
   Future<void> _synchronizeNow() async {
@@ -428,30 +279,29 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<_HomeSnapshot> _loadSnapshot() async {
-    await LocalDatabase.instance.initialize();
-    final session = await _bootstrapService!.bootstrap();
-    final effectiveProfileId = session.activeProfileId ?? 'flutter-demo-profile';
-    final counts = await LocalDatabase.instance.getCounts(profileId: effectiveProfileId);
-    final shows = await LocalDatabase.instance.getShows(profileId: effectiveProfileId);
-    final sources = await LocalDatabase.instance.getSources(profileId: effectiveProfileId);
-    final recommendations = await LocalDatabase.instance.getRecommendations(profileId: effectiveProfileId);
-    final contacts = await LocalDatabase.instance.getContacts(profileId: effectiveProfileId);
-    final config = await LocalDatabase.instance.getClientConfig();
-    final tmdbApiKey = await _secureSettingsService.readTmdbApiKey() ?? '';
-    final tmdbWatchRegion = await LocalDatabase.instance.getSetting('tmdb.watchRegion') ?? 'US';
-    _activeProfileId = session.activeProfileId;
-    return _HomeSnapshot(
-      counts: counts,
-      shows: shows,
-      sources: sources,
-      recommendations: recommendations,
-      contacts: contacts,
-      config: config,
-      tmdbApiKey: tmdbApiKey,
-      tmdbWatchRegion: tmdbWatchRegion,
-      session: session,
-    );
+  Future<HomeSnapshot> _loadSnapshot() async {
+    return _homeSnapshotService!.load();
+  }
+
+  void _refreshSnapshot({VoidCallback? updateState}) {
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      updateState?.call();
+      _snapshotFuture = _loadSnapshot();
+    });
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) {
+      return;
+    }
+
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Future<void> _showCreateShowDialog() async {
@@ -503,7 +353,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
             return AlertDialog(
               title: const Text('Add Show'),
-              content: SingleChildScrollView(
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -519,7 +370,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                               ? const SizedBox(
                                   width: 18,
                                   height: 18,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
                                 )
                               : const Icon(Icons.search),
                         ),
@@ -558,21 +411,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                         ),
                       ),
                       const SizedBox(height: 8),
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 220),
+                      SizedBox(
+                        height: 220,
                         child: ListView.builder(
-                          shrinkWrap: true,
                           itemCount: searchResults.length,
                           itemBuilder: (context, index) {
                             final result = searchResults[index];
-                            final isSelected = selectedResult?.tmdbId == result.tmdbId;
+                            final isSelected =
+                                selectedResult?.tmdbId == result.tmdbId;
                             return Card(
-                              color: isSelected ? Theme.of(context).colorScheme.secondaryContainer : null,
+                              color: isSelected
+                                  ? Theme.of(
+                                      context,
+                                    ).colorScheme.secondaryContainer
+                                  : null,
                               child: ListTile(
                                 leading: _buildShowPoster(result.posterUrl),
                                 title: Text(result.title),
                                 subtitle: Text(result.year ?? 'Unknown year'),
-                                trailing: isSelected ? const Icon(Icons.check_circle) : null,
+                                trailing: isSelected
+                                    ? const Icon(Icons.check_circle)
+                                    : null,
                                 onTap: () {
                                   setDialogState(() {
                                     selectedResult = result;
@@ -590,7 +449,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               ),
               actions: [
                 TextButton(
-                  onPressed: isSaving ? null : () => Navigator.of(context).pop(false),
+                  onPressed: isSaving
+                      ? null
+                      : () => Navigator.of(context).pop(false),
                   child: const Text('Cancel'),
                 ),
                 FilledButton(
@@ -612,11 +473,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                           try {
                             TmdbShowBundle? tmdbBundle;
                             var resolvedTitle = title;
-                            var resolvedService = service.isEmpty ? null : service;
+                            var resolvedService = service.isEmpty
+                                ? null
+                                : service;
                             if (selectedResult != null) {
-                              tmdbBundle = await _tmdbService.fetchShowBundle(selectedResult!.tmdbId);
-                              resolvedTitle = _asStringValue(tmdbBundle.rawDetails['name']) ?? resolvedTitle;
-                              resolvedService = tmdbBundle.suggestedService ?? resolvedService;
+                              tmdbBundle = await _tmdbService.fetchShowBundle(
+                                selectedResult!.tmdbId,
+                              );
+                              resolvedTitle =
+                                  ShowPayloadHelper.asStringValue(
+                                    tmdbBundle.rawDetails['name'],
+                                  ) ??
+                                  resolvedTitle;
+                              resolvedService =
+                                  tmdbBundle.suggestedService ??
+                                  resolvedService;
                             }
 
                             await _createLocalShow(
@@ -649,7 +520,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     if (created == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Show created locally and queued for sync.')),
+        const SnackBar(
+          content: Text('Show created locally and queued for sync.'),
+        ),
       );
     }
   }
@@ -728,9 +601,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     statusController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Show updated locally and queued for sync.')),
-      );
+      _showMessage('Show updated locally and queued for sync.');
     }
   }
 
@@ -743,15 +614,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       isArchived: !show.isArchived,
     );
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          show.isArchived
-              ? 'Show restored locally and queued for sync.'
-              : 'Show archived locally and queued for sync.',
-        ),
-      ),
+    _showMessage(
+      show.isArchived
+          ? 'Show restored locally and queued for sync.'
+          : 'Show archived locally and queued for sync.',
     );
   }
 
@@ -761,7 +627,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       builder: (context) {
         return AlertDialog(
           title: const Text('Delete Show'),
-          content: Text('Delete "${show.title}" locally and queue the delete for sync?'),
+          content: Text(
+            'Delete "${show.title}" locally and queue the delete for sync?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -779,10 +647,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (confirmed != true) return;
     await _deleteLocalShow(show);
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Show deleted locally and queued for sync.')),
-    );
+    _showMessage('Show deleted locally and queued for sync.');
   }
 
   Future<void> _createLocalShow({
@@ -791,50 +656,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String status,
     TmdbShowBundle? tmdbBundle,
   }) async {
-    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
-    final showId = _uuid.v4();
-    final operationId = _uuid.v4();
-    final payload = _buildShowPayload(
-      id: showId,
-      profileId: profileId,
+    await _showMutationService.createShow(
       title: title,
       service: service,
       status: status,
-      isArchived: false,
-      updatedAt: now,
-      existingPayload: const <String, Object?>{},
       tmdbBundle: tmdbBundle,
     );
 
-    await LocalDatabase.instance.upsertShow(
-      LocalShow(
-        id: showId,
-        profileId: profileId,
-        title: _asStringValue(payload['title']) ?? title,
-        status: _asStringValue(payload['status']) ?? status,
-        updatedAt: now,
-        service: _asStringValue(payload['service']),
-        rawJson: jsonEncode(payload),
-      ),
-    );
-
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'show',
-        entityId: showId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _updateLocalShow(
@@ -844,72 +673,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String status,
     required bool isArchived,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    final payload = _buildShowPayload(
-      id: show.id,
-      profileId: show.profileId,
+    await _showMutationService.updateShow(
+      show,
       title: title,
       service: service,
       status: status,
       isArchived: isArchived,
-      updatedAt: now,
-      existingPayload: _decodeObjectMap(show.rawJson),
     );
 
-    await LocalDatabase.instance.upsertShow(
-      LocalShow(
-        id: show.id,
-        profileId: show.profileId,
-        title: _asStringValue(payload['title']) ?? title,
-        status: _asStringValue(payload['status']) ?? status,
-        updatedAt: now,
-        service: _asStringValue(payload['service']),
-        isArchived: isArchived,
-        rawJson: jsonEncode(payload),
-      ),
-    );
-
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: show.profileId,
-        entityType: 'show',
-        entityId: show.id,
-        action: 'update',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _deleteLocalShow(LocalShow show) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    await LocalDatabase.instance.deleteEntity(table: 'shows', id: show.id);
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: show.profileId,
-        entityType: 'show',
-        entityId: show.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': show.id,
-          'profileId': show.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await _showMutationService.deleteShow(show);
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _showCreateSourceDialog() async {
@@ -991,7 +769,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 final type = typeController.text.trim();
                 final network = networkController.text.trim();
                 final aliasForSourceId = aliasForSourceController.text.trim();
-                final providedBySourceId = providedBySourceController.text.trim();
+                final providedBySourceId = providedBySourceController.text
+                    .trim();
                 final suspendedAt = suspendedAtController.text.trim();
                 if (name.isEmpty || type.isEmpty) {
                   return;
@@ -1000,8 +779,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   name: name,
                   type: type,
                   networkName: network.isEmpty ? null : network,
-                  aliasForSourceId: aliasForSourceId.isEmpty ? null : aliasForSourceId,
-                  providedBySourceId: providedBySourceId.isEmpty ? null : providedBySourceId,
+                  aliasForSourceId: aliasForSourceId.isEmpty
+                      ? null
+                      : aliasForSourceId,
+                  providedBySourceId: providedBySourceId.isEmpty
+                      ? null
+                      : providedBySourceId,
                   suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
                 );
                 if (!context.mounted) return;
@@ -1022,19 +805,25 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     suspendedAtController.dispose();
 
     if (created == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Source created locally and queued for sync.')),
-      );
+      _showMessage('Source created locally and queued for sync.');
     }
   }
 
   Future<void> _showEditSourceDialog(LocalSource source) async {
     final nameController = TextEditingController(text: source.name);
     final typeController = TextEditingController(text: source.type);
-    final networkController = TextEditingController(text: source.networkName ?? '');
-    final aliasForSourceController = TextEditingController(text: source.aliasForSourceId ?? '');
-    final providedBySourceController = TextEditingController(text: source.providedBySourceId ?? '');
-    final suspendedAtController = TextEditingController(text: source.suspendedAt ?? '');
+    final networkController = TextEditingController(
+      text: source.networkName ?? '',
+    );
+    final aliasForSourceController = TextEditingController(
+      text: source.aliasForSourceId ?? '',
+    );
+    final providedBySourceController = TextEditingController(
+      text: source.providedBySourceId ?? '',
+    );
+    final suspendedAtController = TextEditingController(
+      text: source.suspendedAt ?? '',
+    );
 
     final saved = await showDialog<bool>(
       context: context,
@@ -1107,7 +896,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 final type = typeController.text.trim();
                 final network = networkController.text.trim();
                 final aliasForSourceId = aliasForSourceController.text.trim();
-                final providedBySourceId = providedBySourceController.text.trim();
+                final providedBySourceId = providedBySourceController.text
+                    .trim();
                 final suspendedAt = suspendedAtController.text.trim();
                 if (name.isEmpty || type.isEmpty) {
                   return;
@@ -1117,8 +907,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   name: name,
                   type: type,
                   networkName: network.isEmpty ? null : network,
-                  aliasForSourceId: aliasForSourceId.isEmpty ? null : aliasForSourceId,
-                  providedBySourceId: providedBySourceId.isEmpty ? null : providedBySourceId,
+                  aliasForSourceId: aliasForSourceId.isEmpty
+                      ? null
+                      : aliasForSourceId,
+                  providedBySourceId: providedBySourceId.isEmpty
+                      ? null
+                      : providedBySourceId,
                   suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
                   isActive: source.isActive,
                 );
@@ -1140,9 +934,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     suspendedAtController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Source updated locally and queued for sync.')),
-      );
+      _showMessage('Source updated locally and queued for sync.');
     }
   }
 
@@ -1154,66 +946,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? providedBySourceId,
     required String? suspendedAt,
   }) async {
-    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
-    final sourceId = _uuid.v4();
-    final operationId = _uuid.v4();
-    final normalizedAliasForSourceId = aliasForSourceId == null || aliasForSourceId.trim().isEmpty
-        ? null
-        : aliasForSourceId.trim();
-    final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
-        ? null
-        : (providedBySourceId == null || providedBySourceId.trim().isEmpty
-            ? null
-            : providedBySourceId.trim());
-    final normalizedSuspendedAt = suspendedAt == null || suspendedAt.trim().isEmpty
-        ? null
-        : suspendedAt.trim();
-    final payload = <String, Object?>{
-      'id': sourceId,
-      'profileId': profileId,
-      'name': name,
-      'type': type,
-      'isActive': true,
-      'networkName': networkName,
-      'aliasForSourceId': normalizedAliasForSourceId,
-      'providedBySourceId': normalizedProvidedBySourceId,
-      'suspendedAt': normalizedSuspendedAt,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertSource(
-      LocalSource(
-        id: sourceId,
-        profileId: profileId,
-        name: name,
-        type: type,
-        isActive: true,
-        networkName: networkName,
-        aliasForSourceId: normalizedAliasForSourceId,
-        providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: normalizedSuspendedAt,
-        updatedAt: now,
-        rawJson: jsonEncode(payload),
-      ),
+    await _sourceMutationService.createSource(
+      name: name,
+      type: type,
+      networkName: networkName,
+      aliasForSourceId: aliasForSourceId,
+      providedBySourceId: providedBySourceId,
+      suspendedAt: suspendedAt,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'source',
-        entityId: sourceId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _updateLocalSource(
@@ -1226,63 +968,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? suspendedAt,
     required bool isActive,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    final normalizedAliasForSourceId = aliasForSourceId == null || aliasForSourceId.trim().isEmpty
-        ? null
-        : aliasForSourceId.trim();
-    final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
-        ? null
-        : (providedBySourceId == null || providedBySourceId.trim().isEmpty
-            ? null
-            : providedBySourceId.trim());
-    final normalizedSuspendedAt = suspendedAt == null || suspendedAt.trim().isEmpty
-        ? null
-        : suspendedAt.trim();
-    final payload = <String, Object?>{
-      'id': source.id,
-      'profileId': source.profileId,
-      'name': name,
-      'type': type,
-      'isActive': isActive,
-      'networkName': networkName,
-      'aliasForSourceId': normalizedAliasForSourceId,
-      'providedBySourceId': normalizedProvidedBySourceId,
-      'suspendedAt': normalizedSuspendedAt,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertSource(
-      LocalSource(
-        id: source.id,
-        profileId: source.profileId,
-        name: name,
-        type: type,
-        isActive: isActive,
-        networkName: networkName,
-        aliasForSourceId: normalizedAliasForSourceId,
-        providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: normalizedSuspendedAt,
-        updatedAt: now,
-        rawJson: jsonEncode(payload),
-      ),
+    await _sourceMutationService.updateSource(
+      source,
+      name: name,
+      type: type,
+      networkName: networkName,
+      aliasForSourceId: aliasForSourceId,
+      providedBySourceId: providedBySourceId,
+      suspendedAt: suspendedAt,
+      isActive: isActive,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: source.profileId,
-        entityType: 'source',
-        entityId: source.id,
-        action: 'update',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _toggleSourceActive(LocalSource source) async {
@@ -1297,15 +994,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       isActive: !source.isActive,
     );
 
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          source.isActive
-              ? 'Source disabled locally and queued for sync.'
-              : 'Source enabled locally and queued for sync.',
-        ),
-      ),
+    _showMessage(
+      source.isActive
+          ? 'Source disabled locally and queued for sync.'
+          : 'Source enabled locally and queued for sync.',
     );
   }
 
@@ -1315,7 +1007,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       builder: (context) {
         return AlertDialog(
           title: const Text('Delete Source'),
-          content: Text('Delete "${source.name}" locally and queue the delete for sync?'),
+          content: Text(
+            'Delete "${source.name}" locally and queue the delete for sync?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -1331,31 +1025,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (confirmed != true) return;
-    final now = DateTime.now().toUtc().toIso8601String();
-    await LocalDatabase.instance.deleteEntity(table: 'sources', id: source.id);
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: source.profileId,
-        entityType: 'source',
-        entityId: source.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': source.id,
-          'profileId': source.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await _sourceMutationService.deleteSource(source);
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Source deleted locally and queued for sync.')),
-    );
+    _refreshSnapshot();
+    _showMessage('Source deleted locally and queued for sync.');
   }
 
   Widget _buildSourceSection(List<LocalSource> sources) {
@@ -1378,164 +1051,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 8),
         if (sources.isEmpty)
-          const Text('No local sources yet. Add one here to test source syncing and editing.')
+          const Text(
+            'No local sources yet. Add one here to test source syncing and editing.',
+          )
         else
           ...sources.map(_buildSourceCard),
       ],
-    );
-  }
-
-  Widget _buildRecommendationSection(
-    List<LocalRecommendation> recommendations,
-    List<LocalShow> shows,
-  ) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Local Recommendations',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _showCreateRecommendationDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (recommendations.isEmpty)
-          const Text('No local recommendations yet. Add one to test recommendation syncing.')
-        else
-          ...recommendations.map((recommendation) => _buildRecommendationCard(recommendation, shows)),
-      ],
-    );
-  }
-
-  Widget _buildRecommendationCard(
-    LocalRecommendation recommendation,
-    List<LocalShow> shows,
-  ) {
-    final alreadyInLibrary = shows.any(
-      (show) => show.title.trim().toLowerCase() == recommendation.title.trim().toLowerCase(),
-    );
-
-    return Card(
-      child: ListTile(
-        title: Text(recommendation.title),
-        subtitle: Text(
-          [
-            if (recommendation.recommender != null && recommendation.recommender!.isNotEmpty)
-              'from ${recommendation.recommender!}',
-            if (recommendation.service != null && recommendation.service!.isNotEmpty)
-              recommendation.service!,
-            if (recommendation.notes != null && recommendation.notes!.isNotEmpty)
-              recommendation.notes!,
-            if (alreadyInLibrary) 'already in library',
-          ].join(' • '),
-        ),
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FilledButton.tonal(
-              onPressed: alreadyInLibrary
-                  ? null
-                  : () {
-                      _acceptRecommendation(recommendation);
-                    },
-              child: Text(alreadyInLibrary ? 'Added' : 'Accept'),
-            ),
-            const SizedBox(width: 6),
-            PopupMenuButton<String>(
-              onSelected: (value) {
-                if (value == 'edit') {
-                  _showEditRecommendationDialog(recommendation);
-                }
-                if (value == 'delete') {
-                  _confirmDeleteRecommendation(recommendation);
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem<String>(
-                  value: 'edit',
-                  child: Text('Edit'),
-                ),
-                PopupMenuItem<String>(
-                  value: 'delete',
-                  child: Text('Delete'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildContactSection(List<LocalContact> contacts) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            const Expanded(
-              child: Text(
-                'Local Contacts',
-                style: TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            FilledButton.icon(
-              onPressed: _showCreateContactDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (contacts.isEmpty)
-          const Text('No local contacts yet. Add one to test contact syncing and sharing setup.')
-        else
-          ...contacts.map(_buildContactCard),
-      ],
-    );
-  }
-
-  Widget _buildContactCard(LocalContact contact) {
-    return Card(
-      child: ListTile(
-        title: Text(contact.name),
-        subtitle: Text(
-          [
-            if (contact.friendProfileId != null && contact.friendProfileId!.isNotEmpty)
-              'profile ${contact.friendProfileId!}',
-            if (contact.secret != null && contact.secret!.isNotEmpty) 'has secret',
-          ].join(' • '),
-        ),
-        trailing: PopupMenuButton<String>(
-          onSelected: (value) {
-            switch (value) {
-              case 'edit':
-                _showEditContactDialog(contact);
-                break;
-              case 'delete':
-                _confirmDeleteContact(contact);
-                break;
-            }
-          },
-          itemBuilder: (context) => const [
-            PopupMenuItem<String>(
-              value: 'edit',
-              child: Text('Edit Name'),
-            ),
-            PopupMenuItem<String>(
-              value: 'delete',
-              child: Text('Delete'),
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -1578,9 +1099,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: source.isActive ? const Color(0xFFE8F4EC) : const Color(0xFFF2E8E8),
+                    color: source.isActive
+                        ? const Color(0xFFE8F4EC)
+                        : const Color(0xFFF2E8E8),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -1588,17 +1114,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: source.isActive ? const Color(0xFF2F6F46) : const Color(0xFF7A4A4A),
+                      color: source.isActive
+                          ? const Color(0xFF2F6F46)
+                          : const Color(0xFF7A4A4A),
                     ),
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 6),
-            Text(
-              subtitle,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
             const SizedBox(height: 12),
             Wrap(
               spacing: 8,
@@ -1631,23 +1156,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   String _buildSourceSubtitle(LocalSource source) {
-    return [
-      source.type,
-      source.isActive ? 'active' : 'inactive',
-      if (source.networkName != null && source.networkName!.isNotEmpty) source.networkName!,
-      if (source.aliasForSourceId != null && source.aliasForSourceId!.isNotEmpty)
-        'alias:${source.aliasForSourceId!}',
-      if (source.providedBySourceId != null && source.providedBySourceId!.isNotEmpty)
-        'provider:${source.providedBySourceId!}',
-      if (source.suspendedAt != null && source.suspendedAt!.isNotEmpty)
-        'suspended:${source.suspendedAt!}',
-    ].join(' • ');
+    return SourceHelper.buildSubtitle(source);
   }
 
   Widget _buildShowSection(
     List<LocalShow> shows, {
     String title = 'Local Shows',
-    String emptyMessage = 'No local shows yet. Add one here to test local-first editing and sync queueing.',
+    String emptyMessage =
+        'No local shows yet. Add one here to test local-first editing and sync queueing.',
   }) {
     return Column(
       children: [
@@ -1667,10 +1183,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ],
         ),
         const SizedBox(height: 8),
-        if (shows.isEmpty)
-          Text(emptyMessage)
-        else
-          ...shows.map(_buildShowCard),
+        if (shows.isEmpty) Text(emptyMessage) else ...shows.map(_buildShowCard),
       ],
     );
   }
@@ -1701,7 +1214,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   ),
                 ),
               ),
-            if (serviceName != null && serviceName.isNotEmpty) const SizedBox(height: 8),
+            if (serviceName != null && serviceName.isNotEmpty)
+              const SizedBox(height: 8),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1716,9 +1230,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 ),
                 const SizedBox(width: 8),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
-                    color: show.isArchived ? const Color(0xFFF2E8E8) : const Color(0xFFE8F4EC),
+                    color: show.isArchived
+                        ? const Color(0xFFF2E8E8)
+                        : const Color(0xFFE8F4EC),
                     borderRadius: BorderRadius.circular(999),
                   ),
                   child: Text(
@@ -1726,7 +1245,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: show.isArchived ? const Color(0xFF7A4A4A) : const Color(0xFF2F6F46),
+                      color: show.isArchived
+                          ? const Color(0xFF7A4A4A)
+                          : const Color(0xFF2F6F46),
                     ),
                   ),
                 ),
@@ -1854,9 +1375,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     notesController.dispose();
 
     if (created == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Recommendation created locally and queued for sync.')),
-      );
+      _showMessage('Recommendation created locally and queued for sync.');
     }
   }
 
@@ -1866,58 +1385,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? service,
     required String? notes,
   }) async {
-    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
-    final recommendationId = _uuid.v4();
-    final operationId = _uuid.v4();
-    final payload = <String, Object?>{
-      'id': recommendationId,
-      'profileId': profileId,
-      'title': title,
-      'recommender': recommender,
-      'service': service,
-      'notes': notes,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertRecommendation(
-      LocalRecommendation(
-        id: recommendationId,
-        profileId: profileId,
-        title: title,
-        updatedAt: now,
-        recommender: recommender,
-        service: service,
-        notes: notes,
-        rawJson: jsonEncode(payload),
-      ),
+    await _recommendationMutationService.createRecommendation(
+      title: title,
+      recommender: recommender,
+      service: service,
+      notes: notes,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'recommendation',
-        entityId: recommendationId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
-  Future<void> _confirmDeleteRecommendation(LocalRecommendation recommendation) async {
+  Future<void> _confirmDeleteRecommendation(
+    LocalRecommendation recommendation,
+  ) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) {
         return AlertDialog(
           title: const Text('Delete Recommendation'),
-          content: Text('Delete "${recommendation.title}" locally and queue the delete for sync?'),
+          content: Text(
+            'Delete "${recommendation.title}" locally and queue the delete for sync?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -1933,97 +1421,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (confirmed != true) return;
-    final now = DateTime.now().toUtc().toIso8601String();
-    await LocalDatabase.instance.deleteEntity(table: 'recommendations', id: recommendation.id);
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: recommendation.profileId,
-        entityType: 'recommendation',
-        entityId: recommendation.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': recommendation.id,
-          'profileId': recommendation.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await _recommendationMutationService.deleteRecommendation(recommendation);
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Recommendation deleted locally and queued for sync.')),
-    );
+    _refreshSnapshot();
+    _showMessage('Recommendation deleted locally and queued for sync.');
   }
 
   Future<void> _acceptRecommendation(LocalRecommendation recommendation) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    final showId = _uuid.v4();
-    final showPayload = <String, Object?>{
-      'id': showId,
-      'profileId': recommendation.profileId,
-      'title': recommendation.title,
-      'service': recommendation.service,
-      'status': 'watching',
-      'isArchived': false,
-      'updatedAt': now,
-      'acceptedFromRecommendationId': recommendation.id,
-    };
+    await _recommendationMutationService.acceptRecommendation(recommendation);
 
-    await LocalDatabase.instance.upsertShow(
-      LocalShow(
-        id: showId,
-        profileId: recommendation.profileId,
-        title: recommendation.title,
-        status: 'watching',
-        updatedAt: now,
-        service: recommendation.service,
-        rawJson: jsonEncode(showPayload),
-      ),
+    _refreshSnapshot(
+      updateState: () {
+        _selectedTabIndex = 1;
+        _libraryBucketIndex = 0;
+      },
     );
-
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: recommendation.profileId,
-        entityType: 'show',
-        entityId: showId,
-        action: 'create',
-        payloadJson: jsonEncode(showPayload),
-        createdAt: now,
-      ),
-    );
-
-    await LocalDatabase.instance.deleteEntity(table: 'recommendations', id: recommendation.id);
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: recommendation.profileId,
-        entityType: 'recommendation',
-        entityId: recommendation.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': recommendation.id,
-          'profileId': recommendation.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-      _selectedTabIndex = 1;
-      _libraryBucketIndex = 0;
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Accepted "${recommendation.title}" into Library.')),
-    );
+    _showMessage('Accepted "${recommendation.title}" into Library.');
   }
 
   Future<void> _showCreateContactDialog() async {
@@ -2102,15 +1515,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     secretController.dispose();
 
     if (created == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Contact created locally and queued for sync.')),
-      );
+      _showMessage('Contact created locally and queued for sync.');
     }
   }
 
   Future<void> _showEditContactDialog(LocalContact contact) async {
     final nameController = TextEditingController(text: contact.name);
-    final friendProfileIdController = TextEditingController(text: contact.friendProfileId ?? '');
+    final friendProfileIdController = TextEditingController(
+      text: contact.friendProfileId ?? '',
+    );
     final secretController = TextEditingController(text: contact.secret ?? '');
 
     final saved = await showDialog<bool>(
@@ -2181,13 +1594,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     nameController.dispose();
-  friendProfileIdController.dispose();
-  secretController.dispose();
+    friendProfileIdController.dispose();
+    secretController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Contact updated locally and queued for sync.')),
-      );
+      _showMessage('Contact updated locally and queued for sync.');
     }
   }
 
@@ -2196,47 +1607,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? friendProfileId,
     required String? secret,
   }) async {
-    final profileId = await _getStoredActiveProfileId() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
-    final contactId = _uuid.v4();
-    final operationId = _uuid.v4();
-    final payload = <String, Object?>{
-      'id': contactId,
-      'profileId': profileId,
-      'name': name,
-      'friendProfileId': friendProfileId,
-      'secret': secret,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertContact(
-      LocalContact(
-        id: contactId,
-        profileId: profileId,
-        name: name,
-        updatedAt: now,
-        friendProfileId: friendProfileId,
-        secret: secret,
-        rawJson: jsonEncode(payload),
-      ),
+    await _contactMutationService.createContact(
+      name: name,
+      friendProfileId: friendProfileId,
+      secret: secret,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: operationId,
-        profileId: profileId,
-        entityType: 'contact',
-        entityId: contactId,
-        action: 'create',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _updateLocalContact(
@@ -2245,44 +1622,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? friendProfileId,
     required String? secret,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    final payload = <String, Object?>{
-      'id': contact.id,
-      'profileId': contact.profileId,
-      'name': name,
-      'friendProfileId': friendProfileId,
-      'secret': secret,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertContact(
-      LocalContact(
-        id: contact.id,
-        profileId: contact.profileId,
-        name: name,
-        updatedAt: now,
-        friendProfileId: friendProfileId,
-        secret: secret,
-        rawJson: jsonEncode(payload),
-      ),
+    await _contactMutationService.updateContact(
+      contact,
+      name: name,
+      friendProfileId: friendProfileId,
+      secret: secret,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: contact.profileId,
-        entityType: 'contact',
-        entityId: contact.id,
-        action: 'update',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _confirmDeleteContact(LocalContact contact) async {
@@ -2291,7 +1638,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       builder: (context) {
         return AlertDialog(
           title: const Text('Delete Contact'),
-          content: Text('Delete "${contact.name}" locally and queue the delete for sync?'),
+          content: Text(
+            'Delete "${contact.name}" locally and queue the delete for sync?',
+          ),
           actions: [
             TextButton(
               onPressed: () => Navigator.of(context).pop(false),
@@ -2307,38 +1656,25 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (confirmed != true) return;
-    final now = DateTime.now().toUtc().toIso8601String();
-    await LocalDatabase.instance.deleteEntity(table: 'contacts', id: contact.id);
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: contact.profileId,
-        entityType: 'contact',
-        entityId: contact.id,
-        action: 'delete',
-        payloadJson: jsonEncode({
-          'id': contact.id,
-          'profileId': contact.profileId,
-          'updatedAt': now,
-        }),
-        createdAt: now,
-      ),
-    );
+    await _contactMutationService.deleteContact(contact);
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Contact deleted locally and queued for sync.')),
-    );
+    _refreshSnapshot();
+    _showMessage('Contact deleted locally and queued for sync.');
   }
 
-  Future<void> _showEditRecommendationDialog(LocalRecommendation recommendation) async {
+  Future<void> _showEditRecommendationDialog(
+    LocalRecommendation recommendation,
+  ) async {
     final titleController = TextEditingController(text: recommendation.title);
-    final recommenderController = TextEditingController(text: recommendation.recommender ?? '');
-    final serviceController = TextEditingController(text: recommendation.service ?? '');
-    final notesController = TextEditingController(text: recommendation.notes ?? '');
+    final recommenderController = TextEditingController(
+      text: recommendation.recommender ?? '',
+    );
+    final serviceController = TextEditingController(
+      text: recommendation.service ?? '',
+    );
+    final notesController = TextEditingController(
+      text: recommendation.notes ?? '',
+    );
 
     final saved = await showDialog<bool>(
       context: context,
@@ -2426,9 +1762,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     notesController.dispose();
 
     if (saved == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Recommendation updated locally and queued for sync.')),
-      );
+      _showMessage('Recommendation updated locally and queued for sync.');
     }
   }
 
@@ -2439,52 +1773,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? service,
     required String? notes,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
-    final payload = <String, Object?>{
-      'id': recommendation.id,
-      'profileId': recommendation.profileId,
-      'title': title,
-      'recommender': recommender,
-      'service': service,
-      'notes': notes,
-      'updatedAt': now,
-    };
-
-    await LocalDatabase.instance.upsertRecommendation(
-      LocalRecommendation(
-        id: recommendation.id,
-        profileId: recommendation.profileId,
-        title: title,
-        updatedAt: now,
-        recommender: recommender,
-        service: service,
-        notes: notes,
-        rawJson: jsonEncode(payload),
-      ),
+    await _recommendationMutationService.updateRecommendation(
+      recommendation,
+      title: title,
+      recommender: recommender,
+      service: service,
+      notes: notes,
     );
 
-    await LocalDatabase.instance.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: recommendation.profileId,
-        entityType: 'recommendation',
-        entityId: recommendation.id,
-        action: 'update',
-        payloadJson: jsonEncode(payload),
-        createdAt: now,
-      ),
-    );
-
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
+    _refreshSnapshot();
   }
 
   Future<void> _saveConfig() async {
     final rawUrl = _serverUrlController.text.trim();
     final tmdbApiKey = _tmdbApiKeyController.text.trim();
-    final tmdbWatchRegion = _tmdbWatchRegionController.text.trim().toUpperCase();
+    final tmdbWatchRegion = _tmdbWatchRegionController.text
+        .trim()
+        .toUpperCase();
 
     setState(() {
       _savingConfig = true;
@@ -2497,13 +1802,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         tmdbApiKey: tmdbApiKey,
         tmdbWatchRegion: tmdbWatchRegion,
       );
-      if (!mounted) return;
-      setState(() {
-        _snapshotFuture = _loadSnapshot();
-      });
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Device settings saved locally.')),
-      );
+      _refreshSnapshot();
+      _showMessage('Device settings saved locally.');
     } finally {
       if (mounted) {
         setState(() {
@@ -2542,14 +1842,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     await _deviceSettingsService.clearTmdbApiKey();
 
-    if (!mounted) return;
     _tmdbApiKeyController.clear();
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('TMDB API key removed from this device.')),
-    );
+    _refreshSnapshot();
+    _showMessage('TMDB API key removed from this device.');
   }
 
   Future<void> _resetDeviceData() async {
@@ -2600,14 +1895,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _libraryBucketIndex = 0;
       _hasHydratedUiFromSnapshot = false;
 
-      if (!mounted) return;
-      setState(() {
-        _snapshotFuture = _loadSnapshot();
-      });
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Device data reset complete.')),
-      );
+      _refreshSnapshot();
+      _showMessage('Device data reset complete.');
     } finally {
       if (mounted) {
         setState(() {
@@ -2619,15 +1908,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _onActiveProfileChanged(String? profileId) async {
     if (profileId == null || profileId == _activeProfileId) return;
-    await _bootstrapService!.setActiveProfileId(profileId);
-    if (!mounted) return;
-    setState(() {
-      _activeProfileId = profileId;
-      _snapshotFuture = _loadSnapshot();
-    });
+    await _sessionProfileService.setActiveProfileId(profileId);
+    _refreshSnapshot(
+      updateState: () {
+        _activeProfileId = profileId;
+      },
+    );
   }
 
-  Future<void> _showCreateLocalProfileDialog(SessionBootstrapResult session) async {
+  Future<void> _showCreateLocalProfileDialog() async {
     final nameController = TextEditingController();
 
     final created = await showDialog<bool>(
@@ -2655,8 +1944,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   return;
                 }
 
-                final newProfile = await _bootstrapService!.createLocalProfile(name: name);
-                await _bootstrapService!.setActiveProfileId(newProfile.id);
+                await _sessionProfileService.createLocalProfile(name: name);
 
                 if (!context.mounted) return;
                 Navigator.of(context).pop(true);
@@ -2670,17 +1958,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     nameController.dispose();
 
-    if (created != true || !mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Local profile created.')),
-    );
+    if (created != true) return;
+    _refreshSnapshot();
+    _showMessage('Local profile created.');
   }
 
-  Future<void> _showRenameLocalProfileDialog(SessionBootstrapResult session) async {
-    final activeProfile = session.profiles.where((profile) => profile.id == _activeProfileId).firstOrNull;
+  Future<void> _showRenameLocalProfileDialog(
+    SessionBootstrapResult session,
+  ) async {
+    final activeProfile = _sessionProfileService.activeProfileFor(
+      session,
+      _activeProfileId,
+    );
     if (activeProfile == null) {
       return;
     }
@@ -2711,8 +2000,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   return;
                 }
 
-                await _bootstrapService!.renameLocalProfile(
-                  profileId: activeProfile.id,
+                await _sessionProfileService.renameLocalProfile(
+                  activeProfile,
                   name: name,
                 );
 
@@ -2728,17 +2017,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     nameController.dispose();
 
-    if (renamed != true || !mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Local profile renamed.')),
-    );
+    if (renamed != true) return;
+    _refreshSnapshot();
+    _showMessage('Local profile renamed.');
   }
 
-  Future<void> _confirmDeleteLocalProfile(SessionBootstrapResult session) async {
-    final activeProfile = session.profiles.where((profile) => profile.id == _activeProfileId).firstOrNull;
+  Future<void> _confirmDeleteLocalProfile(
+    SessionBootstrapResult session,
+  ) async {
+    final activeProfile = _sessionProfileService.activeProfileFor(
+      session,
+      _activeProfileId,
+    );
     if (activeProfile == null) {
       return;
     }
@@ -2764,20 +2054,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (confirmed != true) return;
-    final deleted = await _bootstrapService!.deleteLocalProfile(activeProfile.id);
+    final deleted = await _sessionProfileService.deleteLocalProfile(
+      activeProfile,
+    );
 
-    if (!mounted) return;
-    setState(() {
-      _snapshotFuture = _loadSnapshot();
-    });
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          deleted
-              ? 'Local profile deleted.'
-              : 'At least one local profile must remain.',
-        ),
-      ),
+    _refreshSnapshot();
+    _showMessage(
+      deleted
+          ? 'Local profile deleted.'
+          : 'At least one local profile must remain.',
     );
   }
 
@@ -2788,22 +2073,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
     try {
       await _synchronizeNow();
-      if (mounted) {
-        setState(() {
-          _snapshotFuture = _loadSnapshot();
-        });
-      }
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Sync completed successfully.')),
-        );
-      }
+      _refreshSnapshot();
+      _showMessage('Sync completed successfully.');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Sync failed: $e')),
-        );
-      }
+      _showMessage('Sync failed: $e');
     } finally {
       if (mounted) {
         setState(() {
@@ -2815,18 +2088,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const tabTitles = <String>[
-      'Watch Now',
-      'Library',
-      'Recs',
-      'Settings',
-    ];
+    const tabTitles = <String>['Watch Now', 'Library', 'Recs', 'Settings'];
 
     return Scaffold(
       appBar: AppBar(title: Text(tabTitles[_selectedTabIndex])),
       body: Padding(
         padding: const EdgeInsets.all(16),
-        child: FutureBuilder<_HomeSnapshot>(
+        child: FutureBuilder<HomeSnapshot>(
           future: _snapshotFuture,
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
@@ -2887,11 +2155,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildWatchNowTab(_HomeSnapshot data) {
+  Widget _buildWatchNowTab(HomeSnapshot data) {
     final newReleases = data.shows.where((show) {
       final presentation = _buildShowPresentation(show);
       final hasRemainingContent = (presentation.episodesRemaining ?? 0) > 0;
-      final isAvailableNow = !show.isArchived &&
+      final isAvailableNow =
+          !show.isArchived &&
           show.status.toLowerCase() == 'watching' &&
           !_isShowSuspended(show, data.sources);
       return hasRemainingContent && !isAvailableNow;
@@ -2916,23 +2185,25 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               Text(
                 'NEW RELEASES',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 1.2,
-                      color: Colors.black54,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 1.2,
+                  color: Colors.black54,
+                ),
               ),
               const Spacer(),
               Text(
                 '${newReleases.length}',
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                      color: Colors.black45,
-                    ),
+                  fontWeight: FontWeight.w700,
+                  color: Colors.black45,
+                ),
               ),
             ],
           ),
           const SizedBox(height: 8),
-          ...newReleases.map((show) => _buildNewReleaseCard(show, data.sources)),
+          ...newReleases.map(
+            (show) => _buildNewReleaseCard(show, data.sources),
+          ),
           const SizedBox(height: 20),
         ],
         Row(
@@ -2940,10 +2211,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             Text(
               'AVAILABLE NOW',
               style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: 1.2,
-                    color: Colors.black54,
-                  ),
+                fontWeight: FontWeight.w700,
+                letterSpacing: 1.2,
+                color: Colors.black54,
+              ),
             ),
             const Spacer(),
             FilledButton.icon(
@@ -2980,7 +2251,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         title: Text(show.title),
         subtitle: Text(
           [
-            if (presentation.remainingLabel != null) presentation.remainingLabel!,
+            if (presentation.remainingLabel != null)
+              presentation.remainingLabel!,
             if (serviceName.isNotEmpty) serviceName.toUpperCase(),
             if (isSuspended) 'source suspended',
             if (isArchived) 'archived',
@@ -3018,7 +2290,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final serviceName = show.service?.trim() ?? '';
     final matchingSource = serviceName.isEmpty
         ? null
-        : sources.where((source) => source.name.toLowerCase() == serviceName.toLowerCase()).firstOrNull;
+        : sources
+              .where(
+                (source) =>
+                    source.name.toLowerCase() == serviceName.toLowerCase(),
+              )
+              .firstOrNull;
     final sourceIsInactive = matchingSource != null && !matchingSource.isActive;
     final isCompleted = show.status.toLowerCase() == 'completed';
 
@@ -3031,7 +2308,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           [
             if (presentation.upNextLabel != null) presentation.upNextLabel!,
             if (presentation.seasonsLabel != null) presentation.seasonsLabel!,
-            if (presentation.remainingLabel != null) presentation.remainingLabel!,
+            if (presentation.remainingLabel != null)
+              presentation.remainingLabel!,
             if (serviceName.isNotEmpty) serviceName.toUpperCase(),
             if (presentation.upNextLabel == null) show.status,
             if (sourceIsInactive) 'source inactive',
@@ -3043,7 +2321,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               : () {
                   _markShowWatched(show);
                 },
-          icon: Icon(isCompleted ? Icons.check_circle : Icons.check_circle_outline),
+          icon: Icon(
+            isCompleted ? Icons.check_circle : Icons.check_circle_outline,
+          ),
           label: Text(isCompleted ? 'Completed' : 'Watched'),
         ),
       ),
@@ -3067,9 +2347,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Widget _buildShowPoster(String? posterUrl) {
     if (posterUrl == null || posterUrl.isEmpty) {
-      return const CircleAvatar(
-        child: Icon(Icons.movie_outlined),
-      );
+      return const CircleAvatar(child: Icon(Icons.movie_outlined));
     }
 
     return ClipRRect(
@@ -3094,36 +2372,49 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   _ShowPresentation _buildShowPresentation(LocalShow show) {
-    final raw = _decodeObjectMap(show.rawJson);
-    final tmdbData = _extractTmdbData(raw);
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
 
-    final currentSeason = _asIntValue(raw['currentSeason']) ??
-        _asIntValue(raw['season']) ??
-        _asIntValue(raw['seasonNumber']);
-    final currentEpisode = _asIntValue(raw['currentEpisode']) ??
-        _asIntValue(raw['episode']) ??
-        _asIntValue(raw['episodeNumber']);
-    final totalSeasons = _asIntValue(raw['totalSeasons']) ??
-        _asIntValue(raw['seasons']) ??
-        _asIntValue(tmdbData?['number_of_seasons']);
-    final episodesRemaining = _asIntValue(raw['episodesRemaining']) ??
-        _asIntValue(raw['remainingEpisodes']) ??
-        _estimateEpisodesRemaining(tmdbData, currentSeason ?? 1, currentEpisode ?? 0);
+    final currentSeason =
+        ShowPayloadHelper.asIntValue(raw['currentSeason']) ??
+        ShowPayloadHelper.asIntValue(raw['season']) ??
+        ShowPayloadHelper.asIntValue(raw['seasonNumber']);
+    final currentEpisode =
+        ShowPayloadHelper.asIntValue(raw['currentEpisode']) ??
+        ShowPayloadHelper.asIntValue(raw['episode']) ??
+        ShowPayloadHelper.asIntValue(raw['episodeNumber']);
+    final totalSeasons =
+        ShowPayloadHelper.asIntValue(raw['totalSeasons']) ??
+        ShowPayloadHelper.asIntValue(raw['seasons']) ??
+        ShowPayloadHelper.asIntValue(tmdbData?['number_of_seasons']);
+    final episodesRemaining =
+        ShowPayloadHelper.asIntValue(raw['episodesRemaining']) ??
+        ShowPayloadHelper.asIntValue(raw['remainingEpisodes']) ??
+        ShowPayloadHelper.estimateEpisodesRemaining(
+          tmdbData,
+          currentSeason ?? 1,
+          currentEpisode ?? 0,
+        );
 
     final upNextLabel = currentSeason != null && currentEpisode != null
         ? 'Up Next: S$currentSeason E$currentEpisode'
         : null;
-    final seasonsLabel = totalSeasons != null ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}' : null;
+    final seasonsLabel = totalSeasons != null
+        ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
+        : null;
     final remainingLabel = episodesRemaining != null
         ? '$episodesRemaining episode${episodesRemaining == 1 ? '' : 's'} remaining'
         : null;
 
-    final posterUrl = _asStringValue(raw['posterUrl']) ??
-      _asStringValue(raw['poster']) ??
-      _asStringValue(raw['poster_path']) ??
-      _asStringValue(raw['image']) ??
-      _asStringValue(raw['imageUrl']) ??
-      _tmdbService.posterUrlForPath(_asStringValue(tmdbData?['poster_path']));
+    final posterUrl =
+        ShowPayloadHelper.asStringValue(raw['posterUrl']) ??
+        ShowPayloadHelper.asStringValue(raw['poster']) ??
+        ShowPayloadHelper.asStringValue(raw['poster_path']) ??
+        ShowPayloadHelper.asStringValue(raw['image']) ??
+        ShowPayloadHelper.asStringValue(raw['imageUrl']) ??
+        _tmdbService.posterUrlForPath(
+          ShowPayloadHelper.asStringValue(tmdbData?['poster_path']),
+        );
 
     return _ShowPresentation(
       upNextLabel: upNextLabel,
@@ -3141,12 +2432,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
 
     final matchingSource = sources
-        .where((source) => source.name.toLowerCase() == serviceName.toLowerCase())
+        .where(
+          (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
+        )
         .firstOrNull;
     return matchingSource != null && !matchingSource.isActive;
   }
 
-  Widget _buildLibraryTab(_HomeSnapshot data) {
+  Widget _buildLibraryTab(HomeSnapshot data) {
     final activeShows = data.shows
         .where((show) => !show.isArchived)
         .where((show) => !_isShowSuspended(show, data.sources))
@@ -3190,12 +2483,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           visibleShows,
           title: _libraryBucketIndex == 0
               ? 'Active Shows'
-              : (_libraryBucketIndex == 1 ? 'Suspended Shows' : 'Archived Shows'),
+              : (_libraryBucketIndex == 1
+                    ? 'Suspended Shows'
+                    : 'Archived Shows'),
           emptyMessage: _libraryBucketIndex == 0
               ? 'No active shows yet. Add one to start your library.'
               : (_libraryBucketIndex == 1
-                  ? 'No suspended shows right now.'
-                  : 'No archived shows right now.'),
+                    ? 'No suspended shows right now.'
+                    : 'No archived shows right now.'),
         ),
         const SizedBox(height: 24),
         _buildSourceSection(data.sources),
@@ -3203,223 +2498,47 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildRecsTab(_HomeSnapshot data) {
-    return ListView(
-      children: [
-        _buildRecommendationSection(data.recommendations, data.shows),
-        const SizedBox(height: 24),
-        _buildContactSection(data.contacts),
-      ],
+  Widget _buildRecsTab(HomeSnapshot data) {
+    return RecsTabContent(
+      recommendations: data.recommendations,
+      shows: data.shows,
+      contacts: data.contacts,
+      onAddRecommendation: _showCreateRecommendationDialog,
+      onAcceptRecommendation: _acceptRecommendation,
+      onEditRecommendation: _showEditRecommendationDialog,
+      onDeleteRecommendation: _confirmDeleteRecommendation,
+      onAddContact: _showCreateContactDialog,
+      onEditContact: _showEditContactDialog,
+      onDeleteContact: _confirmDeleteContact,
     );
   }
 
-  Widget _buildSettingsTab(_HomeSnapshot data) {
-    final counts = data.counts;
-    final session = data.session;
-    final usingLocalProfiles = session.instanceId.isEmpty;
-
-    return ListView(
-      children: [
-        const Text(
-          'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
-        ),
-        const SizedBox(height: 16),
-        Text('Shows: ${counts.shows}'),
-        Text('Sources: ${counts.sources}'),
-        Text('Recommendations: ${counts.recommendations}'),
-        Text('Contacts: ${counts.contacts}'),
-        Text('Queued Operations: ${counts.queuedOperations}'),
-        const SizedBox(height: 24),
-        const Text(
-          'Session Bootstrap',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Text('Auth required: ${session.authorizationRequired ? 'yes' : 'no'}'),
-        Text('Account: ${session.accountId}'),
-        if (session.instanceId.isNotEmpty) Text('Server instance: ${session.instanceId}'),
-        if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
-          Text('mDNS name: ${session.mdnsName}'),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: _activeProfileId,
-                decoration: const InputDecoration(
-                  labelText: 'Active Profile',
-                  border: OutlineInputBorder(),
-                ),
-                items: session.profiles
-                    .map(
-                      (profile) => DropdownMenuItem<String>(
-                        value: profile.id,
-                        child: Text(profile.name),
-                      ),
-                    )
-                    .toList(),
-                onChanged: _onActiveProfileChanged,
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              onPressed: usingLocalProfiles
-                  ? () {
-                      _showCreateLocalProfileDialog(session);
-                    }
-                  : null,
-              icon: const Icon(Icons.person_add_alt_1),
-              tooltip: usingLocalProfiles
-                  ? 'Create local profile'
-                  : 'Profile creation is managed by server settings',
-            ),
-            const SizedBox(width: 8),
-            PopupMenuButton<String>(
-              enabled: usingLocalProfiles,
-              onSelected: (value) {
-                if (value == 'rename') {
-                  _showRenameLocalProfileDialog(session);
-                }
-                if (value == 'delete') {
-                  _confirmDeleteLocalProfile(session);
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem<String>(
-                  value: 'rename',
-                  child: Text('Rename profile'),
-                ),
-                PopupMenuItem<String>(
-                  value: 'delete',
-                  child: Text('Delete profile'),
-                ),
-              ],
-            ),
-          ],
-        ),
-        if (usingLocalProfiles)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Offline mode: profiles are stored on this device.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Server mode: profile list comes from household server settings.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        const SizedBox(height: 24),
-        const Text(
-          'Client Configuration',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Device settings are the primary runtime source. .env is only a development fallback.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _serverUrlController,
-          decoration: const InputDecoration(
-            labelText: 'Server Base URL',
-            hintText: 'http://mytv.local:3000',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Use mDNS discovery'),
-          value: _useMdnsDiscovery,
-          onChanged: (value) {
-            setState(() {
-              _useMdnsDiscovery = value;
-            });
-          },
-        ),
-        const SizedBox(height: 12),
-        TextField(
-          controller: _tmdbApiKeyController,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'TMDB API Key (optional)',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: _tmdbWatchRegionController,
-          decoration: const InputDecoration(
-            labelText: 'TMDB Watch Region',
-            hintText: 'US',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: _savingConfig ? null : _saveConfig,
-          child: Text(_savingConfig ? 'Saving...' : 'Save Device Settings'),
-        ),
-        const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: _savingConfig ? null : _clearTmdbApiKey,
-          icon: const Icon(Icons.delete_outline),
-          label: const Text('Remove Stored TMDB Key'),
-        ),
-        const SizedBox(height: 8),
-        FilledButton.tonalIcon(
-          onPressed: (_savingConfig || _isResettingDevice) ? null : _resetDeviceData,
-          icon: const Icon(Icons.restart_alt),
-          label: Text(_isResettingDevice ? 'Resetting...' : 'Reset Device Data'),
-        ),
-        const SizedBox(height: 24),
-        const Text(
-          'Sync',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Text(
-          'Scheduled tasks (sync, date-rollover, TMDB refresh) run automatically when the app is opened.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: _isSyncing ? null : _performManualSync,
-          child: Text(_isSyncing ? 'Syncing...' : 'Manual Sync'),
-        ),
-      ],
+  Widget _buildSettingsTab(HomeSnapshot data) {
+    return SettingsTab(
+      data: data,
+      activeProfileId: _activeProfileId,
+      serverUrlController: _serverUrlController,
+      tmdbApiKeyController: _tmdbApiKeyController,
+      tmdbWatchRegionController: _tmdbWatchRegionController,
+      useMdnsDiscovery: _useMdnsDiscovery,
+      savingConfig: _savingConfig,
+      isResettingDevice: _isResettingDevice,
+      isSyncing: _isSyncing,
+      onActiveProfileChanged: _onActiveProfileChanged,
+      onCreateLocalProfile: _showCreateLocalProfileDialog,
+      onRenameLocalProfile: () => _showRenameLocalProfileDialog(data.session),
+      onDeleteLocalProfile: () => _confirmDeleteLocalProfile(data.session),
+      onUseMdnsDiscoveryChanged: (value) {
+        setState(() {
+          _useMdnsDiscovery = value;
+        });
+      },
+      onSaveConfig: _saveConfig,
+      onClearTmdbApiKey: _clearTmdbApiKey,
+      onResetDeviceData: _resetDeviceData,
+      onManualSync: _performManualSync,
     );
   }
-}
-
-class _HomeSnapshot {
-  const _HomeSnapshot({
-    required this.counts,
-    required this.shows,
-    required this.sources,
-    required this.recommendations,
-    required this.contacts,
-    required this.config,
-    required this.tmdbApiKey,
-    required this.tmdbWatchRegion,
-    required this.session,
-  });
-
-  final LocalEntityCounts counts;
-  final List<LocalShow> shows;
-  final List<LocalSource> sources;
-  final List<LocalRecommendation> recommendations;
-  final List<LocalContact> contacts;
-  final ClientAppConfig config;
-  final String tmdbApiKey;
-  final String tmdbWatchRegion;
-  final SessionBootstrapResult session;
 }
 
 class _ShowPresentation {

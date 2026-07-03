@@ -1,0 +1,181 @@
+import 'dart:convert';
+
+import 'package:uuid/uuid.dart';
+
+import '../local/local_database.dart';
+import '../local/local_models.dart';
+import '../tmdb/tmdb_models.dart';
+import '../tmdb/tmdb_service.dart';
+import 'show_payload_helper.dart';
+
+class ShowMutationService {
+  ShowMutationService({
+    required this.database,
+    required this.tmdbService,
+    required this.profileIdProvider,
+    Uuid? uuid,
+  }) : _uuid = uuid ?? const Uuid();
+
+  final LocalDatabase database;
+  final TmdbService tmdbService;
+  final Future<String?> Function() profileIdProvider;
+  final Uuid _uuid;
+
+  Future<int> refreshTmdbMetadataForActiveProfile() async {
+    if (!await tmdbService.isConfigured()) {
+      return 0;
+    }
+
+    final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
+    final shows = await database.getShows(profileId: activeProfileId);
+    var updatedCount = 0;
+
+    for (final show in shows) {
+      final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
+      if (tmdbId == null) {
+        continue;
+      }
+
+      final bundle = await tmdbService.fetchShowBundle(tmdbId);
+      final mergedPayload = ShowPayloadHelper.buildShowPayload(
+        id: show.id,
+        profileId: show.profileId,
+        title: ShowPayloadHelper.asStringValue(bundle.rawDetails['name']) ?? show.title,
+        service: show.service ?? bundle.suggestedService,
+        status: show.status,
+        isArchived: show.isArchived,
+        updatedAt: show.updatedAt,
+        existingPayload: ShowPayloadHelper.decodeObjectMap(show.rawJson),
+        tmdbBundle: bundle,
+      );
+
+      await database.upsertShow(
+        LocalShow(
+          id: show.id,
+          profileId: show.profileId,
+          title: ShowPayloadHelper.asStringValue(mergedPayload['title']) ?? show.title,
+          status: ShowPayloadHelper.asStringValue(mergedPayload['status']) ?? show.status,
+          updatedAt: show.updatedAt,
+          service: ShowPayloadHelper.asStringValue(mergedPayload['service']),
+          isArchived: show.isArchived,
+          rawJson: jsonEncode(mergedPayload),
+        ),
+      );
+      updatedCount++;
+    }
+
+    return updatedCount;
+  }
+
+  Future<void> createShow({
+    required String title,
+    required String? service,
+    required String status,
+    TmdbShowBundle? tmdbBundle,
+  }) async {
+    final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final showId = _uuid.v4();
+    final operationId = _uuid.v4();
+    final payload = ShowPayloadHelper.buildShowPayload(
+      id: showId,
+      profileId: profileId,
+      title: title,
+      service: service,
+      status: status,
+      isArchived: false,
+      updatedAt: now,
+      existingPayload: const <String, Object?>{},
+      tmdbBundle: tmdbBundle,
+    );
+
+    await database.upsertShow(
+      LocalShow(
+        id: showId,
+        profileId: profileId,
+        title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
+        status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
+        updatedAt: now,
+        service: ShowPayloadHelper.asStringValue(payload['service']),
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: operationId,
+        profileId: profileId,
+        entityType: 'show',
+        entityId: showId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+  }
+
+  Future<void> updateShow(
+    LocalShow show, {
+    required String title,
+    required String? service,
+    required String status,
+    required bool isArchived,
+  }) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final payload = ShowPayloadHelper.buildShowPayload(
+      id: show.id,
+      profileId: show.profileId,
+      title: title,
+      service: service,
+      status: status,
+      isArchived: isArchived,
+      updatedAt: now,
+      existingPayload: ShowPayloadHelper.decodeObjectMap(show.rawJson),
+    );
+
+    await database.upsertShow(
+      LocalShow(
+        id: show.id,
+        profileId: show.profileId,
+        title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
+        status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
+        updatedAt: now,
+        service: ShowPayloadHelper.asStringValue(payload['service']),
+        isArchived: isArchived,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: show.profileId,
+        entityType: 'show',
+        entityId: show.id,
+        action: 'update',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+  }
+
+  Future<void> deleteShow(LocalShow show) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    await database.deleteEntity(table: 'shows', id: show.id);
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: show.profileId,
+        entityType: 'show',
+        entityId: show.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': show.id,
+          'profileId': show.profileId,
+          'updatedAt': now,
+        }),
+        createdAt: now,
+      ),
+    );
+  }
+}
