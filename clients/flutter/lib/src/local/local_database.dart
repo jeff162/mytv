@@ -34,7 +34,9 @@ class LocalDatabase {
     if (_db != null) return;
 
     if (kIsWeb) {
-      throw UnsupportedError('MyTV Flutter local database is not supported on web.');
+      throw UnsupportedError(
+        'MyTV Flutter local database is not supported on web.',
+      );
     }
 
     if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
@@ -124,7 +126,9 @@ class LocalDatabase {
         rawJson TEXT
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_shows_profile ON shows (profileId, updatedAt DESC)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_shows_profile ON shows (profileId, updatedAt DESC)',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sources (
@@ -141,7 +145,9 @@ class LocalDatabase {
         rawJson TEXT
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_sources_profile ON sources (profileId, updatedAt DESC)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sources_profile ON sources (profileId, updatedAt DESC)',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS recommendations (
@@ -155,7 +161,9 @@ class LocalDatabase {
         rawJson TEXT
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_recs_profile ON recommendations (profileId, updatedAt DESC)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recs_profile ON recommendations (profileId, updatedAt DESC)',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS contacts (
@@ -168,7 +176,9 @@ class LocalDatabase {
         rawJson TEXT
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId, updatedAt DESC)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId, updatedAt DESC)',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS sync_queue (
@@ -183,7 +193,9 @@ class LocalDatabase {
         appliedAt TEXT
       )
     ''');
-    await db.execute('CREATE INDEX IF NOT EXISTS idx_queue_profile_created ON sync_queue (profileId, createdAt ASC)');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_queue_profile_created ON sync_queue (profileId, createdAt ASC)',
+    );
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
@@ -201,82 +213,63 @@ class LocalDatabase {
 
   Future<void> upsertShow(LocalShow show) async {
     final db = await _requireDb();
-    await db.insert(
-      'shows',
-      {
-        'id': show.id,
-        'profileId': show.profileId,
-        'title': show.title,
-        'service': show.service,
-        'status': show.status,
-        'isArchived': show.isArchived ? 1 : 0,
-        'updatedAt': show.updatedAt,
-        'rawJson': show.rawJson,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('shows', {
+      'id': show.id,
+      'profileId': show.profileId,
+      'title': show.title,
+      'service': show.service,
+      'status': show.status,
+      'isArchived': show.isArchived ? 1 : 0,
+      'updatedAt': show.updatedAt,
+      'rawJson': show.rawJson,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> upsertSource(LocalSource source) async {
     final db = await _requireDb();
-    await db.insert(
-      'sources',
-      {
-        'id': source.id,
-        'profileId': source.profileId,
-        'name': source.name,
-        'type': source.type,
-        'isActive': source.isActive ? 1 : 0,
-        'networkName': source.networkName,
-        'aliasForSourceId': source.aliasForSourceId,
-        'providedBySourceId': source.providedBySourceId,
-        'suspendedAt': source.suspendedAt,
-        'updatedAt': source.updatedAt,
-        'rawJson': source.rawJson,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('sources', {
+      'id': source.id,
+      'profileId': source.profileId,
+      'name': source.name,
+      'type': source.type,
+      'isActive': source.isActive ? 1 : 0,
+      'networkName': source.networkName,
+      'aliasForSourceId': source.aliasForSourceId,
+      'providedBySourceId': source.providedBySourceId,
+      'suspendedAt': source.suspendedAt,
+      'updatedAt': source.updatedAt,
+      'rawJson': source.rawJson,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> upsertRecommendation(LocalRecommendation recommendation) async {
     final db = await _requireDb();
-    await db.insert(
-      'recommendations',
-      {
-        'id': recommendation.id,
-        'profileId': recommendation.profileId,
-        'title': recommendation.title,
-        'recommender': recommendation.recommender,
-        'notes': recommendation.notes,
-        'service': recommendation.service,
-        'updatedAt': recommendation.updatedAt,
-        'rawJson': recommendation.rawJson,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('recommendations', {
+      'id': recommendation.id,
+      'profileId': recommendation.profileId,
+      'title': recommendation.title,
+      'recommender': recommendation.recommender,
+      'notes': recommendation.notes,
+      'service': recommendation.service,
+      'updatedAt': recommendation.updatedAt,
+      'rawJson': recommendation.rawJson,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<void> upsertContact(LocalContact contact) async {
     final db = await _requireDb();
-    await db.insert(
-      'contacts',
-      {
-        'id': contact.id,
-        'profileId': contact.profileId,
-        'name': contact.name,
-        'friendProfileId': contact.friendProfileId,
-        'secret': contact.secret,
-        'updatedAt': contact.updatedAt,
-        'rawJson': contact.rawJson,
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('contacts', {
+      'id': contact.id,
+      'profileId': contact.profileId,
+      'name': contact.name,
+      'friendProfileId': contact.friendProfileId,
+      'secret': contact.secret,
+      'updatedAt': contact.updatedAt,
+      'rawJson': contact.rawJson,
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
-  Future<void> deleteEntity({
-    required String table,
-    required String id,
-  }) async {
+  Future<void> deleteEntity({required String table, required String id}) async {
     final db = await _requireDb();
     await db.delete(table, where: 'id = ?', whereArgs: [id]);
   }
@@ -298,20 +291,16 @@ class LocalDatabase {
 
   Future<void> enqueueOperation(LocalSyncQueueItem item) async {
     final db = await _requireDb();
-    await db.insert(
-      'sync_queue',
-      {
-        'operationId': item.operationId,
-        'profileId': item.profileId,
-        'entityType': item.entityType,
-        'entityId': item.entityId,
-        'action': item.action,
-        'payloadJson': item.payloadJson,
-        'createdAt': item.createdAt,
-        'appliedAt': item.appliedAt,
-      },
-      conflictAlgorithm: ConflictAlgorithm.ignore,
-    );
+    await db.insert('sync_queue', {
+      'operationId': item.operationId,
+      'profileId': item.profileId,
+      'entityType': item.entityType,
+      'entityId': item.entityId,
+      'action': item.action,
+      'payloadJson': item.payloadJson,
+      'createdAt': item.createdAt,
+      'appliedAt': item.appliedAt,
+    }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   Future<List<LocalSyncQueueItem>> getQueuedOperations({
@@ -342,7 +331,10 @@ class LocalDatabase {
         .toList();
   }
 
-  Future<void> markOperationsApplied(List<String> operationIds, {String? appliedAt}) async {
+  Future<void> markOperationsApplied(
+    List<String> operationIds, {
+    String? appliedAt,
+  }) async {
     if (operationIds.isEmpty) return;
     final db = await _requireDb();
     final marksAt = appliedAt ?? DateTime.now().toUtc().toIso8601String();
@@ -364,30 +356,44 @@ class LocalDatabase {
 
   Future<LocalEntityCounts> getCounts({required String profileId}) async {
     final db = await _requireDb();
-    final shows = Sqflite.firstIntValue(await db.rawQuery(
-      'SELECT COUNT(*) FROM shows WHERE profileId = ?',
-      [profileId],
-    )) ??
+    final shows =
+        Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM shows WHERE profileId = ?', [
+            profileId,
+          ]),
+        ) ??
         0;
-    final sources = Sqflite.firstIntValue(await db.rawQuery(
-      'SELECT COUNT(*) FROM sources WHERE profileId = ?',
-      [profileId],
-    )) ??
+    final sources =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM sources WHERE profileId = ?',
+            [profileId],
+          ),
+        ) ??
         0;
-    final recs = Sqflite.firstIntValue(await db.rawQuery(
-      'SELECT COUNT(*) FROM recommendations WHERE profileId = ?',
-      [profileId],
-    )) ??
+    final recs =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM recommendations WHERE profileId = ?',
+            [profileId],
+          ),
+        ) ??
         0;
-    final contacts = Sqflite.firstIntValue(await db.rawQuery(
-      'SELECT COUNT(*) FROM contacts WHERE profileId = ?',
-      [profileId],
-    )) ??
+    final contacts =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM contacts WHERE profileId = ?',
+            [profileId],
+          ),
+        ) ??
         0;
-    final queued = Sqflite.firstIntValue(await db.rawQuery(
-      'SELECT COUNT(*) FROM sync_queue WHERE profileId = ? AND appliedAt IS NULL',
-      [profileId],
-    )) ??
+    final queued =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM sync_queue WHERE profileId = ? AND appliedAt IS NULL',
+            [profileId],
+          ),
+        ) ??
         0;
 
     return LocalEntityCounts(
@@ -421,7 +427,9 @@ class LocalDatabase {
     return rows.map(LocalSource.fromRow).toList();
   }
 
-  Future<List<LocalRecommendation>> getRecommendations({required String profileId}) async {
+  Future<List<LocalRecommendation>> getRecommendations({
+    required String profileId,
+  }) async {
     final db = await _requireDb();
     final rows = await db.query(
       'recommendations',
@@ -455,24 +463,19 @@ class LocalDatabase {
     return rows.first['value'] as String;
   }
 
-  Future<void> setSetting({
-    required String key,
-    required String value,
-  }) async {
+  Future<void> setSetting({required String key, required String value}) async {
     final db = await _requireDb();
-    await db.insert(
-      'app_settings',
-      {
-        'key': key,
-        'value': value,
-        'updatedAt': DateTime.now().toUtc().toIso8601String(),
-      },
-      conflictAlgorithm: ConflictAlgorithm.replace,
-    );
+    await db.insert('app_settings', {
+      'key': key,
+      'value': value,
+      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
   Future<ClientAppConfig> getClientConfig() async {
-    final serverBaseUrl = await getSetting('server.baseUrl') ?? ClientAppConfig.defaults.serverBaseUrl;
+    final serverBaseUrl =
+        await getSetting('server.baseUrl') ??
+        ClientAppConfig.defaults.serverBaseUrl;
     final useMdnsRaw = await getSetting('discovery.useMdns');
     final useMdns = useMdnsRaw == null
         ? ClientAppConfig.defaults.useMdnsDiscovery

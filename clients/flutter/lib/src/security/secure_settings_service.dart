@@ -9,8 +9,8 @@ class SecureSettingsService {
   SecureSettingsService({
     FlutterSecureStorage? storage,
     LocalDatabase? database,
-  })  : _storage = storage ?? const FlutterSecureStorage(),
-        _database = database ?? LocalDatabase.instance;
+  }) : _storage = storage ?? const FlutterSecureStorage(),
+       _database = database ?? LocalDatabase.instance;
 
   final FlutterSecureStorage _storage;
   final LocalDatabase _database;
@@ -76,7 +76,9 @@ class SecureSettingsService {
     await _storage.delete(key: _tmdbApiKeyStorageKey);
   }
 
-  Future<void> migrateLegacyTmdbApiKeyFromDatabase(LocalDatabase database) async {
+  Future<void> migrateLegacyTmdbApiKeyFromDatabase(
+    LocalDatabase database,
+  ) async {
     if (!_useSecureStorage) {
       return;
     }

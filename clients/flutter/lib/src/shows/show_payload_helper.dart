@@ -55,7 +55,8 @@ class ShowPayloadHelper {
 
   static int? extractTmdbIdFromShow(LocalShow show) {
     final payload = decodeObjectMap(show.rawJson);
-    return asIntValue(payload['tmdbId']) ?? asIntValue(extractTmdbData(payload)?['id']);
+    return asIntValue(payload['tmdbId']) ??
+        asIntValue(extractTmdbData(payload)?['id']);
   }
 
   static int? estimateEpisodesRemaining(
@@ -78,14 +79,23 @@ class ShowPayloadHelper {
 
     for (final season in seasonsValue.whereType<Map>()) {
       final seasonMap = season.cast<String, Object?>();
-      final seasonNumber = asIntValue(seasonMap['season_number']) ?? asIntValue(seasonMap['seasonNumber']);
+      final seasonNumber =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']);
       if (seasonNumber == null) {
         continue;
       }
 
-      final episodeCount = asIntValue(seasonMap['episode_count']) ?? asIntValue(seasonMap['episodeCount']) ?? 0;
-      final airDateText = asStringValue(seasonMap['air_date']) ?? asStringValue(seasonMap['airDate']);
-      final airDate = airDateText == null ? null : DateTime.tryParse(airDateText);
+      final episodeCount =
+          asIntValue(seasonMap['episode_count']) ??
+          asIntValue(seasonMap['episodeCount']) ??
+          0;
+      final airDateText =
+          asStringValue(seasonMap['air_date']) ??
+          asStringValue(seasonMap['airDate']);
+      final airDate = airDateText == null
+          ? null
+          : DateTime.tryParse(airDateText);
       final hasAired = airDate == null || !airDate.isAfter(now);
       if (!hasAired) {
         continue;
@@ -132,8 +142,12 @@ class ShowPayloadHelper {
       payload['tmdbId'] = tmdbBundle.tmdbId;
       payload['posterUrl'] = tmdbBundle.posterUrl;
       payload['tmdbData'] = tmdbBundle.rawDetails;
-      payload['totalSeasons'] = asIntValue(tmdbBundle.rawDetails['number_of_seasons']);
-      payload['totalEpisodes'] = asIntValue(tmdbBundle.rawDetails['number_of_episodes']);
+      payload['totalSeasons'] = asIntValue(
+        tmdbBundle.rawDetails['number_of_seasons'],
+      );
+      payload['totalEpisodes'] = asIntValue(
+        tmdbBundle.rawDetails['number_of_episodes'],
+      );
       payload['nextEpisodeReleaseDate'] = asStringValue(
         (tmdbBundle.rawDetails['next_episode_to_air'] as Map?)?['air_date'],
       );
@@ -142,7 +156,11 @@ class ShowPayloadHelper {
       );
     }
 
-    final remaining = estimateEpisodesRemaining(tmdbData, currentSeason, currentEpisode);
+    final remaining = estimateEpisodesRemaining(
+      tmdbData,
+      currentSeason,
+      currentEpisode,
+    );
     if (remaining != null) {
       payload['episodesRemaining'] = remaining;
     }

@@ -6,9 +6,7 @@ import '../local/local_database.dart';
 /// Manages configuration precedence during app startup.
 /// Order: Persisted app_settings > Environment variables (dev fallback) > Hardcoded defaults
 class ConfigPrecedenceService {
-  ConfigPrecedenceService({
-    required this.database,
-  });
+  ConfigPrecedenceService({required this.database});
 
   final LocalDatabase database;
 
@@ -50,7 +48,8 @@ class ConfigPrecedenceService {
 
     final persistedMdnsRaw = await database.getSetting('discovery.useMdns');
     if (persistedMdnsRaw != null) {
-      final mdnsEnabled = persistedMdnsRaw.toLowerCase() == 'true' || persistedMdnsRaw == '1';
+      final mdnsEnabled =
+          persistedMdnsRaw.toLowerCase() == 'true' || persistedMdnsRaw == '1';
       config = config.copyWith(useMdnsDiscovery: mdnsEnabled);
     }
 

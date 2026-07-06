@@ -1,9 +1,5 @@
 class AppProfile {
-  const AppProfile({
-    required this.id,
-    required this.name,
-    this.avatar,
-  });
+  const AppProfile({required this.id, required this.name, this.avatar});
 
   final String id;
   final String name;
@@ -18,11 +14,7 @@ class AppProfile {
   }
 
   Map<String, Object?> toJson() {
-    return {
-      'id': id,
-      'name': name,
-      'avatar': avatar,
-    };
+    return {'id': id, 'name': name, 'avatar': avatar};
   }
 }
 

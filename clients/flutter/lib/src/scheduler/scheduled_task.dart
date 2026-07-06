@@ -1,10 +1,7 @@
 /// Represents a scheduled task with timing and execution state.
 class ScheduledTask {
-  ScheduledTask({
-    required this.id,
-    required this.interval,
-    DateTime? lastRunAt,
-  }) : lastRunAt = lastRunAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+  ScheduledTask({required this.id, required this.interval, DateTime? lastRunAt})
+    : lastRunAt = lastRunAt ?? DateTime.fromMillisecondsSinceEpoch(0);
 
   /// Unique task identifier (e.g., 'sync', 'date-rollover', 'tmdb-refresh')
   final String id;
@@ -50,5 +47,6 @@ class ScheduledTask {
   }
 
   @override
-  String toString() => 'ScheduledTask($id, interval=${interval.inMinutes}m, lastRunAt=$lastRunAt)';
+  String toString() =>
+      'ScheduledTask($id, interval=${interval.inMinutes}m, lastRunAt=$lastRunAt)';
 }

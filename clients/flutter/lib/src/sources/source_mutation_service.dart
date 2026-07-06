@@ -29,11 +29,15 @@ class SourceMutationService {
     final now = DateTime.now().toUtc().toIso8601String();
     final sourceId = _uuid.v4();
     final operationId = _uuid.v4();
-    final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(aliasForSourceId);
+    final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(
+      aliasForSourceId,
+    );
     final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
         ? null
         : SourceHelper.normalizeOptionalValue(providedBySourceId);
-    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(suspendedAt);
+    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(
+      suspendedAt,
+    );
     final payload = <String, Object?>{
       'id': sourceId,
       'profileId': profileId,
@@ -87,11 +91,15 @@ class SourceMutationService {
     required bool isActive,
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(aliasForSourceId);
+    final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(
+      aliasForSourceId,
+    );
     final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
         ? null
         : SourceHelper.normalizeOptionalValue(providedBySourceId);
-    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(suspendedAt);
+    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(
+      suspendedAt,
+    );
     final payload = <String, Object?>{
       'id': source.id,
       'profileId': source.profileId,

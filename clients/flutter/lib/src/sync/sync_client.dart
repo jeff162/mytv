@@ -22,9 +22,7 @@ class SyncClient {
   final http.Client _httpClient;
 
   Future<Map<String, String>> _headers() async {
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     headers['x-account-id'] = await accountIdProvider();
     final profileId = await profileIdProvider();
     if (profileId != null && profileId.isNotEmpty) {
@@ -75,14 +73,19 @@ class SyncClient {
     _expectSuccess(response);
   }
 
-  Future<void> pushOperations({required List<SyncOperation> operations, String? deviceName}) async {
+  Future<void> pushOperations({
+    required List<SyncOperation> operations,
+    String? deviceName,
+  }) async {
     final response = await _httpClient.post(
       _uri('/api/sync/push'),
       headers: await _headers(),
       body: jsonEncode({
         'deviceId': deviceId,
         'deviceName': deviceName,
-        'operations': operations.map((operation) => operation.toJson()).toList(),
+        'operations': operations
+            .map((operation) => operation.toJson())
+            .toList(),
       }),
     );
     _expectSuccess(response);
@@ -94,9 +97,7 @@ class SyncClient {
     int? limit,
     bool useDeviceCursor = true,
   }) async {
-    final query = <String, String>{
-      'since': '$since',
-    };
+    final query = <String, String>{'since': '$since'};
     if (useDeviceCursor) query['deviceId'] = deviceId;
     if (excludeDeviceId != null && excludeDeviceId.isNotEmpty) {
       query['excludeDeviceId'] = excludeDeviceId;
@@ -128,7 +129,9 @@ class SyncClient {
     final decoded = jsonDecode(response.body);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = decoded is Map<String, Object?>
-          ? decoded['error'] as String? ?? response.reasonPhrase ?? 'Request failed'
+          ? decoded['error'] as String? ??
+                response.reasonPhrase ??
+                'Request failed'
           : response.reasonPhrase ?? 'Request failed';
       throw SyncClientException(message, response.statusCode);
     }
@@ -147,7 +150,10 @@ class SyncClient {
   Map<String, Object?> _expectSuccess(http.Response response) {
     final decoded = (jsonDecode(response.body) as Map).cast<String, Object?>();
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = decoded['error'] as String? ?? response.reasonPhrase ?? 'Request failed';
+      final message =
+          decoded['error'] as String? ??
+          response.reasonPhrase ??
+          'Request failed';
       throw SyncClientException(message, response.statusCode);
     }
     return decoded;

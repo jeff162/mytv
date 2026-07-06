@@ -11,6 +11,7 @@ import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
 import 'src/home/recs_tab_content.dart';
+import 'src/home/watch_now_tab_content.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
@@ -19,6 +20,7 @@ import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
+import 'src/sources/source_helper.dart';
 import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_service.dart';
 import 'src/settings/settings_tab.dart';
@@ -1917,117 +1919,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildWatchNowTab(HomeSnapshot data) {
-    final newReleases = data.shows.where((show) {
-      final presentation = _buildShowPresentation(show);
-      final hasRemainingContent = (presentation.episodesRemaining ?? 0) > 0;
-      final isAvailableNow =
-          !show.isArchived &&
-          show.status.toLowerCase() == 'watching' &&
-          !_isShowSuspended(show, data.sources);
-      return hasRemainingContent && !isAvailableNow;
-    }).toList();
-
-    final activeShows = data.shows
-        .where((show) => !show.isArchived)
-        .where((show) => show.status.toLowerCase() == 'watching')
-        .where((show) => !_isShowSuspended(show, data.sources))
-        .toList();
-
-    return ListView(
-      children: [
-        const Text(
-          'Find something to watch now',
-          style: TextStyle(color: Colors.black54),
-        ),
-        const SizedBox(height: 16),
-        if (newReleases.isNotEmpty) ...[
-          Row(
-            children: [
-              Text(
-                'NEW RELEASES',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                  color: Colors.black54,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                '${newReleases.length}',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black45,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          ...newReleases.map(
-            (show) => _buildNewReleaseCard(show, data.sources),
-          ),
-          const SizedBox(height: 20),
-        ],
-        Row(
-          children: [
-            Text(
-              'AVAILABLE NOW',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: Colors.black54,
-              ),
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: _showCreateShowDialog,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
-        if (activeShows.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No active shows yet. Add one from Home or Library.'),
-            ),
-          )
-        else
-          ...activeShows.map((show) => _buildWatchNowCard(show, data.sources)),
-      ],
-    );
-  }
-
-  Widget _buildNewReleaseCard(LocalShow show, List<LocalSource> sources) {
-    final presentation = _buildShowPresentation(show);
-    final isSuspended = _isShowSuspended(show, sources);
-    final isArchived = show.isArchived;
-    final serviceName = show.service?.trim() ?? '';
-
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: _buildShowPoster(presentation.posterUrl),
-        title: Text(show.title),
-        subtitle: Text(
-          [
-            if (presentation.remainingLabel != null)
-              presentation.remainingLabel!,
-            if (serviceName.isNotEmpty) serviceName.toUpperCase(),
-            if (isSuspended) 'source suspended',
-            if (isArchived) 'archived',
-          ].join(' • '),
-        ),
-        trailing: FilledButton.tonal(
-          onPressed: isSuspended
-              ? null
-              : () {
-                  _startWatchingNewRelease(show);
-                },
-          child: const Text('Start Watching'),
-        ),
-      ),
+    return WatchNowTabContent(
+      shows: data.shows,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      onAddShow: _showCreateShowDialog,
+      onStartWatchingNewRelease: _startWatchingNewRelease,
+      onMarkShowWatched: _markShowWatched,
     );
   }
 
@@ -2043,51 +1941,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Moved "${show.title}" into Watch Now.')),
-    );
-  }
-
-  Widget _buildWatchNowCard(LocalShow show, List<LocalSource> sources) {
-    final presentation = _buildShowPresentation(show);
-    final serviceName = show.service?.trim() ?? '';
-    final matchingSource = serviceName.isEmpty
-        ? null
-        : sources
-              .where(
-                (source) =>
-                    source.name.toLowerCase() == serviceName.toLowerCase(),
-              )
-              .firstOrNull;
-    final sourceIsInactive = matchingSource != null && !matchingSource.isActive;
-    final isCompleted = show.status.toLowerCase() == 'completed';
-
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: _buildShowPoster(presentation.posterUrl),
-        title: Text(show.title),
-        subtitle: Text(
-          [
-            if (presentation.upNextLabel != null) presentation.upNextLabel!,
-            if (presentation.seasonsLabel != null) presentation.seasonsLabel!,
-            if (presentation.remainingLabel != null)
-              presentation.remainingLabel!,
-            if (serviceName.isNotEmpty) serviceName.toUpperCase(),
-            if (presentation.upNextLabel == null) show.status,
-            if (sourceIsInactive) 'source inactive',
-          ].join(' • '),
-        ),
-        trailing: FilledButton.tonalIcon(
-          onPressed: isCompleted
-              ? null
-              : () {
-                  _markShowWatched(show);
-                },
-          icon: Icon(
-            isCompleted ? Icons.check_circle : Icons.check_circle_outline,
-          ),
-          label: Text(isCompleted ? 'Completed' : 'Watched'),
-        ),
-      ),
     );
   }
 
@@ -2132,82 +1985,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  _ShowPresentation _buildShowPresentation(LocalShow show) {
-    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
-
-    final currentSeason =
-        ShowPayloadHelper.asIntValue(raw['currentSeason']) ??
-        ShowPayloadHelper.asIntValue(raw['season']) ??
-        ShowPayloadHelper.asIntValue(raw['seasonNumber']);
-    final currentEpisode =
-        ShowPayloadHelper.asIntValue(raw['currentEpisode']) ??
-        ShowPayloadHelper.asIntValue(raw['episode']) ??
-        ShowPayloadHelper.asIntValue(raw['episodeNumber']);
-    final totalSeasons =
-        ShowPayloadHelper.asIntValue(raw['totalSeasons']) ??
-        ShowPayloadHelper.asIntValue(raw['seasons']) ??
-        ShowPayloadHelper.asIntValue(tmdbData?['number_of_seasons']);
-    final episodesRemaining =
-        ShowPayloadHelper.asIntValue(raw['episodesRemaining']) ??
-        ShowPayloadHelper.asIntValue(raw['remainingEpisodes']) ??
-        ShowPayloadHelper.estimateEpisodesRemaining(
-          tmdbData,
-          currentSeason ?? 1,
-          currentEpisode ?? 0,
-        );
-
-    final upNextLabel = currentSeason != null && currentEpisode != null
-        ? 'Up Next: S$currentSeason E$currentEpisode'
-        : null;
-    final seasonsLabel = totalSeasons != null
-        ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
-        : null;
-    final remainingLabel = episodesRemaining != null
-        ? '$episodesRemaining episode${episodesRemaining == 1 ? '' : 's'} remaining'
-        : null;
-
-    final posterUrl =
-        ShowPayloadHelper.asStringValue(raw['posterUrl']) ??
-        ShowPayloadHelper.asStringValue(raw['poster']) ??
-        ShowPayloadHelper.asStringValue(raw['poster_path']) ??
-        ShowPayloadHelper.asStringValue(raw['image']) ??
-        ShowPayloadHelper.asStringValue(raw['imageUrl']) ??
-        _tmdbService.posterUrlForPath(
-          ShowPayloadHelper.asStringValue(tmdbData?['poster_path']),
-        );
-
-    return _ShowPresentation(
-      upNextLabel: upNextLabel,
-      seasonsLabel: seasonsLabel,
-      remainingLabel: remainingLabel,
-      posterUrl: posterUrl,
-      episodesRemaining: episodesRemaining,
-    );
-  }
-
-  bool _isShowSuspended(LocalShow show, List<LocalSource> sources) {
-    final serviceName = show.service?.trim();
-    if (serviceName == null || serviceName.isEmpty) {
-      return false;
-    }
-
-    final matchingSource = sources
-        .where(
-          (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
-        )
-        .firstOrNull;
-    return matchingSource != null && !matchingSource.isActive;
-  }
-
   Widget _buildLibraryTab(HomeSnapshot data) {
     final activeShows = data.shows
         .where((show) => !show.isArchived)
-        .where((show) => !_isShowSuspended(show, data.sources))
+        .where((show) => !SourceHelper.isShowSuspended(show, data.sources))
         .toList();
     final suspendedShows = data.shows
         .where((show) => !show.isArchived)
-        .where((show) => _isShowSuspended(show, data.sources))
+        .where((show) => SourceHelper.isShowSuspended(show, data.sources))
         .toList();
     final archivedShows = data.shows.where((show) => show.isArchived).toList();
 
@@ -2291,20 +2076,4 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onManualSync: _performManualSync,
     );
   }
-}
-
-class _ShowPresentation {
-  const _ShowPresentation({
-    required this.upNextLabel,
-    required this.seasonsLabel,
-    required this.remainingLabel,
-    required this.posterUrl,
-    required this.episodesRemaining,
-  });
-
-  final String? upNextLabel;
-  final String? seasonsLabel;
-  final String? remainingLabel;
-  final String? posterUrl;
-  final int? episodesRemaining;
 }

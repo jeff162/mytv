@@ -20,76 +20,83 @@ void main() {
       await database.initialize();
     });
 
-    test('older pulled show update does not overwrite newer local row', () async {
-      final suffix = DateTime.now().microsecondsSinceEpoch.toString();
-      final profileId = 'profile-$suffix';
-      final showId = 'show-$suffix';
-      const localUpdatedAt = '2026-06-21T12:00:00.000Z';
-      const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+    test(
+      'older pulled show update does not overwrite newer local row',
+      () async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const localUpdatedAt = '2026-06-21T12:00:00.000Z';
+        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
 
-      await database.upsertShow(
-        const LocalShow(
-          id: 'placeholder',
-          profileId: 'placeholder',
-          title: 'placeholder',
-          status: 'watching',
-          updatedAt: localUpdatedAt,
-        ),
-      );
-      await database.deleteEntity(table: 'shows', id: 'placeholder');
+        await database.upsertShow(
+          const LocalShow(
+            id: 'placeholder',
+            profileId: 'placeholder',
+            title: 'placeholder',
+            status: 'watching',
+            updatedAt: localUpdatedAt,
+          ),
+        );
+        await database.deleteEntity(table: 'shows', id: 'placeholder');
 
-      await database.upsertShow(
-        LocalShow(
-          id: showId,
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Local title',
+            status: 'watching',
+            updatedAt: localUpdatedAt,
+            rawJson: jsonEncode({
+              'id': showId,
+              'title': 'Local title',
+              'updatedAt': localUpdatedAt,
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
           profileId: profileId,
-          title: 'Local title',
-          status: 'watching',
-          updatedAt: localUpdatedAt,
-          rawJson: jsonEncode({'id': showId, 'title': 'Local title', 'updatedAt': localUpdatedAt}),
-        ),
-      );
-
-      final service = LocalSyncService(
-        database: database,
-        profileId: profileId,
-        syncClient: _buildSyncClient(
-          profileId: profileId,
-          responseBody: {
-            'success': true,
-            'cursor': 1,
-            'latestSequence': 1,
-            'hasMore': false,
-            'operations': [
-              {
-                'operationId': 'op-$suffix',
-                'deviceId': 'remote-device',
-                'profileId': profileId,
-                'entityType': 'show',
-                'entityId': showId,
-                'action': 'update',
-                'createdAt': remoteUpdatedAt,
-                'receivedAt': remoteUpdatedAt,
-                'sequence': 1,
-                'payload': {
-                  'id': showId,
+          syncClient: _buildSyncClient(
+            profileId: profileId,
+            responseBody: {
+              'success': true,
+              'cursor': 1,
+              'latestSequence': 1,
+              'hasMore': false,
+              'operations': [
+                {
+                  'operationId': 'op-$suffix',
+                  'deviceId': 'remote-device',
                   'profileId': profileId,
-                  'title': 'Older remote title',
-                  'status': 'watching',
-                  'updatedAt': remoteUpdatedAt,
+                  'entityType': 'show',
+                  'entityId': showId,
+                  'action': 'update',
+                  'createdAt': remoteUpdatedAt,
+                  'receivedAt': remoteUpdatedAt,
+                  'sequence': 1,
+                  'payload': {
+                    'id': showId,
+                    'profileId': profileId,
+                    'title': 'Older remote title',
+                    'status': 'watching',
+                    'updatedAt': remoteUpdatedAt,
+                  },
                 },
-              },
-            ],
-          },
-        ),
-      );
+              ],
+            },
+          ),
+        );
 
-      await service.pullAndApply();
+        await service.pullAndApply();
 
-      final row = await database.getEntityRow(table: 'shows', id: showId);
-      expect(row, isNotNull);
-      expect(row!['title'], 'Local title');
-      expect(row['updatedAt'], localUpdatedAt);
-    });
+        final row = await database.getEntityRow(table: 'shows', id: showId);
+        expect(row, isNotNull);
+        expect(row!['title'], 'Local title');
+        expect(row['updatedAt'], localUpdatedAt);
+      },
+    );
 
     test('older pulled delete does not remove newer local row', () async {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-delete';
@@ -105,7 +112,11 @@ void main() {
           title: 'Still here',
           status: 'watching',
           updatedAt: localUpdatedAt,
-          rawJson: jsonEncode({'id': showId, 'title': 'Still here', 'updatedAt': localUpdatedAt}),
+          rawJson: jsonEncode({
+            'id': showId,
+            'title': 'Still here',
+            'updatedAt': localUpdatedAt,
+          }),
         ),
       );
 
@@ -130,10 +141,7 @@ void main() {
                 'createdAt': remoteDeletedAt,
                 'receivedAt': remoteDeletedAt,
                 'sequence': 1,
-                'payload': {
-                  'id': showId,
-                  'profileId': profileId,
-                },
+                'payload': {'id': showId, 'profileId': profileId},
               },
             ],
           },

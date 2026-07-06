@@ -105,7 +105,11 @@ class LocalSyncService {
     return false;
   }
 
-  Future<void> _applyShow(String id, Map<String, Object?> payload, String createdAt) async {
+  Future<void> _applyShow(
+    String id,
+    Map<String, Object?> payload,
+    String createdAt,
+  ) async {
     final existing = await database.getEntityRow(table: 'shows', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
     if (!_shouldApplyIncomingChange(
@@ -117,18 +121,35 @@ class LocalSyncService {
     await database.upsertShow(
       LocalShow(
         id: id,
-        profileId: _asString(payload['profileId']) ?? _asString(existing?['profileId']) ?? profileId,
-        title: _asString(payload['title']) ?? _asString(existing?['title']) ?? 'Unknown',
-        status: _asString(payload['status']) ?? _asString(existing?['status']) ?? 'watching',
-        service: _asString(payload['service']) ?? _asString(existing?['service']),
-        isArchived: _asBool(payload['isArchived']) ?? _asBool(existing?['isArchived']) ?? false,
+        profileId:
+            _asString(payload['profileId']) ??
+            _asString(existing?['profileId']) ??
+            profileId,
+        title:
+            _asString(payload['title']) ??
+            _asString(existing?['title']) ??
+            'Unknown',
+        status:
+            _asString(payload['status']) ??
+            _asString(existing?['status']) ??
+            'watching',
+        service:
+            _asString(payload['service']) ?? _asString(existing?['service']),
+        isArchived:
+            _asBool(payload['isArchived']) ??
+            _asBool(existing?['isArchived']) ??
+            false,
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
   }
 
-  Future<void> _applySource(String id, Map<String, Object?> payload, String createdAt) async {
+  Future<void> _applySource(
+    String id,
+    Map<String, Object?> payload,
+    String createdAt,
+  ) async {
     final existing = await database.getEntityRow(table: 'sources', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
     if (!_shouldApplyIncomingChange(
@@ -140,23 +161,49 @@ class LocalSyncService {
     await database.upsertSource(
       LocalSource(
         id: id,
-        profileId: _asString(payload['profileId']) ?? _asString(existing?['profileId']) ?? profileId,
-        name: _asString(payload['name']) ?? _asString(existing?['name']) ?? 'Unknown',
-        type: _asString(payload['type']) ?? _asString(existing?['type']) ?? 'streaming',
-        isActive: _asBool(payload['isActive']) ?? _asBool(existing?['isActive']) ?? true,
-        networkName: _asString(payload['networkName']) ?? _asString(existing?['networkName']),
-        aliasForSourceId: _asString(payload['aliasForSourceId']) ?? _asString(existing?['aliasForSourceId']),
+        profileId:
+            _asString(payload['profileId']) ??
+            _asString(existing?['profileId']) ??
+            profileId,
+        name:
+            _asString(payload['name']) ??
+            _asString(existing?['name']) ??
+            'Unknown',
+        type:
+            _asString(payload['type']) ??
+            _asString(existing?['type']) ??
+            'streaming',
+        isActive:
+            _asBool(payload['isActive']) ??
+            _asBool(existing?['isActive']) ??
+            true,
+        networkName:
+            _asString(payload['networkName']) ??
+            _asString(existing?['networkName']),
+        aliasForSourceId:
+            _asString(payload['aliasForSourceId']) ??
+            _asString(existing?['aliasForSourceId']),
         providedBySourceId:
-            _asString(payload['providedBySourceId']) ?? _asString(existing?['providedBySourceId']),
-        suspendedAt: _asString(payload['suspendedAt']) ?? _asString(existing?['suspendedAt']),
+            _asString(payload['providedBySourceId']) ??
+            _asString(existing?['providedBySourceId']),
+        suspendedAt:
+            _asString(payload['suspendedAt']) ??
+            _asString(existing?['suspendedAt']),
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
   }
 
-  Future<void> _applyRecommendation(String id, Map<String, Object?> payload, String createdAt) async {
-    final existing = await database.getEntityRow(table: 'recommendations', id: id);
+  Future<void> _applyRecommendation(
+    String id,
+    Map<String, Object?> payload,
+    String createdAt,
+  ) async {
+    final existing = await database.getEntityRow(
+      table: 'recommendations',
+      id: id,
+    );
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
     if (!_shouldApplyIncomingChange(
       existing: existing,
@@ -167,18 +214,31 @@ class LocalSyncService {
     await database.upsertRecommendation(
       LocalRecommendation(
         id: id,
-        profileId: _asString(payload['profileId']) ?? _asString(existing?['profileId']) ?? profileId,
-        title: _asString(payload['title']) ?? _asString(existing?['title']) ?? 'Unknown',
-        recommender: _asString(payload['recommender']) ?? _asString(existing?['recommender']),
+        profileId:
+            _asString(payload['profileId']) ??
+            _asString(existing?['profileId']) ??
+            profileId,
+        title:
+            _asString(payload['title']) ??
+            _asString(existing?['title']) ??
+            'Unknown',
+        recommender:
+            _asString(payload['recommender']) ??
+            _asString(existing?['recommender']),
         notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
-        service: _asString(payload['service']) ?? _asString(existing?['service']),
+        service:
+            _asString(payload['service']) ?? _asString(existing?['service']),
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
     );
   }
 
-  Future<void> _applyContact(String id, Map<String, Object?> payload, String createdAt) async {
+  Future<void> _applyContact(
+    String id,
+    Map<String, Object?> payload,
+    String createdAt,
+  ) async {
     final existing = await database.getEntityRow(table: 'contacts', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
     if (!_shouldApplyIncomingChange(
@@ -190,9 +250,17 @@ class LocalSyncService {
     await database.upsertContact(
       LocalContact(
         id: id,
-        profileId: _asString(payload['profileId']) ?? _asString(existing?['profileId']) ?? profileId,
-        name: _asString(payload['name']) ?? _asString(existing?['name']) ?? 'Unknown',
-        friendProfileId: _asString(payload['friendProfileId']) ?? _asString(existing?['friendProfileId']),
+        profileId:
+            _asString(payload['profileId']) ??
+            _asString(existing?['profileId']) ??
+            profileId,
+        name:
+            _asString(payload['name']) ??
+            _asString(existing?['name']) ??
+            'Unknown',
+        friendProfileId:
+            _asString(payload['friendProfileId']) ??
+            _asString(existing?['friendProfileId']),
         secret: _asString(payload['secret']) ?? _asString(existing?['secret']),
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
@@ -221,13 +289,17 @@ class LocalSyncService {
   String? _tableForEntityType(String entityType) {
     if (entityType == 'show' || entityType == 'shows') return 'shows';
     if (entityType == 'source' || entityType == 'sources') return 'sources';
-    if (entityType == 'recommendation' || entityType == 'recommendations') return 'recommendations';
+    if (entityType == 'recommendation' || entityType == 'recommendations') {
+      return 'recommendations';
+    }
     if (entityType == 'contact' || entityType == 'contacts') return 'contacts';
     return null;
   }
 
   bool _isDeleteAction(String action) {
-    return action == 'delete' || action == 'remove' || action == 'archive-delete';
+    return action == 'delete' ||
+        action == 'remove' ||
+        action == 'archive-delete';
   }
 
   String? _asString(Object? value) {

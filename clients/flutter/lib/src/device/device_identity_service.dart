@@ -4,10 +4,8 @@ import '../local/local_database.dart';
 
 /// Persists a stable per-installation device identifier for sync.
 class DeviceIdentityService {
-  DeviceIdentityService({
-    required this.database,
-    Uuid? uuid,
-  }) : _uuid = uuid ?? const Uuid();
+  DeviceIdentityService({required this.database, Uuid? uuid})
+    : _uuid = uuid ?? const Uuid();
 
   static const String _deviceIdKey = 'device.id';
 

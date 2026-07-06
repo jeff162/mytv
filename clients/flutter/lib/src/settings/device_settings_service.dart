@@ -25,7 +25,9 @@ class DeviceSettingsService {
   }) async {
     await database.saveClientConfig(
       ClientAppConfig(
-        serverBaseUrl: serverBaseUrl.isEmpty ? ClientAppConfig.defaults.serverBaseUrl : serverBaseUrl,
+        serverBaseUrl: serverBaseUrl.isEmpty
+            ? ClientAppConfig.defaults.serverBaseUrl
+            : serverBaseUrl,
         useMdnsDiscovery: useMdnsDiscovery,
       ),
     );

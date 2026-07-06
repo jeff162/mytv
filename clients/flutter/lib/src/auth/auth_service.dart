@@ -45,16 +45,15 @@ class AuthService {
     final isAuth = isAuthStr == 'true';
     if (!isAuth) return null;
 
-    return AuthState(
-      accountId: accountId,
-      isAuthenticated: true,
-      token: token,
-    );
+    return AuthState(accountId: accountId, isAuthenticated: true, token: token);
   }
 
   Future<void> _persistAuth(AuthState state) async {
     await database.setSetting(key: 'auth.accountId', value: state.accountId);
-    await database.setSetting(key: 'auth.isAuthenticated', value: state.isAuthenticated ? 'true' : 'false');
+    await database.setSetting(
+      key: 'auth.isAuthenticated',
+      value: state.isAuthenticated ? 'true' : 'false',
+    );
     if (state.token != null && state.token!.isNotEmpty) {
       await database.setSetting(key: 'auth.token', value: state.token!);
     } else {

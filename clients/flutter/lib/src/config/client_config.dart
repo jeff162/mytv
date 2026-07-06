@@ -12,10 +12,7 @@ class ClientAppConfig {
     useMdnsDiscovery: true,
   );
 
-  ClientAppConfig copyWith({
-    String? serverBaseUrl,
-    bool? useMdnsDiscovery,
-  }) {
+  ClientAppConfig copyWith({String? serverBaseUrl, bool? useMdnsDiscovery}) {
     return ClientAppConfig(
       serverBaseUrl: serverBaseUrl ?? this.serverBaseUrl,
       useMdnsDiscovery: useMdnsDiscovery ?? this.useMdnsDiscovery,

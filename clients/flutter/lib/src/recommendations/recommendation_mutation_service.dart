@@ -108,7 +108,10 @@ class RecommendationMutationService {
 
   Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
     final now = DateTime.now().toUtc().toIso8601String();
-    await database.deleteEntity(table: 'recommendations', id: recommendation.id);
+    await database.deleteEntity(
+      table: 'recommendations',
+      id: recommendation.id,
+    );
     await database.enqueueOperation(
       LocalSyncQueueItem(
         operationId: _uuid.v4(),

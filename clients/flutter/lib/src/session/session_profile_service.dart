@@ -2,9 +2,7 @@ import 'session_bootstrap.dart';
 import 'session_models.dart';
 
 class SessionProfileService {
-  SessionProfileService({
-    required this.bootstrapServiceProvider,
-  });
+  SessionProfileService({required this.bootstrapServiceProvider});
 
   final SessionBootstrapService Function() bootstrapServiceProvider;
 

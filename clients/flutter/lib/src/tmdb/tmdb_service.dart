@@ -21,9 +21,9 @@ class TmdbService {
     http.Client? httpClient,
     LocalDatabase? database,
     SecureSettingsService? secureSettings,
-  })  : _httpClient = httpClient ?? http.Client(),
-        _database = database ?? LocalDatabase.instance,
-        _secureSettings = secureSettings ?? SecureSettingsService();
+  }) : _httpClient = httpClient ?? http.Client(),
+       _database = database ?? LocalDatabase.instance,
+       _secureSettings = secureSettings ?? SecureSettingsService();
 
   final http.Client _httpClient;
   final LocalDatabase _database;
@@ -41,7 +41,8 @@ class TmdbService {
       return null;
     }
 
-    final value = dotenv.env['MYTV_TMDB_API_KEY']?.trim() ??
+    final value =
+        dotenv.env['MYTV_TMDB_API_KEY']?.trim() ??
         dotenv.env['TMDB_API_KEY']?.trim();
     if (value == null || value.isEmpty) {
       return null;
@@ -50,7 +51,9 @@ class TmdbService {
   }
 
   Future<String> _watchRegion() async {
-    final persisted = (await _database.getSetting('tmdb.watchRegion'))?.trim().toUpperCase();
+    final persisted = (await _database.getSetting(
+      'tmdb.watchRegion',
+    ))?.trim().toUpperCase();
     if (persisted != null && persisted.isNotEmpty) {
       return persisted;
     }
@@ -59,7 +62,8 @@ class TmdbService {
       return 'US';
     }
 
-    final value = dotenv.env['MYTV_TMDB_WATCH_REGION']?.trim().toUpperCase() ??
+    final value =
+        dotenv.env['MYTV_TMDB_WATCH_REGION']?.trim().toUpperCase() ??
         dotenv.env['TMDB_WATCH_REGION']?.trim().toUpperCase();
     if (value == null || value.isEmpty) {
       return 'US';
@@ -90,15 +94,19 @@ class TmdbService {
       return const [];
     }
 
-    return results.whereType<Map<String, dynamic>>().map((result) {
-      final posterPath = result['poster_path']?.toString();
-      return TmdbSearchResult(
-        tmdbId: (result['id'] as num?)?.toInt() ?? 0,
-        title: result['name']?.toString() ?? 'Unknown',
-        year: result['first_air_date']?.toString().split('-').firstOrNull,
-        posterUrl: posterUrlForPath(posterPath, size: 'w92'),
-      );
-    }).where((result) => result.tmdbId > 0).toList();
+    return results
+        .whereType<Map<String, dynamic>>()
+        .map((result) {
+          final posterPath = result['poster_path']?.toString();
+          return TmdbSearchResult(
+            tmdbId: (result['id'] as num?)?.toInt() ?? 0,
+            title: result['name']?.toString() ?? 'Unknown',
+            year: result['first_air_date']?.toString().split('-').firstOrNull,
+            posterUrl: posterUrlForPath(posterPath, size: 'w92'),
+          );
+        })
+        .where((result) => result.tmdbId > 0)
+        .toList();
   }
 
   Future<TmdbShowBundle> fetchShowBundle(int tmdbId) async {
@@ -106,28 +114,30 @@ class TmdbService {
     final watchRegion = await _watchRegion();
     final detailsFuture = _getJson(
       '/tv/$tmdbId',
-      queryParameters: {
-        'api_key': apiKey,
-        'language': 'en-US',
-      },
+      queryParameters: {'api_key': apiKey, 'language': 'en-US'},
     );
     final providersFuture = _getJson(
       '/tv/$tmdbId/watch/providers',
-      queryParameters: {
-        'api_key': apiKey,
-      },
+      queryParameters: {'api_key': apiKey},
     );
 
     final results = await Future.wait([detailsFuture, providersFuture]);
     final details = results[0];
     final providers = results[1];
-  final suggestedService = _getSuggestedService(details, providers, watchRegion);
+    final suggestedService = _getSuggestedService(
+      details,
+      providers,
+      watchRegion,
+    );
     final posterPath = details['poster_path']?.toString();
 
     final rawDetails = Map<String, Object?>.from(details);
     rawDetails['service'] = suggestedService;
-  rawDetails['watch_region'] = watchRegion;
-  rawDetails['watch_providers'] = _extractRegionalProviders(providers, watchRegion);
+    rawDetails['watch_region'] = watchRegion;
+    rawDetails['watch_providers'] = _extractRegionalProviders(
+      providers,
+      watchRegion,
+    );
 
     return TmdbShowBundle(
       tmdbId: tmdbId,
@@ -158,10 +168,14 @@ class TmdbService {
     String path, {
     Map<String, String>? queryParameters,
   }) async {
-    final uri = Uri.parse('$_tmdbBase$path').replace(queryParameters: queryParameters);
+    final uri = Uri.parse(
+      '$_tmdbBase$path',
+    ).replace(queryParameters: queryParameters);
     final response = await _httpClient.get(uri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw TmdbServiceException('TMDB request failed: ${response.statusCode} ${response.reasonPhrase}');
+      throw TmdbServiceException(
+        'TMDB request failed: ${response.statusCode} ${response.reasonPhrase}',
+      );
     }
 
     final decoded = jsonDecode(response.body);
@@ -172,7 +186,10 @@ class TmdbService {
     return decoded;
   }
 
-  Map<String, dynamic>? _extractRegionalProviders(Map<String, dynamic> providers, String region) {
+  Map<String, dynamic>? _extractRegionalProviders(
+    Map<String, dynamic> providers,
+    String region,
+  ) {
     final results = providers['results'];
     if (results is! Map<String, dynamic>) {
       return null;
@@ -192,7 +209,8 @@ class TmdbService {
     String region,
   ) {
     final regionalProviders = _extractRegionalProviders(providers, region);
-    final currentProvider = _pickFirstProvider(regionalProviders?['flatrate']) ??
+    final currentProvider =
+        _pickFirstProvider(regionalProviders?['flatrate']) ??
         _pickFirstProvider(regionalProviders?['ads']) ??
         _pickFirstProvider(regionalProviders?['free']);
     if (currentProvider != null && currentProvider.isNotEmpty) {

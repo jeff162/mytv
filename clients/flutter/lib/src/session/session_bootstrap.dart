@@ -64,15 +64,20 @@ class SessionBootstrapService {
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
     var activeProfileId = await database.getSetting('session.activeProfileId');
-    if (activeProfileId == null || profiles.every((profile) => profile.id != activeProfileId)) {
+    if (activeProfileId == null ||
+        profiles.every((profile) => profile.id != activeProfileId)) {
       activeProfileId = profiles.isNotEmpty ? profiles.first.id : null;
       if (activeProfileId != null) {
-        await database.setSetting(key: 'session.activeProfileId', value: activeProfileId);
+        await database.setSetting(
+          key: 'session.activeProfileId',
+          value: activeProfileId,
+        );
       }
     }
 
     return SessionBootstrapResult(
-      authorizationRequired: (configJson['authorizationRequired'] as bool?) ?? false,
+      authorizationRequired:
+          (configJson['authorizationRequired'] as bool?) ?? false,
       accountId: accountId,
       instanceId: (configJson['instanceId'] as String?) ?? '',
       mdnsName: configJson['mdnsName'] as String?,
@@ -81,11 +86,16 @@ class SessionBootstrapService {
     );
   }
 
-  Future<SessionBootstrapResult> _fallbackSession({required String accountId}) async {
+  Future<SessionBootstrapResult> _fallbackSession({
+    required String accountId,
+  }) async {
     var activeProfileId = await database.getSetting('session.activeProfileId');
     if (activeProfileId == null || activeProfileId.isEmpty) {
       activeProfileId = 'local-device-profile';
-      await database.setSetting(key: 'session.activeProfileId', value: activeProfileId);
+      await database.setSetting(
+        key: 'session.activeProfileId',
+        value: activeProfileId,
+      );
     }
 
     final storedProfilesRaw = await database.getSetting(_localProfilesKey);
@@ -93,22 +103,26 @@ class SessionBootstrapService {
 
     if (localProfiles.isEmpty) {
       localProfiles.add(
-        AppProfile(
-          id: activeProfileId,
-          name: 'Local Device Profile',
-        ),
+        AppProfile(id: activeProfileId, name: 'Local Device Profile'),
       );
     }
 
-    final hasActiveProfile = localProfiles.any((profile) => profile.id == activeProfileId);
+    final hasActiveProfile = localProfiles.any(
+      (profile) => profile.id == activeProfileId,
+    );
     if (!hasActiveProfile) {
       activeProfileId = localProfiles.first.id;
-      await database.setSetting(key: 'session.activeProfileId', value: activeProfileId);
+      await database.setSetting(
+        key: 'session.activeProfileId',
+        value: activeProfileId,
+      );
     }
 
     await database.setSetting(
       key: _localProfilesKey,
-      value: jsonEncode(localProfiles.map((profile) => profile.toJson()).toList()),
+      value: jsonEncode(
+        localProfiles.map((profile) => profile.toJson()).toList(),
+      ),
     );
 
     return SessionBootstrapResult(
@@ -184,9 +198,14 @@ class SessionBootstrapService {
     profiles.removeWhere((profile) => profile.id == profileId);
     await _saveLocalProfiles(profiles);
 
-    final activeProfileId = await database.getSetting('session.activeProfileId');
+    final activeProfileId = await database.getSetting(
+      'session.activeProfileId',
+    );
     if (activeProfileId == profileId && profiles.isNotEmpty) {
-      await database.setSetting(key: 'session.activeProfileId', value: profiles.first.id);
+      await database.setSetting(
+        key: 'session.activeProfileId',
+        value: profiles.first.id,
+      );
     }
 
     return true;
@@ -199,13 +218,10 @@ class SessionBootstrapService {
       return profiles;
     }
 
-    final activeProfileId = await database.getSetting('session.activeProfileId') ?? 'local-device-profile';
-    return [
-      AppProfile(
-        id: activeProfileId,
-        name: 'Local Device Profile',
-      ),
-    ];
+    final activeProfileId =
+        await database.getSetting('session.activeProfileId') ??
+        'local-device-profile';
+    return [AppProfile(id: activeProfileId, name: 'Local Device Profile')];
   }
 
   Future<void> _saveLocalProfiles(List<AppProfile> profiles) async {
@@ -224,17 +240,14 @@ class SessionBootstrapService {
     required String path,
     required String accountId,
   }) async {
-    final headers = <String, String>{
-      'x-account-id': accountId,
-    };
-    if (authState.isAuthenticated && authState.token != null && authState.token!.isNotEmpty) {
+    final headers = <String, String>{'x-account-id': accountId};
+    if (authState.isAuthenticated &&
+        authState.token != null &&
+        authState.token!.isNotEmpty) {
       headers['authorization'] = 'Bearer ${authState.token}';
     }
     final response = await _httpClient
-        .get(
-          _uri(clientConfig.serverBaseUrl, path),
-          headers: headers,
-        )
+        .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -253,17 +266,14 @@ class SessionBootstrapService {
     required String path,
     required String accountId,
   }) async {
-    final headers = <String, String>{
-      'x-account-id': accountId,
-    };
-    if (authState.isAuthenticated && authState.token != null && authState.token!.isNotEmpty) {
+    final headers = <String, String>{'x-account-id': accountId};
+    if (authState.isAuthenticated &&
+        authState.token != null &&
+        authState.token!.isNotEmpty) {
       headers['authorization'] = 'Bearer ${authState.token}';
     }
     final response = await _httpClient
-        .get(
-          _uri(clientConfig.serverBaseUrl, path),
-          headers: headers,
-        )
+        .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(

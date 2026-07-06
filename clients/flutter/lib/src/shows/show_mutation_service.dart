@@ -40,7 +40,9 @@ class ShowMutationService {
       final mergedPayload = ShowPayloadHelper.buildShowPayload(
         id: show.id,
         profileId: show.profileId,
-        title: ShowPayloadHelper.asStringValue(bundle.rawDetails['name']) ?? show.title,
+        title:
+            ShowPayloadHelper.asStringValue(bundle.rawDetails['name']) ??
+            show.title,
         service: show.service ?? bundle.suggestedService,
         status: show.status,
         isArchived: show.isArchived,
@@ -53,8 +55,12 @@ class ShowMutationService {
         LocalShow(
           id: show.id,
           profileId: show.profileId,
-          title: ShowPayloadHelper.asStringValue(mergedPayload['title']) ?? show.title,
-          status: ShowPayloadHelper.asStringValue(mergedPayload['status']) ?? show.status,
+          title:
+              ShowPayloadHelper.asStringValue(mergedPayload['title']) ??
+              show.title,
+          status:
+              ShowPayloadHelper.asStringValue(mergedPayload['status']) ??
+              show.status,
           updatedAt: show.updatedAt,
           service: ShowPayloadHelper.asStringValue(mergedPayload['service']),
           isArchived: show.isArchived,

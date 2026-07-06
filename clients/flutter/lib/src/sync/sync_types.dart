@@ -58,19 +58,13 @@ class SyncOperation {
 }
 
 class SyncRequestMeta {
-  const SyncRequestMeta({
-    this.method,
-    this.url,
-  });
+  const SyncRequestMeta({this.method, this.url});
 
   final String? method;
   final String? url;
 
   Map<String, Object?> toJson() {
-    return {
-      'method': method,
-      'url': url,
-    };
+    return {'method': method, 'url': url};
   }
 
   factory SyncRequestMeta.fromJson(Map<String, Object?> json) {

@@ -7,10 +7,13 @@ class SourceHelper {
     return [
       source.type,
       source.isActive ? 'active' : 'inactive',
-      if (source.networkName != null && source.networkName!.isNotEmpty) source.networkName!,
-      if (source.aliasForSourceId != null && source.aliasForSourceId!.isNotEmpty)
+      if (source.networkName != null && source.networkName!.isNotEmpty)
+        source.networkName!,
+      if (source.aliasForSourceId != null &&
+          source.aliasForSourceId!.isNotEmpty)
         'alias:${source.aliasForSourceId!}',
-      if (source.providedBySourceId != null && source.providedBySourceId!.isNotEmpty)
+      if (source.providedBySourceId != null &&
+          source.providedBySourceId!.isNotEmpty)
         'provider:${source.providedBySourceId!}',
       if (source.suspendedAt != null && source.suspendedAt!.isNotEmpty)
         'suspended:${source.suspendedAt!}',
@@ -22,5 +25,19 @@ class SourceHelper {
       return null;
     }
     return value.trim();
+  }
+
+  static bool isShowSuspended(LocalShow show, List<LocalSource> sources) {
+    final serviceName = show.service?.trim();
+    if (serviceName == null || serviceName.isEmpty) {
+      return false;
+    }
+
+    final matchingSource = sources
+        .where(
+          (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
+        )
+        .firstOrNull;
+    return matchingSource != null && !matchingSource.isActive;
   }
 }

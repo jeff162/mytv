@@ -7,9 +7,7 @@ import 'scheduled_task.dart';
 /// Tasks are persisted to app_settings; check isDue() and update lastRunAt
 /// when the app gains focus.
 class SchedulerService {
-  SchedulerService({
-    required this.database,
-  });
+  SchedulerService({required this.database});
 
   final LocalDatabase database;
   static const String _queueKey = 'scheduler.taskQueue';
@@ -38,10 +36,7 @@ class SchedulerService {
   }
 
   /// Get or create a task by id
-  Future<ScheduledTask> ensureTask(
-    String id,
-    Duration interval,
-  ) async {
+  Future<ScheduledTask> ensureTask(String id, Duration interval) async {
     final tasks = await loadTasks();
     final existing = tasks.firstWhereOrNull((t) => t.id == id);
 
@@ -87,7 +82,9 @@ class SchedulerService {
     final boundedDelay = retryDelay < Duration.zero
         ? Duration.zero
         : (retryDelay > task.interval ? task.interval : retryDelay);
-    final nextLastRunAt = DateTime.now().subtract(task.interval).add(boundedDelay);
+    final nextLastRunAt = DateTime.now()
+        .subtract(task.interval)
+        .add(boundedDelay);
     tasks[index] = task.copyWith(lastRunAt: nextLastRunAt);
     await saveTasks(tasks);
   }
