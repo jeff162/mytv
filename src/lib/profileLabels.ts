@@ -6,15 +6,14 @@
 import type { Profile } from "./types";
 
 export function profileDisplayLabel(profile: Profile, profiles: Profile[]): string {
+  const origin = profileOriginLabel(profile);
+  if (origin) return `${profile.name} - ${origin}`;
+
   const duplicateNames = duplicateProfileNames(profiles);
   const key = profile.name.trim().toLowerCase();
   if (!duplicateNames.has(key)) return profile.name;
 
-  const qualifier =
-    profile.originKind === "device"
-      ? profile.originDeviceName?.trim() || "Device profile"
-      : "Server";
-  return `${profile.name} - ${qualifier}`;
+  return `${profile.name} - Server`;
 }
 
 function duplicateProfileNames(profiles: Profile[]): Set<string> {
@@ -25,4 +24,9 @@ function duplicateProfileNames(profiles: Profile[]): Set<string> {
   }
 
   return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name));
+}
+
+function profileOriginLabel(profile: Profile): string | null {
+  if (profile.originKind !== "device") return null;
+  return profile.originDeviceName?.trim() || "Device profile";
 }
