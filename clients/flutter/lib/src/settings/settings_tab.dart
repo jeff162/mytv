@@ -11,7 +11,6 @@ class SettingsTab extends StatelessWidget {
     required this.serverUrlController,
     required this.tmdbApiKeyController,
     required this.tmdbWatchRegionController,
-    required this.useMdnsDiscovery,
     required this.useHouseholdSources,
     required this.savingConfig,
     required this.isResettingDevice,
@@ -20,7 +19,6 @@ class SettingsTab extends StatelessWidget {
     required this.onCreateLocalProfile,
     required this.onRenameLocalProfile,
     required this.onDeleteLocalProfile,
-    required this.onUseMdnsDiscoveryChanged,
     required this.onUseHouseholdSourcesChanged,
     required this.onSaveConfig,
     required this.onClearTmdbApiKey,
@@ -33,7 +31,6 @@ class SettingsTab extends StatelessWidget {
   final TextEditingController serverUrlController;
   final TextEditingController tmdbApiKeyController;
   final TextEditingController tmdbWatchRegionController;
-  final bool useMdnsDiscovery;
   final bool useHouseholdSources;
   final bool savingConfig;
   final bool isResettingDevice;
@@ -42,7 +39,6 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onCreateLocalProfile;
   final VoidCallback onRenameLocalProfile;
   final VoidCallback onDeleteLocalProfile;
-  final ValueChanged<bool> onUseMdnsDiscoveryChanged;
   final ValueChanged<bool> onUseHouseholdSourcesChanged;
   final VoidCallback onSaveConfig;
   final VoidCallback onClearTmdbApiKey;
@@ -91,6 +87,8 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 8),
         Text('Auth required: ${session.authorizationRequired ? 'yes' : 'no'}'),
         Text('Account: ${session.accountId}'),
+        if (session.instanceId.isNotEmpty)
+          Text('Server: ${session.serverName}'),
         if (session.instanceId.isNotEmpty)
           Text('Server instance: ${session.instanceId}'),
         if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
@@ -187,12 +185,6 @@ class SettingsTab extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Use mDNS discovery'),
-          value: useMdnsDiscovery,
-          onChanged: onUseMdnsDiscoveryChanged,
-        ),
         if (householdSourcesAvailable)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,

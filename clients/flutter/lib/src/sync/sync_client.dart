@@ -174,6 +174,40 @@ class SyncClient {
         .toList();
   }
 
+  Future<List<Map<String, Object?>>> fetchRecommendations() async {
+    return _fetchJsonList('/api/recommendations');
+  }
+
+  Future<List<Map<String, Object?>>> fetchContacts() async {
+    return _fetchJsonList('/api/contacts');
+  }
+
+  Future<List<Map<String, Object?>>> _fetchJsonList(String path) async {
+    final response = await _httpClient.get(
+      _uri(path),
+      headers: await _headers(),
+    );
+    final decoded = _decodeJsonResponse(response, expectedPath: path);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, Object?>
+          ? decoded['error'] as String? ??
+                response.reasonPhrase ??
+                'Request failed'
+          : response.reasonPhrase ?? 'Request failed';
+      throw SyncClientException(message, response.statusCode);
+    }
+    if (decoded is! List<dynamic>) {
+      throw SyncClientException(
+        'Invalid JSON list returned from $path',
+        response.statusCode,
+      );
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map((row) => row.cast<String, Object?>())
+        .toList();
+  }
+
   Map<String, Object?> _expectSuccess(http.Response response) {
     final decoded = _decodeJsonResponse(response);
     if (decoded is! Map) {

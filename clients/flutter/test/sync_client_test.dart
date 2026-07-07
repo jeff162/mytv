@@ -91,6 +91,34 @@ void main() {
       expect(sources.single['id'], 'source-1');
       expect(sources.single['name'], 'Netflix');
     });
+
+    test('fetches recommendation and contact rows as JSON maps', () async {
+      final client = buildClient((request) {
+        if (request.url.path == '/api/recommendations') {
+          return http.Response(
+            jsonEncode([
+              {'id': 'rec-1', 'title': 'Severance'},
+            ]),
+            200,
+          );
+        }
+        if (request.url.path == '/api/contacts') {
+          return http.Response(
+            jsonEncode([
+              {'id': 'contact-1', 'name': 'Cathy'},
+            ]),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'success': true}), 200);
+      });
+
+      final recommendations = await client.fetchRecommendations();
+      final contacts = await client.fetchContacts();
+
+      expect(recommendations.single['title'], 'Severance');
+      expect(contacts.single['name'], 'Cathy');
+    });
   });
 
   group('TaskErrorPolicy', () {

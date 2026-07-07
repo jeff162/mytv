@@ -93,6 +93,8 @@ MyTV is designed to run 24/7 on a home network as a multi-user tracker:
 
 The intended local-first model keeps the household UX simple when a server exists: a new phone, tablet, desktop app, or browser client discovers the household server, sees the available local profile names, and either joins one of them or creates a new profile. That flow is a convenience, not a requirement. A single-device install can create local profiles and run without any server at all. Security remains deliberately lightweight for household-LAN use; the server is trusted as a local coordination point, not as an internet-facing multi-tenant service. `MYTV_DEVICE_JOIN_PASSWORD` adds a simple shared-password enrollment gate for new devices when a household wants one; it is not a full per-device authentication or approval system.
 
+Servers expose two separate names for device setup and discovery: `MDNS_NAME` is the network hostname portion used for `.local` resolution, while `MYTV_SERVER_NAME` is a human display label surfaced through `/api/config` and Bonjour TXT metadata. In no-auth household mode, the server always advertises both a hostname responder for `MDNS_NAME.local` and a MyTV DNS-SD service (`_mytv._tcp.local`) carrying `app=mytv`, `instanceId`, `serverName`, and `mdnsName`. Devices use the friendly name in pickers and connection confirmations, but use the server `instanceId` as the durable identity check. If a stored server URL stops working, the device may use discovery to find a server with the same `instanceId` and update its cached URL; it should not silently switch to a different `instanceId`.
+
 Key concepts:
 
 - **Profile**: A person or viewer in the household. Profiles remain the primary ownership boundary for shows, recommendations, contacts, and per-profile settings.
@@ -122,6 +124,8 @@ This browser-storage path is a transition harness for validating sync semantics 
 The optional household sync server stores pushed operations in `sync_operations` before applying them. `server/services/syncApplier.ts` is deliberately partial and idempotent: it currently handles stable-ID create/update/delete operations for shows, sources, recommendations, and contacts, while unsupported operations are still retained as transport records for future clients. This keeps sync durable without pretending every product workflow has a conflict rule yet.
 
 Device registration lives in `sync_devices`. Clients can register a stable `deviceId`, list other devices on the active profile, and let `GET /api/sync/pull?deviceId=...` advance that device's `lastPulledSequence` cursor as operations are returned. A caller can still provide an explicit `since` value; the server uses the newer of the explicit value and the stored cursor so older clients do not accidentally rewind a registered device.
+
+When a native client connects to an existing server-visible profile, it should not rely solely on the sync operation log to populate its first local view. Server/web-created data may predate the device's sync registration or may not have originated as native sync operations. Flutter therefore seeds the selected local profile from the current server rows (`/api/shows`, `/api/sources`, `/api/recommendations`, and `/api/contacts`) before applying operation-log deltas. The seed is additive/upsert-only so unsynced local edits are not deleted. Flutter stores sync cursors per server instance and profile id; sharing a single cursor across profiles can skip valid changes after switching profiles.
 
 ### Desktop App (Electron)
 

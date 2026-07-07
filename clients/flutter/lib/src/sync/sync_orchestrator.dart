@@ -21,15 +21,32 @@ class SyncOrchestrator {
   final Future<String?> Function() profileIdProvider;
 
   Future<void> synchronizeNow() async {
-    final syncService = await _buildSyncService();
+    final activeProfileId = await _activeProfileId();
+    final syncService = await _buildSyncService(profileId: activeProfileId);
     await syncService.pushQueuedOperations();
-    final lastCursor = await database.getSetting('sync.lastCursor');
+    final cursorKey = await _cursorKey(activeProfileId);
+    final lastCursor = await database.getSetting(cursorKey);
     final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
     final result = await syncService.pullAndApply(since: cursorInt);
+    await database.setSetting(key: cursorKey, value: result.cursor.toString());
+  }
+
+  Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
+    final activeProfileId = await _activeProfileId();
+    final syncService = await _buildSyncService(profileId: activeProfileId);
+    await syncService.pushQueuedOperations();
+    final seedResult = await syncService.seedFromServerSnapshot();
+
+    final cursorKey = await _cursorKey(activeProfileId);
+    final lastCursor = await database.getSetting(cursorKey);
+    final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
+    final pullResult = await syncService.pullAndApply(since: cursorInt);
     await database.setSetting(
-      key: 'sync.lastCursor',
-      value: result.cursor.toString(),
+      key: cursorKey,
+      value: pullResult.cursor.toString(),
     );
+
+    return seedResult;
   }
 
   Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
@@ -37,8 +54,11 @@ class SyncOrchestrator {
     return syncService.mergeHouseholdSourcesOnOptIn();
   }
 
-  Future<LocalSyncService> _buildSyncService({bool? syncSources}) async {
-    final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
+  Future<LocalSyncService> _buildSyncService({
+    String? profileId,
+    bool? syncSources,
+  }) async {
+    final activeProfileId = profileId ?? await _activeProfileId();
     final syncClient = await _buildSyncClient();
 
     return LocalSyncService(
@@ -47,6 +67,19 @@ class SyncOrchestrator {
       profileId: activeProfileId,
       syncSources: syncSources ?? await _shouldSyncSources(),
     );
+  }
+
+  Future<String> _activeProfileId() async {
+    return await profileIdProvider() ?? 'flutter-demo-profile';
+  }
+
+  Future<String> _cursorKey(String profileId) async {
+    final serverInstanceId =
+        await database.getSetting(
+          SessionBootstrapService.serverInstanceIdKey,
+        ) ??
+        'local';
+    return 'sync.lastCursor.$serverInstanceId.$profileId';
   }
 
   Future<bool> _shouldSyncSources() async {
@@ -77,9 +110,12 @@ class SyncOrchestrator {
 
   Future<SyncClient> _buildSyncClient() async {
     final config = await database.getClientConfig();
+    final resolvedBaseUrl = await database.getSetting(
+      SessionBootstrapService.serverResolvedBaseUrlKey,
+    );
     final deviceId = await deviceIdProvider();
     return SyncClient(
-      baseUrl: config.serverBaseUrl,
+      baseUrl: resolvedBaseUrl ?? config.serverBaseUrl,
       deviceId: deviceId,
       authTokenProvider: () async => authService.currentState.token,
       accountIdProvider: () async => authService.currentState.accountId,

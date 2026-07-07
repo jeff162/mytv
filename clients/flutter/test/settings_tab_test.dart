@@ -132,14 +132,18 @@ void main() {
       ),
     );
 
-    expect(find.text('Use Household Sources'), findsOneWidget);
     expect(
       find.text('Source mode: Server per-profile sources'),
       findsOneWidget,
     );
+    expect(find.text('Server: MyTV'), findsOneWidget);
 
-    await tester.ensureVisible(find.text('Use Household Sources'));
-    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Use Household Sources'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Use Household Sources'), findsOneWidget);
     await tester.tap(find.text('Use Household Sources'));
     await tester.pump();
 
@@ -189,7 +193,6 @@ Widget _settingsHarness({
         serverUrlController: TextEditingController(),
         tmdbApiKeyController: TextEditingController(),
         tmdbWatchRegionController: TextEditingController(),
-        useMdnsDiscovery: true,
         useHouseholdSources: useHouseholdSources,
         savingConfig: false,
         isResettingDevice: false,
@@ -198,7 +201,6 @@ Widget _settingsHarness({
         onCreateLocalProfile: onCreateLocalProfile ?? () {},
         onRenameLocalProfile: () {},
         onDeleteLocalProfile: () {},
-        onUseMdnsDiscoveryChanged: (_) {},
         onUseHouseholdSourcesChanged: onUseHouseholdSourcesChanged ?? (_) {},
         onSaveConfig: () {},
         onClearTmdbApiKey: () {},

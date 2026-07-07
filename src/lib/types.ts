@@ -492,12 +492,14 @@ export interface ExportPayload {
 // install. `mdnsName` is the configured mDNS hostname (e.g. the
 // 'mytv' in `mytv.local`); null when authorizationRequired=true,
 // since mDNS isn't running in that mode. Used as a filename hint
-// when generating backup downloads.
+// when generating backup downloads. `serverName` is human display
+// text and is deliberately separate from the network hostname.
 export interface AppConfig {
   authorizationRequired: boolean;
   hasTmdb: boolean;
   instanceId?: string;
   mdnsName?: string | null;
+  serverName?: string;
 }
 
 // --- Account-level settings ---

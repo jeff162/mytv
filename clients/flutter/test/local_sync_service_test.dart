@@ -752,6 +752,101 @@ void main() {
         expect(queued, isEmpty);
       },
     );
+
+    test('seeds a selected server profile from current server rows', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-seed';
+      final profileId = 'profile-$suffix';
+      const updatedAt = '2026-06-21T12:00:00.000Z';
+
+      final service = LocalSyncService(
+        database: database,
+        profileId: profileId,
+        syncClient: SyncClient(
+          baseUrl: 'http://localhost:3000',
+          deviceId: 'test-device',
+          authTokenProvider: () async => null,
+          accountIdProvider: () async => 'local',
+          profileIdProvider: () async => profileId,
+          httpClient: MockClient((request) async {
+            switch (request.url.path) {
+              case '/api/shows':
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': 'show-$suffix',
+                      'profileId': profileId,
+                      'title': 'Server Show',
+                      'status': 'watching',
+                      'service': 'Hulu',
+                      'updatedAt': updatedAt,
+                    },
+                  ]),
+                  200,
+                );
+              case '/api/sources':
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': 'source-$suffix',
+                      'profileId': '__household__',
+                      'name': 'Netflix',
+                      'type': 'streaming',
+                      'isActive': 1,
+                      'updatedAt': updatedAt,
+                    },
+                  ]),
+                  200,
+                );
+              case '/api/recommendations':
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': 'rec-$suffix',
+                      'profileId': profileId,
+                      'title': 'Server Rec',
+                      'recommender': 'Cathy',
+                      'updatedAt': updatedAt,
+                    },
+                  ]),
+                  200,
+                );
+              case '/api/contacts':
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': 'contact-$suffix',
+                      'profileId': profileId,
+                      'name': 'Cathy',
+                      'updatedAt': updatedAt,
+                    },
+                  ]),
+                  200,
+                );
+            }
+            return http.Response(jsonEncode({'success': true}), 200);
+          }),
+        ),
+      );
+
+      final result = await service.seedFromServerSnapshot();
+
+      final shows = await database.getShows(profileId: profileId);
+      final sources = await database.getSources(profileId: profileId);
+      final recommendations = await database.getRecommendations(
+        profileId: profileId,
+      );
+      final contacts = await database.getContacts(profileId: profileId);
+
+      expect(result.shows, 1);
+      expect(result.sources, 1);
+      expect(result.recommendations, 1);
+      expect(result.contacts, 1);
+      expect(shows.single.title, 'Server Show');
+      expect(sources.single.name, 'Netflix');
+      expect(sources.single.profileId, profileId);
+      expect(recommendations.single.title, 'Server Rec');
+      expect(contacts.single.name, 'Cathy');
+    });
   });
 }
 

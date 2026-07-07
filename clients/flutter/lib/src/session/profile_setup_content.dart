@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../discovery/server_discovery_service.dart';
 import 'session_models.dart';
 
 class ProfileSetupContent extends StatelessWidget {
@@ -7,21 +8,25 @@ class ProfileSetupContent extends StatelessWidget {
     super.key,
     required this.session,
     required this.serverUrlController,
-    required this.useMdnsDiscovery,
+    required this.discoveredServers,
+    required this.discoveringServers,
     required this.savingConfig,
     required this.onProfileSelected,
     required this.onCreateProfile,
-    required this.onUseMdnsDiscoveryChanged,
+    required this.onServerSelected,
+    required this.onRefreshServers,
     required this.onConnectToServer,
   });
 
   final SessionBootstrapResult session;
   final TextEditingController serverUrlController;
-  final bool useMdnsDiscovery;
+  final List<DiscoveredServer> discoveredServers;
+  final bool discoveringServers;
   final bool savingConfig;
   final ValueChanged<String> onProfileSelected;
   final VoidCallback onCreateProfile;
-  final ValueChanged<bool> onUseMdnsDiscoveryChanged;
+  final ValueChanged<DiscoveredServer> onServerSelected;
+  final VoidCallback onRefreshServers;
   final VoidCallback onConnectToServer;
 
   @override
@@ -52,30 +57,36 @@ class ProfileSetupContent extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               connectedToServer
-                  ? 'Choose a server profile or create one from this device.'
-                  : 'Create a local profile or connect to a household server.',
+                  ? 'Choose a profile from ${session.serverName} or create one from this device.'
+                  : 'Create a local profile or connect to a server to view available profiles.',
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 28),
-            if (connectedToServer && profiles.isNotEmpty) ...[
-              Text(
-                'Select Profile',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 12),
-              for (final profile in profiles)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: OutlinedButton.icon(
-                    onPressed: () => onProfileSelected(profile.id),
-                    icon: const Icon(Icons.person_outline),
-                    label: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(_profileLabel(profile, duplicateNames)),
+            if (connectedToServer) ...[
+              if (profiles.isNotEmpty) ...[
+                Text(
+                  'Select Profile',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final profile in profiles)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: OutlinedButton.icon(
+                      onPressed: () => onProfileSelected(profile.id),
+                      icon: const Icon(Icons.person_outline),
+                      label: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(_profileLabel(profile, duplicateNames)),
+                      ),
                     ),
                   ),
+              ] else
+                Text(
+                  'No profiles are available on this server yet.',
+                  style: Theme.of(context).textTheme.bodySmall,
                 ),
               const SizedBox(height: 12),
             ],
@@ -90,7 +101,7 @@ class ProfileSetupContent extends StatelessWidget {
             ),
             const SizedBox(height: 28),
             Text(
-              'Household Server',
+              connectedToServer ? session.serverName : 'Household Server',
               style: Theme.of(
                 context,
               ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
@@ -105,15 +116,48 @@ class ProfileSetupContent extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('Use mDNS discovery'),
-              subtitle: const Text(
-                'Uses the configured .local server name for now; discovered-server browsing can be added later.',
-              ),
-              value: useMdnsDiscovery,
-              onChanged: onUseMdnsDiscoveryChanged,
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    discoveringServers
+                        ? 'Looking for MyTV servers on this network...'
+                        : discoveredServers.isEmpty
+                        ? 'No MyTV servers discovered yet.'
+                        : 'Discovered MyTV servers',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ),
+                IconButton(
+                  onPressed: discoveringServers ? null : onRefreshServers,
+                  icon: const Icon(Icons.refresh),
+                  tooltip: 'Scan for servers',
+                ),
+              ],
             ),
+            for (final server in discoveredServers)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: OutlinedButton.icon(
+                  onPressed: savingConfig
+                      ? null
+                      : () => onServerSelected(server),
+                  icon: const Icon(Icons.dns_outlined),
+                  label: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(server.serverName),
+                        Text(
+                          server.displayHost,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 8),
             OutlinedButton.icon(
               onPressed: savingConfig ? null : onConnectToServer,

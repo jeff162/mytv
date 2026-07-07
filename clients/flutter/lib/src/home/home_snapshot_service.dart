@@ -1,6 +1,7 @@
 import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';
 import '../session/session_bootstrap.dart';
+import '../session/session_models.dart';
 import 'home_snapshot.dart';
 
 class HomeSnapshotService {
@@ -15,9 +16,9 @@ class HomeSnapshotService {
   final SecureSettingsService secureSettingsService;
   static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
 
-  Future<HomeSnapshot> load() async {
+  Future<HomeSnapshot> load({SessionBootstrapResult? sessionOverride}) async {
     await database.initialize();
-    final session = await bootstrapService.bootstrap();
+    final session = sessionOverride ?? await bootstrapService.bootstrap();
     final effectiveProfileId =
         session.activeProfileId ?? 'flutter-demo-profile';
     final counts = await database.getCounts(profileId: effectiveProfileId);

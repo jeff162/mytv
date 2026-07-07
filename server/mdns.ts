@@ -3,11 +3,11 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// mDNS / Bonjour announcement so a household instance is reachable
-// at `mytv.local` (or whatever MDNS_NAME is set to in `.env`)
-// without anyone needing to know the server's IP. Only runs when
-// AUTHORIZATION_REQUIRED is unset/false — Firebase-auth deployments
-// typically serve from a public URL and don't need LAN discovery.
+// mDNS / Bonjour announcement so a household instance is reachable at
+// `mytv.local` (or whatever MDNS_NAME is set to in `.env`) and discoverable
+// by native/device clients. Only runs when AUTHORIZATION_REQUIRED is
+// unset/false — Firebase-auth deployments typically serve from a public URL
+// and don't need LAN discovery.
 //
 // We respond manually to mDNS A queries via `multicast-dns` rather
 // than relying on Bonjour's auto-respond, because Bonjour's
@@ -17,6 +17,7 @@
 import { Bonjour } from 'bonjour-service';
 import mdns from 'multicast-dns';
 import os from 'os';
+import { getInstanceId } from './instance';
 
 export function getLocalIp() {
   const interfaces = os.networkInterfaces();
@@ -35,25 +36,22 @@ export function getLocalIp() {
 export function startMdnsAdvertising(port: number) {
   const mdnsName = process.env.MDNS_NAME || 'mytv';
   const fullHost = `${mdnsName}.local`;
-  const enableBonjour = process.env.ENABLE_BONJOUR === 'true';
+  const serverName = (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
 
   try {
     const ip = getLocalIp();
-    let displayName = 'MyTV Tracker';
-    
-    if (!enableBonjour) {
-      // Append 16 random bits as the per-instance suffix. This needs
-      // to be unique across the LAN to avoid a console error message 
-      // from deep in the bonjour code which is benign but hard to suppress. 
-      const uniqueId = Math.floor(Math.random() * 0x10000).toString(16).padStart(4, '0').toUpperCase();
-      displayName = `MyTV Tracker (${uniqueId})`;
-    }
     const bonjour = new Bonjour();
     bonjour.publish({
-      name: displayName,
-      type: 'http',
+      name: serverName,
+      type: 'mytv',
       port,
       host: fullHost,
+      txt: {
+        app: 'mytv',
+        instanceId: getInstanceId(),
+        serverName,
+        mdnsName,
+      },
     });
 
     const m = mdns({
@@ -79,9 +77,7 @@ export function startMdnsAdvertising(port: number) {
     console.log(`📡 Local network discovery active:`);
     console.log(`   - Hostname: http://${fullHost}:${port}`);
     console.log(`   - IP Address: http://${ip}:${port}`);
-    if (enableBonjour) {
-      console.log(`   - Bonjour service discovery: enabled`);
-    }
+    console.log(`   - Bonjour service: ${serverName}._mytv._tcp.local`);
   } catch (e) {
     console.warn('Could not start mDNS discovery:', e);
   }

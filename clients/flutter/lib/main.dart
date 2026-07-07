@@ -8,6 +8,7 @@ import 'src/config/config_precedence_service.dart';
 import 'src/contacts/contact_dialogs.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/device/device_identity_service.dart';
+import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
@@ -74,6 +75,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final SchedulerService _schedulerService;
   late final SecureSettingsService _secureSettingsService;
   late final DeviceSettingsService _deviceSettingsService;
+  late final ServerDiscoveryService _serverDiscoveryService;
   late final ShowMutationService _showMutationService;
   late final RecommendationMutationService _recommendationMutationService;
   late final ContactMutationService _contactMutationService;
@@ -91,9 +93,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _isResettingDevice = false;
   bool _isSyncing = false;
   bool _evaluatingScheduledTasks = false;
+  bool _discoveringServers = false;
   int _selectedTabIndex = 0;
   int _libraryBucketIndex = 0;
   bool _hasHydratedUiFromSnapshot = false;
+  List<DiscoveredServer> _discoveredServers = const [];
 
   void _hydrateUiFromSnapshot(HomeSnapshot data) {
     if (_hasHydratedUiFromSnapshot) {
@@ -118,6 +122,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
     _schedulerService = SchedulerService(database: LocalDatabase.instance);
     _secureSettingsService = SecureSettingsService();
+    _serverDiscoveryService = const ServerDiscoveryService();
     _deviceSettingsService = DeviceSettingsService(
       database: LocalDatabase.instance,
       secureSettings: _secureSettingsService,
@@ -178,6 +183,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _bootstrapService = SessionBootstrapService(
       database: LocalDatabase.instance,
       authState: _authService.currentState,
+      discoveryService: _serverDiscoveryService,
     );
     _homeSnapshotService = HomeSnapshotService(
       database: LocalDatabase.instance,
@@ -188,6 +194,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     // Ensure standard scheduler tasks exist
     await _schedulerService.ensureStandardTasks();
     unawaited(_evaluateScheduledTasks());
+    unawaited(_refreshDiscoveredServers());
 
     return _loadSnapshot();
   }
@@ -290,6 +297,36 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return;
     }
     await _syncOrchestrator.synchronizeNow();
+  }
+
+  Future<void> _refreshDiscoveredServers() async {
+    if (_discoveringServers) {
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _discoveringServers = true;
+      });
+    } else {
+      _discoveringServers = true;
+    }
+
+    try {
+      final servers = await _serverDiscoveryService.discover();
+      if (!mounted) return;
+      setState(() {
+        _discoveredServers = servers;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _discoveringServers = false;
+        });
+      } else {
+        _discoveringServers = false;
+      }
+    }
   }
 
   @override
@@ -773,14 +810,68 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _connectToServerFromSetup() async {
-    await _saveConfig();
-    _refreshSnapshot(
-      updateState: () {
+  Future<void> _connectToServerFromSetup({
+    String? transientBaseUrl,
+    bool allowServerIdentityChange = false,
+  }) async {
+    final rawUrl = _serverUrlController.text.trim();
+    setState(() {
+      _savingConfig = true;
+    });
+
+    try {
+      final currentConfig = await LocalDatabase.instance.getClientConfig();
+      await LocalDatabase.instance.saveClientConfig(
+        currentConfig.copyWith(
+          serverBaseUrl: rawUrl.isEmpty
+              ? ClientAppConfig.defaults.serverBaseUrl
+              : rawUrl,
+        ),
+      );
+      final session = await _bootstrapService!.connectToConfiguredServer(
+        transientBaseUrl: transientBaseUrl,
+        allowServerIdentityChange: allowServerIdentityChange,
+      );
+      setState(() {
         _selectedTabIndex = 0;
+        _activeProfileId = session.activeProfileId;
         _hasHydratedUiFromSnapshot = false;
-      },
+        _snapshotFuture = _homeSnapshotService!.load(sessionOverride: session);
+      });
+      if (session.profiles.isEmpty) {
+        _showMessage(
+          'Connected to ${session.serverName}, but no profiles are available yet.',
+        );
+      }
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage(_serverConnectErrorMessage(error));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingConfig = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _connectToDiscoveredServer(DiscoveredServer server) async {
+    _serverUrlController.text = server.baseUrl;
+    await _connectToServerFromSetup(
+      transientBaseUrl: server.resolvedBaseUrl,
+      allowServerIdentityChange: true,
     );
+  }
+
+  String _serverConnectErrorMessage(Object error) {
+    if (error is TimeoutException) {
+      return 'Could not connect to the server before the request timed out.';
+    }
+    if (error is ServerIdentityMismatchException) {
+      return 'This address answered as a different MyTV server. Check the server address and try again.';
+    }
+    return 'Could not connect to the server: $error';
   }
 
   Future<void> _clearTmdbApiKey() async {
@@ -814,6 +905,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _bootstrapService = SessionBootstrapService(
         database: LocalDatabase.instance,
         authState: _authService.currentState,
+        discoveryService: _serverDiscoveryService,
       );
 
       _serverUrlController.clear();
@@ -824,8 +916,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _selectedTabIndex = 0;
       _libraryBucketIndex = 0;
       _hasHydratedUiFromSnapshot = false;
+      _discoveredServers = const [];
 
       _refreshSnapshot();
+      unawaited(_refreshDiscoveredServers());
       _showMessage('Device data reset complete.');
     } finally {
       if (mounted) {
@@ -838,12 +932,36 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _onActiveProfileChanged(String? profileId) async {
     if (profileId == null || profileId == _activeProfileId) return;
+    await _activateProfile(profileId);
+  }
+
+  Future<void> _activateProfile(String profileId) async {
     await _sessionProfileService.setActiveProfileId(profileId);
-    _refreshSnapshot(
-      updateState: () {
+    if (mounted) {
+      setState(() {
         _activeProfileId = profileId;
-      },
-    );
+        _isSyncing = true;
+      });
+    }
+
+    try {
+      await _syncOrchestrator.bootstrapActiveProfileFromServer();
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage(
+          'Profile selected, but server data could not be loaded: $error',
+        );
+      }
+    } finally {
+      if (mounted) {
+        _refreshSnapshot(
+          updateState: () {
+            _activeProfileId = profileId;
+            _isSyncing = false;
+          },
+        );
+      }
+    }
   }
 
   Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
@@ -858,12 +976,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       if (choice.type == ProfileAddChoiceType.connectExisting) {
         final profile = choice.profile;
         if (profile == null) return;
-        await _sessionProfileService.setActiveProfileId(profile.id);
-        _refreshSnapshot(
-          updateState: () {
-            _activeProfileId = profile.id;
-          },
-        );
+        await _activateProfile(profile.id);
         _showMessage('Connected to "${profile.name}".');
         return;
       }
@@ -993,15 +1106,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               child: ProfileSetupContent(
                 session: data.session,
                 serverUrlController: _serverUrlController,
-                useMdnsDiscovery: _useMdnsDiscovery,
+                discoveredServers: _discoveredServers,
+                discoveringServers: _discoveringServers,
                 savingConfig: _savingConfig,
                 onProfileSelected: _onActiveProfileChanged,
                 onCreateProfile: () => _showAddProfileDialog(data.session),
-                onUseMdnsDiscoveryChanged: (value) {
-                  setState(() {
-                    _useMdnsDiscovery = value;
-                  });
-                },
+                onServerSelected: _connectToDiscoveredServer,
+                onRefreshServers: _refreshDiscoveredServers,
                 onConnectToServer: _connectToServerFromSetup,
               ),
             ),
@@ -1184,7 +1295,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       serverUrlController: _serverUrlController,
       tmdbApiKeyController: _tmdbApiKeyController,
       tmdbWatchRegionController: _tmdbWatchRegionController,
-      useMdnsDiscovery: _useMdnsDiscovery,
       useHouseholdSources: data.useHouseholdSources,
       savingConfig: _savingConfig,
       isResettingDevice: _isResettingDevice,
@@ -1193,11 +1303,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onCreateLocalProfile: () => _showAddProfileDialog(data.session),
       onRenameLocalProfile: () => _showRenameLocalProfileDialog(data.session),
       onDeleteLocalProfile: () => _confirmDeleteLocalProfile(data.session),
-      onUseMdnsDiscoveryChanged: (value) {
-        setState(() {
-          _useMdnsDiscovery = value;
-        });
-      },
       onUseHouseholdSourcesChanged: _setUseHouseholdSources,
       onSaveConfig: _saveConfig,
       onClearTmdbApiKey: _clearTmdbApiKey,

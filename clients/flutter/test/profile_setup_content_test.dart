@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/session/profile_setup_content.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 
@@ -26,13 +27,15 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
-            useMdnsDiscovery: true,
+            discoveredServers: const [],
+            discoveringServers: false,
             savingConfig: false,
             onProfileSelected: (_) {},
             onCreateProfile: () {
               createTapped = true;
             },
-            onUseMdnsDiscoveryChanged: (_) {},
+            onServerSelected: (_) {},
+            onRefreshServers: () {},
             onConnectToServer: () {
               connectTapped = true;
             },
@@ -42,6 +45,12 @@ void main() {
     );
 
     expect(find.text("Who's watching?"), findsOneWidget);
+    expect(
+      find.text(
+        'Create a local profile or connect to a server to view available profiles.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Create Local Profile'), findsOneWidget);
     expect(find.text('Connect to Server'), findsOneWidget);
 
@@ -66,6 +75,7 @@ void main() {
               accountId: 'local',
               instanceId: 'server-1',
               mdnsName: 'mytv',
+              serverName: 'Living Room MyTV',
               profiles: [
                 AppProfile(id: 'server-profile', name: 'Jamie'),
                 AppProfile(
@@ -80,19 +90,28 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
-            useMdnsDiscovery: true,
+            discoveredServers: const [],
+            discoveringServers: false,
             savingConfig: false,
             onProfileSelected: (profileId) {
               selectedProfileId = profileId;
             },
             onCreateProfile: () {},
-            onUseMdnsDiscoveryChanged: (_) {},
+            onServerSelected: (_) {},
+            onRefreshServers: () {},
             onConnectToServer: () {},
           ),
         ),
       ),
     );
 
+    expect(find.text('Living Room MyTV'), findsOneWidget);
+    expect(
+      find.text(
+        'Choose a profile from Living Room MyTV or create one from this device.',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('Jamie - Server'), findsOneWidget);
     expect(find.text('Jamie - Phone'), findsOneWidget);
     expect(find.text('Create New Server Profile'), findsOneWidget);
@@ -101,5 +120,96 @@ void main() {
     await tester.pump();
 
     expect(selectedProfileId, 'device-profile');
+  });
+
+  testWidgets('connected server setup explains when no profiles exist', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileSetupContent(
+            session: const SessionBootstrapResult(
+              authorizationRequired: false,
+              accountId: 'local',
+              instanceId: 'server-1',
+              mdnsName: 'mytv',
+              serverName: 'Living Room MyTV',
+              profiles: [],
+              activeProfileId: null,
+            ),
+            serverUrlController: TextEditingController(
+              text: 'http://mytv.local:3000',
+            ),
+            discoveredServers: const [],
+            discoveringServers: false,
+            savingConfig: false,
+            onProfileSelected: (_) {},
+            onCreateProfile: () {},
+            onServerSelected: (_) {},
+            onRefreshServers: () {},
+            onConnectToServer: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.text('No profiles are available on this server yet.'),
+      findsOneWidget,
+    );
+    expect(find.text('Create New Server Profile'), findsOneWidget);
+  });
+
+  testWidgets('fresh setup can choose a discovered server', (tester) async {
+    DiscoveredServer? selectedServer;
+
+    const server = DiscoveredServer(
+      id: 'server-1',
+      serverName: 'Living Room MyTV',
+      instanceId: 'server-1',
+      host: 'mytv.local',
+      port: 3000,
+      mdnsName: 'mytv',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ProfileSetupContent(
+            session: const SessionBootstrapResult(
+              authorizationRequired: false,
+              accountId: 'local',
+              instanceId: '',
+              mdnsName: null,
+              profiles: [],
+              activeProfileId: null,
+            ),
+            serverUrlController: TextEditingController(
+              text: 'http://mytv.local:3000',
+            ),
+            discoveredServers: const [server],
+            discoveringServers: false,
+            savingConfig: false,
+            onProfileSelected: (_) {},
+            onCreateProfile: () {},
+            onServerSelected: (server) {
+              selectedServer = server;
+            },
+            onRefreshServers: () {},
+            onConnectToServer: () {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Discovered MyTV servers'), findsOneWidget);
+    expect(find.text('Living Room MyTV'), findsOneWidget);
+    expect(find.text('mytv.local'), findsOneWidget);
+
+    await tester.tap(find.text('Living Room MyTV'));
+    await tester.pump();
+
+    expect(selectedServer?.id, 'server-1');
   });
 }

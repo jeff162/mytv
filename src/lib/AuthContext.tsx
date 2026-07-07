@@ -72,7 +72,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const initAuth = async () => {
       try {
-        let config: AppConfig = { authorizationRequired: false, hasTmdb: false };
+        let config: AppConfig = { authorizationRequired: false, hasTmdb: false, serverName: 'MyTV' };
         try {
           config = await api.getConfig();
         } catch (err: any) {

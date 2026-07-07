@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 
 import '../auth/auth_models.dart';
 import '../config/client_config.dart';
+import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
 import 'session_models.dart';
 
@@ -13,18 +14,25 @@ class SessionBootstrapService {
   SessionBootstrapService({
     required this.database,
     required this.authState,
+    this.discoveryService = const ServerDiscoveryService(),
     http.Client? httpClient,
   }) : _httpClient = httpClient ?? http.Client();
 
   final LocalDatabase database;
   final AuthState authState;
+  final ServerDiscoveryService discoveryService;
   final http.Client _httpClient;
   static const String _localProfilesKey = 'session.localProfilesJson';
   static const String serverAccountSettingsKey =
       'session.serverAccountSettingsJson';
+  static const String serverInstanceIdKey = 'server.instanceId';
+  static const String serverNameKey = 'server.name';
+  static const String serverResolvedBaseUrlKey = 'server.resolvedBaseUrl';
   static const String _deviceIdKey = 'device.id';
   static const Duration _startupNetworkBudget = Duration(milliseconds: 750);
+  static const Duration explicitConnectBudget = Duration(seconds: 8);
   static const Duration _requestTimeout = Duration(seconds: 5);
+  static const Duration _rediscoveryBudget = Duration(seconds: 2);
 
   Future<SessionBootstrapResult> bootstrap() async {
     final clientConfig = await database.getClientConfig();
@@ -36,20 +44,82 @@ class SessionBootstrapService {
         clientConfig: clientConfig,
         accountId: accountId,
       ).timeout(_startupNetworkBudget);
-    } on SessionBootstrapException {
-      return fallback;
-    } on TimeoutException {
-      return fallback;
-    } on SocketException {
-      return fallback;
-    } on http.ClientException {
-      return fallback;
+    } on Object {
+      final rediscovered = await _bootstrapFromRediscoveredServer(
+        clientConfig: clientConfig,
+        accountId: accountId,
+      );
+      return rediscovered ?? fallback;
     }
+  }
+
+  Future<SessionBootstrapResult> connectToConfiguredServer({
+    String? transientBaseUrl,
+    bool allowServerIdentityChange = false,
+    Duration timeout = explicitConnectBudget,
+  }) async {
+    final clientConfig = await database.getClientConfig();
+    final connectConfig = transientBaseUrl == null || transientBaseUrl.isEmpty
+        ? clientConfig
+        : clientConfig.copyWith(serverBaseUrl: transientBaseUrl);
+    final accountId = await _resolveAccountId();
+    final result = await _bootstrapFromServer(
+      clientConfig: connectConfig,
+      accountId: accountId,
+      allowServerIdentityChange: allowServerIdentityChange,
+    ).timeout(timeout);
+    if (transientBaseUrl != null && transientBaseUrl.isNotEmpty) {
+      await database.setSetting(
+        key: serverResolvedBaseUrlKey,
+        value: transientBaseUrl,
+      );
+    }
+    return result;
+  }
+
+  Future<SessionBootstrapResult?> _bootstrapFromRediscoveredServer({
+    required ClientAppConfig clientConfig,
+    required String accountId,
+  }) async {
+    final expectedInstanceId = await database.getSetting(serverInstanceIdKey);
+    if (expectedInstanceId == null || expectedInstanceId.isEmpty) {
+      return null;
+    }
+
+    try {
+      final servers = await discoveryService.discover(
+        timeout: _rediscoveryBudget,
+      );
+      for (final server in servers) {
+        if (server.instanceId != expectedInstanceId) continue;
+        final stableConfig = clientConfig.copyWith(
+          serverBaseUrl: server.baseUrl,
+        );
+        final connectConfig = clientConfig.copyWith(
+          serverBaseUrl: server.resolvedBaseUrl,
+        );
+        final result = await _bootstrapFromServer(
+          clientConfig: connectConfig,
+          accountId: accountId,
+        ).timeout(_startupNetworkBudget);
+        await database.saveClientConfig(stableConfig);
+        await database.setSetting(
+          key: serverResolvedBaseUrlKey,
+          value: server.resolvedBaseUrl,
+        );
+        return result;
+      }
+    } on Object {
+      return null;
+    }
+
+    return null;
   }
 
   Future<SessionBootstrapResult> _bootstrapFromServer({
     required ClientAppConfig clientConfig,
     required String accountId,
+    bool allowServerIdentityChange = false,
   }) async {
     final configJson = await _getJson(
       clientConfig: clientConfig,
@@ -84,12 +154,33 @@ class SessionBootstrapService {
       activeProfileId = null;
     }
 
+    final instanceId = (configJson['instanceId'] as String?) ?? '';
+    final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
+    final expectedInstanceId = await database.getSetting(serverInstanceIdKey);
+    if (expectedInstanceId != null &&
+        expectedInstanceId.isNotEmpty &&
+        instanceId.isNotEmpty &&
+        instanceId != expectedInstanceId &&
+        !allowServerIdentityChange) {
+      throw ServerIdentityMismatchException(
+        expectedInstanceId: expectedInstanceId,
+        actualInstanceId: instanceId,
+        serverName: serverName,
+      );
+    }
+
+    if (instanceId.isNotEmpty) {
+      await database.setSetting(key: serverInstanceIdKey, value: instanceId);
+      await database.setSetting(key: serverNameKey, value: serverName);
+    }
+
     return SessionBootstrapResult(
       authorizationRequired:
           (configJson['authorizationRequired'] as bool?) ?? false,
       accountId: accountId,
-      instanceId: (configJson['instanceId'] as String?) ?? '',
+      instanceId: instanceId,
       mdnsName: configJson['mdnsName'] as String?,
+      serverName: serverName,
       profiles: profiles,
       activeProfileId: activeProfileId,
       accountSettings: accountSettings,
@@ -122,6 +213,7 @@ class SessionBootstrapService {
       accountId: accountId,
       instanceId: '',
       mdnsName: null,
+      serverName: 'MyTV',
       profiles: localProfiles,
       activeProfileId: activeProfileId,
     );
@@ -370,6 +462,12 @@ class SessionBootstrapService {
     return 'This device';
   }
 
+  String _stringOrDefault(Object? value, String fallback) {
+    if (value is! String) return fallback;
+    final trimmed = value.trim();
+    return trimmed.isEmpty ? fallback : trimmed;
+  }
+
   Uri _uri(String baseUrl, String path) {
     final normalizedBase = baseUrl.endsWith('/')
         ? baseUrl.substring(0, baseUrl.length - 1)
@@ -389,4 +487,18 @@ class SessionBootstrapException implements Exception {
 
   @override
   String toString() => 'SessionBootstrapException: $message';
+}
+
+class ServerIdentityMismatchException extends SessionBootstrapException {
+  ServerIdentityMismatchException({
+    required this.expectedInstanceId,
+    required this.actualInstanceId,
+    required this.serverName,
+  }) : super(
+         'Expected server $expectedInstanceId but reached $actualInstanceId ($serverName).',
+       );
+
+  final String expectedInstanceId;
+  final String actualInstanceId;
+  final String serverName;
 }

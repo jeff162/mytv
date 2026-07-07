@@ -85,6 +85,7 @@ class SessionBootstrapResult {
     required this.mdnsName,
     required this.profiles,
     required this.activeProfileId,
+    this.serverName = 'MyTV',
     this.accountSettings = AccountSettingsSnapshot.defaults,
   });
 
@@ -94,5 +95,6 @@ class SessionBootstrapResult {
   final String? mdnsName;
   final List<AppProfile> profiles;
   final String? activeProfileId;
+  final String serverName;
   final AccountSettingsSnapshot accountSettings;
 }

@@ -15,12 +15,14 @@ router.get("/api/config", (_req, res) => {
   // for parity with the mDNS module — that's the same default users
   // see at `mytv.local`.
   const mdnsName = authorizationRequired ? null : (process.env.MDNS_NAME || 'mytv');
+  const serverName = (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
 
   res.json({
     authorizationRequired,
     hasTmdb: !!process.env.TMDB_API_KEY,
     instanceId: getInstanceId(),
     mdnsName,
+    serverName,
   });
 });
 

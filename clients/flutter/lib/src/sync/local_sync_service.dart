@@ -87,6 +87,52 @@ class LocalSyncService {
     }
   }
 
+  Future<ProfileSnapshotSeedResult> seedFromServerSnapshot() async {
+    final shows = await syncClient.fetchShows();
+    final sources = await syncClient.fetchSources();
+    final recommendations = await syncClient.fetchRecommendations();
+    final contacts = await syncClient.fetchContacts();
+
+    var seededShows = 0;
+    for (final row in shows) {
+      final id = _asString(row['id']);
+      if (id == null || id.isEmpty) continue;
+      await _applyShow(id, row, _rowTimestamp(row));
+      seededShows++;
+    }
+
+    var seededSources = 0;
+    for (final row in sources) {
+      final id = _asString(row['id']);
+      if (id == null || id.isEmpty) continue;
+      await _applySource(id, row, _rowTimestamp(row));
+      seededSources++;
+    }
+
+    var seededRecommendations = 0;
+    for (final row in recommendations) {
+      final id = _asString(row['id']);
+      if (id == null || id.isEmpty) continue;
+      await _applyRecommendation(id, row, _rowTimestamp(row));
+      seededRecommendations++;
+    }
+
+    var seededContacts = 0;
+    for (final row in contacts) {
+      final id = _asString(row['id']);
+      if (id == null || id.isEmpty) continue;
+      await _applyContact(id, row, _rowTimestamp(row));
+      seededContacts++;
+    }
+
+    return ProfileSnapshotSeedResult(
+      shows: seededShows,
+      sources: seededSources,
+      recommendations: seededRecommendations,
+      contacts: seededContacts,
+    );
+  }
+
   Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
     final localSources = await database.getSources(profileId: profileId);
     final remoteSources = await _fetchCanonicalSources();
@@ -591,6 +637,11 @@ class LocalSyncService {
     return value.toString();
   }
 
+  String _rowTimestamp(Map<String, Object?> row) {
+    return _asString(row['updatedAt']) ??
+        DateTime.now().toUtc().toIso8601String();
+  }
+
   String? _nullableStringField(
     Map<String, Object?> payload,
     Map<String, Object?>? existing,
@@ -644,6 +695,20 @@ class LocalSyncService {
     }
     return null;
   }
+}
+
+class ProfileSnapshotSeedResult {
+  const ProfileSnapshotSeedResult({
+    required this.shows,
+    required this.sources,
+    required this.recommendations,
+    required this.contacts,
+  });
+
+  final int shows;
+  final int sources;
+  final int recommendations;
+  final int contacts;
 }
 
 class PullApplyResult {
