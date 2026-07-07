@@ -27,6 +27,7 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
+            deviceNameController: TextEditingController(text: 'Kitchen tablet'),
             discoveredServers: const [],
             discoveringServers: false,
             savingConfig: false,
@@ -51,15 +52,21 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text('Device Name'), findsOneWidget);
+    expect(find.text('No MyTV servers discovered yet.'), findsOneWidget);
+    expect(find.text('Enter Server Address'), findsOneWidget);
     expect(find.text('Create Local Profile'), findsOneWidget);
-    expect(find.text('Connect to Server'), findsOneWidget);
 
     await tester.tap(find.text('Create Local Profile'));
     await tester.pump();
     expect(createTapped, isTrue);
 
-    await tester.tap(find.text('Connect to Server'));
-    await tester.pump();
+    await tester.tap(find.text('Enter Server Address'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Server Address'), findsOneWidget);
+
+    await tester.tap(find.text('Connect'));
+    await tester.pumpAndSettle();
     expect(connectTapped, isTrue);
   });
 
@@ -90,6 +97,7 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
+            deviceNameController: TextEditingController(text: 'Kitchen tablet'),
             discoveredServers: const [],
             discoveringServers: false,
             savingConfig: false,
@@ -112,9 +120,10 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(find.text('Profile list from Living Room MyTV'), findsOneWidget);
     expect(find.text('Jamie - Server'), findsOneWidget);
     expect(find.text('Jamie - Phone'), findsOneWidget);
-    expect(find.text('Create New Server Profile'), findsOneWidget);
+    expect(find.text('Create Local Profile'), findsOneWidget);
 
     await tester.tap(find.text('Jamie - Phone'));
     await tester.pump();
@@ -141,6 +150,7 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
+            deviceNameController: TextEditingController(text: 'Kitchen tablet'),
             discoveredServers: const [],
             discoveringServers: false,
             savingConfig: false,
@@ -158,7 +168,7 @@ void main() {
       find.text('No profiles are available on this server yet.'),
       findsOneWidget,
     );
-    expect(find.text('Create New Server Profile'), findsOneWidget);
+    expect(find.text('Create Local Profile'), findsOneWidget);
   });
 
   testWidgets('fresh setup can choose a discovered server', (tester) async {
@@ -188,6 +198,7 @@ void main() {
             serverUrlController: TextEditingController(
               text: 'http://mytv.local:3000',
             ),
+            deviceNameController: TextEditingController(text: 'Kitchen tablet'),
             discoveredServers: const [server],
             discoveringServers: false,
             savingConfig: false,

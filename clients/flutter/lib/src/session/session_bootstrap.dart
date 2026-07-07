@@ -1,13 +1,14 @@
 import 'dart:convert';
 import 'dart:async';
-import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_models.dart';
 import '../config/client_config.dart';
+import '../device/device_identity_service.dart';
 import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
+import '../server/server_connection_service.dart';
 import 'session_models.dart';
 
 class SessionBootstrapService {
@@ -15,19 +16,30 @@ class SessionBootstrapService {
     required this.database,
     required this.authState,
     this.discoveryService = const ServerDiscoveryService(),
+    ServerConnectionService? serverConnectionService,
     http.Client? httpClient,
-  }) : _httpClient = httpClient ?? http.Client();
+  }) : serverConnectionService =
+           serverConnectionService ??
+           ServerConnectionService(
+             database: database,
+             discoveryService: discoveryService,
+           ),
+       _httpClient = httpClient ?? http.Client();
 
   final LocalDatabase database;
   final AuthState authState;
   final ServerDiscoveryService discoveryService;
+  final ServerConnectionService serverConnectionService;
   final http.Client _httpClient;
   static const String _localProfilesKey = 'session.localProfilesJson';
+  static const String _serverProfilesKey = 'session.serverProfilesJson';
   static const String serverAccountSettingsKey =
       'session.serverAccountSettingsJson';
-  static const String serverInstanceIdKey = 'server.instanceId';
-  static const String serverNameKey = 'server.name';
-  static const String serverResolvedBaseUrlKey = 'server.resolvedBaseUrl';
+  static const String serverInstanceIdKey =
+      ServerConnectionService.serverInstanceIdKey;
+  static const String serverNameKey = ServerConnectionService.serverNameKey;
+  static const String serverResolvedBaseUrlKey =
+      ServerConnectionService.serverResolvedBaseUrlKey;
   static const String _deviceIdKey = 'device.id';
   static const Duration _startupNetworkBudget = Duration(milliseconds: 750);
   static const Duration explicitConnectBudget = Duration(seconds: 8);
@@ -35,13 +47,14 @@ class SessionBootstrapService {
   static const Duration _rediscoveryBudget = Duration(seconds: 2);
 
   Future<SessionBootstrapResult> bootstrap() async {
-    final clientConfig = await database.getClientConfig();
+    final clientConfig = await serverConnectionService.stableConfig();
+    final startupConfig = await serverConnectionService.requestConfig();
     final accountId = await _resolveAccountId();
     final fallback = await _fallbackSession(accountId: accountId);
 
     try {
       return await _bootstrapFromServer(
-        clientConfig: clientConfig,
+        clientConfig: startupConfig,
         accountId: accountId,
       ).timeout(_startupNetworkBudget);
     } on Object {
@@ -58,10 +71,9 @@ class SessionBootstrapService {
     bool allowServerIdentityChange = false,
     Duration timeout = explicitConnectBudget,
   }) async {
-    final clientConfig = await database.getClientConfig();
-    final connectConfig = transientBaseUrl == null || transientBaseUrl.isEmpty
-        ? clientConfig
-        : clientConfig.copyWith(serverBaseUrl: transientBaseUrl);
+    final connectConfig = await serverConnectionService.requestConfig(
+      transientBaseUrl: transientBaseUrl,
+    );
     final accountId = await _resolveAccountId();
     final result = await _bootstrapFromServer(
       clientConfig: connectConfig,
@@ -69,10 +81,7 @@ class SessionBootstrapService {
       allowServerIdentityChange: allowServerIdentityChange,
     ).timeout(timeout);
     if (transientBaseUrl != null && transientBaseUrl.isNotEmpty) {
-      await database.setSetting(
-        key: serverResolvedBaseUrlKey,
-        value: transientBaseUrl,
-      );
+      await serverConnectionService.rememberResolvedBaseUrl(transientBaseUrl);
     }
     return result;
   }
@@ -81,17 +90,11 @@ class SessionBootstrapService {
     required ClientAppConfig clientConfig,
     required String accountId,
   }) async {
-    final expectedInstanceId = await database.getSetting(serverInstanceIdKey);
-    if (expectedInstanceId == null || expectedInstanceId.isEmpty) {
-      return null;
-    }
-
     try {
-      final servers = await discoveryService.discover(
+      final server = await serverConnectionService.rediscoverExpectedServer(
         timeout: _rediscoveryBudget,
       );
-      for (final server in servers) {
-        if (server.instanceId != expectedInstanceId) continue;
+      if (server != null) {
         final stableConfig = clientConfig.copyWith(
           serverBaseUrl: server.baseUrl,
         );
@@ -102,10 +105,9 @@ class SessionBootstrapService {
           clientConfig: connectConfig,
           accountId: accountId,
         ).timeout(_startupNetworkBudget);
-        await database.saveClientConfig(stableConfig);
-        await database.setSetting(
-          key: serverResolvedBaseUrlKey,
-          value: server.resolvedBaseUrl,
+        await serverConnectionService.saveStableConfig(stableConfig);
+        await serverConnectionService.rememberResolvedBaseUrl(
+          server.resolvedBaseUrl,
         );
         return result;
       }
@@ -145,8 +147,18 @@ class SessionBootstrapService {
       value: jsonEncode(accountSettings.toJson()),
     );
 
-    final profiles = profilesJson.map(AppProfile.fromJson).toList()
+    final serverProfiles = profilesJson.map(AppProfile.fromJson).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    await database.setSetting(
+      key: _serverProfilesKey,
+      value: jsonEncode(
+        serverProfiles.map((profile) => profile.toJson()).toList(),
+      ),
+    );
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
 
     var activeProfileId = await database.getSetting('session.activeProfileId');
     if (activeProfileId == null ||
@@ -156,7 +168,8 @@ class SessionBootstrapService {
 
     final instanceId = (configJson['instanceId'] as String?) ?? '';
     final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
-    final expectedInstanceId = await database.getSetting(serverInstanceIdKey);
+    final expectedInstanceId = await serverConnectionService
+        .expectedInstanceId();
     if (expectedInstanceId != null &&
         expectedInstanceId.isNotEmpty &&
         instanceId.isNotEmpty &&
@@ -170,8 +183,10 @@ class SessionBootstrapService {
     }
 
     if (instanceId.isNotEmpty) {
-      await database.setSetting(key: serverInstanceIdKey, value: instanceId);
-      await database.setSetting(key: serverNameKey, value: serverName);
+      await serverConnectionService.rememberServerIdentity(
+        instanceId: instanceId,
+        serverName: serverName,
+      );
     }
 
     return SessionBootstrapResult(
@@ -193,8 +208,13 @@ class SessionBootstrapService {
     var activeProfileId = await database.getSetting('session.activeProfileId');
     final storedProfilesRaw = await database.getSetting(_localProfilesKey);
     final localProfiles = _parseLocalProfiles(storedProfilesRaw);
+    final storedServerProfilesRaw = await database.getSetting(
+      _serverProfilesKey,
+    );
+    final serverProfiles = _parseProfiles(storedServerProfilesRaw);
+    final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
 
-    final hasActiveProfile = localProfiles.any(
+    final hasActiveProfile = profiles.any(
       (profile) => profile.id == activeProfileId,
     );
     if (!hasActiveProfile) {
@@ -214,7 +234,7 @@ class SessionBootstrapService {
       instanceId: '',
       mdnsName: null,
       serverName: 'MyTV',
-      profiles: localProfiles,
+      profiles: profiles,
       activeProfileId: activeProfileId,
     );
   }
@@ -254,12 +274,41 @@ class SessionBootstrapService {
     }
   }
 
+  List<AppProfile> _parseProfiles(String? raw) {
+    if (raw == null || raw.isEmpty) {
+      return <AppProfile>[];
+    }
+
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! List<dynamic>) {
+        return <AppProfile>[];
+      }
+
+      return decoded
+          .whereType<Map<String, dynamic>>()
+          .map((row) => AppProfile.fromJson(row.cast<String, Object?>()))
+          .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
+          .toList();
+    } catch (_) {
+      return <AppProfile>[];
+    }
+  }
+
+  List<AppProfile> _uniqueProfiles(List<AppProfile> profiles) {
+    final seen = <String>{};
+    return [
+      for (final profile in profiles)
+        if (seen.add(profile.id)) profile,
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
   Future<void> setActiveProfileId(String profileId) async {
     await database.setSetting(key: 'session.activeProfileId', value: profileId);
   }
 
   Future<AppProfile> createServerProfile({required String name}) async {
-    final clientConfig = await database.getClientConfig();
+    final clientConfig = await serverConnectionService.requestConfig();
     final accountId = await _resolveAccountId();
     final deviceId = await database.getSetting(_deviceIdKey);
     final profileJson = await _postJson(
@@ -270,7 +319,7 @@ class SessionBootstrapService {
         'name': name,
         'originKind': 'device',
         'originDeviceId': deviceId,
-        'originDeviceName': _originDeviceName(),
+        'originDeviceName': await _originDeviceName(),
       },
     );
     return AppProfile.fromJson(profileJson);
@@ -283,7 +332,7 @@ class SessionBootstrapService {
       name: name,
       originKind: 'device',
       originDeviceId: await database.getSetting(_deviceIdKey),
-      originDeviceName: 'This device',
+      originDeviceName: await _originDeviceName(),
     );
     profiles.add(profile);
     await _saveLocalProfiles(profiles);
@@ -350,7 +399,7 @@ class SessionBootstrapService {
           name: 'Local Device Profile',
           originKind: 'device',
           originDeviceId: await database.getSetting(_deviceIdKey),
-          originDeviceName: 'This device',
+          originDeviceName: await _originDeviceName(),
         ),
       ];
     }
@@ -451,15 +500,8 @@ class SessionBootstrapService {
     return headers;
   }
 
-  String _originDeviceName() {
-    try {
-      if (Platform.localHostname.isNotEmpty) {
-        return Platform.localHostname;
-      }
-    } catch (_) {
-      // Platform.localHostname is best-effort metadata for display only.
-    }
-    return 'This device';
+  Future<String> _originDeviceName() async {
+    return DeviceIdentityService(database: database).getOrCreateDeviceName();
   }
 
   String _stringOrDefault(Object? value, String fallback) {

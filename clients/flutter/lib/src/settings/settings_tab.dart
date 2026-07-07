@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../discovery/server_discovery_service.dart';
 import '../home/home_snapshot.dart';
 import '../session/session_models.dart';
 
@@ -7,19 +8,19 @@ class SettingsTab extends StatelessWidget {
   const SettingsTab({
     super.key,
     required this.data,
-    required this.activeProfileId,
     required this.serverUrlController,
+    required this.deviceNameController,
     required this.tmdbApiKeyController,
     required this.tmdbWatchRegionController,
+    required this.discoveredServers,
+    required this.discoveringServers,
     required this.useHouseholdSources,
     required this.savingConfig,
     required this.isResettingDevice,
     required this.isSyncing,
-    required this.onActiveProfileChanged,
-    required this.onCreateLocalProfile,
-    required this.onRenameLocalProfile,
-    required this.onDeleteLocalProfile,
     required this.onUseHouseholdSourcesChanged,
+    required this.onServerSelected,
+    required this.onRefreshServers,
     required this.onSaveConfig,
     required this.onClearTmdbApiKey,
     required this.onResetDeviceData,
@@ -27,19 +28,19 @@ class SettingsTab extends StatelessWidget {
   });
 
   final HomeSnapshot data;
-  final String? activeProfileId;
   final TextEditingController serverUrlController;
+  final TextEditingController deviceNameController;
   final TextEditingController tmdbApiKeyController;
   final TextEditingController tmdbWatchRegionController;
+  final List<DiscoveredServer> discoveredServers;
+  final bool discoveringServers;
   final bool useHouseholdSources;
   final bool savingConfig;
   final bool isResettingDevice;
   final bool isSyncing;
-  final ValueChanged<String?> onActiveProfileChanged;
-  final VoidCallback onCreateLocalProfile;
-  final VoidCallback onRenameLocalProfile;
-  final VoidCallback onDeleteLocalProfile;
   final ValueChanged<bool> onUseHouseholdSourcesChanged;
+  final ValueChanged<DiscoveredServer> onServerSelected;
+  final VoidCallback onRefreshServers;
   final VoidCallback onSaveConfig;
   final VoidCallback onClearTmdbApiKey;
   final VoidCallback onResetDeviceData;
@@ -59,132 +60,80 @@ class SettingsTab extends StatelessWidget {
         : (useHouseholdSources
               ? 'Household shared sources'
               : 'Server per-profile sources');
-    final profiles = _uniqueProfilesById(session.profiles);
-    final duplicateNames = _duplicateProfileNames(profiles);
-    final selectedProfileId = _selectedProfileId(
-      profiles: profiles,
-      activeProfileId: activeProfileId,
-      sessionActiveProfileId: session.activeProfileId,
-    );
 
     return ListView(
       children: [
-        const Text(
-          'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
-        ),
-        const SizedBox(height: 16),
-        Text('Shows: ${counts.shows}'),
-        Text('Sources: ${counts.sources}'),
-        Text('Source mode: $sourcesMode'),
-        Text('Recommendations: ${counts.recommendations}'),
-        Text('Contacts: ${counts.contacts}'),
-        Text('Queued Operations: ${counts.queuedOperations}'),
-        const SizedBox(height: 24),
-        const Text(
-          'Session Bootstrap',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        Text('Auth required: ${session.authorizationRequired ? 'yes' : 'no'}'),
-        Text('Account: ${session.accountId}'),
-        if (session.instanceId.isNotEmpty)
-          Text('Server: ${session.serverName}'),
-        if (session.instanceId.isNotEmpty)
-          Text('Server instance: ${session.instanceId}'),
-        if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
-          Text('mDNS name: ${session.mdnsName}'),
-        const SizedBox(height: 8),
-        Row(
-          children: [
-            Expanded(
-              child: DropdownButtonFormField<String>(
-                initialValue: selectedProfileId,
-                decoration: const InputDecoration(
-                  labelText: 'Active Profile',
-                  border: OutlineInputBorder(),
+        DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border.all(color: Theme.of(context).dividerColor),
+            borderRadius: BorderRadius.circular(8),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Debug Status',
+                  style: TextStyle(fontWeight: FontWeight.bold),
                 ),
-                items: profiles
-                    .map(
-                      (profile) => DropdownMenuItem<String>(
-                        value: profile.id,
-                        child: Text(
-                          _profileLabel(profile, duplicateNames),
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                    )
-                    .toList(),
-                onChanged: onActiveProfileChanged,
-              ),
-            ),
-            const SizedBox(width: 8),
-            IconButton.filledTonal(
-              onPressed: onCreateLocalProfile,
-              icon: const Icon(Icons.person_add_alt_1),
-              tooltip: usingLocalProfiles
-                  ? 'Create local profile'
-                  : 'Create server profile from this device',
-            ),
-            const SizedBox(width: 8),
-            PopupMenuButton<String>(
-              enabled: usingLocalProfiles,
-              onSelected: (value) {
-                if (value == 'rename') {
-                  onRenameLocalProfile();
-                }
-                if (value == 'delete') {
-                  onDeleteLocalProfile();
-                }
-              },
-              itemBuilder: (context) => const [
-                PopupMenuItem<String>(
-                  value: 'rename',
-                  child: Text('Rename profile'),
+                const SizedBox(height: 8),
+                Text(
+                  'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
                 ),
-                PopupMenuItem<String>(
-                  value: 'delete',
-                  child: Text('Delete profile'),
+                const SizedBox(height: 12),
+                Text('Shows: ${counts.shows}'),
+                Text('Sources: ${counts.sources}'),
+                Text('Source mode: $sourcesMode'),
+                Text('Recommendations: ${counts.recommendations}'),
+                Text('Contacts: ${counts.contacts}'),
+                Text('Queued Operations: ${counts.queuedOperations}'),
+                const SizedBox(height: 16),
+                const Text(
+                  'Session Bootstrap',
+                  style: TextStyle(fontWeight: FontWeight.bold),
                 ),
+                const SizedBox(height: 8),
+                Text(
+                  'Auth required: ${session.authorizationRequired ? 'yes' : 'no'}',
+                ),
+                Text('Account: ${session.accountId}'),
+                if (session.instanceId.isNotEmpty)
+                  Text('Server: ${session.serverName}'),
+                if (session.instanceId.isNotEmpty)
+                  Text('Server instance: ${session.instanceId}'),
+                if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
+                  Text('mDNS name: ${session.mdnsName}'),
               ],
             ),
-          ],
-        ),
-        if (usingLocalProfiles)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Offline mode: profiles are stored on this device.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          )
-        else
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Text(
-              'Server mode: profile list comes from household server settings.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
           ),
+        ),
         const SizedBox(height: 24),
         const Text(
-          'Client Configuration',
+          'Configuration',
           style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          'Device settings are the primary runtime source. .env is only a development fallback.',
-          style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 8),
         TextField(
-          controller: serverUrlController,
+          controller: deviceNameController,
           decoration: const InputDecoration(
-            labelText: 'Server Base URL',
-            hintText: 'http://mytv.local:3000',
+            labelText: 'Device Name',
+            hintText: 'Kitchen tablet',
             border: OutlineInputBorder(),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 16),
+        _ServerConfiguration(
+          session: session,
+          serverUrlController: serverUrlController,
+          discoveredServers: discoveredServers,
+          discoveringServers: discoveringServers,
+          savingConfig: savingConfig,
+          onServerSelected: onServerSelected,
+          onRefreshServers: onRefreshServers,
+          onSaveConfig: onSaveConfig,
+        ),
+        const SizedBox(height: 24),
         if (householdSourcesAvailable)
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -196,13 +145,10 @@ class SettingsTab extends StatelessWidget {
             onChanged: onUseHouseholdSourcesChanged,
           ),
         const SizedBox(height: 12),
-        TextField(
+        _TmdbApiKeyField(
           controller: tmdbApiKeyController,
-          obscureText: true,
-          decoration: const InputDecoration(
-            labelText: 'TMDB API Key (optional)',
-            border: OutlineInputBorder(),
-          ),
+          savingConfig: savingConfig,
+          onClearTmdbApiKey: onClearTmdbApiKey,
         ),
         const SizedBox(height: 8),
         TextField(
@@ -216,13 +162,7 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 8),
         ElevatedButton(
           onPressed: savingConfig ? null : onSaveConfig,
-          child: Text(savingConfig ? 'Saving...' : 'Save Device Settings'),
-        ),
-        const SizedBox(height: 8),
-        TextButton.icon(
-          onPressed: savingConfig ? null : onClearTmdbApiKey,
-          icon: const Icon(Icons.delete_outline),
-          label: const Text('Remove Stored TMDB Key'),
+          child: Text(savingConfig ? 'Saving...' : 'Save Settings'),
         ),
         const SizedBox(height: 8),
         FilledButton.tonalIcon(
@@ -230,7 +170,7 @@ class SettingsTab extends StatelessWidget {
               ? null
               : onResetDeviceData,
           icon: const Icon(Icons.restart_alt),
-          label: Text(isResettingDevice ? 'Resetting...' : 'Reset Device Data'),
+          label: Text(isResettingDevice ? 'Clearing...' : 'Clear Device Data'),
         ),
         const SizedBox(height: 24),
         const Text('Sync', style: TextStyle(fontWeight: FontWeight.bold)),
@@ -247,50 +187,217 @@ class SettingsTab extends StatelessWidget {
       ],
     );
   }
+}
 
-  List<AppProfile> _uniqueProfilesById(List<AppProfile> profiles) {
-    final seen = <String>{};
-    return [
-      for (final profile in profiles)
-        if (seen.add(profile.id)) profile,
-    ];
+class _TmdbApiKeyField extends StatefulWidget {
+  const _TmdbApiKeyField({
+    required this.controller,
+    required this.savingConfig,
+    required this.onClearTmdbApiKey,
+  });
+
+  final TextEditingController controller;
+  final bool savingConfig;
+  final VoidCallback onClearTmdbApiKey;
+
+  @override
+  State<_TmdbApiKeyField> createState() => _TmdbApiKeyFieldState();
+}
+
+class _TmdbApiKeyFieldState extends State<_TmdbApiKeyField> {
+  bool _showApiKey = false;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.controller.addListener(_handleControllerChanged);
   }
 
-  Set<String> _duplicateProfileNames(List<AppProfile> profiles) {
-    final counts = <String, int>{};
-    for (final profile in profiles) {
-      final key = profile.name.trim().toLowerCase();
-      counts[key] = (counts[key] ?? 0) + 1;
+  @override
+  void didUpdateWidget(covariant _TmdbApiKeyField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller == widget.controller) return;
+    oldWidget.controller.removeListener(_handleControllerChanged);
+    widget.controller.addListener(_handleControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_handleControllerChanged);
+    super.dispose();
+  }
+
+  void _handleControllerChanged() {
+    setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasKey = widget.controller.text.trim().isNotEmpty;
+
+    return TextField(
+      controller: widget.controller,
+      obscureText: !_showApiKey,
+      decoration: InputDecoration(
+        labelText: 'TMDB API Key (optional)',
+        border: const OutlineInputBorder(),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              onPressed: hasKey
+                  ? () {
+                      setState(() {
+                        _showApiKey = !_showApiKey;
+                      });
+                    }
+                  : null,
+              icon: Icon(_showApiKey ? Icons.visibility_off : Icons.visibility),
+              tooltip: _showApiKey ? 'Hide TMDB API key' : 'Show TMDB API key',
+            ),
+            if (hasKey)
+              IconButton(
+                onPressed: widget.savingConfig
+                    ? null
+                    : widget.onClearTmdbApiKey,
+                icon: const Icon(Icons.delete_outline),
+                tooltip: 'Remove stored TMDB key',
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ServerConfiguration extends StatelessWidget {
+  const _ServerConfiguration({
+    required this.session,
+    required this.serverUrlController,
+    required this.discoveredServers,
+    required this.discoveringServers,
+    required this.savingConfig,
+    required this.onServerSelected,
+    required this.onRefreshServers,
+    required this.onSaveConfig,
+  });
+
+  final SessionBootstrapResult session;
+  final TextEditingController serverUrlController;
+  final List<DiscoveredServer> discoveredServers;
+  final bool discoveringServers;
+  final bool savingConfig;
+  final ValueChanged<DiscoveredServer> onServerSelected;
+  final VoidCallback onRefreshServers;
+  final VoidCallback onSaveConfig;
+
+  @override
+  Widget build(BuildContext context) {
+    final configuredUrl = serverUrlController.text.trim();
+    final connected = session.instanceId.isNotEmpty;
+    final serverLabel = connected
+        ? 'Connected to: ${session.serverName}'
+        : configuredUrl.isEmpty
+        ? 'No server configured'
+        : 'Configured server: $configuredUrl';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(serverLabel),
+        if (connected && configuredUrl.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              configuredUrl,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                discoveringServers
+                    ? 'Looking for MyTV servers on this network...'
+                    : discoveredServers.isEmpty
+                    ? 'No MyTV servers discovered yet.'
+                    : 'Discovered MyTV servers',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+            IconButton(
+              onPressed: discoveringServers ? null : onRefreshServers,
+              icon: const Icon(Icons.refresh),
+              tooltip: 'Scan for servers',
+            ),
+          ],
+        ),
+        for (final server in discoveredServers)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              onPressed: savingConfig ? null : () => onServerSelected(server),
+              icon: const Icon(Icons.dns_outlined),
+              label: Align(
+                alignment: Alignment.centerLeft,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(server.serverName),
+                    Text(
+                      server.displayHost,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        OutlinedButton.icon(
+          onPressed: savingConfig
+              ? null
+              : () => _showManualServerDialog(context),
+          icon: const Icon(Icons.edit_location_alt_outlined),
+          label: Text(
+            configuredUrl.isEmpty ? 'Enter Server Address' : 'Change Manually',
+          ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _showManualServerDialog(BuildContext context) async {
+    final shouldSave = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Server Address'),
+          content: TextField(
+            controller: serverUrlController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Server Address',
+              hintText: 'http://mytv.local:3000',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(savingConfig ? 'Saving...' : 'Save'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldSave == true) {
+      onSaveConfig();
     }
-
-    return {
-      for (final entry in counts.entries)
-        if (entry.value > 1) entry.key,
-    };
-  }
-
-  String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
-    if (!duplicateNames.contains(profile.name.trim().toLowerCase())) {
-      return profile.name;
-    }
-
-    final qualifier = profile.originKind == 'device'
-        ? (profile.originDeviceName?.trim().isNotEmpty == true
-              ? profile.originDeviceName!.trim()
-              : 'Device profile')
-        : 'Server';
-    return '${profile.name} - $qualifier';
-  }
-
-  String? _selectedProfileId({
-    required List<AppProfile> profiles,
-    required String? activeProfileId,
-    required String? sessionActiveProfileId,
-  }) {
-    final candidate = activeProfileId ?? sessionActiveProfileId;
-    if (candidate == null) return null;
-
-    final matches = profiles.where((profile) => profile.id == candidate);
-    return matches.length == 1 ? candidate : null;
   }
 }

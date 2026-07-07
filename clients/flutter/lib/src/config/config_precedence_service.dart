@@ -1,40 +1,41 @@
-import 'package:flutter_dotenv/flutter_dotenv.dart';
-
 import '../config/client_config.dart';
 import '../local/local_database.dart';
+import '../server/server_connection_service.dart';
+import 'dev_env.dart';
 
 /// Manages configuration precedence during app startup.
 /// Order: Persisted app_settings > Environment variables (dev fallback) > Hardcoded defaults
 class ConfigPrecedenceService {
-  ConfigPrecedenceService({required this.database});
+  ConfigPrecedenceService({
+    required this.database,
+    DevEnv? devEnv,
+    ServerConnectionService? serverConnectionService,
+  }) : devEnv = devEnv ?? DevEnv(),
+       serverConnectionService =
+           serverConnectionService ??
+           ServerConnectionService(database: database);
 
   final LocalDatabase database;
+  final DevEnv devEnv;
+  final ServerConnectionService serverConnectionService;
 
-  String? _readEnv(String key) {
-    if (!dotenv.isInitialized) {
-      return null;
-    }
-
-    final value = dotenv.env[key];
-    if (value == null || value.isEmpty) {
-      return null;
-    }
-
-    return value;
-  }
-
-  /// Resolve final client config with precedence rules
+  /// Resolve stored client config with precedence rules.
+  ///
+  /// Defaults are request-time fallbacks, not saved device configuration.
   Future<ClientAppConfig> resolveConfig() async {
-    // 1. Start with hardcoded defaults
-    var config = ClientAppConfig.defaults;
+    // 1. Start with no configured server address.
+    var config = ClientAppConfig(
+      serverBaseUrl: '',
+      useMdnsDiscovery: ClientAppConfig.defaults.useMdnsDiscovery,
+    );
 
     // 2. Apply environment values as development fallback.
-    final envServerUrl = _readEnv('MYTV_SERVER_BASE_URL');
+    final envServerUrl = await devEnv.read('MYTV_SERVER_BASE_URL');
     if (envServerUrl != null) {
       config = config.copyWith(serverBaseUrl: envServerUrl);
     }
 
-    final envMdns = _readEnv('MYTV_USE_MDNS_DISCOVERY');
+    final envMdns = await devEnv.read('MYTV_USE_MDNS_DISCOVERY');
     if (envMdns != null) {
       final mdnsEnabled = envMdns.toLowerCase() == 'true' || envMdns == '1';
       config = config.copyWith(useMdnsDiscovery: mdnsEnabled);
@@ -58,18 +59,12 @@ class ConfigPrecedenceService {
 
   /// Bootstrap: Load env, apply precedence, and persist resolved config
   Future<ClientAppConfig> bootstrapConfig() async {
-    // Load .env if available (non-blocking)
-    try {
-      await dotenv.load(isOptional: true);
-    } catch (_) {
-      // .env file not found or load failed; continue with empty env
-    }
-
     // Resolve config with precedence
     final resolved = await resolveConfig();
 
-    // Persist resolved config for next startup
-    await database.saveClientConfig(resolved);
+    // Persist resolved config for next startup without converting defaults into
+    // user/device configuration.
+    await serverConnectionService.saveStableConfig(resolved);
 
     return resolved;
   }

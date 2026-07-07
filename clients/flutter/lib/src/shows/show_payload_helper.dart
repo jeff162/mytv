@@ -112,6 +112,128 @@ class ShowPayloadHelper {
     return (aired - watched).clamp(0, aired);
   }
 
+  static bool hasAiredSeasonData(Map<String, Object?>? tmdbData) {
+    if (tmdbData == null) return true;
+    final seasonsValue = tmdbData['seasons'];
+    if (seasonsValue is! List<dynamic>) return false;
+
+    final now = DateTime.now();
+    return seasonsValue.whereType<Map>().any((season) {
+      final seasonMap = season.cast<String, Object?>();
+      final seasonNumber =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']) ??
+          0;
+      if (seasonNumber <= 0) return false;
+      final airDateText =
+          asStringValue(seasonMap['air_date']) ??
+          asStringValue(seasonMap['airDate']);
+      final airDate = airDateText == null
+          ? null
+          : DateTime.tryParse(airDateText);
+      return airDate != null && !airDate.isAfter(now);
+    });
+  }
+
+  static String? nextEpisodeLabel(Map<String, Object?> payload) {
+    final tmdbData = extractTmdbData(payload);
+    var nextSeason = asIntValue(payload['currentSeason']) ?? 1;
+    var nextEpisode = (asIntValue(payload['currentEpisode']) ?? 0) + 1;
+
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final currentSeasonData = _seasonByNumber(seasonsValue, nextSeason);
+      final episodeCount =
+          asIntValue(currentSeasonData?['episode_count']) ??
+          asIntValue(currentSeasonData?['episodeCount']) ??
+          0;
+      if (currentSeasonData != null &&
+          episodeCount > 0 &&
+          nextEpisode > episodeCount) {
+        final nextSeasonData = _seasonByNumber(seasonsValue, nextSeason + 1);
+        final nextSeasonEpisodeCount =
+            asIntValue(nextSeasonData?['episode_count']) ??
+            asIntValue(nextSeasonData?['episodeCount']) ??
+            0;
+        if (nextSeasonData != null && nextSeasonEpisodeCount > 0) {
+          nextSeason += 1;
+          nextEpisode = 1;
+        } else {
+          return null;
+        }
+      } else if (currentSeasonData != null && episodeCount == 0) {
+        nextEpisode = 1;
+      }
+    }
+
+    return 'S$nextSeason E$nextEpisode';
+  }
+
+  static Map<String, Object?> watchedProgressUpdates(
+    Map<String, Object?> payload, {
+    required String watchedAt,
+  }) {
+    final tmdbData = extractTmdbData(payload);
+    var nextSeason = asIntValue(payload['currentSeason']) ?? 1;
+    var nextEpisode = (asIntValue(payload['currentEpisode']) ?? 0) + 1;
+    var nextStatus = 'watching';
+
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final currentSeasonData = _seasonByNumber(seasonsValue, nextSeason);
+      final episodeCount =
+          asIntValue(currentSeasonData?['episode_count']) ??
+          asIntValue(currentSeasonData?['episodeCount']) ??
+          0;
+      if (currentSeasonData != null &&
+          episodeCount > 0 &&
+          nextEpisode >= episodeCount) {
+        final nextSeasonData = _seasonByNumber(seasonsValue, nextSeason + 1);
+        final nextSeasonEpisodeCount =
+            asIntValue(nextSeasonData?['episode_count']) ??
+            asIntValue(nextSeasonData?['episodeCount']) ??
+            0;
+        if (nextSeasonData != null && nextSeasonEpisodeCount > 0) {
+          nextSeason += 1;
+          nextEpisode = 0;
+        } else {
+          nextStatus = 'caught-up';
+        }
+      }
+    }
+
+    return {
+      'currentSeason': nextSeason,
+      'currentEpisode': nextEpisode,
+      'status': nextStatus,
+      'isArchived': false,
+      'lastWatchedAt': watchedAt,
+    };
+  }
+
+  static DateTime sortDate(Map<String, Object?> payload, String updatedAt) {
+    final rawDate =
+        asStringValue(payload['lastWatchedAt']) ??
+        asStringValue(payload['createdAt']) ??
+        updatedAt;
+    return DateTime.tryParse(rawDate)?.toUtc() ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  }
+
+  static Map<String, Object?>? _seasonByNumber(
+    List<dynamic> seasons,
+    int seasonNumber,
+  ) {
+    for (final season in seasons.whereType<Map>()) {
+      final seasonMap = season.cast<String, Object?>();
+      final candidate =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']);
+      if (candidate == seasonNumber) return seasonMap;
+    }
+    return null;
+  }
+
   static Map<String, Object?> buildShowPayload({
     required String id,
     required String profileId,
@@ -122,6 +244,7 @@ class ShowPayloadHelper {
     required String updatedAt,
     required Map<String, Object?> existingPayload,
     TmdbShowBundle? tmdbBundle,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) {
     final payload = <String, Object?>{...existingPayload};
     final tmdbData = tmdbBundle?.rawDetails ?? extractTmdbData(payload);
@@ -156,10 +279,12 @@ class ShowPayloadHelper {
       );
     }
 
+    payload.addAll(payloadUpdates);
+
     final remaining = estimateEpisodesRemaining(
       tmdbData,
-      currentSeason,
-      currentEpisode,
+      asIntValue(payload['currentSeason']) ?? currentSeason,
+      asIntValue(payload['currentEpisode']) ?? currentEpisode,
     );
     if (remaining != null) {
       payload['episodesRemaining'] = remaining;

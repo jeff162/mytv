@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:http/http.dart' as http;
 
+import '../config/dev_env.dart';
 import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';
 import 'tmdb_models.dart';
@@ -21,13 +21,16 @@ class TmdbService {
     http.Client? httpClient,
     LocalDatabase? database,
     SecureSettingsService? secureSettings,
+    DevEnv? devEnv,
   }) : _httpClient = httpClient ?? http.Client(),
        _database = database ?? LocalDatabase.instance,
-       _secureSettings = secureSettings ?? SecureSettingsService();
+       _secureSettings = secureSettings ?? SecureSettingsService(),
+       _devEnv = devEnv ?? DevEnv();
 
   final http.Client _httpClient;
   final LocalDatabase _database;
   final SecureSettingsService _secureSettings;
+  final DevEnv _devEnv;
   static const String _tmdbBase = 'https://api.themoviedb.org/3';
   static const String _tmdbImageBase = 'https://image.tmdb.org/t/p';
 
@@ -37,13 +40,9 @@ class TmdbService {
       return persisted;
     }
 
-    if (!dotenv.isInitialized) {
-      return null;
-    }
-
     final value =
-        dotenv.env['MYTV_TMDB_API_KEY']?.trim() ??
-        dotenv.env['TMDB_API_KEY']?.trim();
+        (await _devEnv.read('MYTV_TMDB_API_KEY'))?.trim() ??
+        (await _devEnv.read('TMDB_API_KEY'))?.trim();
     if (value == null || value.isEmpty) {
       return null;
     }
@@ -58,13 +57,9 @@ class TmdbService {
       return persisted;
     }
 
-    if (!dotenv.isInitialized) {
-      return 'US';
-    }
-
     final value =
-        dotenv.env['MYTV_TMDB_WATCH_REGION']?.trim().toUpperCase() ??
-        dotenv.env['TMDB_WATCH_REGION']?.trim().toUpperCase();
+        (await _devEnv.read('MYTV_TMDB_WATCH_REGION'))?.trim().toUpperCase() ??
+        (await _devEnv.read('TMDB_WATCH_REGION'))?.trim().toUpperCase();
     if (value == null || value.isEmpty) {
       return 'US';
     }

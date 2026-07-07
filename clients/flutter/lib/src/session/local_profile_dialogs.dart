@@ -4,6 +4,36 @@ import 'session_models.dart';
 
 enum ProfileAddChoiceType { createNew, connectExisting }
 
+enum ProfileEditActionType { save, delete }
+
+enum ProfileChooserActionType { select, add, edit }
+
+class ProfileEditAction {
+  const ProfileEditAction.save(this.name) : type = ProfileEditActionType.save;
+
+  const ProfileEditAction.delete()
+    : type = ProfileEditActionType.delete,
+      name = null;
+
+  final ProfileEditActionType type;
+  final String? name;
+}
+
+class ProfileChooserAction {
+  const ProfileChooserAction.select(this.profile)
+    : type = ProfileChooserActionType.select;
+
+  const ProfileChooserAction.edit(this.profile)
+    : type = ProfileChooserActionType.edit;
+
+  const ProfileChooserAction.add()
+    : type = ProfileChooserActionType.add,
+      profile = null;
+
+  final ProfileChooserActionType type;
+  final AppProfile? profile;
+}
+
 class ProfileAddChoice {
   const ProfileAddChoice.createNew()
     : type = ProfileAddChoiceType.createNew,
@@ -16,16 +46,163 @@ class ProfileAddChoice {
   final AppProfile? profile;
 }
 
+Future<ProfileChooserAction?> showProfileChooserDialog({
+  required BuildContext context,
+  required List<AppProfile> profiles,
+  required String? activeProfileId,
+  required bool Function(AppProfile profile) canEditProfile,
+}) {
+  final uniqueProfiles = _uniqueProfilesById(profiles);
+  final duplicateNames = _duplicateProfileNames(uniqueProfiles);
+
+  return showDialog<ProfileChooserAction>(
+    context: context,
+    builder: (context) {
+      return AlertDialog(
+        title: const Text('Select Profile'),
+        content: SizedBox(
+          width: 360,
+          child: GridView.count(
+            shrinkWrap: true,
+            crossAxisCount: 2,
+            mainAxisSpacing: 12,
+            crossAxisSpacing: 12,
+            children: [
+              for (final profile in uniqueProfiles)
+                _ProfileChoiceCard(
+                  profile: profile,
+                  label: _profileLabel(profile, duplicateNames),
+                  selected: profile.id == activeProfileId,
+                  canEdit: canEditProfile(profile),
+                  onSelect: () => Navigator.of(
+                    context,
+                  ).pop(ProfileChooserAction.select(profile)),
+                  onEdit: () => Navigator.of(
+                    context,
+                  ).pop(ProfileChooserAction.edit(profile)),
+                ),
+              _AddProfileCard(
+                onTap: () =>
+                    Navigator.of(context).pop(const ProfileChooserAction.add()),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
 Future<String?> showCreateLocalProfileDialog({required BuildContext context}) {
   return _showLocalProfileNameDialog(
     context: context,
     title: 'Create Profile',
     actionLabel: 'Create',
     initialName: '',
-  );
+  ).then((action) => action?.name);
 }
 
-Future<String?> showRenameLocalProfileDialog({
+class _ProfileChoiceCard extends StatelessWidget {
+  const _ProfileChoiceCard({
+    required this.profile,
+    required this.label,
+    required this.selected,
+    required this.canEdit,
+    required this.onSelect,
+    required this.onEdit,
+  });
+
+  final AppProfile profile;
+  final String label;
+  final bool selected;
+  final bool canEdit;
+  final VoidCallback onSelect;
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: OutlinedButton(
+            onPressed: onSelect,
+            style: OutlinedButton.styleFrom(
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(18),
+              ),
+              side: BorderSide(
+                color: selected
+                    ? Theme.of(context).colorScheme.primary
+                    : Theme.of(context).dividerColor,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                CircleAvatar(
+                  radius: 28,
+                  child: Text(
+                    _profileInitials(profile.name),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  label,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+          ),
+        ),
+        if (canEdit)
+          Positioned(
+            right: -4,
+            top: -4,
+            child: IconButton.filledTonal(
+              onPressed: onEdit,
+              icon: const Icon(Icons.edit_outlined, size: 16),
+              tooltip: 'Edit profile',
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _AddProfileCard extends StatelessWidget {
+  const _AddProfileCard({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton(
+      onPressed: onTap,
+      style: OutlinedButton.styleFrom(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        side: BorderSide(
+          color: Theme.of(context).dividerColor,
+          style: BorderStyle.solid,
+        ),
+      ),
+      child: const Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(Icons.add, size: 28),
+          SizedBox(height: 12),
+          Text('Add Profile', style: TextStyle(fontWeight: FontWeight.bold)),
+        ],
+      ),
+    );
+  }
+}
+
+Future<ProfileEditAction?> showRenameLocalProfileDialog({
   required BuildContext context,
   required String currentName,
 }) {
@@ -34,6 +211,7 @@ Future<String?> showRenameLocalProfileDialog({
     title: 'Rename Local Profile',
     actionLabel: 'Save',
     initialName: currentName,
+    allowDelete: true,
   );
 }
 
@@ -134,15 +312,16 @@ Future<bool> confirmDeleteLocalProfileDialog({
   return confirmed == true;
 }
 
-Future<String?> _showLocalProfileNameDialog({
+Future<ProfileEditAction?> _showLocalProfileNameDialog({
   required BuildContext context,
   required String title,
   required String actionLabel,
   required String initialName,
+  bool allowDelete = false,
 }) async {
   final nameController = TextEditingController(text: initialName);
 
-  final name = await showDialog<String>(
+  final action = await showDialog<ProfileEditAction>(
     context: context,
     builder: (context) {
       return AlertDialog(
@@ -167,10 +346,17 @@ Future<String?> _showLocalProfileNameDialog({
                 return;
               }
 
-              Navigator.of(context).pop(name);
+              Navigator.of(context).pop(ProfileEditAction.save(name));
             },
             child: Text(actionLabel),
           ),
+          if (allowDelete)
+            TextButton.icon(
+              onPressed: () =>
+                  Navigator.of(context).pop(const ProfileEditAction.delete()),
+              icon: const Icon(Icons.delete_outline),
+              label: const Text('Delete Profile'),
+            ),
         ],
       );
     },
@@ -180,7 +366,7 @@ Future<String?> _showLocalProfileNameDialog({
     nameController.dispose();
   });
 
-  return name;
+  return action;
 }
 
 List<AppProfile> _uniqueProfilesById(List<AppProfile> profiles) {
@@ -205,14 +391,37 @@ Set<String> _duplicateProfileNames(List<AppProfile> profiles) {
 }
 
 String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
+  final origin = _profileOriginLabel(profile);
+  if (origin != null) {
+    return '${profile.name} - $origin';
+  }
+
   if (!duplicateNames.contains(profile.name.trim().toLowerCase())) {
     return profile.name;
   }
-
   final qualifier = profile.originKind == 'device'
       ? (profile.originDeviceName?.trim().isNotEmpty == true
             ? profile.originDeviceName!.trim()
             : 'Device profile')
       : 'Server';
   return '${profile.name} - $qualifier';
+}
+
+String? _profileOriginLabel(AppProfile profile) {
+  if (profile.originKind != 'device') return null;
+  final deviceName = profile.originDeviceName?.trim();
+  if (deviceName == null || deviceName.isEmpty) return 'Device profile';
+  return deviceName;
+}
+
+String _profileInitials(String name) {
+  final parts = name
+      .trim()
+      .split(RegExp(r'\s+'))
+      .where((part) => part.isNotEmpty)
+      .toList();
+  if (parts.isEmpty) return '?';
+  final first = parts.first[0];
+  final second = parts.length > 1 ? parts.last[0] : '';
+  return (first + second).toUpperCase();
 }

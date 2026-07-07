@@ -4,6 +4,89 @@ import 'package:mytv_flutter/src/session/local_profile_dialogs.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 
 void main() {
+  testWidgets('profile chooser shows cards and returns selected profile', (
+    tester,
+  ) async {
+    ProfileChooserAction? action;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  action = await showProfileChooserDialog(
+                    context: context,
+                    activeProfileId: 'profile-1',
+                    profiles: const [
+                      AppProfile(id: 'profile-1', name: 'Cathy'),
+                      AppProfile(id: 'profile-2', name: 'Jamie'),
+                    ],
+                    canEditProfile: (_) => true,
+                  );
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Select Profile'), findsOneWidget);
+    expect(find.text('Cathy'), findsOneWidget);
+    expect(find.text('Jamie'), findsOneWidget);
+    expect(find.text('Add Profile'), findsOneWidget);
+    expect(find.byIcon(Icons.edit_outlined), findsNWidgets(2));
+
+    await tester.tap(find.text('Jamie'));
+    await tester.pumpAndSettle();
+
+    expect(action!.type, ProfileChooserActionType.select);
+    expect(action!.profile!.id, 'profile-2');
+  });
+
+  testWidgets('profile chooser returns add action', (tester) async {
+    ProfileChooserAction? action;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  action = await showProfileChooserDialog(
+                    context: context,
+                    activeProfileId: 'profile-1',
+                    profiles: const [
+                      AppProfile(id: 'profile-1', name: 'Cathy'),
+                    ],
+                    canEditProfile: (_) => false,
+                  );
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Add Profile'));
+    await tester.pumpAndSettle();
+
+    expect(action!.type, ProfileChooserActionType.add);
+    expect(action!.profile, isNull);
+  });
+
   testWidgets('create local profile dialog returns a profile name', (
     tester,
   ) async {
@@ -42,7 +125,7 @@ void main() {
   testWidgets('rename local profile dialog returns edited profile name', (
     tester,
   ) async {
-    String? name;
+    ProfileEditAction? action;
 
     await tester.pumpWidget(
       MaterialApp(
@@ -51,7 +134,7 @@ void main() {
             builder: (context) {
               return FilledButton(
                 onPressed: () async {
-                  name = await showRenameLocalProfileDialog(
+                  action = await showRenameLocalProfileDialog(
                     context: context,
                     currentName: 'Old Name',
                   );
@@ -74,7 +157,41 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
 
-    expect(name, 'New Name');
+    expect(action!.type, ProfileEditActionType.save);
+    expect(action!.name, 'New Name');
+  });
+
+  testWidgets('rename local profile dialog can request delete', (tester) async {
+    ProfileEditAction? action;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  action = await showRenameLocalProfileDialog(
+                    context: context,
+                    currentName: 'Old Name',
+                  );
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Delete Profile'));
+    await tester.pumpAndSettle();
+
+    expect(action!.type, ProfileEditActionType.delete);
+    expect(action!.name, isNull);
   });
 
   testWidgets('server add profile dialog can choose create new', (

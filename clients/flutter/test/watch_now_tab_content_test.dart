@@ -9,11 +9,26 @@ void main() {
   testWidgets('renders available-now and new-release cards with callbacks', (
     tester,
   ) async {
-    LocalShow? addedShow;
+    var addTapped = false;
     LocalShow? startedShow;
     LocalShow? watchedShow;
 
     final shows = [
+      LocalShow(
+        id: 'older-show',
+        profileId: 'profile-1',
+        title: 'Older Show',
+        status: 'watching',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        service: 'Hulu',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 1,
+          'totalSeasons': 1,
+          'episodesRemaining': 3,
+          'lastWatchedAt': '2026-06-30T00:00:00.000Z',
+        }),
+      ),
       LocalShow(
         id: 'watching-show',
         profileId: 'profile-1',
@@ -26,6 +41,7 @@ void main() {
           'currentEpisode': 4,
           'totalSeasons': 3,
           'episodesRemaining': 5,
+          'lastWatchedAt': '2026-07-02T00:00:00.000Z',
         }),
       ),
       LocalShow(
@@ -75,7 +91,7 @@ void main() {
             sources: sources,
             posterUrlForPath: (path) => null,
             onAddShow: () {
-              addedShow = shows.first;
+              addTapped = true;
             },
             onStartWatchingNewRelease: (show) {
               startedShow = show;
@@ -99,17 +115,21 @@ void main() {
     expect(find.text('AVAILABLE NOW'), findsOneWidget);
     expect(find.text('Ready Show'), findsOneWidget);
     expect(
-      find.text('Up Next: S2 E4 • 3 seasons • 5 episodes remaining • HULU'),
+      find.text('Up Next: S2 E5 • 3 seasons • 5 episodes remaining • HULU'),
       findsOneWidget,
+    );
+    expect(
+      tester.getTopLeft(find.text('Ready Show')).dy,
+      lessThan(tester.getTopLeft(find.text('Older Show')).dy),
     );
 
     await tester.tap(find.widgetWithText(FilledButton, 'Add'));
-    expect(addedShow?.id, 'watching-show');
+    expect(addTapped, isTrue);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start Watching').first);
     expect(startedShow?.id, 'new-release');
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Watched'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Watched').first);
     expect(watchedShow?.id, 'watching-show');
   });
 }

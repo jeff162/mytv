@@ -517,9 +517,7 @@ class LocalDatabase {
   }
 
   Future<ClientAppConfig> getClientConfig() async {
-    final serverBaseUrl =
-        await getSetting('server.baseUrl') ??
-        ClientAppConfig.defaults.serverBaseUrl;
+    final serverBaseUrl = await getSetting('server.baseUrl') ?? '';
     final useMdnsRaw = await getSetting('discovery.useMdns');
     final useMdns = useMdnsRaw == null
         ? ClientAppConfig.defaults.useMdnsDiscovery

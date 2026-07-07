@@ -8,6 +8,7 @@ class ProfileSetupContent extends StatelessWidget {
     super.key,
     required this.session,
     required this.serverUrlController,
+    required this.deviceNameController,
     required this.discoveredServers,
     required this.discoveringServers,
     required this.savingConfig,
@@ -20,6 +21,7 @@ class ProfileSetupContent extends StatelessWidget {
 
   final SessionBootstrapResult session;
   final TextEditingController serverUrlController;
+  final TextEditingController deviceNameController;
   final List<DiscoveredServer> discoveredServers;
   final bool discoveringServers;
   final bool savingConfig;
@@ -62,15 +64,81 @@ class ProfileSetupContent extends StatelessWidget {
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 28),
-            if (connectedToServer) ...[
-              if (profiles.isNotEmpty) ...[
-                Text(
-                  'Select Profile',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.bold,
+            TextField(
+              controller: deviceNameController,
+              decoration: const InputDecoration(
+                labelText: 'Device Name',
+                hintText: 'Kitchen tablet',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 28),
+            Text(
+              connectedToServer ? session.serverName : 'Server Connection',
+              style: Theme.of(
+                context,
+              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 8),
+            if (connectedToServer)
+              Text(
+                'Profile list from ${session.serverName}',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else ...[
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      discoveringServers
+                          ? 'Looking for MyTV servers on this network...'
+                          : discoveredServers.isEmpty
+                          ? 'No MyTV servers discovered yet.'
+                          : 'Discovered MyTV servers',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                  IconButton(
+                    onPressed: discoveringServers ? null : onRefreshServers,
+                    icon: const Icon(Icons.refresh),
+                    tooltip: 'Scan for servers',
+                  ),
+                ],
+              ),
+              for (final server in discoveredServers)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: OutlinedButton.icon(
+                    onPressed: savingConfig
+                        ? null
+                        : () => onServerSelected(server),
+                    icon: const Icon(Icons.dns_outlined),
+                    label: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(server.serverName),
+                          Text(
+                            server.displayHost,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
+              OutlinedButton.icon(
+                onPressed: savingConfig
+                    ? null
+                    : () => _showManualServerDialog(context),
+                icon: const Icon(Icons.edit_location_alt_outlined),
+                label: const Text('Enter Server Address'),
+              ),
+            ],
+            if (connectedToServer) ...[
+              const SizedBox(height: 20),
+              if (profiles.isNotEmpty) ...[
                 for (final profile in profiles)
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
@@ -88,81 +156,12 @@ class ProfileSetupContent extends StatelessWidget {
                   'No profiles are available on this server yet.',
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-              const SizedBox(height: 12),
             ],
+            const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: onCreateProfile,
               icon: const Icon(Icons.person_add_alt_1),
-              label: Text(
-                connectedToServer
-                    ? 'Create New Server Profile'
-                    : 'Create Local Profile',
-              ),
-            ),
-            const SizedBox(height: 28),
-            Text(
-              connectedToServer ? session.serverName : 'Household Server',
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: serverUrlController,
-              decoration: const InputDecoration(
-                labelText: 'Server Base URL',
-                hintText: 'http://mytv.local:3000',
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    discoveringServers
-                        ? 'Looking for MyTV servers on this network...'
-                        : discoveredServers.isEmpty
-                        ? 'No MyTV servers discovered yet.'
-                        : 'Discovered MyTV servers',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
-                IconButton(
-                  onPressed: discoveringServers ? null : onRefreshServers,
-                  icon: const Icon(Icons.refresh),
-                  tooltip: 'Scan for servers',
-                ),
-              ],
-            ),
-            for (final server in discoveredServers)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: OutlinedButton.icon(
-                  onPressed: savingConfig
-                      ? null
-                      : () => onServerSelected(server),
-                  icon: const Icon(Icons.dns_outlined),
-                  label: Align(
-                    alignment: Alignment.centerLeft,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(server.serverName),
-                        Text(
-                          server.displayHost,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            const SizedBox(height: 8),
-            OutlinedButton.icon(
-              onPressed: savingConfig ? null : onConnectToServer,
-              icon: const Icon(Icons.link),
-              label: Text(savingConfig ? 'Connecting...' : 'Connect to Server'),
+              label: const Text('Create Local Profile'),
             ),
           ],
         ),
@@ -192,15 +191,57 @@ class ProfileSetupContent extends StatelessWidget {
   }
 
   String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
+    final origin = _profileOriginLabel(profile);
+    if (origin != null) {
+      return '${profile.name} - $origin';
+    }
+
     if (!duplicateNames.contains(profile.name.trim().toLowerCase())) {
       return profile.name;
     }
 
-    final qualifier = profile.originKind == 'device'
-        ? (profile.originDeviceName?.trim().isNotEmpty == true
-              ? profile.originDeviceName!.trim()
-              : 'Device profile')
-        : 'Server';
-    return '${profile.name} - $qualifier';
+    return '${profile.name} - Server';
+  }
+
+  String? _profileOriginLabel(AppProfile profile) {
+    if (profile.originKind != 'device') return null;
+    final deviceName = profile.originDeviceName?.trim();
+    if (deviceName == null || deviceName.isEmpty) return 'Device profile';
+    return deviceName;
+  }
+
+  Future<void> _showManualServerDialog(BuildContext context) async {
+    final shouldConnect = await showDialog<bool>(
+      context: context,
+      builder: (context) {
+        return AlertDialog(
+          title: const Text('Enter Server Address'),
+          content: TextField(
+            controller: serverUrlController,
+            autofocus: true,
+            decoration: const InputDecoration(
+              labelText: 'Server Address',
+              hintText: 'http://mytv.local:3000',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pop(true),
+              icon: const Icon(Icons.link),
+              label: Text(savingConfig ? 'Connecting...' : 'Connect'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (shouldConnect == true) {
+      onConnectToServer();
+    }
   }
 }

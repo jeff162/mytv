@@ -12,6 +12,7 @@ class HomeSnapshot {
     required this.config,
     required this.tmdbApiKey,
     required this.tmdbWatchRegion,
+    required this.deviceName,
     required this.session,
     required this.useHouseholdSources,
   });
@@ -24,6 +25,7 @@ class HomeSnapshot {
   final ClientAppConfig config;
   final String tmdbApiKey;
   final String tmdbWatchRegion;
+  final String deviceName;
   final SessionBootstrapResult session;
   final bool useHouseholdSources;
 }

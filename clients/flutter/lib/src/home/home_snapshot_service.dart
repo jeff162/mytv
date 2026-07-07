@@ -1,3 +1,4 @@
+import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';
 import '../session/session_bootstrap.dart';
@@ -32,6 +33,9 @@ class HomeSnapshotService {
     final tmdbApiKey = await secureSettingsService.readTmdbApiKey() ?? '';
     final tmdbWatchRegion =
         await database.getSetting('tmdb.watchRegion') ?? 'US';
+    final deviceName = await DeviceIdentityService(
+      database: database,
+    ).getOrCreateDeviceName();
     final useHouseholdSources =
         session.instanceId.isNotEmpty &&
         session.accountSettings.householdSources &&
@@ -46,6 +50,7 @@ class HomeSnapshotService {
       config: config,
       tmdbApiKey: tmdbApiKey,
       tmdbWatchRegion: tmdbWatchRegion,
+      deviceName: deviceName,
       session: session,
       useHouseholdSources: useHouseholdSources,
     );

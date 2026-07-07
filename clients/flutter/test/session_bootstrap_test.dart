@@ -4,6 +4,7 @@ import 'package:http/testing.dart';
 
 import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
+import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 
@@ -73,6 +74,100 @@ void main() {
       expect(session.activeProfileId, isNull);
     });
 
+    test('server bootstrap preserves active local profile in profile list', () async {
+      await database.setSetting(
+        key: 'session.localProfilesJson',
+        value:
+            '[{"id":"local-profile","name":"Device Profile","originKind":"device"}]',
+      );
+      await database.setSetting(
+        key: 'session.activeProfileId',
+        value: 'local-profile',
+      );
+
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        httpClient: MockClient((request) async {
+          switch (request.url.path) {
+            case '/api/config':
+              return http.Response(
+                '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                200,
+              );
+            case '/api/profiles':
+              return http.Response(
+                '[{"id":"server-profile","name":"Server Profile","originKind":"server"}]',
+                200,
+              );
+            case '/api/account-settings':
+              return http.Response(
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                200,
+              );
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+
+      final session = await service.connectToConfiguredServer(
+        transientBaseUrl: 'http://172.31.142.92:3000',
+      );
+
+      expect(session.activeProfileId, 'local-profile');
+      expect(
+        session.profiles.map((profile) => profile.id),
+        containsAll(['local-profile', 'server-profile']),
+      );
+    });
+
+    test(
+      'offline fallback keeps the selected server profile after reload',
+      () async {
+        final onlineService = SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+          httpClient: MockClient((request) async {
+            switch (request.url.path) {
+              case '/api/config':
+                return http.Response(
+                  '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                  200,
+                );
+              case '/api/profiles':
+                return http.Response(
+                  '[{"id":"profile-1","name":"Jamie","originKind":"server"}]',
+                  200,
+                );
+              case '/api/account-settings':
+                return http.Response(
+                  '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                  200,
+                );
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+        await onlineService.bootstrap();
+        await onlineService.setActiveProfileId('profile-1');
+
+        final offlineService = SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+          discoveryService: const _NoServersDiscoveryService(),
+          httpClient: MockClient((request) async {
+            return http.Response('server unavailable', 503);
+          }),
+        );
+
+        final session = await offlineService.bootstrap();
+
+        expect(session.activeProfileId, 'profile-1');
+        expect(session.profiles.single.id, 'profile-1');
+        expect(session.profiles.single.name, 'Jamie');
+      },
+    );
+
     test('explicit server connect can use a transient resolved address', () async {
       await database.saveClientConfig(
         const ClientAppConfig(
@@ -112,6 +207,40 @@ void main() {
 
       expect(session.instanceId, 'server-1');
       expect(requestHosts, everyElement('172.31.142.92'));
+      expect(savedConfig.serverBaseUrl, 'http://mytv.local:3000');
+    });
+
+    test('server profile creation uses cached resolved address', () async {
+      await database.saveClientConfig(
+        const ClientAppConfig(
+          serverBaseUrl: 'http://mytv.local:3000',
+          useMdnsDiscovery: true,
+        ),
+      );
+      await database.setSetting(
+        key: SessionBootstrapService.serverResolvedBaseUrlKey,
+        value: 'http://172.31.142.92:3000',
+      );
+
+      Uri? requestedUrl;
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        httpClient: MockClient((request) async {
+          requestedUrl = request.url;
+          return http.Response(
+            '{"id":"profile-new","name":"New Profile","originKind":"device"}',
+            200,
+          );
+        }),
+      );
+
+      final profile = await service.createServerProfile(name: 'New Profile');
+      final savedConfig = await database.getClientConfig();
+
+      expect(profile.id, 'profile-new');
+      expect(requestedUrl?.host, '172.31.142.92');
+      expect(requestedUrl?.path, '/api/profiles');
       expect(savedConfig.serverBaseUrl, 'http://mytv.local:3000');
     });
 
@@ -197,4 +326,15 @@ void main() {
       );
     });
   });
+}
+
+class _NoServersDiscoveryService extends ServerDiscoveryService {
+  const _NoServersDiscoveryService();
+
+  @override
+  Future<List<DiscoveredServer>> discover({
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    return const <DiscoveredServer>[];
+  }
 }

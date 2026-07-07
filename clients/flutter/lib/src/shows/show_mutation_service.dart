@@ -126,6 +126,7 @@ class ShowMutationService {
     required String? service,
     required String status,
     required bool isArchived,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
     final payload = ShowPayloadHelper.buildShowPayload(
@@ -137,6 +138,7 @@ class ShowMutationService {
       isArchived: isArchived,
       updatedAt: now,
       existingPayload: ShowPayloadHelper.decodeObjectMap(show.rawJson),
+      payloadUpdates: payloadUpdates,
     );
 
     await database.upsertShow(

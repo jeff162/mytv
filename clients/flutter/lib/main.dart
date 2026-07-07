@@ -21,8 +21,11 @@ import 'src/recommendations/recommendation_mutation_service.dart';
 import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
+import 'src/server/server_connection_service.dart';
+import 'src/server/server_status_banner.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
+import 'src/shows/show_payload_helper.dart';
 import 'src/sources/source_dialogs.dart';
 import 'src/sources/source_helper.dart';
 import 'src/sources/source_mutation_service.dart';
@@ -68,6 +71,7 @@ class _HomeScreen extends StatefulWidget {
 
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   final _serverUrlController = TextEditingController();
+  final _deviceNameController = TextEditingController();
   final _tmdbApiKeyController = TextEditingController();
   final _tmdbWatchRegionController = TextEditingController();
   late final AuthService _authService;
@@ -76,6 +80,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final SecureSettingsService _secureSettingsService;
   late final DeviceSettingsService _deviceSettingsService;
   late final ServerDiscoveryService _serverDiscoveryService;
+  late final ServerConnectionService _serverConnectionService;
   late final ShowMutationService _showMutationService;
   late final RecommendationMutationService _recommendationMutationService;
   late final ContactMutationService _contactMutationService;
@@ -105,6 +110,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
 
     _serverUrlController.text = data.config.serverBaseUrl;
+    _deviceNameController.text = data.deviceName;
     _useMdnsDiscovery = data.config.useMdnsDiscovery;
     _tmdbApiKeyController.text = data.tmdbApiKey;
     _tmdbWatchRegionController.text = data.tmdbWatchRegion;
@@ -123,17 +129,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _schedulerService = SchedulerService(database: LocalDatabase.instance);
     _secureSettingsService = SecureSettingsService();
     _serverDiscoveryService = const ServerDiscoveryService();
+    _serverConnectionService = ServerConnectionService(
+      database: LocalDatabase.instance,
+      discoveryService: _serverDiscoveryService,
+    );
     _deviceSettingsService = DeviceSettingsService(
       database: LocalDatabase.instance,
       secureSettings: _secureSettingsService,
       authService: _authService,
       schedulerService: _schedulerService,
+      serverConnectionService: _serverConnectionService,
     );
     _syncOrchestrator = SyncOrchestrator(
       database: LocalDatabase.instance,
       authService: _authService,
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
+      serverConnectionService: _serverConnectionService,
     );
     _tmdbService = TmdbService(secureSettings: _secureSettingsService);
     _showMutationService = ShowMutationService(
@@ -177,6 +189,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     // Bootstrap config with precedence rules (app_settings > env fallback > defaults)
     final configPrecedenceService = ConfigPrecedenceService(
       database: LocalDatabase.instance,
+      serverConnectionService: _serverConnectionService,
     );
     await configPrecedenceService.bootstrapConfig();
 
@@ -184,6 +197,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       database: LocalDatabase.instance,
       authState: _authService.currentState,
       discoveryService: _serverDiscoveryService,
+      serverConnectionService: _serverConnectionService,
     );
     _homeSnapshotService = HomeSnapshotService(
       database: LocalDatabase.instance,
@@ -334,6 +348,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
+    _deviceNameController.dispose();
     _tmdbApiKeyController.dispose();
     _tmdbWatchRegionController.dispose();
     super.dispose();
@@ -466,6 +481,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? service,
     required String status,
     required bool isArchived,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
     await _showMutationService.updateShow(
       show,
@@ -473,6 +489,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       service: service,
       status: status,
       isArchived: isArchived,
+      payloadUpdates: payloadUpdates,
     );
 
     _refreshSnapshot();
@@ -783,6 +800,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _saveConfig() async {
     final rawUrl = _serverUrlController.text.trim();
+    final deviceName = _deviceNameController.text.trim();
     final tmdbApiKey = _tmdbApiKeyController.text.trim();
     final tmdbWatchRegion = _tmdbWatchRegionController.text
         .trim()
@@ -796,6 +814,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       await _deviceSettingsService.saveDeviceSettings(
         serverBaseUrl: rawUrl,
         useMdnsDiscovery: _useMdnsDiscovery,
+        deviceName: deviceName,
         tmdbApiKey: tmdbApiKey,
         tmdbWatchRegion: tmdbWatchRegion,
       );
@@ -813,6 +832,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _connectToServerFromSetup({
     String? transientBaseUrl,
     bool allowServerIdentityChange = false,
+    bool switchToHome = true,
   }) async {
     final rawUrl = _serverUrlController.text.trim();
     setState(() {
@@ -820,20 +840,19 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
 
     try {
-      final currentConfig = await LocalDatabase.instance.getClientConfig();
-      await LocalDatabase.instance.saveClientConfig(
-        currentConfig.copyWith(
-          serverBaseUrl: rawUrl.isEmpty
-              ? ClientAppConfig.defaults.serverBaseUrl
-              : rawUrl,
-        ),
+      await _saveDeviceName();
+      final currentConfig = await _serverConnectionService.stableConfig();
+      await _serverConnectionService.saveStableConfig(
+        currentConfig.copyWith(serverBaseUrl: rawUrl),
       );
       final session = await _bootstrapService!.connectToConfiguredServer(
         transientBaseUrl: transientBaseUrl,
         allowServerIdentityChange: allowServerIdentityChange,
       );
       setState(() {
-        _selectedTabIndex = 0;
+        if (switchToHome) {
+          _selectedTabIndex = 0;
+        }
         _activeProfileId = session.activeProfileId;
         _hasHydratedUiFromSnapshot = false;
         _snapshotFuture = _homeSnapshotService!.load(sessionOverride: session);
@@ -861,6 +880,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _connectToServerFromSetup(
       transientBaseUrl: server.resolvedBaseUrl,
       allowServerIdentityChange: true,
+      switchToHome: _selectedTabIndex != 3,
     );
   }
 
@@ -906,9 +926,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         database: LocalDatabase.instance,
         authState: _authService.currentState,
         discoveryService: _serverDiscoveryService,
+        serverConnectionService: _serverConnectionService,
       );
 
       _serverUrlController.clear();
+      _deviceNameController.clear();
       _tmdbApiKeyController.clear();
       _tmdbWatchRegionController.clear();
       _activeProfileId = null;
@@ -933,6 +955,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _onActiveProfileChanged(String? profileId) async {
     if (profileId == null || profileId == _activeProfileId) return;
     await _activateProfile(profileId);
+  }
+
+  Future<void> _selectProfileFromSetup(String profileId) async {
+    await _saveDeviceName();
+    await _onActiveProfileChanged(profileId);
   }
 
   Future<void> _activateProfile(String profileId) async {
@@ -965,31 +992,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
-    if (session.instanceId.isNotEmpty) {
-      final choice = await showServerProfileAddDialog(
-        context: context,
-        profiles: session.profiles,
-        activeProfileId: _activeProfileId,
-      );
-      if (choice == null) return;
-
-      if (choice.type == ProfileAddChoiceType.connectExisting) {
-        final profile = choice.profile;
-        if (profile == null) return;
-        await _activateProfile(profile.id);
-        _showMessage('Connected to "${profile.name}".');
-        return;
-      }
-    }
-
     if (!mounted) return;
     final name = await showCreateLocalProfileDialog(context: context);
 
     if (name == null) return;
-    final profile = await _sessionProfileService.createProfile(
-      session,
-      name: name,
-    );
+    await _saveDeviceName();
+    AppProfile profile;
+    try {
+      profile = await _sessionProfileService.createProfile(session, name: name);
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage('Could not create profile: $error');
+      }
+      return;
+    }
 
     _refreshSnapshot(
       updateState: () {
@@ -999,26 +1015,68 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _showMessage(
       session.instanceId.isEmpty
           ? 'Local profile created.'
-          : 'Profile created on server and linked to this device.',
+          : 'Local profile created and linked to this server.',
     );
   }
 
-  Future<void> _showRenameLocalProfileDialog(
-    SessionBootstrapResult session,
-  ) async {
-    final activeProfile = _sessionProfileService.activeProfileFor(
-      session,
-      _activeProfileId,
+  Future<void> _saveDeviceName() async {
+    await DeviceIdentityService(
+      database: LocalDatabase.instance,
+    ).setDeviceName(_deviceNameController.text);
+  }
+
+  Future<void> _showProfileChooser(SessionBootstrapResult session) async {
+    final action = await showProfileChooserDialog(
+      context: context,
+      profiles: session.profiles,
+      activeProfileId: _activeProfileId ?? session.activeProfileId,
+      canEditProfile: _canEditProfile,
     );
+    if (action == null) return;
+
+    switch (action.type) {
+      case ProfileChooserActionType.select:
+        final profile = action.profile;
+        if (profile == null) return;
+        await _onActiveProfileChanged(profile.id);
+        break;
+      case ProfileChooserActionType.add:
+        await _showAddProfileDialog(session);
+        break;
+      case ProfileChooserActionType.edit:
+        final profile = action.profile;
+        if (profile == null) return;
+        await _showRenameLocalProfileDialog(session, profileOverride: profile);
+        break;
+    }
+  }
+
+  bool _canEditProfile(AppProfile profile) {
+    return profile.id.startsWith('local-');
+  }
+
+  Future<void> _showRenameLocalProfileDialog(
+    SessionBootstrapResult session, {
+    AppProfile? profileOverride,
+  }) async {
+    final activeProfile =
+        profileOverride ??
+        _sessionProfileService.activeProfileFor(session, _activeProfileId);
     if (activeProfile == null) {
       return;
     }
 
-    final name = await showRenameLocalProfileDialog(
+    final action = await showRenameLocalProfileDialog(
       context: context,
       currentName: activeProfile.name,
     );
 
+    if (action == null) return;
+    if (action.type == ProfileEditActionType.delete) {
+      await _confirmDeleteLocalProfile(session, profileOverride: activeProfile);
+      return;
+    }
+    final name = action.name;
     if (name == null) return;
     await _sessionProfileService.renameLocalProfile(activeProfile, name: name);
 
@@ -1027,12 +1085,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDeleteLocalProfile(
-    SessionBootstrapResult session,
-  ) async {
-    final activeProfile = _sessionProfileService.activeProfileFor(
-      session,
-      _activeProfileId,
-    );
+    SessionBootstrapResult session, {
+    AppProfile? profileOverride,
+  }) async {
+    final activeProfile =
+        profileOverride ??
+        _sessionProfileService.activeProfileFor(session, _activeProfileId);
     if (activeProfile == null) {
       return;
     }
@@ -1106,10 +1164,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               child: ProfileSetupContent(
                 session: data.session,
                 serverUrlController: _serverUrlController,
+                deviceNameController: _deviceNameController,
                 discoveredServers: _discoveredServers,
                 discoveringServers: _discoveringServers,
                 savingConfig: _savingConfig,
-                onProfileSelected: _onActiveProfileChanged,
+                onProfileSelected: (profileId) {
+                  unawaited(_selectProfileFromSetup(profileId));
+                },
                 onCreateProfile: () => _showAddProfileDialog(data.session),
                 onServerSelected: _connectToDiscoveredServer,
                 onRefreshServers: _refreshDiscoveredServers,
@@ -1137,8 +1198,28 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             body = _buildWatchNowTab(data);
         }
 
+        final hasServerBanner = data.config.serverBaseUrl.trim().isNotEmpty;
+
         return Scaffold(
-          appBar: AppBar(title: Text(tabTitles[_selectedTabIndex])),
+          appBar: PreferredSize(
+            preferredSize: Size.fromHeight(
+              kToolbarHeight +
+                  (hasServerBanner ? ServerStatusBanner.height : 0),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ServerStatusBanner(
+                  serverBaseUrl: data.config.serverBaseUrl,
+                  online: data.session.instanceId.isNotEmpty,
+                ),
+                AppBar(
+                  leading: _buildProfileChooser(data.session),
+                  title: Text(tabTitles[_selectedTabIndex]),
+                ),
+              ],
+            ),
+          ),
           body: Padding(padding: const EdgeInsets.all(16), child: body),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _selectedTabIndex,
@@ -1186,6 +1267,37 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Widget _buildProfileChooser(SessionBootstrapResult session) {
+    final activeProfile = _sessionProfileService.activeProfileFor(
+      session,
+      _activeProfileId ?? session.activeProfileId,
+    );
+    final label = activeProfile?.name ?? 'Profile';
+
+    return IconButton(
+      tooltip: 'Switch profile',
+      onPressed: () => _showProfileChooser(session),
+      icon: CircleAvatar(
+        child: Text(
+          _profileInitials(label),
+          style: const TextStyle(fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+
+  String _profileInitials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    final first = parts.first[0];
+    final second = parts.length > 1 ? parts.last[0] : '';
+    return (first + second).toUpperCase();
+  }
+
   Future<void> _startWatchingNewRelease(LocalShow show) async {
     await _updateLocalShow(
       show,
@@ -1202,18 +1314,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
+    final now = DateTime.now().toUtc().toIso8601String();
+    final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
+      ShowPayloadHelper.decodeObjectMap(show.rawJson),
+      watchedAt: now,
+    );
+    final nextStatus =
+        ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
+        'watching';
     await _updateLocalShow(
       show,
       title: show.title,
       service: show.service,
-      status: 'completed',
-      isArchived: show.isArchived,
+      status: nextStatus,
+      isArchived: false,
+      payloadUpdates: progressUpdates,
     );
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Marked "${show.title}" as completed locally.')),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Marked "${show.title}" watched.')));
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
@@ -1291,19 +1412,19 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Widget _buildSettingsTab(HomeSnapshot data) {
     return SettingsTab(
       data: data,
-      activeProfileId: _activeProfileId,
       serverUrlController: _serverUrlController,
+      deviceNameController: _deviceNameController,
       tmdbApiKeyController: _tmdbApiKeyController,
       tmdbWatchRegionController: _tmdbWatchRegionController,
+      discoveredServers: _discoveredServers,
+      discoveringServers: _discoveringServers,
       useHouseholdSources: data.useHouseholdSources,
       savingConfig: _savingConfig,
       isResettingDevice: _isResettingDevice,
       isSyncing: _isSyncing,
-      onActiveProfileChanged: _onActiveProfileChanged,
-      onCreateLocalProfile: () => _showAddProfileDialog(data.session),
-      onRenameLocalProfile: () => _showRenameLocalProfileDialog(data.session),
-      onDeleteLocalProfile: () => _confirmDeleteLocalProfile(data.session),
       onUseHouseholdSourcesChanged: _setUseHouseholdSources,
+      onServerSelected: _connectToDiscoveredServer,
+      onRefreshServers: _refreshDiscoveredServers,
       onSaveConfig: _saveConfig,
       onClearTmdbApiKey: _clearTmdbApiKey,
       onResetDeviceData: _resetDeviceData,

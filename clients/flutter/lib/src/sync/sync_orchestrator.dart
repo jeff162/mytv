@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../auth/auth_service.dart';
 import '../local/local_database.dart';
+import '../server/server_connection_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
 import 'local_sync_service.dart';
@@ -13,12 +14,16 @@ class SyncOrchestrator {
     required this.authService,
     required this.deviceIdProvider,
     required this.profileIdProvider,
-  });
+    ServerConnectionService? serverConnectionService,
+  }) : serverConnectionService =
+           serverConnectionService ??
+           ServerConnectionService(database: database);
 
   final LocalDatabase database;
   final AuthService authService;
   final Future<String> Function() deviceIdProvider;
   final Future<String?> Function() profileIdProvider;
+  final ServerConnectionService serverConnectionService;
 
   Future<void> synchronizeNow() async {
     final activeProfileId = await _activeProfileId();
@@ -109,13 +114,10 @@ class SyncOrchestrator {
   }
 
   Future<SyncClient> _buildSyncClient() async {
-    final config = await database.getClientConfig();
-    final resolvedBaseUrl = await database.getSetting(
-      SessionBootstrapService.serverResolvedBaseUrlKey,
-    );
+    final config = await serverConnectionService.requestConfig();
     final deviceId = await deviceIdProvider();
     return SyncClient(
-      baseUrl: resolvedBaseUrl ?? config.serverBaseUrl,
+      baseUrl: config.serverBaseUrl,
       deviceId: deviceId,
       authTokenProvider: () async => authService.currentState.token,
       accountIdProvider: () async => authService.currentState.accountId,

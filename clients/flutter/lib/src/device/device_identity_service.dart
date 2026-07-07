@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
@@ -8,6 +10,7 @@ class DeviceIdentityService {
     : _uuid = uuid ?? const Uuid();
 
   static const String _deviceIdKey = 'device.id';
+  static const String deviceNameKey = 'device.name';
 
   final LocalDatabase database;
   final Uuid _uuid;
@@ -21,5 +24,35 @@ class DeviceIdentityService {
     final created = _uuid.v4();
     await database.setSetting(key: _deviceIdKey, value: created);
     return created;
+  }
+
+  Future<String> getOrCreateDeviceName() async {
+    final existing = await database.getSetting(deviceNameKey);
+    if (existing != null && existing.trim().isNotEmpty) {
+      return existing.trim();
+    }
+
+    final created = _defaultDeviceName();
+    await database.setSetting(key: deviceNameKey, value: created);
+    return created;
+  }
+
+  Future<void> setDeviceName(String name) async {
+    final trimmed = name.trim();
+    await database.setSetting(
+      key: deviceNameKey,
+      value: trimmed.isEmpty ? _defaultDeviceName() : trimmed,
+    );
+  }
+
+  String _defaultDeviceName() {
+    try {
+      if (Platform.localHostname.trim().isNotEmpty) {
+        return Platform.localHostname.trim();
+      }
+    } catch (_) {
+      // Hostname is display-only metadata.
+    }
+    return 'This device';
   }
 }

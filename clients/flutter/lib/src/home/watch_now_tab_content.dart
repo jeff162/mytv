@@ -34,11 +34,14 @@ class WatchNowTabContent extends StatelessWidget {
       return hasRemainingContent && !isAvailableNow;
     }).toList();
 
-    final activeShows = shows
-        .where((show) => !show.isArchived)
-        .where((show) => show.status.toLowerCase() == 'watching')
-        .where((show) => !SourceHelper.isShowSuspended(show, sources))
-        .toList();
+    final activeShows =
+        shows
+            .where((show) => !show.isArchived)
+            .where((show) => show.status.toLowerCase() == 'watching')
+            .where((show) => !SourceHelper.isShowSuspended(show, sources))
+            .where(_hasAvailableContent)
+            .toList()
+          ..sort(_compareAvailableShows);
 
     return ListView(
       children: [
@@ -232,8 +235,9 @@ class WatchNowTabContent extends StatelessWidget {
           currentEpisode ?? 0,
         );
 
-    final upNextLabel = currentSeason != null && currentEpisode != null
-        ? 'Up Next: S$currentSeason E$currentEpisode'
+    final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);
+    final upNextLabel = nextEpisodeLabel != null
+        ? 'Up Next: $nextEpisodeLabel'
         : null;
     final seasonsLabel = totalSeasons != null
         ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
@@ -259,6 +263,32 @@ class WatchNowTabContent extends StatelessWidget {
       posterUrl: posterUrl,
       episodesRemaining: episodesRemaining,
     );
+  }
+
+  bool _hasAvailableContent(LocalShow show) {
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
+    final currentSeason =
+        ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1;
+    final currentEpisode =
+        ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0;
+    final remaining = ShowPayloadHelper.estimateEpisodesRemaining(
+      tmdbData,
+      currentSeason,
+      currentEpisode,
+    );
+    if (remaining == 0 && ShowPayloadHelper.hasAiredSeasonData(tmdbData)) {
+      return false;
+    }
+    return true;
+  }
+
+  int _compareAvailableShows(LocalShow a, LocalShow b) {
+    final aPayload = ShowPayloadHelper.decodeObjectMap(a.rawJson);
+    final bPayload = ShowPayloadHelper.decodeObjectMap(b.rawJson);
+    final aDate = ShowPayloadHelper.sortDate(aPayload, a.updatedAt);
+    final bDate = ShowPayloadHelper.sortDate(bPayload, b.updatedAt);
+    return bDate.compareTo(aDate);
   }
 }
 
