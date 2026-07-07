@@ -48,6 +48,9 @@ export const SOURCE_UPDATABLE_COLUMNS = new Set<string>([
   "aliasForSourceId",
   "providedBySourceId",
   "suspendedAt",
+  "detailsVersion",
+  "availabilityVersion",
+  "relationshipVersion",
 ]);
 
 export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
@@ -59,11 +62,18 @@ export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
   "posterUrl",
 ]);
 
-export const CONTACT_UPDATABLE_COLUMNS = new Set<string>([
-  "name",
-  "friendProfileId",
-  "secret",
-]);
+export const CONTACT_UPDATABLE_COLUMNS = new Set<string>(["name", "friendProfileId", "secret"]);
+
+const SQL_EXPRESSION = Symbol("sqlExpression");
+
+export interface SqlExpression {
+  [SQL_EXPRESSION]: true;
+  sql: string;
+}
+
+export function sqlExpression(sql: string): SqlExpression {
+  return { [SQL_EXPRESSION]: true, sql };
+}
 
 export function buildUpdateClause(
   allowed: Set<string>,
@@ -75,7 +85,25 @@ export function buildUpdateClause(
     console.warn(`[DB] Dropped disallowed update keys: ${dropped.join(", ")}`);
   }
   if (keys.length === 0) return null;
-  const setClause = keys.map((k) => `${k} = ?`).join(", ");
-  const values = keys.map((k) => updates[k]);
+  const values: any[] = [];
+  const setClause = keys
+    .map((k) => {
+      const value = updates[k];
+      if (isSqlExpression(value)) {
+        return `${k} = ${value.sql}`;
+      }
+      values.push(value);
+      return `${k} = ?`;
+    })
+    .join(", ");
   return { setClause, values };
+}
+
+function isSqlExpression(value: unknown): value is SqlExpression {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    (value as { [SQL_EXPRESSION]?: unknown })[SQL_EXPRESSION] === true &&
+    typeof (value as { sql?: unknown }).sql === "string"
+  );
 }

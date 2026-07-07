@@ -1,0 +1,28 @@
+/*
+ * SPDX-License-Identifier: MIT
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+import type { Profile } from "./types";
+
+export function profileDisplayLabel(profile: Profile, profiles: Profile[]): string {
+  const duplicateNames = duplicateProfileNames(profiles);
+  const key = profile.name.trim().toLowerCase();
+  if (!duplicateNames.has(key)) return profile.name;
+
+  const qualifier =
+    profile.originKind === "device"
+      ? profile.originDeviceName?.trim() || "Device profile"
+      : "Server";
+  return `${profile.name} - ${qualifier}`;
+}
+
+function duplicateProfileNames(profiles: Profile[]): Set<string> {
+  const counts = new Map<string, number>();
+  for (const profile of profiles) {
+    const key = profile.name.trim().toLowerCase();
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+
+  return new Set([...counts.entries()].filter(([, count]) => count > 1).map(([name]) => name));
+}

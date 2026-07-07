@@ -48,6 +48,9 @@ class SourceMutationService {
       'aliasForSourceId': normalizedAliasForSourceId,
       'providedBySourceId': normalizedProvidedBySourceId,
       'suspendedAt': normalizedSuspendedAt,
+      'detailsVersion': 1,
+      'availabilityVersion': 1,
+      'relationshipVersion': 1,
       'updatedAt': now,
     };
 
@@ -62,6 +65,9 @@ class SourceMutationService {
         aliasForSourceId: normalizedAliasForSourceId,
         providedBySourceId: normalizedProvidedBySourceId,
         suspendedAt: normalizedSuspendedAt,
+        detailsVersion: 1,
+        availabilityVersion: 1,
+        relationshipVersion: 1,
         updatedAt: now,
         rawJson: jsonEncode(payload),
       ),
@@ -100,6 +106,25 @@ class SourceMutationService {
     final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(
       suspendedAt,
     );
+    final changesDetails =
+        name != source.name ||
+        type != source.type ||
+        networkName != source.networkName;
+    final changesAvailability =
+        isActive != source.isActive ||
+        normalizedSuspendedAt != source.suspendedAt;
+    final changesRelationships =
+        normalizedAliasForSourceId != source.aliasForSourceId ||
+        normalizedProvidedBySourceId != source.providedBySourceId;
+    final nextDetailsVersion = changesDetails
+        ? source.detailsVersion + 1
+        : source.detailsVersion;
+    final nextAvailabilityVersion = changesAvailability
+        ? source.availabilityVersion + 1
+        : source.availabilityVersion;
+    final nextRelationshipVersion = changesRelationships
+        ? source.relationshipVersion + 1
+        : source.relationshipVersion;
     final payload = <String, Object?>{
       'id': source.id,
       'profileId': source.profileId,
@@ -110,6 +135,14 @@ class SourceMutationService {
       'aliasForSourceId': normalizedAliasForSourceId,
       'providedBySourceId': normalizedProvidedBySourceId,
       'suspendedAt': normalizedSuspendedAt,
+      'baseVersions': {
+        if (changesDetails) 'details': source.detailsVersion,
+        if (changesAvailability) 'availability': source.availabilityVersion,
+        if (changesRelationships) 'relationships': source.relationshipVersion,
+      },
+      'detailsVersion': nextDetailsVersion,
+      'availabilityVersion': nextAvailabilityVersion,
+      'relationshipVersion': nextRelationshipVersion,
       'updatedAt': now,
     };
 
@@ -124,6 +157,9 @@ class SourceMutationService {
         aliasForSourceId: normalizedAliasForSourceId,
         providedBySourceId: normalizedProvidedBySourceId,
         suspendedAt: normalizedSuspendedAt,
+        detailsVersion: nextDetailsVersion,
+        availabilityVersion: nextAvailabilityVersion,
+        relationshipVersion: nextRelationshipVersion,
         updatedAt: now,
         rawJson: jsonEncode(payload),
       ),

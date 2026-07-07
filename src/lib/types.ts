@@ -38,6 +38,9 @@ export interface Profile {
   accountId: AccountId;
   name: string;
   avatar: string | null;
+  originKind?: "server" | "device";
+  originDeviceId?: string | null;
+  originDeviceName?: string | null;
   createdAt?: string;
 }
 
@@ -45,6 +48,9 @@ export interface ProfileInput {
   id?: ProfileId;
   name: string;
   avatar?: string;
+  originKind?: "server" | "device";
+  originDeviceId?: string | null;
+  originDeviceName?: string | null;
 }
 
 export interface ProfileUpdate {
@@ -55,7 +61,7 @@ export interface ProfileUpdate {
 
 // --- Show ---
 
-export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
+export type ShowStatus = "watching" | "caught-up" | "archived" | "completed";
 
 export interface Show {
   id: string;
@@ -113,29 +119,32 @@ export interface ShowInput {
 
 // Subset of columns the server allow-lists for PATCH /api/shows/:id
 // (mirrors SHOW_UPDATABLE_COLUMNS in server.ts).
-export type ShowUpdate = Partial<Pick<Show,
-  | 'title'
-  | 'service'
-  | 'tmdbId'
-  | 'currentSeason'
-  | 'currentEpisode'
-  | 'status'
-  | 'posterUrl'
-  | 'nextEpisodeReleaseDate'
-  | 'lastAiredDate'
-  | 'totalSeasons'
-  | 'totalEpisodes'
-  | 'tmdbData'
-  | 'isArchived'
-  | 'lastAcknowledgedEpisode'
-  | 'rating'
-  | 'comments'
-  | 'lastWatchedAt'
->>;
+export type ShowUpdate = Partial<
+  Pick<
+    Show,
+    | "title"
+    | "service"
+    | "tmdbId"
+    | "currentSeason"
+    | "currentEpisode"
+    | "status"
+    | "posterUrl"
+    | "nextEpisodeReleaseDate"
+    | "lastAiredDate"
+    | "totalSeasons"
+    | "totalEpisodes"
+    | "tmdbData"
+    | "isArchived"
+    | "lastAcknowledgedEpisode"
+    | "rating"
+    | "comments"
+    | "lastWatchedAt"
+  >
+>;
 
 // --- Source ---
 
-export type SourceType = 'streaming' | 'ota';
+export type SourceType = "streaming" | "ota";
 
 export interface Source {
   id: string;
@@ -149,6 +158,9 @@ export interface Source {
   aliasForSourceId?: string | null;
   providedBySourceId?: string | null;
   suspendedAt?: string | null;
+  detailsVersion?: number;
+  availabilityVersion?: number;
+  relationshipVersion?: number;
   updatedAt?: string;
 }
 
@@ -163,15 +175,18 @@ export interface SourceInput {
   suspendedAt?: string | null;
 }
 
-export type SourceUpdate = Partial<Pick<Source,
-  | 'name'
-  | 'type'
-  | 'isActive'
-  | 'networkName'
-  | 'aliasForSourceId'
-  | 'providedBySourceId'
-  | 'suspendedAt'
->>;
+export type SourceUpdate = Partial<
+  Pick<
+    Source,
+    | "name"
+    | "type"
+    | "isActive"
+    | "networkName"
+    | "aliasForSourceId"
+    | "providedBySourceId"
+    | "suspendedAt"
+  >
+>;
 
 // --- Recommendation ---
 
@@ -362,7 +377,7 @@ export interface SearchResult {
     name: string;
     airDate: string | null;
   }>;
-  source: 'tmdb' | 'ai';
+  source: "tmdb" | "ai";
 }
 
 // --- Share / import ---
@@ -421,7 +436,7 @@ export interface DeleteSourceResponse {
 // --- Export / import ---
 
 export interface ExportPayload {
-  type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
+  type: "mytv-backup-shows" | "mytv-backup-all" | "mytv-backup-full";
   userId?: string;
   accountId?: AccountId;
   profileId?: ProfileId;
@@ -451,7 +466,12 @@ export interface ExportPayload {
   // shows / sources / recommendations / etc. above are unioned
   // across all profiles in this case.
   profiles?: Profile[];
-  accountSettings?: Array<{ accountId: string; key: string; value: string | null; updatedAt?: string }>;
+  accountSettings?: Array<{
+    accountId: string;
+    key: string;
+    value: string | null;
+    updatedAt?: string;
+  }>;
   showRecommenders?: Array<{ showId: string; contactId: string }>;
   recommendationRecommenders?: Array<{ recommendationId: string; contactId: string }>;
   receivedRecommendations?: Array<unknown>;

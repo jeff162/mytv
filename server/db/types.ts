@@ -24,6 +24,9 @@ export interface ProfileRow {
   accountId: string;
   name: string;
   avatar: string | null;
+  originKind: "server" | "device";
+  originDeviceId: string | null;
+  originDeviceName: string | null;
   createdAt: string;
 }
 
@@ -57,12 +60,15 @@ export interface SourceRow {
   userId: string;
   profileId: string;
   name: string;
-  type: 'streaming' | 'ota';
+  type: "streaming" | "ota";
   isActive: 0 | 1;
   networkName: string | null;
   aliasForSourceId: string | null;
   providedBySourceId: string | null;
   suspendedAt: string | null;
+  detailsVersion: number;
+  availabilityVersion: number;
+  relationshipVersion: number;
   updatedAt: string;
 }
 
@@ -159,7 +165,7 @@ export interface PendingRecommendationRow {
   // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
   recommendationIds: string;
   sentAt: string;
-  status: 'pending' | 'accepted' | 'declined';
+  status: "pending" | "accepted" | "declined";
 }
 
 // Joined projection used by GET /api/share/inbox.

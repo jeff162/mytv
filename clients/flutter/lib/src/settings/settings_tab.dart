@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../home/home_snapshot.dart';
+import '../session/session_models.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({
@@ -11,6 +12,7 @@ class SettingsTab extends StatelessWidget {
     required this.tmdbApiKeyController,
     required this.tmdbWatchRegionController,
     required this.useMdnsDiscovery,
+    required this.useHouseholdSources,
     required this.savingConfig,
     required this.isResettingDevice,
     required this.isSyncing,
@@ -19,6 +21,7 @@ class SettingsTab extends StatelessWidget {
     required this.onRenameLocalProfile,
     required this.onDeleteLocalProfile,
     required this.onUseMdnsDiscoveryChanged,
+    required this.onUseHouseholdSourcesChanged,
     required this.onSaveConfig,
     required this.onClearTmdbApiKey,
     required this.onResetDeviceData,
@@ -31,6 +34,7 @@ class SettingsTab extends StatelessWidget {
   final TextEditingController tmdbApiKeyController;
   final TextEditingController tmdbWatchRegionController;
   final bool useMdnsDiscovery;
+  final bool useHouseholdSources;
   final bool savingConfig;
   final bool isResettingDevice;
   final bool isSyncing;
@@ -39,6 +43,7 @@ class SettingsTab extends StatelessWidget {
   final VoidCallback onRenameLocalProfile;
   final VoidCallback onDeleteLocalProfile;
   final ValueChanged<bool> onUseMdnsDiscoveryChanged;
+  final ValueChanged<bool> onUseHouseholdSourcesChanged;
   final VoidCallback onSaveConfig;
   final VoidCallback onClearTmdbApiKey;
   final VoidCallback onResetDeviceData;
@@ -49,6 +54,22 @@ class SettingsTab extends StatelessWidget {
     final counts = data.counts;
     final session = data.session;
     final usingLocalProfiles = session.instanceId.isEmpty;
+    final householdSourcesAvailable =
+        !usingLocalProfiles &&
+        session.accountSettings.householdAvailable &&
+        session.accountSettings.householdSources;
+    final sourcesMode = usingLocalProfiles
+        ? 'Local device sources'
+        : (useHouseholdSources
+              ? 'Household shared sources'
+              : 'Server per-profile sources');
+    final profiles = _uniqueProfilesById(session.profiles);
+    final duplicateNames = _duplicateProfileNames(profiles);
+    final selectedProfileId = _selectedProfileId(
+      profiles: profiles,
+      activeProfileId: activeProfileId,
+      sessionActiveProfileId: session.activeProfileId,
+    );
 
     return ListView(
       children: [
@@ -58,6 +79,7 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 16),
         Text('Shows: ${counts.shows}'),
         Text('Sources: ${counts.sources}'),
+        Text('Source mode: $sourcesMode'),
         Text('Recommendations: ${counts.recommendations}'),
         Text('Contacts: ${counts.contacts}'),
         Text('Queued Operations: ${counts.queuedOperations}'),
@@ -78,16 +100,19 @@ class SettingsTab extends StatelessWidget {
           children: [
             Expanded(
               child: DropdownButtonFormField<String>(
-                initialValue: activeProfileId,
+                initialValue: selectedProfileId,
                 decoration: const InputDecoration(
                   labelText: 'Active Profile',
                   border: OutlineInputBorder(),
                 ),
-                items: session.profiles
+                items: profiles
                     .map(
                       (profile) => DropdownMenuItem<String>(
                         value: profile.id,
-                        child: Text(profile.name),
+                        child: Text(
+                          _profileLabel(profile, duplicateNames),
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     )
                     .toList(),
@@ -96,11 +121,11 @@ class SettingsTab extends StatelessWidget {
             ),
             const SizedBox(width: 8),
             IconButton.filledTonal(
-              onPressed: usingLocalProfiles ? onCreateLocalProfile : null,
+              onPressed: onCreateLocalProfile,
               icon: const Icon(Icons.person_add_alt_1),
               tooltip: usingLocalProfiles
                   ? 'Create local profile'
-                  : 'Profile creation is managed by server settings',
+                  : 'Create server profile from this device',
             ),
             const SizedBox(width: 8),
             PopupMenuButton<String>(
@@ -168,6 +193,16 @@ class SettingsTab extends StatelessWidget {
           value: useMdnsDiscovery,
           onChanged: onUseMdnsDiscoveryChanged,
         ),
+        if (householdSourcesAvailable)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Use Household Sources'),
+            subtitle: const Text(
+              'Share this device source list with the household server and use the shared source list here.',
+            ),
+            value: useHouseholdSources,
+            onChanged: onUseHouseholdSourcesChanged,
+          ),
         const SizedBox(height: 12),
         TextField(
           controller: tmdbApiKeyController,
@@ -219,5 +254,51 @@ class SettingsTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  List<AppProfile> _uniqueProfilesById(List<AppProfile> profiles) {
+    final seen = <String>{};
+    return [
+      for (final profile in profiles)
+        if (seen.add(profile.id)) profile,
+    ];
+  }
+
+  Set<String> _duplicateProfileNames(List<AppProfile> profiles) {
+    final counts = <String, int>{};
+    for (final profile in profiles) {
+      final key = profile.name.trim().toLowerCase();
+      counts[key] = (counts[key] ?? 0) + 1;
+    }
+
+    return {
+      for (final entry in counts.entries)
+        if (entry.value > 1) entry.key,
+    };
+  }
+
+  String _profileLabel(AppProfile profile, Set<String> duplicateNames) {
+    if (!duplicateNames.contains(profile.name.trim().toLowerCase())) {
+      return profile.name;
+    }
+
+    final qualifier = profile.originKind == 'device'
+        ? (profile.originDeviceName?.trim().isNotEmpty == true
+              ? profile.originDeviceName!.trim()
+              : 'Device profile')
+        : 'Server';
+    return '${profile.name} - $qualifier';
+  }
+
+  String? _selectedProfileId({
+    required List<AppProfile> profiles,
+    required String? activeProfileId,
+    required String? sessionActiveProfileId,
+  }) {
+    final candidate = activeProfileId ?? sessionActiveProfileId;
+    if (candidate == null) return null;
+
+    final matches = profiles.where((profile) => profile.id == candidate);
+    return matches.length == 1 ? candidate : null;
   }
 }

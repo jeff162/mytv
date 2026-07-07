@@ -1,4 +1,3 @@
-
 import Database from "better-sqlite3";
 
 /**
@@ -30,7 +29,7 @@ import Database from "better-sqlite3";
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
  */
-export const LATEST_SCHEMA_VERSION = 15;
+export const LATEST_SCHEMA_VERSION = 17;
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -59,6 +58,9 @@ export function buildBaseSchema(db: Database.Database): void {
       accountId TEXT DEFAULT 'local',
       name TEXT NOT NULL,
       avatar TEXT,
+      originKind TEXT NOT NULL DEFAULT 'server',
+      originDeviceId TEXT,
+      originDeviceName TEXT,
       createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -98,6 +100,9 @@ export function buildBaseSchema(db: Database.Database): void {
       aliasForSourceId TEXT,
       providedBySourceId TEXT,
       suspendedAt DATETIME,
+      detailsVersion INTEGER NOT NULL DEFAULT 1,
+      availabilityVersion INTEGER NOT NULL DEFAULT 1,
+      relationshipVersion INTEGER NOT NULL DEFAULT 1,
       updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
@@ -228,6 +233,17 @@ export function buildBaseSchema(db: Database.Database): void {
   `);
 }
 
+function addColumnIfMissing(
+  db: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const tableInfo = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (tableInfo.some((entry) => entry.name === column)) return;
+  db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+}
+
 /**
  * Lightweight migration helper for SQLite.
  * Uses PRAGMA user_version to track schema version.
@@ -281,7 +297,9 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
           // If we just added createdAt, let's populate it for existing rows
           if (col.name === "createdAt") {
-            db.prepare("UPDATE shows SET createdAt = CURRENT_TIMESTAMP WHERE createdAt IS NULL").run();
+            db.prepare(
+              "UPDATE shows SET createdAt = CURRENT_TIMESTAMP WHERE createdAt IS NULL",
+            ).run();
           }
         }
       }
@@ -291,13 +309,14 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // (This was interfering with profile deletion in some environments)
       try {
         const fkList: any = db.prepare("PRAGMA foreign_key_list(sources)").all();
-        const hasProfileFK = fkList.some((fk: any) => fk.table === 'profiles');
-        
+        const hasProfileFK = fkList.some((fk: any) => fk.table === "profiles");
+
         if (hasProfileFK) {
           console.log("[DB] Migration v2: Removing FOREIGN KEY from sources...");
           const oldSources = db.prepare("SELECT * FROM sources").all() as any[];
           db.prepare("DROP TABLE sources").run();
-          db.prepare(`
+          db.prepare(
+            `
             CREATE TABLE sources (
               id TEXT PRIMARY KEY,
               userId TEXT,
@@ -307,12 +326,23 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
               networkName TEXT,
               updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
             )
-          `).run();
-          
+          `,
+          ).run();
+
           if (oldSources.length > 0) {
-            const insert = db.prepare("INSERT INTO sources (id, userId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            const insert = db.prepare(
+              "INSERT INTO sources (id, userId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            );
             for (const row of oldSources) {
-              insert.run(row.id, row.userId, row.name, row.type, row.isActive, row.networkName, row.updatedAt);
+              insert.run(
+                row.id,
+                row.userId,
+                row.name,
+                row.type,
+                row.isActive,
+                row.networkName,
+                row.updatedAt,
+              );
             }
           }
         }
@@ -327,7 +357,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
       const expectedColumns = [
         { name: "tmdbId", type: "INTEGER" },
-        { name: "posterUrl", type: "TEXT" }
+        { name: "posterUrl", type: "TEXT" },
       ];
 
       for (const col of expectedColumns) {
@@ -347,9 +377,11 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       }
     },
     5: (db) => {
-      console.log("[DB] Migration v5: Adding profileId to tables and fixing userId/accountId relationship");
+      console.log(
+        "[DB] Migration v5: Adding profileId to tables and fixing userId/accountId relationship",
+      );
       const tablesToAddProfileId = ["shows", "sources", "recommendations", "network_preferences"];
-      
+
       for (const table of tablesToAddProfileId) {
         const tableInfo: any = db.prepare(`PRAGMA table_info(${table})`).all();
         const columns = tableInfo.map((col: any) => col.name);
@@ -361,40 +393,54 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // Step 1: Handle LOCAL mode data where userId is actually a profile ID.
       // If a row in shows/etc has a userId that exists in the profiles table, it's local.
       const profiles = db.prepare("SELECT id FROM profiles").all() as any[];
-      const profileIds = profiles.map(p => p.id);
+      const profileIds = profiles.map((p) => p.id);
 
       if (profileIds.length > 0) {
         for (const table of tablesToAddProfileId) {
-          const placeholders = profileIds.map(() => '?').join(',');
+          const placeholders = profileIds.map(() => "?").join(",");
           // Set profileId to what userId was, and change userId to 'local'
-          db.prepare(`UPDATE ${table} SET profileId = userId, userId = 'local' WHERE userId IN (${placeholders})`).run(...profileIds);
+          db.prepare(
+            `UPDATE ${table} SET profileId = userId, userId = 'local' WHERE userId IN (${placeholders})`,
+          ).run(...profileIds);
         }
         // Also ensure those profiles have accountId = 'local'
-        db.prepare(`UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`).run();
+        db.prepare(
+          `UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`,
+        ).run();
       }
 
       // Step 2: Handle FIREBASE mode data where userId is the Google Auth UID and profileId is now NULL.
       for (const table of tablesToAddProfileId) {
-        const rowsMissingProfile = db.prepare(`SELECT DISTINCT userId FROM ${table} WHERE profileId IS NULL OR profileId = ''`).all() as any[];
-        
+        const rowsMissingProfile = db
+          .prepare(`SELECT DISTINCT userId FROM ${table} WHERE profileId IS NULL OR profileId = ''`)
+          .all() as any[];
+
         for (const row of rowsMissingProfile) {
           const googleUid = row.userId;
           // Check if we already created a default profile for this Google UID
-          let defaultProfile = db.prepare("SELECT id FROM profiles WHERE accountId = ? LIMIT 1").get(googleUid) as any;
-          
+          let defaultProfile = db
+            .prepare("SELECT id FROM profiles WHERE accountId = ? LIMIT 1")
+            .get(googleUid) as any;
+
           if (!defaultProfile) {
             const newProfileId = Date.now().toString(36) + Math.random().toString(36).substring(2);
-            db.prepare("INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)").run(
-              newProfileId, 
-              googleUid, 
-              "My Profile", 
-              "https://api.dicebear.com/7.x/initials/svg?seed=MP&backgroundColor=283593"
+            db.prepare(
+              "INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)",
+            ).run(
+              newProfileId,
+              googleUid,
+              "My Profile",
+              "https://api.dicebear.com/7.x/initials/svg?seed=MP&backgroundColor=283593",
             );
             defaultProfile = { id: newProfileId };
-            
-            db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
+
+            db.prepare(
+              `UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`,
+            ).run(defaultProfile.id, googleUid);
           } else {
-             db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
+            db.prepare(
+              `UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`,
+            ).run(defaultProfile.id, googleUid);
           }
         }
       }
@@ -409,7 +455,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // what it actually is.
       const tableInfo: any = db.prepare("PRAGMA table_info(contacts)").all();
       const columns = tableInfo.map((col: any) => col.name);
-      if (columns.includes('profileId') && !columns.includes('friendProfileId')) {
+      if (columns.includes("profileId") && !columns.includes("friendProfileId")) {
         console.log("[DB] Migration v6: renaming contacts.profileId -> contacts.friendProfileId");
         db.prepare("ALTER TABLE contacts RENAME COLUMN profileId TO friendProfileId").run();
       }
@@ -417,14 +463,17 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
     7: (db) => {
       const tableInfo: any = db.prepare("PRAGMA table_info(sources)").all();
       const columns = tableInfo.map((col: any) => col.name);
-      if (!columns.includes('suspendedAt')) {
+      if (!columns.includes("suspendedAt")) {
         console.log("[DB] Migration v7: Adding column 'suspendedAt' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN suspendedAt DATETIME").run();
       }
     },
     8: (db) => {
-      console.log("[DB] Migration v8: Adding received_recommendations and sent_recommendations tables");
-      db.prepare(`
+      console.log(
+        "[DB] Migration v8: Adding received_recommendations and sent_recommendations tables",
+      );
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS received_recommendations (
           id TEXT PRIMARY KEY,
           userId TEXT NOT NULL,
@@ -433,16 +482,20 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           contactId TEXT NOT NULL,
           receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS sent_recommendations (
           recommendationId TEXT NOT NULL,
           contactId TEXT NOT NULL,
           sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (recommendationId, contactId)
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS pending_recommendations (
           id TEXT PRIMARY KEY,
           senderProfileId TEXT NOT NULL,
@@ -451,25 +504,30 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           status TEXT DEFAULT 'pending'
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)
-      `).run();
+      `,
+      ).run();
       // sent_recommendations is keyed (recommendationId, contactId);
       // its only lookup filters by recommendationId, which the PK
       // already covers — no extra index needed.
-      db.prepare(`
+      db.prepare(
+        `
         CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)
-      `).run();
+      `,
+      ).run();
     },
     9: (db) => {
       const tableInfo = db.prepare("PRAGMA table_info(sources)").all() as Array<{ name: string }>;
       const columns = tableInfo.map((col) => col.name);
-      if (!columns.includes('aliasForSourceId')) {
+      if (!columns.includes("aliasForSourceId")) {
         console.log("[DB] Migration v9: Adding column 'aliasForSourceId' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN aliasForSourceId TEXT").run();
       }
-      if (!columns.includes('providedBySourceId')) {
+      if (!columns.includes("providedBySourceId")) {
         console.log("[DB] Migration v9: Adding column 'providedBySourceId' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN providedBySourceId TEXT").run();
       }
@@ -482,7 +540,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // another migration. Values are JSON-encoded so booleans, numbers,
       // and small structured values all coexist.
       console.log("[DB] Migration v10: Adding account_settings table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS account_settings (
           accountId TEXT NOT NULL,
           key TEXT NOT NULL,
@@ -490,7 +549,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (accountId, key)
         )
-      `).run();
+      `,
+      ).run();
     },
     11: (db) => {
       // instance: server-wide singleton row carrying a per-database
@@ -504,13 +564,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // The PRIMARY KEY on a constant column (`singleton`) enforces
       // that there can only ever be one row.
       console.log("[DB] Migration v11: Adding instance table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS instance (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           instanceId TEXT NOT NULL,
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
-      `).run();
+      `,
+      ).run();
     },
     12: (db) => {
       // Move contacts from account-scope to profile-scope. Friends
@@ -526,7 +588,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // each profile maintains its friends independently.
       const tableInfo = db.prepare("PRAGMA table_info(contacts)").all() as Array<{ name: string }>;
       const columns = tableInfo.map((col) => col.name);
-      if (columns.includes('profileId')) return;
+      if (columns.includes("profileId")) return;
 
       console.log("[DB] Migration v12: Adding contacts.profileId + backfilling per profile");
       db.prepare("ALTER TABLE contacts ADD COLUMN profileId TEXT").run();
@@ -541,7 +603,10 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       }>;
 
       const profilesByAccount = new Map<string, string[]>();
-      const allProfiles = db.prepare("SELECT id, accountId FROM profiles").all() as Array<{ id: string; accountId: string }>;
+      const allProfiles = db.prepare("SELECT id, accountId FROM profiles").all() as Array<{
+        id: string;
+        accountId: string;
+      }>;
       for (const p of allProfiles) {
         const list = profilesByAccount.get(p.accountId) ?? [];
         list.push(p.id);
@@ -551,13 +616,16 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // Generate UUIDs without depending on `crypto` at the top of
       // the migrations module — keep the migration file dependency-
       // light.
-      const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-        const r = Math.random() * 16 | 0;
-        const v = c === 'x' ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-      });
+      const uuid = () =>
+        "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          const v = c === "x" ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
 
-      const insert = db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const insert = db.prepare(
+        "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      );
       const deleteOld = db.prepare("DELETE FROM contacts WHERE id = ?");
 
       for (const c of oldContacts) {
@@ -588,7 +656,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // table records durable intent first, then local/server appliers
       // can consume it idempotently by operationId.
       console.log("[DB] Migration v13: Adding sync_operations table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS sync_operations (
           sequence INTEGER PRIMARY KEY AUTOINCREMENT,
           operationId TEXT NOT NULL UNIQUE,
@@ -605,9 +674,14 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           requestMethod TEXT,
           requestUrl TEXT
         )
-      `).run();
-      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)").run();
-      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)").run();
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)",
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)",
+      ).run();
     },
     14: (db) => {
       // sync_devices tracks the devices attached to each profile and
@@ -615,7 +689,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // still run without ever registering here; this table exists
       // only when the optional household sync server is present.
       console.log("[DB] Migration v14: Adding sync_devices table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS sync_devices (
           deviceId TEXT NOT NULL,
           accountId TEXT NOT NULL,
@@ -627,8 +702,11 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           lastSeenAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (deviceId, accountId, profileId)
         )
-      `).run();
-      db.prepare("CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)").run();
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)",
+      ).run();
     },
     15: (db) => {
       // recommendations gain an updatedAt column so sync can use the
@@ -637,15 +715,44 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // recent known edit time without inventing a separate clock.
       console.log("[DB] Migration v15: Adding recommendations.updatedAt");
       db.prepare("ALTER TABLE recommendations ADD COLUMN updatedAt DATETIME").run();
-      db.prepare("UPDATE recommendations SET updatedAt = COALESCE(updatedAt, createdAt, CURRENT_TIMESTAMP)").run();
-    }
+      db.prepare(
+        "UPDATE recommendations SET updatedAt = COALESCE(updatedAt, createdAt, CURRENT_TIMESTAMP)",
+      ).run();
+    },
+    16: (db) => {
+      // Profile names are user-facing labels, not identity. Native
+      // clients can create profiles while offline, and those names
+      // may overlap with profiles created on the server or another
+      // device. These origin columns let the UI disambiguate same-
+      // named profiles while preserving the stable profile id as the
+      // system identity.
+      console.log("[DB] Migration v16: Adding profile origin metadata");
+      addColumnIfMissing(db, "profiles", "originKind", "TEXT NOT NULL DEFAULT 'server'");
+      addColumnIfMissing(db, "profiles", "originDeviceId", "TEXT");
+      addColumnIfMissing(db, "profiles", "originDeviceName", "TEXT");
+      db.prepare("UPDATE profiles SET originKind = COALESCE(originKind, 'server')").run();
+    },
+    17: (db) => {
+      // Sync conflict handling is moving from whole-row timestamp
+      // comparison toward per-concern optimistic concurrency. Sources
+      // get the first version buckets because household source sync
+      // needs to distinguish availability edits from name/details or
+      // alias/provider relationship edits.
+      console.log("[DB] Migration v17: Adding source concern versions");
+      addColumnIfMissing(db, "sources", "detailsVersion", "INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing(db, "sources", "availabilityVersion", "INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing(db, "sources", "relationshipVersion", "INTEGER NOT NULL DEFAULT 1");
+      db.prepare("UPDATE sources SET detailsVersion = COALESCE(detailsVersion, 1)").run();
+      db.prepare("UPDATE sources SET availabilityVersion = COALESCE(availabilityVersion, 1)").run();
+      db.prepare("UPDATE sources SET relationshipVersion = COALESCE(relationshipVersion, 1)").run();
+    },
   };
 
   const highestKnownVersion = Object.keys(migrations).length;
   if (highestKnownVersion !== LATEST_SCHEMA_VERSION) {
     throw new Error(
       `[DB] LATEST_SCHEMA_VERSION (${LATEST_SCHEMA_VERSION}) is out of sync with the migrations dict (${highestKnownVersion} entries). ` +
-      `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
+        `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
     );
   }
 

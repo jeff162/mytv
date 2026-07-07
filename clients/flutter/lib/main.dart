@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
+import 'src/contacts/contact_dialogs.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/device/device_identity_service.dart';
 import 'src/home/home_snapshot.dart';
@@ -14,19 +15,25 @@ import 'src/home/recs_tab_content.dart';
 import 'src/home/watch_now_tab_content.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
+import 'src/recommendations/recommendation_dialogs.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
 import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
+import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
-import 'src/shows/show_payload_helper.dart';
+import 'src/sources/source_dialogs.dart';
 import 'src/sources/source_helper.dart';
 import 'src/sources/source_mutation_service.dart';
+import 'src/settings/device_settings_dialogs.dart';
 import 'src/settings/device_settings_service.dart';
 import 'src/settings/settings_tab.dart';
+import 'src/session/local_profile_dialogs.dart';
+import 'src/session/profile_setup_content.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
+import 'src/sync/local_sync_service.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_service.dart';
@@ -245,6 +252,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _handleSyncTask() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
     await _synchronizeNow();
   }
 
@@ -253,6 +263,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _handleTmdbRefreshTask() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
     final updatedCount = await _showMutationService
         .refreshTmdbMetadataForActiveProfile();
 
@@ -267,7 +280,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return LocalDatabase.instance.getSetting('session.activeProfileId');
   }
 
+  Future<bool> _hasStoredActiveProfile() async {
+    final activeProfileId = await _getStoredActiveProfileId();
+    return activeProfileId != null && activeProfileId.isNotEmpty;
+  }
+
   Future<void> _synchronizeNow() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
     await _syncOrchestrator.synchronizeNow();
   }
 
@@ -306,235 +327,33 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
+  bool _needsProfileSetup(HomeSnapshot data) {
+    final activeProfileId = _activeProfileId ?? data.session.activeProfileId;
+    if (activeProfileId == null || activeProfileId.isEmpty) {
+      return true;
+    }
+
+    return data.session.profiles.every(
+      (profile) => profile.id != activeProfileId,
+    );
+  }
+
   Future<void> _showCreateShowDialog() async {
-    final titleController = TextEditingController();
-    final serviceController = TextEditingController();
-    final statusController = TextEditingController(text: 'watching');
-    var searchResults = <TmdbSearchResult>[];
-    TmdbSearchResult? selectedResult;
-    var searchError = '';
-    var isSearching = false;
-    var isSaving = false;
-
-    final created = await showDialog<bool>(
+    final request = await showCreateShowDialog(
       context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            Future<void> runTmdbSearch() async {
-              final query = titleController.text.trim();
-              if (query.length < 2) {
-                setDialogState(() {
-                  searchError = 'Enter at least 2 characters to search TMDB.';
-                });
-                return;
-              }
-
-              setDialogState(() {
-                isSearching = true;
-                searchError = '';
-              });
-
-              try {
-                final results = await _tmdbService.searchShows(query);
-                setDialogState(() {
-                  searchResults = results;
-                  selectedResult = null;
-                });
-              } catch (e) {
-                setDialogState(() {
-                  searchResults = <TmdbSearchResult>[];
-                  searchError = e.toString();
-                });
-              } finally {
-                setDialogState(() {
-                  isSearching = false;
-                });
-              }
-            }
-
-            return Dialog(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 560),
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Add Show',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: titleController,
-                        autofocus: true,
-                        decoration: InputDecoration(
-                          labelText: 'Title',
-                          border: const OutlineInputBorder(),
-                          suffixIcon: IconButton(
-                            onPressed: isSearching ? null : runTmdbSearch,
-                            icon: isSearching
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.search),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: serviceController,
-                        decoration: const InputDecoration(
-                          labelText: 'Service (optional)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: statusController,
-                        decoration: const InputDecoration(
-                          labelText: 'Status (watching/completed/paused)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      if (searchError.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          searchError,
-                          style: const TextStyle(color: Colors.redAccent),
-                        ),
-                      ],
-                      if (searchResults.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        const Text(
-                          'TMDB Results',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 8),
-                        SizedBox(
-                          height: 220,
-                          child: ListView.builder(
-                            itemCount: searchResults.length,
-                            itemBuilder: (context, index) {
-                              final result = searchResults[index];
-                              final isSelected =
-                                  selectedResult?.tmdbId == result.tmdbId;
-                              return Card(
-                                color: isSelected
-                                    ? Theme.of(
-                                        context,
-                                      ).colorScheme.secondaryContainer
-                                    : null,
-                                child: ListTile(
-                                  leading: _buildShowPoster(result.posterUrl),
-                                  title: Text(result.title),
-                                  subtitle: Text(result.year ?? 'Unknown year'),
-                                  trailing: isSelected
-                                      ? const Icon(Icons.check_circle)
-                                      : null,
-                                  onTap: () {
-                                    setDialogState(() {
-                                      selectedResult = result;
-                                      titleController.text = result.title;
-                                    });
-                                  },
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: isSaving
-                                ? null
-                                : () => Navigator.of(context).pop(false),
-                            child: const Text('Cancel'),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    final title = titleController.text.trim();
-                                    final service = serviceController.text
-                                        .trim();
-                                    final status = statusController.text.trim();
-                                    if (title.isEmpty) {
-                                      return;
-                                    }
-
-                                    setDialogState(() {
-                                      isSaving = true;
-                                      searchError = '';
-                                    });
-
-                                    try {
-                                      TmdbShowBundle? tmdbBundle;
-                                      var resolvedTitle = title;
-                                      var resolvedService = service.isEmpty
-                                          ? null
-                                          : service;
-                                      if (selectedResult != null) {
-                                        tmdbBundle = await _tmdbService
-                                            .fetchShowBundle(
-                                              selectedResult!.tmdbId,
-                                            );
-                                        resolvedTitle =
-                                            ShowPayloadHelper.asStringValue(
-                                              tmdbBundle.rawDetails['name'],
-                                            ) ??
-                                            resolvedTitle;
-                                        resolvedService =
-                                            tmdbBundle.suggestedService ??
-                                            resolvedService;
-                                      }
-
-                                      await _createLocalShow(
-                                        title: resolvedTitle,
-                                        service: resolvedService,
-                                        status: status.isEmpty
-                                            ? 'watching'
-                                            : status,
-                                        tmdbBundle: tmdbBundle,
-                                      );
-                                      if (!context.mounted) return;
-                                      Navigator.of(context).pop(true);
-                                    } catch (e) {
-                                      setDialogState(() {
-                                        searchError = e.toString();
-                                        isSaving = false;
-                                      });
-                                    }
-                                  },
-                            child: Text(isSaving ? 'Saving...' : 'Save'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
-        );
-      },
+      searchShows: _tmdbService.searchShows,
+      fetchShowBundle: _tmdbService.fetchShowBundle,
     );
 
-    titleController.dispose();
-    serviceController.dispose();
-    statusController.dispose();
+    if (request == null) return;
+    await _createLocalShow(
+      title: request.title,
+      service: request.service,
+      status: request.status,
+      tmdbBundle: request.tmdbBundle,
+    );
 
-    if (created == true && mounted) {
+    if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Show created locally and queued for sync.'),
@@ -544,79 +363,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showEditShowDialog(LocalShow show) async {
-    final titleController = TextEditingController(text: show.title);
-    final serviceController = TextEditingController(text: show.service ?? '');
-    final statusController = TextEditingController(text: show.status);
+    final request = await showEditShowDialog(context: context, show: show);
 
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Edit Show'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: serviceController,
-                decoration: const InputDecoration(
-                  labelText: 'Service (optional)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: statusController,
-                decoration: const InputDecoration(
-                  labelText: 'Status (watching/completed/paused)',
-                  border: OutlineInputBorder(),
-                ),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final title = titleController.text.trim();
-                final service = serviceController.text.trim();
-                final status = statusController.text.trim();
-                if (title.isEmpty) {
-                  return;
-                }
-                await _updateLocalShow(
-                  show,
-                  title: title,
-                  service: service.isEmpty ? null : service,
-                  status: status.isEmpty ? show.status : status,
-                  isArchived: show.isArchived,
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+    if (request == null) return;
+    await _updateLocalShow(
+      show,
+      title: request.title,
+      service: request.service,
+      status: request.status,
+      isArchived: show.isArchived,
     );
 
-    titleController.dispose();
-    serviceController.dispose();
-    statusController.dispose();
-
-    if (saved == true && mounted) {
+    if (mounted) {
       _showMessage('Show updated locally and queued for sync.');
     }
   }
@@ -638,29 +396,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDeleteShow(LocalShow show) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmDeleteShowDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Show'),
-          content: Text(
-            'Delete "${show.title}" locally and queue the delete for sync?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      show: show,
     );
 
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _deleteLocalShow(show);
 
     _showMessage('Show deleted locally and queued for sync.');
@@ -707,249 +448,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showCreateSourceDialog() async {
-    final nameController = TextEditingController();
-    final typeController = TextEditingController(text: 'streaming');
-    final networkController = TextEditingController();
-    final aliasForSourceController = TextEditingController();
-    final providedBySourceController = TextEditingController();
-    final suspendedAtController = TextEditingController();
+    final request = await showCreateSourceDialog(context: context);
 
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Add Source'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: typeController,
-                  decoration: const InputDecoration(
-                    labelText: 'Type',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: networkController,
-                  decoration: const InputDecoration(
-                    labelText: 'Network (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: aliasForSourceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Alias For Source ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: providedBySourceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Provided By Source ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: suspendedAtController,
-                  decoration: const InputDecoration(
-                    labelText: 'Suspended At ISO timestamp (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                final type = typeController.text.trim();
-                final network = networkController.text.trim();
-                final aliasForSourceId = aliasForSourceController.text.trim();
-                final providedBySourceId = providedBySourceController.text
-                    .trim();
-                final suspendedAt = suspendedAtController.text.trim();
-                if (name.isEmpty || type.isEmpty) {
-                  return;
-                }
-                await _createLocalSource(
-                  name: name,
-                  type: type,
-                  networkName: network.isEmpty ? null : network,
-                  aliasForSourceId: aliasForSourceId.isEmpty
-                      ? null
-                      : aliasForSourceId,
-                  providedBySourceId: providedBySourceId.isEmpty
-                      ? null
-                      : providedBySourceId,
-                  suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+    if (request == null) return;
+    await _createLocalSource(
+      name: request.name,
+      type: request.type,
+      networkName: request.networkName,
+      aliasForSourceId: request.aliasForSourceId,
+      providedBySourceId: request.providedBySourceId,
+      suspendedAt: request.suspendedAt,
     );
 
-    nameController.dispose();
-    typeController.dispose();
-    networkController.dispose();
-    aliasForSourceController.dispose();
-    providedBySourceController.dispose();
-    suspendedAtController.dispose();
-
-    if (created == true && mounted) {
+    if (mounted) {
       _showMessage('Source created locally and queued for sync.');
     }
   }
 
   Future<void> _showEditSourceDialog(LocalSource source) async {
-    final nameController = TextEditingController(text: source.name);
-    final typeController = TextEditingController(text: source.type);
-    final networkController = TextEditingController(
-      text: source.networkName ?? '',
-    );
-    final aliasForSourceController = TextEditingController(
-      text: source.aliasForSourceId ?? '',
-    );
-    final providedBySourceController = TextEditingController(
-      text: source.providedBySourceId ?? '',
-    );
-    final suspendedAtController = TextEditingController(
-      text: source.suspendedAt ?? '',
-    );
-
-    final saved = await showDialog<bool>(
+    final request = await showEditSourceDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Edit Source'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: typeController,
-                  decoration: const InputDecoration(
-                    labelText: 'Type',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: networkController,
-                  decoration: const InputDecoration(
-                    labelText: 'Network (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: aliasForSourceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Alias For Source ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: providedBySourceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Provided By Source ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: suspendedAtController,
-                  decoration: const InputDecoration(
-                    labelText: 'Suspended At ISO timestamp (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                final type = typeController.text.trim();
-                final network = networkController.text.trim();
-                final aliasForSourceId = aliasForSourceController.text.trim();
-                final providedBySourceId = providedBySourceController.text
-                    .trim();
-                final suspendedAt = suspendedAtController.text.trim();
-                if (name.isEmpty || type.isEmpty) {
-                  return;
-                }
-                await _updateLocalSource(
-                  source,
-                  name: name,
-                  type: type,
-                  networkName: network.isEmpty ? null : network,
-                  aliasForSourceId: aliasForSourceId.isEmpty
-                      ? null
-                      : aliasForSourceId,
-                  providedBySourceId: providedBySourceId.isEmpty
-                      ? null
-                      : providedBySourceId,
-                  suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
-                  isActive: source.isActive,
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      source: source,
     );
 
-    nameController.dispose();
-    typeController.dispose();
-    networkController.dispose();
-    aliasForSourceController.dispose();
-    providedBySourceController.dispose();
-    suspendedAtController.dispose();
+    if (request == null) return;
+    await _updateLocalSource(
+      source,
+      name: request.name,
+      type: request.type,
+      networkName: request.networkName,
+      aliasForSourceId: request.aliasForSourceId,
+      providedBySourceId: request.providedBySourceId,
+      suspendedAt: request.suspendedAt,
+      isActive: source.isActive,
+    );
 
-    if (saved == true && mounted) {
+    if (mounted) {
       _showMessage('Source updated locally and queued for sync.');
     }
   }
@@ -1018,29 +552,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDeleteSource(LocalSource source) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmDeleteSourceDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Source'),
-          content: Text(
-            'Delete "${source.name}" locally and queue the delete for sync?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      source: source,
     );
 
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _sourceMutationService.deleteSource(source);
 
     _refreshSnapshot();
@@ -1048,96 +565,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showCreateRecommendationDialog() async {
-    final titleController = TextEditingController();
-    final recommenderController = TextEditingController();
-    final serviceController = TextEditingController();
-    final notesController = TextEditingController();
-
-    final created = await showDialog<bool>(
+    final request = await showCreateRecommendationDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Add Recommendation'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: recommenderController,
-                  decoration: const InputDecoration(
-                    labelText: 'Recommender (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: serviceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Service (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: notesController,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final title = titleController.text.trim();
-                if (title.isEmpty) {
-                  return;
-                }
-                await _createLocalRecommendation(
-                  title: title,
-                  recommender: recommenderController.text.trim().isEmpty
-                      ? null
-                      : recommenderController.text.trim(),
-                  service: serviceController.text.trim().isEmpty
-                      ? null
-                      : serviceController.text.trim(),
-                  notes: notesController.text.trim().isEmpty
-                      ? null
-                      : notesController.text.trim(),
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      searchShows: _tmdbService.searchShows,
+      fetchShowBundle: _tmdbService.fetchShowBundle,
     );
 
-    titleController.dispose();
-    recommenderController.dispose();
-    serviceController.dispose();
-    notesController.dispose();
+    if (request == null) return;
+    await _createLocalRecommendation(
+      title: request.title,
+      recommender: request.recommender,
+      service: request.service,
+      notes: request.notes,
+    );
 
-    if (created == true && mounted) {
+    if (mounted) {
       _showMessage('Recommendation created locally and queued for sync.');
     }
   }
@@ -1161,29 +603,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _confirmDeleteRecommendation(
     LocalRecommendation recommendation,
   ) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmDeleteRecommendationDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Recommendation'),
-          content: Text(
-            'Delete "${recommendation.title}" locally and queue the delete for sync?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      recommendation: recommendation,
     );
 
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _recommendationMutationService.deleteRecommendation(recommendation);
 
     _refreshSnapshot();
@@ -1203,164 +628,35 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showCreateContactDialog() async {
-    final nameController = TextEditingController();
-    final friendProfileIdController = TextEditingController();
-    final secretController = TextEditingController();
+    final request = await showCreateContactDialog(context: context);
 
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Add Contact'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: friendProfileIdController,
-                  decoration: const InputDecoration(
-                    labelText: 'Friend Profile ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: secretController,
-                  decoration: const InputDecoration(
-                    labelText: 'Shared Secret (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
-                  return;
-                }
-                await _createLocalContact(
-                  name: name,
-                  friendProfileId: friendProfileIdController.text.trim().isEmpty
-                      ? null
-                      : friendProfileIdController.text.trim(),
-                  secret: secretController.text.trim().isEmpty
-                      ? null
-                      : secretController.text.trim(),
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+    if (request == null) return;
+    await _createLocalContact(
+      name: request.name,
+      friendProfileId: request.friendProfileId,
+      secret: request.secret,
     );
 
-    nameController.dispose();
-    friendProfileIdController.dispose();
-    secretController.dispose();
-
-    if (created == true && mounted) {
+    if (mounted) {
       _showMessage('Contact created locally and queued for sync.');
     }
   }
 
   Future<void> _showEditContactDialog(LocalContact contact) async {
-    final nameController = TextEditingController(text: contact.name);
-    final friendProfileIdController = TextEditingController(
-      text: contact.friendProfileId ?? '',
-    );
-    final secretController = TextEditingController(text: contact.secret ?? '');
-
-    final saved = await showDialog<bool>(
+    final request = await showEditContactDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Edit Contact'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Name',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: friendProfileIdController,
-                  decoration: const InputDecoration(
-                    labelText: 'Friend Profile ID (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: secretController,
-                  decoration: const InputDecoration(
-                    labelText: 'Shared Secret (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
-                  return;
-                }
-                await _updateLocalContact(
-                  contact,
-                  name: name,
-                  friendProfileId: friendProfileIdController.text.trim().isEmpty
-                      ? null
-                      : friendProfileIdController.text.trim(),
-                  secret: secretController.text.trim().isEmpty
-                      ? null
-                      : secretController.text.trim(),
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      contact: contact,
     );
 
-    nameController.dispose();
-    friendProfileIdController.dispose();
-    secretController.dispose();
+    if (request == null) return;
+    await _updateLocalContact(
+      contact,
+      name: request.name,
+      friendProfileId: request.friendProfileId,
+      secret: request.secret,
+    );
 
-    if (saved == true && mounted) {
+    if (mounted) {
       _showMessage('Contact updated locally and queued for sync.');
     }
   }
@@ -1396,29 +692,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _confirmDeleteContact(LocalContact contact) async {
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmDeleteContactDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Contact'),
-          content: Text(
-            'Delete "${contact.name}" locally and queue the delete for sync?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      contact: contact,
     );
 
-    if (confirmed != true) return;
+    if (!confirmed) return;
     await _contactMutationService.deleteContact(contact);
 
     _refreshSnapshot();
@@ -1428,103 +707,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _showEditRecommendationDialog(
     LocalRecommendation recommendation,
   ) async {
-    final titleController = TextEditingController(text: recommendation.title);
-    final recommenderController = TextEditingController(
-      text: recommendation.recommender ?? '',
-    );
-    final serviceController = TextEditingController(
-      text: recommendation.service ?? '',
-    );
-    final notesController = TextEditingController(
-      text: recommendation.notes ?? '',
-    );
-
-    final saved = await showDialog<bool>(
+    final request = await showEditRecommendationDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Edit Recommendation'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Title',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: recommenderController,
-                  decoration: const InputDecoration(
-                    labelText: 'Recommender (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: serviceController,
-                  decoration: const InputDecoration(
-                    labelText: 'Service (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: notesController,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                    labelText: 'Notes (optional)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final title = titleController.text.trim();
-                if (title.isEmpty) {
-                  return;
-                }
-                await _updateLocalRecommendation(
-                  recommendation,
-                  title: title,
-                  recommender: recommenderController.text.trim().isEmpty
-                      ? null
-                      : recommenderController.text.trim(),
-                  service: serviceController.text.trim().isEmpty
-                      ? null
-                      : serviceController.text.trim(),
-                  notes: notesController.text.trim().isEmpty
-                      ? null
-                      : notesController.text.trim(),
-                );
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      recommendation: recommendation,
     );
 
-    titleController.dispose();
-    recommenderController.dispose();
-    serviceController.dispose();
-    notesController.dispose();
+    if (request == null) return;
+    await _updateLocalRecommendation(
+      recommendation,
+      title: request.title,
+      recommender: request.recommender,
+      service: request.service,
+      notes: request.notes,
+    );
 
-    if (saved == true && mounted) {
+    if (mounted) {
       _showMessage('Recommendation updated locally and queued for sync.');
     }
   }
@@ -1576,30 +773,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _clearTmdbApiKey() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Remove TMDB API Key'),
-          content: const Text(
-            'Remove the stored TMDB API key from this device? TMDB search and refresh will stop until you add a new key.',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Remove'),
-            ),
-          ],
-        );
+  Future<void> _connectToServerFromSetup() async {
+    await _saveConfig();
+    _refreshSnapshot(
+      updateState: () {
+        _selectedTabIndex = 0;
+        _hasHydratedUiFromSnapshot = false;
       },
     );
+  }
 
-    if (confirmed != true) {
+  Future<void> _clearTmdbApiKey() async {
+    final confirmed = await confirmClearTmdbApiKeyDialog(context: context);
+
+    if (!confirmed) {
       return;
     }
 
@@ -1611,29 +798,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _resetDeviceData() async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Reset Device Data'),
-          content: const Text(
-            'This clears local shows, sources, recommendations, contacts, queued sync operations, profiles, auth/session state, and TMDB key from this device. Continue?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Reset Device'),
-            ),
-          ],
-        );
-      },
-    );
+    final confirmed = await confirmResetDeviceDataDialog(context: context);
 
-    if (confirmed != true) {
+    if (!confirmed) {
       return;
     }
 
@@ -1679,51 +846,48 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showCreateLocalProfileDialog() async {
-    final nameController = TextEditingController();
+  Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
+    if (session.instanceId.isNotEmpty) {
+      final choice = await showServerProfileAddDialog(
+        context: context,
+        profiles: session.profiles,
+        activeProfileId: _activeProfileId,
+      );
+      if (choice == null) return;
 
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Create Local Profile'),
-          content: TextField(
-            controller: nameController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Profile name',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
-                  return;
-                }
-
-                await _sessionProfileService.createLocalProfile(name: name);
-
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Create'),
-            ),
-          ],
+      if (choice.type == ProfileAddChoiceType.connectExisting) {
+        final profile = choice.profile;
+        if (profile == null) return;
+        await _sessionProfileService.setActiveProfileId(profile.id);
+        _refreshSnapshot(
+          updateState: () {
+            _activeProfileId = profile.id;
+          },
         );
-      },
+        _showMessage('Connected to "${profile.name}".');
+        return;
+      }
+    }
+
+    if (!mounted) return;
+    final name = await showCreateLocalProfileDialog(context: context);
+
+    if (name == null) return;
+    final profile = await _sessionProfileService.createProfile(
+      session,
+      name: name,
     );
 
-    nameController.dispose();
-
-    if (created != true) return;
-    _refreshSnapshot();
-    _showMessage('Local profile created.');
+    _refreshSnapshot(
+      updateState: () {
+        _activeProfileId = profile.id;
+      },
+    );
+    _showMessage(
+      session.instanceId.isEmpty
+          ? 'Local profile created.'
+          : 'Profile created on server and linked to this device.',
+    );
   }
 
   Future<void> _showRenameLocalProfileDialog(
@@ -1737,50 +901,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
-    final nameController = TextEditingController(text: activeProfile.name);
-    final renamed = await showDialog<bool>(
+    final name = await showRenameLocalProfileDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Rename Local Profile'),
-          content: TextField(
-            controller: nameController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Profile name',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final name = nameController.text.trim();
-                if (name.isEmpty) {
-                  return;
-                }
-
-                await _sessionProfileService.renameLocalProfile(
-                  activeProfile,
-                  name: name,
-                );
-
-                if (!context.mounted) return;
-                Navigator.of(context).pop(true);
-              },
-              child: const Text('Save'),
-            ),
-          ],
-        );
-      },
+      currentName: activeProfile.name,
     );
 
-    nameController.dispose();
+    if (name == null) return;
+    await _sessionProfileService.renameLocalProfile(activeProfile, name: name);
 
-    if (renamed != true) return;
     _refreshSnapshot();
     _showMessage('Local profile renamed.');
   }
@@ -1796,27 +924,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
-    final confirmed = await showDialog<bool>(
+    final confirmed = await confirmDeleteLocalProfileDialog(
       context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Delete Local Profile'),
-          content: Text('Delete "${activeProfile.name}" from this device?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('Delete'),
-            ),
-          ],
-        );
-      },
+      profileName: activeProfile.name,
     );
 
-    if (confirmed != true) return;
+    if (!confirmed) return;
     final deleted = await _sessionProfileService.deleteLocalProfile(
       activeProfile,
     );
@@ -1853,68 +966,101 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     const tabTitles = <String>['Watch Now', 'Library', 'Recs', 'Settings'];
 
-    return Scaffold(
-      appBar: AppBar(title: Text(tabTitles[_selectedTabIndex])),
-      body: Padding(
-        padding: const EdgeInsets.all(16),
-        child: FutureBuilder<HomeSnapshot>(
-          future: _snapshotFuture,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (snapshot.hasError) {
-              return Text('Startup initialization failed: ${snapshot.error}');
-            }
+    return FutureBuilder<HomeSnapshot>(
+      future: _snapshotFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Startup initialization failed: ${snapshot.error}'),
+            ),
+          );
+        }
 
-            final data = snapshot.data!;
-            _scheduleUiHydration(data);
+        final data = snapshot.data!;
+        _scheduleUiHydration(data);
+        if (_needsProfileSetup(data)) {
+          return Scaffold(
+            appBar: AppBar(title: const Text("Who's watching?")),
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ProfileSetupContent(
+                session: data.session,
+                serverUrlController: _serverUrlController,
+                useMdnsDiscovery: _useMdnsDiscovery,
+                savingConfig: _savingConfig,
+                onProfileSelected: _onActiveProfileChanged,
+                onCreateProfile: () => _showAddProfileDialog(data.session),
+                onUseMdnsDiscoveryChanged: (value) {
+                  setState(() {
+                    _useMdnsDiscovery = value;
+                  });
+                },
+                onConnectToServer: _connectToServerFromSetup,
+              ),
+            ),
+          );
+        }
 
-            switch (_selectedTabIndex) {
-              case 0:
-                return _buildWatchNowTab(data);
-              case 1:
-                return _buildLibraryTab(data);
-              case 2:
-                return _buildRecsTab(data);
-              case 3:
-                return _buildSettingsTab(data);
-              default:
-                return _buildWatchNowTab(data);
-            }
-          },
-        ),
-      ),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _selectedTabIndex,
-        onDestinationSelected: (index) {
-          setState(() {
-            _selectedTabIndex = index;
-          });
-        },
-        destinations: const [
-          NavigationDestination(
-            icon: Icon(Icons.home_outlined),
-            selectedIcon: Icon(Icons.home),
-            label: 'Home',
+        Widget body;
+        switch (_selectedTabIndex) {
+          case 0:
+            body = _buildWatchNowTab(data);
+            break;
+          case 1:
+            body = _buildLibraryTab(data);
+            break;
+          case 2:
+            body = _buildRecsTab(data);
+            break;
+          case 3:
+            body = _buildSettingsTab(data);
+            break;
+          default:
+            body = _buildWatchNowTab(data);
+        }
+
+        return Scaffold(
+          appBar: AppBar(title: Text(tabTitles[_selectedTabIndex])),
+          body: Padding(padding: const EdgeInsets.all(16), child: body),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selectedTabIndex,
+            onDestinationSelected: (index) {
+              setState(() {
+                _selectedTabIndex = index;
+              });
+            },
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home),
+                label: 'Home',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.video_library_outlined),
+                selectedIcon: Icon(Icons.video_library),
+                label: 'Library',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.tips_and_updates_outlined),
+                selectedIcon: Icon(Icons.tips_and_updates),
+                label: 'Recs',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings),
+                label: 'Settings',
+              ),
+            ],
           ),
-          NavigationDestination(
-            icon: Icon(Icons.video_library_outlined),
-            selectedIcon: Icon(Icons.video_library),
-            label: 'Library',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.tips_and_updates_outlined),
-            selectedIcon: Icon(Icons.tips_and_updates),
-            label: 'Recs',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.settings_outlined),
-            selectedIcon: Icon(Icons.settings),
-            label: 'Settings',
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -1959,32 +1105,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildShowPoster(String? posterUrl) {
-    if (posterUrl == null || posterUrl.isEmpty) {
-      return const CircleAvatar(child: Icon(Icons.movie_outlined));
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        posterUrl,
-        width: 46,
-        height: 64,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return const SizedBox(
-            width: 46,
-            height: 64,
-            child: ColoredBox(
-              color: Color(0xFFDCE7E3),
-              child: Icon(Icons.broken_image_outlined),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Widget _buildLibraryTab(HomeSnapshot data) {
     final activeShows = data.shows
         .where((show) => !show.isArchived)
@@ -2005,6 +1125,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final visibleShows = _libraryBucketIndex == 0
         ? activeShows
         : (_libraryBucketIndex == 1 ? suspendedShows : archivedShows);
+    final usingHouseholdSources = data.useHouseholdSources;
 
     return LibraryTabContent(
       bucketLabels: bucketLabels,
@@ -2023,6 +1144,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           : (_libraryBucketIndex == 1
                 ? 'No suspended shows right now.'
                 : 'No archived shows right now.'),
+      sourcesSectionTitle: usingHouseholdSources
+          ? 'Household Sources'
+          : 'Local Sources',
+      sourcesEmptyMessage: usingHouseholdSources
+          ? 'No household sources yet. Add one to share it through this server.'
+          : 'No local sources yet. Add one here to test source syncing and editing.',
       sources: data.sources,
       onAddShow: _showCreateShowDialog,
       onEditShow: _showEditShowDialog,
@@ -2058,11 +1185,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       tmdbApiKeyController: _tmdbApiKeyController,
       tmdbWatchRegionController: _tmdbWatchRegionController,
       useMdnsDiscovery: _useMdnsDiscovery,
+      useHouseholdSources: data.useHouseholdSources,
       savingConfig: _savingConfig,
       isResettingDevice: _isResettingDevice,
       isSyncing: _isSyncing,
       onActiveProfileChanged: _onActiveProfileChanged,
-      onCreateLocalProfile: _showCreateLocalProfileDialog,
+      onCreateLocalProfile: () => _showAddProfileDialog(data.session),
       onRenameLocalProfile: () => _showRenameLocalProfileDialog(data.session),
       onDeleteLocalProfile: () => _confirmDeleteLocalProfile(data.session),
       onUseMdnsDiscoveryChanged: (value) {
@@ -2070,10 +1198,34 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _useMdnsDiscovery = value;
         });
       },
+      onUseHouseholdSourcesChanged: _setUseHouseholdSources,
       onSaveConfig: _saveConfig,
       onClearTmdbApiKey: _clearTmdbApiKey,
       onResetDeviceData: _resetDeviceData,
       onManualSync: _performManualSync,
+    );
+  }
+
+  Future<void> _setUseHouseholdSources(bool value) async {
+    HouseholdSourceMergeResult? mergeResult;
+    if (value) {
+      mergeResult = await _syncOrchestrator.mergeHouseholdSourcesOnOptIn();
+    }
+
+    await LocalDatabase.instance.setSetting(
+      key: HomeSnapshotService.useHouseholdSourcesKey,
+      value: value ? 'true' : 'false',
+    );
+    _refreshSnapshot();
+    if (!value) {
+      _showMessage('Household sources disabled on this device.');
+      return;
+    }
+
+    final uploaded = mergeResult?.uploaded ?? 0;
+    final downloaded = mergeResult?.downloaded ?? 0;
+    _showMessage(
+      'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
     );
   }
 }

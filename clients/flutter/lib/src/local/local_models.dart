@@ -41,6 +41,9 @@ class LocalSource {
     required this.type,
     required this.isActive,
     required this.updatedAt,
+    this.detailsVersion = 1,
+    this.availabilityVersion = 1,
+    this.relationshipVersion = 1,
     this.networkName,
     this.aliasForSourceId,
     this.providedBySourceId,
@@ -54,6 +57,9 @@ class LocalSource {
   final String type;
   final bool isActive;
   final String updatedAt;
+  final int detailsVersion;
+  final int availabilityVersion;
+  final int relationshipVersion;
   final String? networkName;
   final String? aliasForSourceId;
   final String? providedBySourceId;
@@ -68,6 +74,9 @@ class LocalSource {
       type: row['type'] as String,
       isActive: row['isActive'] == 1 || row['isActive'] == true,
       updatedAt: row['updatedAt'] as String,
+      detailsVersion: _asInt(row['detailsVersion']) ?? 1,
+      availabilityVersion: _asInt(row['availabilityVersion']) ?? 1,
+      relationshipVersion: _asInt(row['relationshipVersion']) ?? 1,
       networkName: row['networkName'] as String?,
       aliasForSourceId: row['aliasForSourceId'] as String?,
       providedBySourceId: row['providedBySourceId'] as String?,
@@ -75,6 +84,13 @@ class LocalSource {
       rawJson: row['rawJson'] as String?,
     );
   }
+}
+
+int? _asInt(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value);
+  return null;
 }
 
 class LocalRecommendation {

@@ -13,6 +13,7 @@ class HomeSnapshotService {
   final LocalDatabase database;
   final SessionBootstrapService bootstrapService;
   final SecureSettingsService secureSettingsService;
+  static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
 
   Future<HomeSnapshot> load() async {
     await database.initialize();
@@ -30,6 +31,10 @@ class HomeSnapshotService {
     final tmdbApiKey = await secureSettingsService.readTmdbApiKey() ?? '';
     final tmdbWatchRegion =
         await database.getSetting('tmdb.watchRegion') ?? 'US';
+    final useHouseholdSources =
+        session.instanceId.isNotEmpty &&
+        session.accountSettings.householdSources &&
+        await _readBoolSetting(useHouseholdSourcesKey);
 
     return HomeSnapshot(
       counts: counts,
@@ -41,6 +46,13 @@ class HomeSnapshotService {
       tmdbApiKey: tmdbApiKey,
       tmdbWatchRegion: tmdbWatchRegion,
       session: session,
+      useHouseholdSources: useHouseholdSources,
     );
+  }
+
+  Future<bool> _readBoolSetting(String key) async {
+    final value = await database.getSetting(key);
+    if (value == null) return false;
+    return value == '1' || value.toLowerCase() == 'true';
   }
 }

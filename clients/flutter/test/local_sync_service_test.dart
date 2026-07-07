@@ -155,6 +155,603 @@ void main() {
       expect(row!['title'], 'Still here');
       expect(row['updatedAt'], localUpdatedAt);
     });
+
+    test(
+      'skipped push pulls canonical source state and clears queue',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-source';
+        final profileId = 'profile-$suffix';
+        final sourceId = 'source-$suffix';
+        const staleUpdatedAt = '2026-06-21T13:00:00.000Z';
+        const canonicalUpdatedAt = '2026-06-21T12:00:00.000Z';
+
+        await database.upsertSource(
+          LocalSource(
+            id: sourceId,
+            profileId: profileId,
+            name: 'Shared Source',
+            type: 'streaming',
+            isActive: false,
+            updatedAt: staleUpdatedAt,
+            availabilityVersion: 3,
+            suspendedAt: '2026-06-21T13:00:00.000Z',
+            rawJson: jsonEncode({
+              'id': sourceId,
+              'profileId': profileId,
+              'name': 'Shared Source',
+              'type': 'streaming',
+              'isActive': false,
+              'availabilityVersion': 3,
+              'updatedAt': staleUpdatedAt,
+            }),
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'op-stale-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: sourceId,
+            action: 'update',
+            createdAt: staleUpdatedAt,
+            payloadJson: jsonEncode({
+              'id': sourceId,
+              'profileId': profileId,
+              'isActive': false,
+              'suspendedAt': '2026-06-21T13:00:00.000Z',
+              'baseVersions': {'availability': 2},
+              'availabilityVersion': 3,
+              'updatedAt': staleUpdatedAt,
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 1,
+                    'applied': 0,
+                    'storedOnly': 0,
+                    'skipped': 1,
+                    'cursor': 5,
+                    'errors': [],
+                  }),
+                  200,
+                );
+              }
+              if (request.url.path == '/api/sync/pull') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'cursor': 5,
+                    'latestSequence': 5,
+                    'hasMore': false,
+                    'operations': [
+                      {
+                        'operationId': 'op-canonical-$suffix',
+                        'deviceId': 'remote-device',
+                        'profileId': profileId,
+                        'entityType': 'source',
+                        'entityId': sourceId,
+                        'action': 'update',
+                        'createdAt': canonicalUpdatedAt,
+                        'receivedAt': canonicalUpdatedAt,
+                        'sequence': 5,
+                        'payload': {
+                          'id': sourceId,
+                          'profileId': profileId,
+                          'name': 'Shared Source',
+                          'type': 'streaming',
+                          'isActive': true,
+                          'suspendedAt': null,
+                          'availabilityVersion': 4,
+                          'detailsVersion': 1,
+                          'relationshipVersion': 1,
+                          'updatedAt': canonicalUpdatedAt,
+                        },
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+
+        expect(pushed, 1);
+        final row = await database.getEntityRow(table: 'sources', id: sourceId);
+        expect(row, isNotNull);
+        expect(row!['isActive'], 1);
+        expect(row['suspendedAt'], isNull);
+        expect(row['availabilityVersion'], 4);
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        expect(queued, isEmpty);
+      },
+    );
+
+    test(
+      'household opt-in uploads local-only sources and adopts household matches',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-household';
+        final profileId = 'profile-$suffix';
+        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
+        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        final localNetflixId = 'local-netflix-$suffix';
+        final remoteNetflixId = 'remote-netflix-$suffix';
+        final localHuluId = 'local-hulu-$suffix';
+        final remoteDisneyId = 'remote-disney-$suffix';
+        var sourceFetchCount = 0;
+        Map<String, Object?>? pushedOperation;
+
+        await database.upsertSource(
+          LocalSource(
+            id: localNetflixId,
+            profileId: profileId,
+            name: 'Netflix',
+            type: 'streaming',
+            isActive: false,
+            updatedAt: localUpdatedAt,
+          ),
+        );
+        await database.upsertSource(
+          LocalSource(
+            id: localHuluId,
+            profileId: profileId,
+            name: 'Hulu',
+            type: 'streaming',
+            isActive: true,
+            updatedAt: localUpdatedAt,
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-netflix-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: localNetflixId,
+            action: 'create',
+            createdAt: localUpdatedAt,
+            payloadJson: jsonEncode({'id': localNetflixId, 'name': 'Netflix'}),
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-hulu-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: localHuluId,
+            action: 'create',
+            createdAt: localUpdatedAt,
+            payloadJson: jsonEncode({'id': localHuluId, 'name': 'Hulu'}),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sources') {
+                sourceFetchCount++;
+                final sources = [
+                  {
+                    'id': remoteNetflixId,
+                    'profileId': '__household__',
+                    'name': 'Netflix',
+                    'type': 'streaming',
+                    'isActive': 1,
+                    'detailsVersion': 2,
+                    'availabilityVersion': 2,
+                    'relationshipVersion': 1,
+                    'updatedAt': remoteUpdatedAt,
+                  },
+                  {
+                    'id': remoteDisneyId,
+                    'profileId': '__household__',
+                    'name': 'Disney+',
+                    'type': 'streaming',
+                    'isActive': 1,
+                    'detailsVersion': 1,
+                    'availabilityVersion': 1,
+                    'relationshipVersion': 1,
+                    'updatedAt': remoteUpdatedAt,
+                  },
+                  if (sourceFetchCount > 1)
+                    {
+                      'id': localHuluId,
+                      'profileId': '__household__',
+                      'name': 'Hulu',
+                      'type': 'streaming',
+                      'isActive': 1,
+                      'detailsVersion': 1,
+                      'availabilityVersion': 1,
+                      'relationshipVersion': 1,
+                      'updatedAt': localUpdatedAt,
+                    },
+                ];
+                return http.Response(jsonEncode(sources), 200);
+              }
+              if (request.url.path == '/api/sync/push') {
+                final body = jsonDecode(request.body) as Map<String, dynamic>;
+                final operations = body['operations'] as List<dynamic>;
+                pushedOperation = (operations.single as Map<String, dynamic>)
+                    .cast<String, Object?>();
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 1,
+                    'applied': 1,
+                    'storedOnly': 0,
+                    'skipped': 0,
+                    'cursor': 1,
+                    'errors': [],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final result = await service.mergeHouseholdSourcesOnOptIn();
+
+        expect(result.uploaded, 1);
+        expect(result.downloaded, 1);
+        expect(result.replacedLocal, 1);
+        expect(pushedOperation?['entityId'], localHuluId);
+
+        final oldNetflix = await database.getEntityRow(
+          table: 'sources',
+          id: localNetflixId,
+        );
+        final remoteNetflix = await database.getEntityRow(
+          table: 'sources',
+          id: remoteNetflixId,
+        );
+        final remoteDisney = await database.getEntityRow(
+          table: 'sources',
+          id: remoteDisneyId,
+        );
+        final localHulu = await database.getEntityRow(
+          table: 'sources',
+          id: localHuluId,
+        );
+        final queued = await database.getQueuedOperations(profileId: profileId);
+
+        expect(oldNetflix, isNull);
+        expect(remoteNetflix?['profileId'], profileId);
+        expect(remoteNetflix?['isActive'], 1);
+        expect(remoteDisney?['profileId'], profileId);
+        expect(localHulu?['profileId'], profileId);
+        expect(queued, isEmpty);
+      },
+    );
+
+    test(
+      'source operations stay queued while source sync is disabled',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-source-gate';
+        final profileId = 'profile-$suffix';
+        final sourceId = 'source-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = '2026-06-21T09:00:00.000Z';
+        List<dynamic>? pushedOperations;
+
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-source-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: sourceId,
+            action: 'create',
+            createdAt: updatedAt,
+            payloadJson: jsonEncode({
+              'id': sourceId,
+              'name': 'Local Source',
+              'type': 'streaming',
+            }),
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-show-$suffix',
+            profileId: profileId,
+            entityType: 'show',
+            entityId: showId,
+            action: 'create',
+            createdAt: updatedAt,
+            payloadJson: jsonEncode({
+              'id': showId,
+              'title': 'Local Show',
+              'status': 'watching',
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncSources: false,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                final body = jsonDecode(request.body) as Map<String, dynamic>;
+                pushedOperations = body['operations'] as List<dynamic>;
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 1,
+                    'applied': 1,
+                    'storedOnly': 0,
+                    'skipped': 0,
+                    'cursor': 1,
+                    'errors': [],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+        final queued = await database.getQueuedOperations(profileId: profileId);
+
+        expect(pushed, 1);
+        expect(pushedOperations, hasLength(1));
+        expect(
+          (pushedOperations!.single as Map<String, dynamic>)['entityType'],
+          'show',
+        );
+        expect(queued, hasLength(1));
+        expect(queued.single.entityType, 'source');
+        expect(queued.single.entityId, sourceId);
+      },
+    );
+
+    test(
+      'pulled canonical source replaces same-name local duplicate',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-duplicate';
+        final profileId = 'profile-$suffix';
+        final localSourceId = 'local-source-$suffix';
+        final remoteSourceId = 'remote-source-$suffix';
+        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
+        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+
+        await database.upsertSource(
+          LocalSource(
+            id: localSourceId,
+            profileId: profileId,
+            name: 'Netflix',
+            type: 'streaming',
+            isActive: false,
+            updatedAt: localUpdatedAt,
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-duplicate-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: localSourceId,
+            action: 'create',
+            createdAt: localUpdatedAt,
+            payloadJson: jsonEncode({
+              'id': localSourceId,
+              'name': 'Netflix',
+              'type': 'streaming',
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _buildSyncClient(
+            profileId: profileId,
+            responseBody: {
+              'success': true,
+              'cursor': 1,
+              'latestSequence': 1,
+              'hasMore': false,
+              'operations': [
+                {
+                  'operationId': 'op-canonical-duplicate-$suffix',
+                  'deviceId': 'remote-device',
+                  'profileId': profileId,
+                  'entityType': 'source',
+                  'entityId': remoteSourceId,
+                  'action': 'create',
+                  'createdAt': remoteUpdatedAt,
+                  'receivedAt': remoteUpdatedAt,
+                  'sequence': 1,
+                  'payload': {
+                    'id': remoteSourceId,
+                    'profileId': profileId,
+                    'name': 'Netflix',
+                    'type': 'streaming',
+                    'isActive': true,
+                    'detailsVersion': 1,
+                    'availabilityVersion': 1,
+                    'relationshipVersion': 1,
+                    'updatedAt': remoteUpdatedAt,
+                  },
+                },
+              ],
+            },
+          ),
+        );
+
+        await service.pullAndApply();
+
+        final localDuplicate = await database.getEntityRow(
+          table: 'sources',
+          id: localSourceId,
+        );
+        final canonical = await database.getEntityRow(
+          table: 'sources',
+          id: remoteSourceId,
+        );
+        final sources = await database.getSources(profileId: profileId);
+        final queued = await database.getQueuedOperations(profileId: profileId);
+
+        expect(localDuplicate, isNull);
+        expect(canonical, isNotNull);
+        expect(canonical!['name'], 'Netflix');
+        expect(canonical['isActive'], 1);
+        expect(
+          sources.where((source) => source.name == 'Netflix'),
+          hasLength(1),
+        );
+        expect(queued, isEmpty);
+      },
+    );
+
+    test(
+      'skipped source push refreshes sources when pull has no canonical operation',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-refresh';
+        final profileId = 'profile-$suffix';
+        final localSourceId = 'local-source-$suffix';
+        final remoteSourceId = 'remote-source-$suffix';
+        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
+        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        var fetchedSources = false;
+
+        await database.upsertSource(
+          LocalSource(
+            id: localSourceId,
+            profileId: profileId,
+            name: 'Netflix',
+            type: 'streaming',
+            isActive: false,
+            updatedAt: localUpdatedAt,
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-duplicate-refresh-$suffix',
+            profileId: profileId,
+            entityType: 'source',
+            entityId: localSourceId,
+            action: 'create',
+            createdAt: localUpdatedAt,
+            payloadJson: jsonEncode({
+              'id': localSourceId,
+              'name': 'Netflix',
+              'type': 'streaming',
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 1,
+                    'applied': 0,
+                    'storedOnly': 0,
+                    'skipped': 1,
+                    'cursor': 10,
+                    'errors': [],
+                  }),
+                  200,
+                );
+              }
+              if (request.url.path == '/api/sync/pull') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'cursor': 10,
+                    'latestSequence': 10,
+                    'hasMore': false,
+                    'operations': [],
+                  }),
+                  200,
+                );
+              }
+              if (request.url.path == '/api/sources') {
+                fetchedSources = true;
+                return http.Response(
+                  jsonEncode([
+                    {
+                      'id': remoteSourceId,
+                      'profileId': '__household__',
+                      'name': 'Netflix',
+                      'type': 'streaming',
+                      'isActive': 1,
+                      'detailsVersion': 1,
+                      'availabilityVersion': 1,
+                      'relationshipVersion': 1,
+                      'updatedAt': remoteUpdatedAt,
+                    },
+                  ]),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+
+        final localDuplicate = await database.getEntityRow(
+          table: 'sources',
+          id: localSourceId,
+        );
+        final canonical = await database.getEntityRow(
+          table: 'sources',
+          id: remoteSourceId,
+        );
+        final queued = await database.getQueuedOperations(profileId: profileId);
+
+        expect(pushed, 1);
+        expect(fetchedSources, isTrue);
+        expect(localDuplicate, isNull);
+        expect(canonical, isNotNull);
+        expect(canonical!['name'], 'Netflix');
+        expect(queued, isEmpty);
+      },
+    );
   });
 }
 

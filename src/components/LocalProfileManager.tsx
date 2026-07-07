@@ -3,21 +3,22 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import { useToast } from '../lib/ToastContext';
-import { Plus, User, Trash2, Edit3, Check } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import React, { useState } from "react";
+import { useAuth } from "../lib/AuthContext";
+import { useToast } from "../lib/ToastContext";
+import { Plus, User, Trash2, Edit3, Check } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { profileDisplayLabel } from "../lib/profileLabels";
 
 const AVATAR_COLORS = [
-  { name: 'Pink', hex: 'ad1457' },
-  { name: 'Purple', hex: '6a1b9a' },
-  { name: 'Indigo', hex: '283593' },
-  { name: 'Blue', hex: '0277bd' },
-  { name: 'Teal', hex: '00695c' },
-  { name: 'Green', hex: '2e7d32' },
-  { name: 'Orange', hex: 'ef6c00' },
-  { name: 'Slate', hex: '37474f' }
+  { name: "Pink", hex: "ad1457" },
+  { name: "Purple", hex: "6a1b9a" },
+  { name: "Indigo", hex: "283593" },
+  { name: "Blue", hex: "0277bd" },
+  { name: "Teal", hex: "00695c" },
+  { name: "Green", hex: "2e7d32" },
+  { name: "Orange", hex: "ef6c00" },
+  { name: "Slate", hex: "37474f" },
 ];
 
 // Generates a DiceBear SVG avatar URL using initials. By omitting the 'chars' parameter,
@@ -26,16 +27,22 @@ const getInitialAvatar = (seed: string, colorHex: string) => {
   return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${colorHex}`;
 };
 
-export default function LocalProfileManager({ hideAddProfile, onProfileSelect }: { hideAddProfile?: boolean, onProfileSelect?: () => void }) {
+export default function LocalProfileManager({
+  hideAddProfile,
+  onProfileSelect,
+}: {
+  hideAddProfile?: boolean;
+  onProfileSelect?: () => void;
+}) {
   const { profiles, switchProfile, createProfile, deleteProfile, updateProfile } = useAuth();
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(profiles.length === 0);
   const [editingProfile, setEditingProfile] = useState<any>(null);
-  const [newName, setNewName] = useState('');
-  const [newInitials, setNewInitials] = useState('');
+  const [newName, setNewName] = useState("");
+  const [newInitials, setNewInitials] = useState("");
   const [newColor, setNewColor] = useState(AVATAR_COLORS[2].hex);
-  const [editName, setEditName] = useState('');
-  const [editInitials, setEditInitials] = useState('');
+  const [editName, setEditName] = useState("");
+  const [editInitials, setEditInitials] = useState("");
   const [editColor, setEditColor] = useState(AVATAR_COLORS[2].hex);
 
   const handleAdd = async (e: React.FormEvent) => {
@@ -45,20 +52,20 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
     const initialAvatar = getInitialAvatar(seed, newColor);
     await createProfile(newName.trim(), initialAvatar);
     setIsAdding(false);
-    setNewName('');
-    setNewInitials('');
+    setNewName("");
+    setNewInitials("");
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingProfile || !editName.trim()) return;
-    
+
     const seed = editInitials.trim() || editName.trim();
     await updateProfile(editingProfile.id, {
       name: editName.trim(),
-      avatar: getInitialAvatar(seed, editColor)
+      avatar: getInitialAvatar(seed, editColor),
     });
-    
+
     setEditingProfile(null);
   };
 
@@ -78,22 +85,29 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
     setEditingProfile(profile);
     setEditName(profile.name);
     let currentColor = AVATAR_COLORS[2].hex;
-    let currentInitials = '';
+    let currentInitials = "";
     try {
-      const decodedAvatar = decodeURIComponent(profile.avatar || '');
-      if (decodedAvatar.includes('backgroundColor=')) {
+      const decodedAvatar = decodeURIComponent(profile.avatar || "");
+      if (decodedAvatar.includes("backgroundColor=")) {
         const match = decodedAvatar.match(/backgroundColor=([a-fA-F0-9]+)/);
         if (match) {
           currentColor = match[1];
         }
       }
-      if (decodedAvatar.includes('seed=')) {
+      if (decodedAvatar.includes("seed=")) {
         const match = decodedAvatar.match(/seed=([^&]+)/);
         if (match) {
           const seedStr = match[1];
           if (seedStr === profile.name || seedStr.length > 2) {
             // Calculate the initials just like DiceBear does
-            currentInitials = seedStr.trim().split(/[\s_-]+/).filter(Boolean).map((w: string) => w[0]).join('').substring(0, 2).toUpperCase();
+            currentInitials = seedStr
+              .trim()
+              .split(/[\s_-]+/)
+              .filter(Boolean)
+              .map((w: string) => w[0])
+              .join("")
+              .substring(0, 2)
+              .toUpperCase();
           } else {
             currentInitials = seedStr.toUpperCase();
           }
@@ -123,13 +137,17 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
               className="w-full aspect-square bg-white dark:bg-zinc-900 border-2 border-zinc-100 dark:border-zinc-800 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:border-indigo-500 transition-all"
             >
               <div className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800">
-                <img src={profile.avatar ?? undefined} alt={profile.name} className="w-full h-full object-cover" />
+                <img
+                  src={profile.avatar ?? undefined}
+                  alt={profile.name}
+                  className="w-full h-full object-cover"
+                />
               </div>
               <span className="font-bold text-sm text-zinc-700 dark:text-zinc-200 truncate w-full text-center">
-                {profile.name}
+                {profileDisplayLabel(profile, profiles)}
               </span>
             </button>
-            
+
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -164,47 +182,61 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
             className="fixed inset-0 z-[60] flex items-start sm:items-center justify-center p-6 pt-12 sm:pt-6 bg-zinc-900/40 backdrop-blur-sm"
           >
             <div className="bg-white dark:bg-zinc-900 w-full max-w-xs rounded-3xl p-6 shadow-2xl">
-              <h3 className="font-bold text-lg mb-4">{isAdding ? 'New Profile' : 'Edit Profile'}</h3>
+              <h3 className="font-bold text-lg mb-4">
+                {isAdding ? "New Profile" : "Edit Profile"}
+              </h3>
               <form onSubmit={isAdding ? handleAdd : handleUpdate} className="space-y-4">
                 <div className="flex gap-2">
                   <div className="flex-1">
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">Name</label>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
+                      Name
+                    </label>
                     <input
                       autoFocus
                       placeholder="Name"
                       className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold"
                       value={isAdding ? newName : editName}
-                      onChange={(e) => isAdding ? setNewName(e.target.value) : setEditName(e.target.value)}
+                      onChange={(e) =>
+                        isAdding ? setNewName(e.target.value) : setEditName(e.target.value)
+                      }
                     />
                   </div>
                   <div className="w-24">
-                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">Initials</label>
+                    <label className="block text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1 ml-1">
+                      Initials
+                    </label>
                     <input
                       placeholder="Max 2"
                       maxLength={2}
                       title="Custom avatar letters (e.g. JB)"
                       className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold uppercase text-center placeholder:normal-case"
                       value={isAdding ? newInitials : editInitials}
-                      onChange={(e) => isAdding ? setNewInitials(e.target.value.toUpperCase()) : setEditInitials(e.target.value.toUpperCase())}
+                      onChange={(e) =>
+                        isAdding
+                          ? setNewInitials(e.target.value.toUpperCase())
+                          : setEditInitials(e.target.value.toUpperCase())
+                      }
                     />
                   </div>
                 </div>
 
                 <div className="flex flex-wrap justify-center gap-3 py-2">
-                  {AVATAR_COLORS.map(color => {
-                     const selected = isAdding ? newColor === color.hex : editColor === color.hex;
-                     return (
+                  {AVATAR_COLORS.map((color) => {
+                    const selected = isAdding ? newColor === color.hex : editColor === color.hex;
+                    return (
                       <button
                         key={color.hex}
                         type="button"
-                        onClick={() => isAdding ? setNewColor(color.hex) : setEditColor(color.hex)}
-                        className={`w-8 h-8 rounded-full transition-all flex items-center justify-center p-0.5 border-2 ${selected ? 'border-indigo-600 scale-110' : 'border-transparent'}`}
+                        onClick={() =>
+                          isAdding ? setNewColor(color.hex) : setEditColor(color.hex)
+                        }
+                        className={`w-8 h-8 rounded-full transition-all flex items-center justify-center p-0.5 border-2 ${selected ? "border-indigo-600 scale-110" : "border-transparent"}`}
                         style={{ backgroundColor: `#${color.hex}` }}
                         title={color.name}
                       >
                         {selected && <Check size={14} className="text-white" />}
                       </button>
-                    )
+                    );
                   })}
                 </div>
 
@@ -223,7 +255,7 @@ export default function LocalProfileManager({ hideAddProfile, onProfileSelect }:
                     type="submit"
                     className="flex-1 py-3 bg-indigo-600 text-white rounded-xl font-bold"
                   >
-                    {isAdding ? 'Create' : 'Save'}
+                    {isAdding ? "Create" : "Save"}
                   </button>
                 </div>
 

@@ -73,7 +73,7 @@ class SyncClient {
     _expectSuccess(response);
   }
 
-  Future<void> pushOperations({
+  Future<SyncPushResponse> pushOperations({
     required List<SyncOperation> operations,
     String? deviceName,
   }) async {
@@ -88,7 +88,8 @@ class SyncClient {
             .toList(),
       }),
     );
-    _expectSuccess(response);
+    final payload = _expectSuccess(response);
+    return SyncPushResponse.fromJson(payload);
   }
 
   Future<PullSyncResponse> pullOperations({
@@ -126,7 +127,7 @@ class SyncClient {
       _uri('/api/shows'),
       headers: await _headers(),
     );
-    final decoded = jsonDecode(response.body);
+    final decoded = _decodeJsonResponse(response, expectedPath: '/api/shows');
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message = decoded is Map<String, Object?>
           ? decoded['error'] as String? ??
@@ -147,16 +148,66 @@ class SyncClient {
         .toList();
   }
 
+  Future<List<Map<String, Object?>>> fetchSources() async {
+    final response = await _httpClient.get(
+      _uri('/api/sources'),
+      headers: await _headers(),
+    );
+    final decoded = _decodeJsonResponse(response, expectedPath: '/api/sources');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, Object?>
+          ? decoded['error'] as String? ??
+                response.reasonPhrase ??
+                'Request failed'
+          : response.reasonPhrase ?? 'Request failed';
+      throw SyncClientException(message, response.statusCode);
+    }
+    if (decoded is! List<dynamic>) {
+      throw SyncClientException(
+        'Invalid JSON list returned from /api/sources',
+        response.statusCode,
+      );
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map((row) => row.cast<String, Object?>())
+        .toList();
+  }
+
   Map<String, Object?> _expectSuccess(http.Response response) {
-    final decoded = (jsonDecode(response.body) as Map).cast<String, Object?>();
+    final decoded = _decodeJsonResponse(response);
+    if (decoded is! Map) {
+      throw SyncClientException(
+        'Expected JSON object from ${response.request?.url.path ?? 'sync endpoint'}',
+        response.statusCode,
+      );
+    }
+    final payload = decoded.cast<String, Object?>();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       final message =
-          decoded['error'] as String? ??
+          payload['error'] as String? ??
           response.reasonPhrase ??
           'Request failed';
       throw SyncClientException(message, response.statusCode);
     }
-    return decoded;
+    return payload;
+  }
+
+  Object? _decodeJsonResponse(http.Response response, {String? expectedPath}) {
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      final bodyPreview = response.body.trimLeft();
+      final looksLikeHtml =
+          bodyPreview.startsWith('<!DOCTYPE html') ||
+          bodyPreview.startsWith('<html');
+      final endpoint =
+          expectedPath ?? response.request?.url.path ?? 'sync endpoint';
+      final detail = looksLikeHtml
+          ? 'Expected JSON from $endpoint but received HTML. Check that the server URL points to the MyTV API server, not a web/dev frontend.'
+          : 'Expected JSON from $endpoint but received an invalid response.';
+      throw SyncClientException(detail, response.statusCode);
+    }
   }
 
   void dispose() {

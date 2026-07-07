@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import '../auth/auth_service.dart';
 import '../local/local_database.dart';
+import '../session/session_bootstrap.dart';
+import '../session/session_models.dart';
 import 'local_sync_service.dart';
 import 'sync_client.dart';
 
@@ -28,7 +32,12 @@ class SyncOrchestrator {
     );
   }
 
-  Future<LocalSyncService> _buildSyncService() async {
+  Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
+    final syncService = await _buildSyncService(syncSources: true);
+    return syncService.mergeHouseholdSourcesOnOptIn();
+  }
+
+  Future<LocalSyncService> _buildSyncService({bool? syncSources}) async {
     final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final syncClient = await _buildSyncClient();
 
@@ -36,7 +45,34 @@ class SyncOrchestrator {
       database: database,
       syncClient: syncClient,
       profileId: activeProfileId,
+      syncSources: syncSources ?? await _shouldSyncSources(),
     );
+  }
+
+  Future<bool> _shouldSyncSources() async {
+    final settingsRaw = await database.getSetting(
+      SessionBootstrapService.serverAccountSettingsKey,
+    );
+    final accountSettings = _parseAccountSettings(settingsRaw);
+    if (!accountSettings.householdSources) return true;
+
+    final rawOptIn = await database.getSetting('sources.useHouseholdSources');
+    return rawOptIn == 'true' || rawOptIn == '1';
+  }
+
+  AccountSettingsSnapshot _parseAccountSettings(String? raw) {
+    if (raw == null || raw.isEmpty) return AccountSettingsSnapshot.defaults;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) {
+        return AccountSettingsSnapshot.fromJson(
+          decoded.cast<String, Object?>(),
+        );
+      }
+    } catch (_) {
+      return AccountSettingsSnapshot.defaults;
+    }
+    return AccountSettingsSnapshot.defaults;
   }
 
   Future<SyncClient> _buildSyncClient() async {

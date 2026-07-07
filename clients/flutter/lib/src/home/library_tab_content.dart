@@ -12,6 +12,8 @@ class LibraryTabContent extends StatelessWidget {
     required this.visibleShows,
     required this.showsSectionTitle,
     required this.showsEmptyMessage,
+    required this.sourcesSectionTitle,
+    required this.sourcesEmptyMessage,
     required this.sources,
     required this.onAddShow,
     required this.onEditShow,
@@ -29,6 +31,8 @@ class LibraryTabContent extends StatelessWidget {
   final List<LocalShow> visibleShows;
   final String showsSectionTitle;
   final String showsEmptyMessage;
+  final String sourcesSectionTitle;
+  final String sourcesEmptyMessage;
   final List<LocalSource> sources;
   final VoidCallback onAddShow;
   final ValueChanged<LocalShow> onEditShow;
@@ -193,10 +197,10 @@ class LibraryTabContent extends StatelessWidget {
       children: [
         Row(
           children: [
-            const Expanded(
+            Expanded(
               child: Text(
-                'Local Sources',
-                style: TextStyle(fontWeight: FontWeight.bold),
+                sourcesSectionTitle,
+                style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
             FilledButton.icon(
@@ -208,9 +212,7 @@ class LibraryTabContent extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         if (sources.isEmpty)
-          const Text(
-            'No local sources yet. Add one here to test source syncing and editing.',
-          )
+          Text(sourcesEmptyMessage)
         else
           ...sources.map((source) => _buildSourceCard(context, source)),
       ],

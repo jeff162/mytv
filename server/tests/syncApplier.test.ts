@@ -18,14 +18,562 @@ test.after(() => {
 });
 
 test.beforeEach(() => {
-  db.exec("DELETE FROM recommendations; DELETE FROM contacts;");
+  db.exec(
+    "DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts;",
+  );
+});
+
+test("applies show updates with JSON and boolean payload values", () => {
+  db.prepare(
+    `
+    INSERT INTO shows (
+      id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
+      status, posterUrl, tmdbData, isArchived, createdAt, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "show-1",
+    "local",
+    "profile-1",
+    "Original title",
+    "Original service",
+    101,
+    1,
+    2,
+    "watching",
+    "/poster-old.jpg",
+    JSON.stringify({ id: 101, name: "Original title" }),
+    0,
+    "2026-06-21T10:00:00.000Z",
+    "2026-06-21T10:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-show-1",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: "show-1",
+      action: "update",
+      payload: {
+        id: "show-1",
+        profileId: "profile-1",
+        title: "Updated title",
+        tmdbData: {
+          id: 202,
+          name: "Updated title",
+          seasons: [{ season_number: 1, episode_count: 8 }],
+        },
+        isArchived: true,
+        updatedAt: "2026-06-21T12:00:00.000Z",
+      },
+      createdAt: "2026-06-21T12:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "applied");
+  const row = db
+    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .get("show-1", "profile-1") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.title, "Updated title");
+  assert.equal(row?.isArchived, 1);
+  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(typeof row?.tmdbData, "string");
+  assert.deepEqual(JSON.parse(row?.tmdbData as string), {
+    id: 202,
+    name: "Updated title",
+    seasons: [{ season_number: 1, episode_count: 8 }],
+  });
+});
+
+test("applies source updates with boolean payload values", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-1",
+    "local",
+    "__household__",
+    "Original source",
+    "streaming",
+    1,
+    "2026-06-21T10:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-1",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-1",
+      action: "update",
+      payload: {
+        id: "source-1",
+        profileId: "profile-1",
+        name: "Updated source",
+        isActive: false,
+        updatedAt: "2026-06-21T12:00:00.000Z",
+      },
+      createdAt: "2026-06-21T12:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "applied");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-1", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.name, "Updated source");
+  assert.equal(row?.isActive, 0);
+  assert.equal(row?.availabilityVersion, 2);
+  assert.equal(result.canonicalPayload?.availabilityVersion, 2);
+  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+});
+
+test("skips stale source availability version updates", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, isActive, suspendedAt,
+      availabilityVersion, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-versioned",
+    "local",
+    "__household__",
+    "Versioned source",
+    "streaming",
+    1,
+    null,
+    3,
+    "2026-06-21T12:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-stale-availability",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-versioned",
+      action: "update",
+      payload: {
+        id: "source-versioned",
+        profileId: "profile-1",
+        isActive: false,
+        suspendedAt: "2026-06-21T10:00:00.000Z",
+        baseVersions: {
+          availability: 2,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "stale source availability version");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-versioned", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.isActive, 1);
+  assert.equal(row?.suspendedAt, null);
+  assert.equal(row?.availabilityVersion, 3);
+});
+
+test("applies current source concern updates despite newer unrelated row timestamp", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, isActive,
+      detailsVersion, availabilityVersion, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-current-concern",
+    "local",
+    "__household__",
+    "Newer renamed source",
+    "streaming",
+    1,
+    4,
+    2,
+    "2026-06-21T14:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-current-concern",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-current-concern",
+      action: "update",
+      payload: {
+        id: "source-current-concern",
+        profileId: "profile-1",
+        isActive: false,
+        baseVersions: {
+          availability: 2,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "applied");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-current-concern", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.name, "Newer renamed source");
+  assert.equal(row?.detailsVersion, 4);
+  assert.equal(row?.isActive, 0);
+  assert.equal(row?.availabilityVersion, 3);
+});
+
+test("skips stale source details version updates", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, networkName,
+      detailsVersion, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-stale-details",
+    "local",
+    "__household__",
+    "Current name",
+    "streaming",
+    "Current network",
+    4,
+    "2026-06-21T12:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-stale-details",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-stale-details",
+      action: "update",
+      payload: {
+        id: "source-stale-details",
+        profileId: "profile-1",
+        name: "Old offline rename",
+        networkName: "Old offline network",
+        baseVersions: {
+          details: 3,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "stale source details version");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-stale-details", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.name, "Current name");
+  assert.equal(row?.networkName, "Current network");
+  assert.equal(row?.detailsVersion, 4);
+});
+
+test("skips stale source relationship version updates", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-current-provider",
+    "local",
+    "__household__",
+    "Current Provider",
+    "streaming",
+    "2026-06-21T12:00:00.000Z",
+    "source-stale-relationship",
+    "local",
+    "__household__",
+    "Relationship source",
+    "streaming",
+    "2026-06-21T12:00:00.000Z",
+  );
+  db.prepare(
+    `
+    UPDATE sources
+    SET providedBySourceId = ?, relationshipVersion = ?
+    WHERE id = ? AND profileId = ?
+  `,
+  ).run("source-current-provider", 5, "source-stale-relationship", "__household__");
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-stale-relationship",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-stale-relationship",
+      action: "update",
+      payload: {
+        id: "source-stale-relationship",
+        profileId: "profile-1",
+        providedBySourceId: null,
+        baseVersions: {
+          relationships: 4,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "stale source relationship version");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-stale-relationship", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.providedBySourceId, "source-current-provider");
+  assert.equal(row?.relationshipVersion, 5);
+});
+
+test("skips source relationship updates that would create invalid links", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (id, userId, profileId, name, type, relationshipVersion, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-invalid-relationship",
+    "local",
+    "__household__",
+    "Invalid Relationship",
+    "streaming",
+    2,
+    "2026-06-21T12:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-invalid-relationship",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-invalid-relationship",
+      action: "update",
+      payload: {
+        id: "source-invalid-relationship",
+        profileId: "profile-1",
+        aliasForSourceId: "source-invalid-relationship",
+        baseVersions: {
+          relationships: 2,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.match(result.reason ?? "", /^invalid source relationship:/);
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-invalid-relationship", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.aliasForSourceId, null);
+  assert.equal(row?.relationshipVersion, 2);
+});
+
+test("skips source creates that reference missing source relationships", () => {
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-invalid-create",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-invalid-create",
+      action: "create",
+      payload: {
+        id: "source-invalid-create",
+        profileId: "profile-1",
+        name: "Invalid Create",
+        type: "streaming",
+        providedBySourceId: "missing-provider",
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.match(result.reason ?? "", /^invalid source relationship:/);
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-invalid-create", "__household__") as Record<string, unknown> | undefined;
+  assert.equal(row, undefined);
+});
+
+test("skips source creates with duplicate names in the active source scope", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-existing-name",
+    "local",
+    "__household__",
+    "Netflix",
+    "streaming",
+    "2026-06-21T12:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-duplicate-create",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-duplicate-create",
+      action: "create",
+      payload: {
+        id: "source-duplicate-create",
+        profileId: "profile-1",
+        name: "netflix",
+        type: "streaming",
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "duplicate source name");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-duplicate-create", "__household__") as Record<string, unknown> | undefined;
+  assert.equal(row, undefined);
+});
+
+test("skips source renames with duplicate names in the active source scope", () => {
+  db.prepare(
+    `
+    INSERT INTO sources (id, userId, profileId, name, type, detailsVersion, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-existing-rename-name",
+    "local",
+    "__household__",
+    "Hulu",
+    "streaming",
+    1,
+    "2026-06-21T12:00:00.000Z",
+    "source-rename-duplicate",
+    "local",
+    "__household__",
+    "Old Name",
+    "streaming",
+    2,
+    "2026-06-21T12:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-source-duplicate-rename",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "source",
+      entityId: "source-rename-duplicate",
+      action: "update",
+      payload: {
+        id: "source-rename-duplicate",
+        profileId: "profile-1",
+        name: "hulu",
+        baseVersions: {
+          details: 2,
+        },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "duplicate source name");
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get("source-rename-duplicate", "__household__") as Record<string, unknown> | undefined;
+  assert.ok(row);
+  assert.equal(row?.name, "Old Name");
+  assert.equal(row?.detailsVersion, 2);
 });
 
 test("applies newer recommendation updates with editable fields", () => {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  `,
+  ).run(
     "rec-1",
     "local",
     "profile-1",
@@ -67,7 +615,9 @@ test("applies newer recommendation updates with editable fields", () => {
   );
 
   assert.equal(result.status, "applied");
-  const row = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get("rec-1", "profile-1") as Record<string, unknown> | undefined;
+  const row = db
+    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .get("rec-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
   assert.equal(row?.recommender, "Updated recommender");
@@ -79,10 +629,12 @@ test("applies newer recommendation updates with editable fields", () => {
 });
 
 test("skips stale contact updates and preserves newer local data", () => {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  `,
+  ).run(
     "contact-1",
     "local",
     "profile-1",
@@ -118,7 +670,9 @@ test("skips stale contact updates and preserves newer local data", () => {
 
   assert.equal(result.status, "skipped");
   assert.equal(result.reason, "stale contact update");
-  const row = db.prepare("SELECT * FROM contacts WHERE id = ? AND profileId = ?").get("contact-1", "profile-1") as Record<string, unknown> | undefined;
+  const row = db
+    .prepare("SELECT * FROM contacts WHERE id = ? AND profileId = ?")
+    .get("contact-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.name, "Local name");
   assert.equal(row?.friendProfileId, "friend-local");
@@ -155,7 +709,9 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   );
 
   assert.equal(createResult.status, "applied");
-  let row = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
+  let row = db
+    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Created title");
   assert.equal(row?.updatedAt, "2026-06-21T09:00:00.000Z");
@@ -184,7 +740,9 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   );
 
   assert.equal(updateResult.status, "applied");
-  row = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
+  row = db
+    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
   assert.equal(row?.notes, "Updated notes");
@@ -212,6 +770,8 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   );
 
   assert.equal(deleteResult.status, "applied");
-  row = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
+  row = db
+    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
   assert.equal(row, undefined);
 });

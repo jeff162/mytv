@@ -1,0 +1,106 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+import 'package:mytv_flutter/src/scheduler/task_error_policy.dart';
+import 'package:mytv_flutter/src/sync/sync_client.dart';
+
+void main() {
+  SyncClient buildClient(http.Response Function(http.Request) handler) {
+    return SyncClient(
+      baseUrl: 'http://localhost:3000',
+      deviceId: 'test-device',
+      authTokenProvider: () async => null,
+      accountIdProvider: () async => 'local',
+      profileIdProvider: () async => 'profile-1',
+      httpClient: MockClient((request) async => handler(request)),
+    );
+  }
+
+  group('SyncClient', () {
+    test('wraps HTML sync responses in a sync client exception', () async {
+      final client = buildClient(
+        (_) => http.Response('<!DOCTYPE html><html></html>', 200),
+      );
+
+      await expectLater(
+        client.pushOperations(operations: const []),
+        throwsA(
+          isA<SyncClientException>()
+              .having((error) => error.statusCode, 'statusCode', 200)
+              .having(
+                (error) => error.message,
+                'message',
+                contains('received HTML'),
+              ),
+        ),
+      );
+    });
+
+    test('reports valid JSON object sync responses as successful', () async {
+      final client = buildClient(
+        (_) => http.Response(jsonEncode({'success': true}), 200),
+      );
+
+      await expectLater(client.pushOperations(operations: const []), completes);
+    });
+
+    test('parses sync push counts and errors', () async {
+      final client = buildClient(
+        (_) => http.Response(
+          jsonEncode({
+            'success': true,
+            'accepted': 2,
+            'applied': 1,
+            'storedOnly': 0,
+            'skipped': 1,
+            'cursor': 42,
+            'errors': [
+              {'operationId': 'op-invalid', 'error': 'bad payload'},
+            ],
+          }),
+          200,
+        ),
+      );
+
+      final response = await client.pushOperations(operations: const []);
+
+      expect(response.accepted, 2);
+      expect(response.applied, 1);
+      expect(response.skipped, 1);
+      expect(response.cursor, 42);
+      expect(response.needsReconcilePull, isTrue);
+      expect(response.errorOperationIds, {'op-invalid'});
+    });
+
+    test('fetches source rows as JSON maps', () async {
+      final client = buildClient(
+        (_) => http.Response(
+          jsonEncode([
+            {'id': 'source-1', 'name': 'Netflix', 'type': 'streaming'},
+          ]),
+          200,
+        ),
+      );
+
+      final sources = await client.fetchSources();
+
+      expect(sources, hasLength(1));
+      expect(sources.single['id'], 'source-1');
+      expect(sources.single['name'], 'Netflix');
+    });
+  });
+
+  group('TaskErrorPolicy', () {
+    test('defers sync client HTML response failures', () {
+      final error = SyncClientException(
+        'Expected JSON from /api/sync/push but received HTML. Check that the server URL points to the MyTV API server, not a web/dev frontend.',
+        200,
+      );
+
+      expect(TaskErrorPolicy.isLikelyOfflineError(error), isTrue);
+    });
+  });
+}

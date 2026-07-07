@@ -3,9 +3,10 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
+import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation } from "../services/syncApplier";
 
@@ -31,22 +32,27 @@ const DEFAULT_PULL_LIMIT = 100;
 
 router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before registering a device." });
+    return res
+      .status(400)
+      .json({ error: "A profile must be selected before registering a device." });
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
   const deviceId = asString(req.body?.deviceId);
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
+  if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
 
   const name = asString(req.body?.name);
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
       name = COALESCE(excluded.name, sync_devices.name),
       lastSeenAt = CURRENT_TIMESTAMP,
       updatedAt = CURRENT_TIMESTAMP
-  `).run(deviceId, accountId, profileId, name);
+  `,
+  ).run(deviceId, accountId, profileId, name);
 
   const device = getDevice(accountId, profileId, deviceId);
   return res.json({ success: true, device });
@@ -56,34 +62,43 @@ router.get("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
     return res.status(400).json({ error: "A profile must be selected before listing devices." });
   }
-  const devices = db.prepare(`
+  const devices = db
+    .prepare(
+      `
     SELECT *
     FROM sync_devices
     WHERE accountId = ? AND profileId = ?
     ORDER BY lastSeenAt DESC
-  `).all(req.accountId, req.profileId) as SyncDeviceRow[];
+  `,
+    )
+    .all(req.accountId, req.profileId) as SyncDeviceRow[];
 
   return res.json({ success: true, devices });
 });
 
 router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
-    return res.status(400).json({ error: "A profile must be selected before updating a sync cursor." });
+    return res
+      .status(400)
+      .json({ error: "A profile must be selected before updating a sync cursor." });
   }
   const accountId = req.accountId;
   const profileId = req.profileId;
   const deviceId = req.params.deviceId;
   const cursor = parseNonNegativeInt(req.body?.cursor, -1);
   if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
+  if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
 
   ensureDevice(accountId, profileId, deviceId, null);
-  db.prepare(`
+  db.prepare(
+    `
     UPDATE sync_devices
     SET lastPulledSequence = MAX(lastPulledSequence, ?),
         lastSeenAt = CURRENT_TIMESTAMP,
         updatedAt = CURRENT_TIMESTAMP
     WHERE accountId = ? AND profileId = ? AND deviceId = ?
-  `).run(cursor, accountId, profileId, deviceId);
+  `,
+  ).run(cursor, accountId, profileId, deviceId);
 
   const device = getDevice(accountId, profileId, deviceId);
   return res.json({ success: true, device });
@@ -101,7 +116,18 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "Expected body.operations to be an array." });
   }
   const pushingDeviceId = asString(req.body?.deviceId);
-  if (pushingDeviceId) ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
+  const incomingDeviceIds = new Set<string>();
+  if (pushingDeviceId) incomingDeviceIds.add(pushingDeviceId);
+  operations.forEach((operation) => {
+    const deviceId = asString(operation.deviceId);
+    if (deviceId) incomingDeviceIds.add(deviceId);
+  });
+  for (const deviceId of incomingDeviceIds) {
+    if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
+  }
+
+  if (pushingDeviceId)
+    ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
 
   const insert = db.prepare(`
     INSERT OR IGNORE INTO sync_operations (
@@ -158,17 +184,40 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
 
       accepted++;
       const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
-      if (applyResult.status === 'applied') {
+      if (applyResult.status === "applied") {
         applied++;
-        db.prepare("UPDATE sync_operations SET appliedAt = ? WHERE operationId = ?")
-          .run(new Date().toISOString(), normalized.operation.operationId);
+        const appliedAt = new Date().toISOString();
+        if (applyResult.canonicalPayload) {
+          db.prepare(
+            "UPDATE sync_operations SET payload = ?, appliedAt = ? WHERE operationId = ?",
+          ).run(
+            JSON.stringify(applyResult.canonicalPayload),
+            appliedAt,
+            normalized.operation.operationId,
+          );
+        } else {
+          db.prepare("UPDATE sync_operations SET appliedAt = ? WHERE operationId = ?").run(
+            appliedAt,
+            normalized.operation.operationId,
+          );
+        }
+      } else if (isRejectedSyncOperation(applyResult.reason)) {
+        skipped++;
+        db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
+          normalized.operation.operationId,
+        );
       } else {
         storedOnly++;
       }
     }
   });
 
-  transaction();
+  try {
+    transaction();
+  } catch (error) {
+    console.error("[sync] Failed to push sync operations:", error);
+    return res.status(500).json({ error: "Failed to push sync operations." });
+  }
 
   const cursor = getLatestSequence(accountId, profileId);
   return res.json({ success: true, accepted, applied, storedOnly, skipped, errors, cursor });
@@ -183,12 +232,15 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
 
   const since = parseNonNegativeInt(req.query.since, 0);
   const limit = Math.min(parseNonNegativeInt(req.query.limit, DEFAULT_PULL_LIMIT), MAX_PULL_LIMIT);
-  const deviceId = typeof req.query.deviceId === 'string' ? req.query.deviceId : '';
-  const excludeDeviceId = typeof req.query.excludeDeviceId === 'string' ? req.query.excludeDeviceId : deviceId;
+  const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : "";
+  const excludeDeviceId =
+    typeof req.query.excludeDeviceId === "string" ? req.query.excludeDeviceId : deviceId;
   const deviceCursor = deviceId ? getDeviceCursor(accountId, profileId, deviceId) : 0;
   const effectiveSince = Math.max(since, deviceCursor);
 
-  const rows = db.prepare(`
+  const rows = db
+    .prepare(
+      `
     SELECT *
     FROM sync_operations
     WHERE accountId = ?
@@ -197,21 +249,34 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
       AND (? = '' OR deviceId != ?)
     ORDER BY sequence ASC
     LIMIT ?
-  `).all(accountId, profileId, effectiveSince, excludeDeviceId, excludeDeviceId, limit) as SyncOperationRow[];
+  `,
+    )
+    .all(
+      accountId,
+      profileId,
+      effectiveSince,
+      excludeDeviceId,
+      excludeDeviceId,
+      limit,
+    ) as SyncOperationRow[];
 
   const operations = rows.map(rowToOperation);
   const latestSequence = getLatestSequence(accountId, profileId);
   const cursor = rows.length > 0 ? rows[rows.length - 1].sequence : effectiveSince;
 
   if (deviceId) {
+    if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
+
     ensureDevice(accountId, profileId, deviceId, null);
-    db.prepare(`
+    db.prepare(
+      `
       UPDATE sync_devices
       SET lastPulledSequence = MAX(lastPulledSequence, ?),
           lastSeenAt = CURRENT_TIMESTAMP,
           updatedAt = CURRENT_TIMESTAMP
       WHERE accountId = ? AND profileId = ? AND deviceId = ?
-    `).run(cursor, accountId, profileId, deviceId);
+    `,
+    ).run(cursor, accountId, profileId, deviceId);
   }
 
   return res.json({
@@ -223,23 +288,51 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   });
 });
 
+function isRejectedSyncOperation(reason: string | undefined): boolean {
+  return (
+    typeof reason === "string" &&
+    (reason.startsWith("stale ") ||
+      reason.startsWith("invalid source relationship:") ||
+      reason === "duplicate source name")
+  );
+}
+
+function authorizeUnknownDevice(
+  req: AuthedRequest,
+  res: Response,
+  accountId: string,
+  profileId: string,
+  deviceId: string,
+): boolean {
+  if (getDevice(accountId, profileId, deviceId)) return true;
+  return requireDeviceJoinPassword(req, res);
+}
+
 function ensureDevice(accountId: string, profileId: string, deviceId: string, name: string | null) {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
     VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
     ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
       name = COALESCE(excluded.name, sync_devices.name),
       lastSeenAt = CURRENT_TIMESTAMP,
       updatedAt = CURRENT_TIMESTAMP
-  `).run(deviceId, accountId, profileId, name);
+  `,
+  ).run(deviceId, accountId, profileId, name);
 }
 
 function getDevice(accountId: string, profileId: string, deviceId: string): SyncDeviceRow | null {
-  return db.prepare(`
+  return (
+    (db
+      .prepare(
+        `
     SELECT *
     FROM sync_devices
     WHERE accountId = ? AND profileId = ? AND deviceId = ?
-  `).get(accountId, profileId, deviceId) as SyncDeviceRow | undefined ?? null;
+  `,
+      )
+      .get(accountId, profileId, deviceId) as SyncDeviceRow | undefined) ?? null
+  );
 }
 
 function getDeviceCursor(accountId: string, profileId: string, deviceId: string): number {
@@ -248,13 +341,15 @@ function getDeviceCursor(accountId: string, profileId: string, deviceId: string)
 }
 
 function parseOperations(value: unknown): IncomingSyncOperation[] | null {
-  return Array.isArray(value) ? value as IncomingSyncOperation[] : null;
+  return Array.isArray(value) ? (value as IncomingSyncOperation[]) : null;
 }
 
-function normalizeOperation(operation: IncomingSyncOperation, activeProfileId: string): (
+function normalizeOperation(
+  operation: IncomingSyncOperation,
+  activeProfileId: string,
+):
   | { ok: true; operation: NormalizedSyncOperation }
-  | { ok: false; operationId: string | null; error: string }
-) {
+  | { ok: false; operationId: string | null; error: string } {
   const operationId = asString(operation.operationId);
   if (!operationId) return { ok: false, operationId: null, error: "operationId is required." };
 
@@ -326,11 +421,15 @@ function rowToOperation(row: SyncOperationRow) {
 }
 
 function getLatestSequence(accountId: string, profileId: string): number {
-  const row = db.prepare(`
+  const row = db
+    .prepare(
+      `
     SELECT COALESCE(MAX(sequence), 0) as sequence
     FROM sync_operations
     WHERE accountId = ? AND profileId = ?
-  `).get(accountId, profileId) as { sequence: number };
+  `,
+    )
+    .get(accountId, profileId) as { sequence: number };
   return row.sequence;
 }
 
@@ -344,12 +443,12 @@ function parsePayload(value: string | null): unknown {
 }
 
 function parseNonNegativeInt(value: unknown, fallback: number): number {
-  const parsed = typeof value === 'string' ? Number.parseInt(value, 10) : NaN;
+  const parsed = typeof value === "string" ? Number.parseInt(value, 10) : NaN;
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
 function asString(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null;
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 export default router;

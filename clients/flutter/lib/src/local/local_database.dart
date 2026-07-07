@@ -12,7 +12,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 2;
+  static const int _schemaVersion = 3;
   Database? _db;
   Future<void>? _initializing;
 
@@ -59,6 +59,9 @@ class LocalDatabase {
         if (oldVersion < 2) {
           await _migrateToVersion2(db);
         }
+        if (oldVersion < 3) {
+          await _migrateToVersion3(db);
+        }
       },
     );
   }
@@ -81,6 +84,27 @@ class LocalDatabase {
       table: 'sources',
       column: 'suspendedAt',
       definition: 'TEXT',
+    );
+  }
+
+  Future<void> _migrateToVersion3(Database db) async {
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'detailsVersion',
+      definition: 'INTEGER NOT NULL DEFAULT 1',
+    );
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'availabilityVersion',
+      definition: 'INTEGER NOT NULL DEFAULT 1',
+    );
+    await _addColumnIfMissing(
+      db,
+      table: 'sources',
+      column: 'relationshipVersion',
+      definition: 'INTEGER NOT NULL DEFAULT 1',
     );
   }
 
@@ -141,6 +165,9 @@ class LocalDatabase {
         aliasForSourceId TEXT,
         providedBySourceId TEXT,
         suspendedAt TEXT,
+        detailsVersion INTEGER NOT NULL DEFAULT 1,
+        availabilityVersion INTEGER NOT NULL DEFAULT 1,
+        relationshipVersion INTEGER NOT NULL DEFAULT 1,
         updatedAt TEXT NOT NULL,
         rawJson TEXT
       )
@@ -237,6 +264,9 @@ class LocalDatabase {
       'aliasForSourceId': source.aliasForSourceId,
       'providedBySourceId': source.providedBySourceId,
       'suspendedAt': source.suspendedAt,
+      'detailsVersion': source.detailsVersion,
+      'availabilityVersion': source.availabilityVersion,
+      'relationshipVersion': source.relationshipVersion,
       'updatedAt': source.updatedAt,
       'rawJson': source.rawJson,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
@@ -351,6 +381,20 @@ class LocalDatabase {
       'sync_queue',
       where: 'profileId = ? AND appliedAt IS NOT NULL',
       whereArgs: [profileId],
+    );
+  }
+
+  Future<void> deleteQueuedOperationsForEntity({
+    required String profileId,
+    required String entityType,
+    required String entityId,
+  }) async {
+    final db = await _requireDb();
+    await db.delete(
+      'sync_queue',
+      where:
+          'profileId = ? AND entityId = ? AND (entityType = ? OR entityType = ?)',
+      whereArgs: [profileId, entityId, entityType, '${entityType}s'],
     );
   }
 

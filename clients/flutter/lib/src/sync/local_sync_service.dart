@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:uuid/uuid.dart';
+
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import 'sync_client.dart';
@@ -11,12 +13,16 @@ class LocalSyncService {
     required this.syncClient,
     required this.profileId,
     this.batchSize = 200,
-  });
+    this.syncSources = true,
+    Uuid? uuid,
+  }) : _uuid = uuid ?? const Uuid();
 
   final LocalDatabase database;
   final SyncClient syncClient;
   final String profileId;
   final int batchSize;
+  final bool syncSources;
+  final Uuid _uuid;
 
   Future<int> pushQueuedOperations() async {
     final queued = await database.getQueuedOperations(
@@ -25,14 +31,31 @@ class LocalSyncService {
     );
     if (queued.isEmpty) return 0;
 
-    final syncOps = queued.map(_toSyncOperation).toList();
-    await syncClient.pushOperations(operations: syncOps);
+    final syncableQueued = queued.where(_shouldSyncQueuedOperation).toList();
+    if (syncableQueued.isEmpty) return 0;
 
-    final appliedIds = queued.map((item) => item.operationId).toList();
+    final syncOps = syncableQueued.map(_toSyncOperation).toList();
+    final pushResponse = await syncClient.pushOperations(operations: syncOps);
+    final pushedSourceOperations = syncableQueued.any(
+      (item) => _isSourceEntity(item.entityType.toLowerCase()),
+    );
+
+    if (pushResponse.needsReconcilePull) {
+      final pullResult = await pullAndApply();
+      if (pushedSourceOperations && pullResult.appliedCount == 0) {
+        await _reconcileCanonicalSources();
+      }
+    }
+
+    final errorOperationIds = pushResponse.errorOperationIds;
+    final appliedIds = syncableQueued
+        .map((item) => item.operationId)
+        .where((operationId) => !errorOperationIds.contains(operationId))
+        .toList();
     await database.markOperationsApplied(appliedIds);
     await database.purgeAppliedOperations(profileId: profileId);
 
-    return syncOps.length;
+    return appliedIds.length;
   }
 
   Future<PullApplyResult> pullAndApply({int since = 0}) async {
@@ -64,8 +87,57 @@ class LocalSyncService {
     }
   }
 
+  Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
+    final localSources = await database.getSources(profileId: profileId);
+    final remoteSources = await _fetchCanonicalSources();
+    final remoteByName = {
+      for (final source in remoteSources) _sourceNameKey(source.name): source,
+    };
+
+    var downloaded = 0;
+    var replacedLocal = 0;
+    for (final remote in remoteSources) {
+      final matchingLocal = _findSourceByName(localSources, remote.name);
+      if (matchingLocal != null && matchingLocal.id != remote.id) {
+        await database.deleteEntity(table: 'sources', id: matchingLocal.id);
+        await database.deleteQueuedOperationsForEntity(
+          profileId: profileId,
+          entityType: 'source',
+          entityId: matchingLocal.id,
+        );
+        replacedLocal++;
+      }
+      if (matchingLocal == null) {
+        downloaded++;
+      }
+      await database.upsertSource(_sourceForLocalProfile(remote));
+    }
+
+    final localOnlySources = localSources
+        .where(
+          (source) => !remoteByName.containsKey(_sourceNameKey(source.name)),
+        )
+        .toList();
+    final uploaded = await _pushLocalOnlySources(localOnlySources);
+
+    if (uploaded > 0) {
+      final refreshedSources = await _fetchCanonicalSources();
+      for (final source in refreshedSources) {
+        await database.upsertSource(_sourceForLocalProfile(source));
+      }
+    }
+
+    return HouseholdSourceMergeResult(
+      uploaded: uploaded,
+      downloaded: downloaded,
+      replacedLocal: replacedLocal,
+    );
+  }
+
   Future<bool> _applyPulledOperation(SyncOperation operation) async {
     final entityType = operation.entityType.toLowerCase();
+    if (!syncSources && _isSourceEntity(entityType)) return false;
+
     final action = operation.action.toLowerCase();
     final payload = operation.payload ?? const <String, Object?>{};
     final entityId = operation.entityId ?? _asString(payload['id']);
@@ -89,7 +161,7 @@ class LocalSyncService {
       await _applyShow(entityId, payload, operation.createdAt);
       return true;
     }
-    if (entityType == 'source' || entityType == 'sources') {
+    if (_isSourceEntity(entityType)) {
       await _applySource(entityId, payload, operation.createdAt);
       return true;
     }
@@ -145,6 +217,147 @@ class LocalSyncService {
     );
   }
 
+  Future<List<LocalSource>> _fetchCanonicalSources() async {
+    final rows = await syncClient.fetchSources();
+    return rows
+        .map(
+          (row) => _sourceFromPayload(
+            row,
+            fallbackId: _asString(row['id']) ?? _uuid.v4(),
+            fallbackUpdatedAt: _asString(row['updatedAt']),
+          ),
+        )
+        .toList();
+  }
+
+  Future<void> _reconcileCanonicalSources() async {
+    final canonicalSources = await _fetchCanonicalSources();
+    for (final source in canonicalSources) {
+      final localSource = _sourceForLocalProfile(source);
+      await _deleteSameNameLocalSourceDuplicate(
+        localSource.id,
+        localSource.name,
+      );
+      await database.upsertSource(localSource);
+    }
+  }
+
+  Future<int> _pushLocalOnlySources(List<LocalSource> sources) async {
+    if (sources.isEmpty) return 0;
+
+    final operations = sources.map(_sourceCreateOperation).toList();
+    final response = await syncClient.pushOperations(operations: operations);
+    final errorIds = response.errorOperationIds;
+    var uploaded = 0;
+
+    for (var i = 0; i < sources.length; i++) {
+      final source = sources[i];
+      final operation = operations[i];
+      if (errorIds.contains(operation.operationId)) continue;
+      uploaded++;
+      await database.deleteQueuedOperationsForEntity(
+        profileId: profileId,
+        entityType: 'source',
+        entityId: source.id,
+      );
+    }
+
+    if (response.needsReconcilePull) {
+      await pullAndApply();
+    }
+
+    return uploaded;
+  }
+
+  SyncOperation _sourceCreateOperation(LocalSource source) {
+    final payload = _sourcePayload(source);
+    return SyncOperation(
+      operationId: _uuid.v4(),
+      deviceId: syncClient.deviceId,
+      profileId: profileId,
+      entityType: 'source',
+      entityId: source.id,
+      action: 'create',
+      payload: payload,
+      createdAt: source.updatedAt,
+    );
+  }
+
+  Map<String, Object?> _sourcePayload(LocalSource source) {
+    return {
+      'id': source.id,
+      'profileId': profileId,
+      'name': source.name,
+      'type': source.type,
+      'isActive': source.isActive,
+      'networkName': source.networkName,
+      'aliasForSourceId': source.aliasForSourceId,
+      'providedBySourceId': source.providedBySourceId,
+      'suspendedAt': source.suspendedAt,
+      'detailsVersion': source.detailsVersion,
+      'availabilityVersion': source.availabilityVersion,
+      'relationshipVersion': source.relationshipVersion,
+      'updatedAt': source.updatedAt,
+    };
+  }
+
+  LocalSource _sourceFromPayload(
+    Map<String, Object?> payload, {
+    required String fallbackId,
+    String? fallbackUpdatedAt,
+  }) {
+    return LocalSource(
+      id: _asString(payload['id']) ?? fallbackId,
+      profileId: profileId,
+      name: _asString(payload['name']) ?? 'Unknown',
+      type: _asString(payload['type']) ?? 'streaming',
+      isActive: _asBool(payload['isActive']) ?? true,
+      networkName: _asString(payload['networkName']),
+      aliasForSourceId: _asString(payload['aliasForSourceId']),
+      providedBySourceId: _asString(payload['providedBySourceId']),
+      suspendedAt: _asString(payload['suspendedAt']),
+      detailsVersion: _asInt(payload['detailsVersion']) ?? 1,
+      availabilityVersion: _asInt(payload['availabilityVersion']) ?? 1,
+      relationshipVersion: _asInt(payload['relationshipVersion']) ?? 1,
+      updatedAt:
+          _asString(payload['updatedAt']) ??
+          fallbackUpdatedAt ??
+          DateTime.now().toUtc().toIso8601String(),
+      rawJson: jsonEncode(payload),
+    );
+  }
+
+  LocalSource _sourceForLocalProfile(LocalSource source) {
+    return LocalSource(
+      id: source.id,
+      profileId: profileId,
+      name: source.name,
+      type: source.type,
+      isActive: source.isActive,
+      networkName: source.networkName,
+      aliasForSourceId: source.aliasForSourceId,
+      providedBySourceId: source.providedBySourceId,
+      suspendedAt: source.suspendedAt,
+      detailsVersion: source.detailsVersion,
+      availabilityVersion: source.availabilityVersion,
+      relationshipVersion: source.relationshipVersion,
+      updatedAt: source.updatedAt,
+      rawJson: source.rawJson,
+    );
+  }
+
+  String _sourceNameKey(String name) {
+    return name.trim().toLowerCase();
+  }
+
+  LocalSource? _findSourceByName(List<LocalSource> sources, String name) {
+    final key = _sourceNameKey(name);
+    for (final source in sources) {
+      if (_sourceNameKey(source.name) == key) return source;
+    }
+    return null;
+  }
+
   Future<void> _applySource(
     String id,
     Map<String, Object?> payload,
@@ -152,23 +365,21 @@ class LocalSyncService {
   ) async {
     final existing = await database.getEntityRow(table: 'sources', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
-    if (!_shouldApplyIncomingChange(
+    if (!_shouldApplyIncomingSourceChange(
       existing: existing,
+      payload: payload,
       incomingUpdatedAt: incomingUpdatedAt,
     )) {
       return;
     }
+    final incomingName =
+        _asString(payload['name']) ?? _asString(existing?['name']) ?? 'Unknown';
+    await _deleteSameNameLocalSourceDuplicate(id, incomingName);
     await database.upsertSource(
       LocalSource(
         id: id,
-        profileId:
-            _asString(payload['profileId']) ??
-            _asString(existing?['profileId']) ??
-            profileId,
-        name:
-            _asString(payload['name']) ??
-            _asString(existing?['name']) ??
-            'Unknown',
+        profileId: profileId,
+        name: incomingName,
         type:
             _asString(payload['type']) ??
             _asString(existing?['type']) ??
@@ -177,18 +388,30 @@ class LocalSyncService {
             _asBool(payload['isActive']) ??
             _asBool(existing?['isActive']) ??
             true,
-        networkName:
-            _asString(payload['networkName']) ??
-            _asString(existing?['networkName']),
-        aliasForSourceId:
-            _asString(payload['aliasForSourceId']) ??
-            _asString(existing?['aliasForSourceId']),
-        providedBySourceId:
-            _asString(payload['providedBySourceId']) ??
-            _asString(existing?['providedBySourceId']),
-        suspendedAt:
-            _asString(payload['suspendedAt']) ??
-            _asString(existing?['suspendedAt']),
+        networkName: _nullableStringField(payload, existing, 'networkName'),
+        aliasForSourceId: _nullableStringField(
+          payload,
+          existing,
+          'aliasForSourceId',
+        ),
+        providedBySourceId: _nullableStringField(
+          payload,
+          existing,
+          'providedBySourceId',
+        ),
+        suspendedAt: _nullableStringField(payload, existing, 'suspendedAt'),
+        detailsVersion:
+            _asInt(payload['detailsVersion']) ??
+            _asInt(existing?['detailsVersion']) ??
+            1,
+        availabilityVersion:
+            _asInt(payload['availabilityVersion']) ??
+            _asInt(existing?['availabilityVersion']) ??
+            1,
+        relationshipVersion:
+            _asInt(payload['relationshipVersion']) ??
+            _asInt(existing?['relationshipVersion']) ??
+            1,
         updatedAt: incomingUpdatedAt,
         rawJson: jsonEncode(payload),
       ),
@@ -286,9 +509,62 @@ class LocalSyncService {
     return !incomingTime.isBefore(existingTime);
   }
 
+  bool _shouldApplyIncomingSourceChange({
+    required Map<String, Object?>? existing,
+    required Map<String, Object?> payload,
+    required String incomingUpdatedAt,
+  }) {
+    if (existing == null) return true;
+
+    final versionIsNewer = _incomingVersionIsNewer(
+      payload,
+      existing,
+      'detailsVersion',
+    );
+    if (versionIsNewer ||
+        _incomingVersionIsNewer(payload, existing, 'availabilityVersion') ||
+        _incomingVersionIsNewer(payload, existing, 'relationshipVersion')) {
+      return true;
+    }
+
+    return _shouldApplyIncomingChange(
+      existing: existing,
+      incomingUpdatedAt: incomingUpdatedAt,
+    );
+  }
+
+  Future<void> _deleteSameNameLocalSourceDuplicate(
+    String incomingId,
+    String incomingName,
+  ) async {
+    final duplicate = _findSourceByName(
+      await database.getSources(profileId: profileId),
+      incomingName,
+    );
+    if (duplicate == null || duplicate.id == incomingId) return;
+
+    await database.deleteEntity(table: 'sources', id: duplicate.id);
+    await database.deleteQueuedOperationsForEntity(
+      profileId: profileId,
+      entityType: 'source',
+      entityId: duplicate.id,
+    );
+  }
+
+  bool _incomingVersionIsNewer(
+    Map<String, Object?> payload,
+    Map<String, Object?> existing,
+    String key,
+  ) {
+    final incoming = _asInt(payload[key]);
+    if (incoming == null) return false;
+    final current = _asInt(existing[key]) ?? 1;
+    return incoming > current;
+  }
+
   String? _tableForEntityType(String entityType) {
     if (entityType == 'show' || entityType == 'shows') return 'shows';
-    if (entityType == 'source' || entityType == 'sources') return 'sources';
+    if (_isSourceEntity(entityType)) return 'sources';
     if (entityType == 'recommendation' || entityType == 'recommendations') {
       return 'recommendations';
     }
@@ -302,9 +578,26 @@ class LocalSyncService {
         action == 'archive-delete';
   }
 
+  bool _shouldSyncQueuedOperation(LocalSyncQueueItem item) {
+    return syncSources || !_isSourceEntity(item.entityType.toLowerCase());
+  }
+
+  bool _isSourceEntity(String entityType) {
+    return entityType == 'source' || entityType == 'sources';
+  }
+
   String? _asString(Object? value) {
     if (value == null) return null;
     return value.toString();
+  }
+
+  String? _nullableStringField(
+    Map<String, Object?> payload,
+    Map<String, Object?>? existing,
+    String key,
+  ) {
+    if (payload.containsKey(key)) return _asString(payload[key]);
+    return _asString(existing?[key]);
   }
 
   bool? _asBool(Object? value) {
@@ -316,6 +609,13 @@ class LocalSyncService {
       if (normalized == 'true' || normalized == '1') return true;
       if (normalized == 'false' || normalized == '0') return false;
     }
+    return null;
+  }
+
+  int? _asInt(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
     return null;
   }
 
@@ -356,4 +656,16 @@ class PullApplyResult {
   final int cursor;
   final int latestSequence;
   final int appliedCount;
+}
+
+class HouseholdSourceMergeResult {
+  const HouseholdSourceMergeResult({
+    required this.uploaded,
+    required this.downloaded,
+    required this.replacedLocal,
+  });
+
+  final int uploaded;
+  final int downloaded;
+  final int replacedLocal;
 }

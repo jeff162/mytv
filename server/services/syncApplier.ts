@@ -4,6 +4,8 @@
  */
 
 import { db } from "../db";
+import type { SourceRow } from "../db/types";
+import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import {
   buildUpdateClause,
@@ -30,8 +32,9 @@ export interface ApplySyncOperationContext {
 }
 
 export interface ApplySyncOperationResult {
-  status: 'applied' | 'skipped';
+  status: "applied" | "skipped";
   reason?: string;
+  canonicalPayload?: Record<string, unknown>;
 }
 
 export function applySyncOperation(
@@ -39,20 +42,20 @@ export function applySyncOperation(
   context: ApplySyncOperationContext,
 ): ApplySyncOperationResult {
   if (operation.profileId !== context.profileId) {
-    return { status: 'skipped', reason: 'profile mismatch' };
+    return { status: "skipped", reason: "profile mismatch" };
   }
 
   switch (operation.entityType) {
-    case 'show':
+    case "show":
       return applyShowOperation(operation, context);
-    case 'source':
+    case "source":
       return applySourceOperation(operation, context);
-    case 'recommendation':
+    case "recommendation":
       return applyRecommendationOperation(operation, context);
-    case 'contact':
+    case "contact":
       return applyContactOperation(operation, context);
     default:
-      return { status: 'skipped', reason: `unsupported entityType ${operation.entityType}` };
+      return { status: "skipped", reason: `unsupported entityType ${operation.entityType}` };
   }
 }
 
@@ -62,40 +65,46 @@ function applyShowOperation(
 ): ApplySyncOperationResult {
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
-  if (!id) return { status: 'skipped', reason: 'missing show id' };
-  const existingUpdatedAt = getExistingTimestamp('shows', id, context.profileId, 'updatedAt');
-  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
+  if (!id) return { status: "skipped", reason: "missing show id" };
+  const existingUpdatedAt = getExistingTimestamp("shows", id, context.profileId, "updatedAt");
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
 
-  if (operation.action === 'delete') {
+  if (operation.action === "delete") {
     if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
-      return { status: 'skipped', reason: 'stale show delete' };
+      return { status: "skipped", reason: "stale show delete" };
     }
     db.prepare("DELETE FROM shows WHERE id = ? AND profileId = ?").run(id, context.profileId);
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  if (operation.action === 'update') {
-    if (!payload) return { status: 'skipped', reason: 'missing show update payload' };
+  if (operation.action === "update") {
+    if (!payload) return { status: "skipped", reason: "missing show update payload" };
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: 'skipped', reason: 'stale show update' };
+      return { status: "skipped", reason: "stale show update" };
     }
-    const updates = normalizeShowPayload(payload);
-    if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
+    const updates = normalizeShowUpdatePayload(payload);
+    if (
+      updates.currentEpisode !== undefined ||
+      updates.currentSeason !== undefined ||
+      updates.isArchived === 1
+    ) {
       updates.lastWatchedAt = updates.lastWatchedAt || operation.createdAt;
     }
     const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: 'skipped', reason: 'no supported show updates' };
-    db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-      .run(...built.values, incomingUpdatedAt, id, context.profileId);
-    return { status: 'applied' };
+    if (!built) return { status: "skipped", reason: "no supported show updates" };
+    db.prepare(
+      `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
+    return { status: "applied" };
   }
 
-  if (operation.action === 'create') {
-    if (!payload || typeof payload.title !== 'string') {
-      return { status: 'skipped', reason: 'missing show create payload' };
+  if (operation.action === "create") {
+    if (!payload || typeof payload.title !== "string") {
+      return { status: "skipped", reason: "missing show create payload" };
     }
     const show = normalizeShowPayload(payload);
-    db.prepare(`
+    db.prepare(
+      `
       INSERT OR IGNORE INTO shows (
         id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
         status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
@@ -103,7 +112,8 @@ function applyShowOperation(
         comments, lastWatchedAt, createdAt, updatedAt
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `,
+    ).run(
       id,
       context.accountId,
       context.profileId,
@@ -112,14 +122,14 @@ function applyShowOperation(
       nullableNumber(show.tmdbId),
       nullableNumber(show.currentSeason) ?? 1,
       nullableNumber(show.currentEpisode) ?? 0,
-      nullableString(show.status) ?? 'watching',
+      nullableString(show.status) ?? "watching",
       nullableString(show.posterUrl),
       nullableString(show.nextEpisodeReleaseDate),
       nullableString(show.lastAiredDate),
       nullableNumber(show.totalSeasons),
       nullableNumber(show.totalEpisodes),
       normalizeJsonText(show.tmdbData),
-      show.isArchived ? 1 : 0,
+      booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived) ?? 0,
       nullableString(show.lastAcknowledgedEpisode),
       nullableNumber(show.rating),
       nullableString(show.comments),
@@ -127,10 +137,10 @@ function applyShowOperation(
       operation.createdAt,
       incomingUpdatedAt,
     );
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  return { status: 'skipped', reason: `unsupported show action ${operation.action}` };
+  return { status: "skipped", reason: `unsupported show action ${operation.action}` };
 }
 
 function applySourceOperation(
@@ -140,61 +150,169 @@ function applySourceOperation(
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
   const scopeId = getSourceScopeId(context.accountId, context.profileId);
-  if (!id) return { status: 'skipped', reason: 'missing source id' };
-  const existingUpdatedAt = getExistingTimestamp('sources', id, scopeId, 'updatedAt');
-  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
+  if (!id) return { status: "skipped", reason: "missing source id" };
+  const existingUpdatedAt = getExistingTimestamp("sources", id, scopeId, "updatedAt");
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
+  const existingSource = getSourceRow(id, scopeId);
 
-  if (operation.action === 'delete') {
+  if (operation.action === "delete") {
     if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
-      return { status: 'skipped', reason: 'stale source delete' };
+      return { status: "skipped", reason: "stale source delete" };
     }
-    db.prepare("UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?").run(scopeId, id);
-    db.prepare("UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?").run(scopeId, id);
+    db.prepare(
+      "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?",
+    ).run(scopeId, id);
+    db.prepare(
+      "UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?",
+    ).run(scopeId, id);
     db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  if (operation.action === 'update') {
-    if (!payload) return { status: 'skipped', reason: 'missing source update payload' };
-    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: 'skipped', reason: 'stale source update' };
+  if (operation.action === "update") {
+    if (!payload) return { status: "skipped", reason: "missing source update payload" };
+    const updates = normalizeSourceLinks(normalizeSourceUpdatePayload(payload));
+    const baseVersions = readBaseVersions(payload);
+    const changesAvailability = hasAnyKey(updates, ["isActive", "suspendedAt"]);
+    const changesDetails = hasAnyKey(updates, ["name", "type", "networkName"]);
+    const changesRelationships = hasAnyKey(updates, ["aliasForSourceId", "providedBySourceId"]);
+
+    if (
+      sourceConcernIsStale(
+        changesAvailability,
+        baseVersions.availability,
+        existingSource?.availabilityVersion,
+      )
+    ) {
+      return { status: "skipped", reason: "stale source availability version" };
     }
-    const updates = { ...payload };
-    if (typeof updates.name === 'string') updates.name = updates.name.trim();
+    if (
+      sourceConcernIsStale(changesDetails, baseVersions.details, existingSource?.detailsVersion)
+    ) {
+      return { status: "skipped", reason: "stale source details version" };
+    }
+    if (
+      sourceConcernIsStale(
+        changesRelationships,
+        baseVersions.relationships,
+        existingSource?.relationshipVersion,
+      )
+    ) {
+      return { status: "skipped", reason: "stale source relationship version" };
+    }
+    if (
+      sourceHasUnversionedConcernChange({
+        changesAvailability,
+        changesDetails,
+        changesRelationships,
+        baseVersions,
+      }) &&
+      !shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)
+    ) {
+      return { status: "skipped", reason: "stale source update" };
+    }
+    if (typeof updates.name === "string" && sourceNameExists(scopeId, updates.name, id)) {
+      return { status: "skipped", reason: "duplicate source name" };
+    }
+    if (changesRelationships) {
+      const validationError = validateSourceLinks(id, getSourceRows(scopeId), updates);
+      if (validationError) {
+        return { status: "skipped", reason: `invalid source relationship: ${validationError}` };
+      }
+    }
+
+    if (changesAvailability) {
+      updates.availabilityVersion = (existingSource?.availabilityVersion ?? 0) + 1;
+    }
+    if (changesDetails) {
+      updates.detailsVersion = (existingSource?.detailsVersion ?? 0) + 1;
+    }
+    if (changesRelationships) {
+      updates.relationshipVersion = (existingSource?.relationshipVersion ?? 0) + 1;
+    }
+
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: 'skipped', reason: 'no supported source updates' };
-    db.prepare(`UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-      .run(...built.values, incomingUpdatedAt, id, scopeId);
-    return { status: 'applied' };
+    if (!built) return { status: "skipped", reason: "no supported source updates" };
+    db.prepare(
+      `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, incomingUpdatedAt, id, scopeId);
+    return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
   }
 
-  if (operation.action === 'create') {
-    if (!payload || typeof payload.name !== 'string' || typeof payload.type !== 'string') {
-      return { status: 'skipped', reason: 'missing source create payload' };
+  if (operation.action === "create") {
+    if (!payload || typeof payload.name !== "string" || typeof payload.type !== "string") {
+      return { status: "skipped", reason: "missing source create payload" };
     }
-    db.prepare(`
+    const sourceType = normalizeSourceType(payload.type);
+    const isActive = normalizeSourceActive(payload.isActive);
+    const trimmedName = payload.name.trim();
+    if (!trimmedName) {
+      return { status: "skipped", reason: "missing source create payload" };
+    }
+    if (sourceNameExists(scopeId, trimmedName, id)) {
+      return { status: "skipped", reason: "duplicate source name" };
+    }
+    const normalizedLinks = normalizeSourceLinks({
+      aliasForSourceId: nullableString(payload.aliasForSourceId),
+      providedBySourceId: nullableString(payload.providedBySourceId),
+    });
+    const validationError = validateSourceLinks(
+      id,
+      [
+        ...getSourceRows(scopeId),
+        {
+          id,
+          userId: context.accountId,
+          profileId: scopeId,
+          name: trimmedName,
+          type: sourceType,
+          isActive,
+          networkName: nullableString(payload.networkName),
+          aliasForSourceId: normalizedLinks.aliasForSourceId ?? null,
+          providedBySourceId: normalizedLinks.aliasForSourceId
+            ? null
+            : (normalizedLinks.providedBySourceId ?? null),
+          suspendedAt: nullableString(payload.suspendedAt),
+          detailsVersion: nullableNumber(payload.detailsVersion) ?? 1,
+          availabilityVersion: nullableNumber(payload.availabilityVersion) ?? 1,
+          relationshipVersion: nullableNumber(payload.relationshipVersion) ?? 1,
+          updatedAt: incomingUpdatedAt,
+        },
+      ],
+      normalizedLinks,
+    );
+    if (validationError) {
+      return { status: "skipped", reason: `invalid source relationship: ${validationError}` };
+    }
+    db.prepare(
+      `
       INSERT OR IGNORE INTO sources (
         id, userId, profileId, name, type, isActive, networkName,
-        aliasForSourceId, providedBySourceId, suspendedAt, updatedAt
+        aliasForSourceId, providedBySourceId, suspendedAt,
+        detailsVersion, availabilityVersion, relationshipVersion, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+    ).run(
       id,
       context.accountId,
       scopeId,
-      payload.name.trim(),
-      payload.type,
-      payload.isActive ?? 1,
+      trimmedName,
+      sourceType,
+      isActive,
       nullableString(payload.networkName),
-      nullableString(payload.aliasForSourceId),
-      payload.aliasForSourceId ? null : nullableString(payload.providedBySourceId),
+      normalizedLinks.aliasForSourceId,
+      normalizedLinks.aliasForSourceId ? null : normalizedLinks.providedBySourceId,
       nullableString(payload.suspendedAt),
+      nullableNumber(payload.detailsVersion) ?? 1,
+      nullableNumber(payload.availabilityVersion) ?? 1,
+      nullableNumber(payload.relationshipVersion) ?? 1,
       incomingUpdatedAt,
     );
-    return { status: 'applied' };
+    return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
   }
 
-  return { status: 'skipped', reason: `unsupported source action ${operation.action}` };
+  return { status: "skipped", reason: `unsupported source action ${operation.action}` };
 }
 
 function applyRecommendationOperation(
@@ -203,28 +321,38 @@ function applyRecommendationOperation(
 ): ApplySyncOperationResult {
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
-  if (!id) return { status: 'skipped', reason: 'missing recommendation id' };
-  const existingUpdatedAt = getExistingTimestamp('recommendations', id, context.profileId, 'updatedAt');
-  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
+  if (!id) return { status: "skipped", reason: "missing recommendation id" };
+  const existingUpdatedAt = getExistingTimestamp(
+    "recommendations",
+    id,
+    context.profileId,
+    "updatedAt",
+  );
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
 
-  if (operation.action === 'delete') {
+  if (operation.action === "delete") {
     if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
-      return { status: 'skipped', reason: 'stale recommendation delete' };
+      return { status: "skipped", reason: "stale recommendation delete" };
     }
-    db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(id, context.profileId);
-    return { status: 'applied' };
+    db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(
+      id,
+      context.profileId,
+    );
+    return { status: "applied" };
   }
 
-  if (operation.action === 'create') {
-    if (!payload || typeof payload.title !== 'string') {
-      return { status: 'skipped', reason: 'missing recommendation create payload' };
+  if (operation.action === "create") {
+    if (!payload || typeof payload.title !== "string") {
+      return { status: "skipped", reason: "missing recommendation create payload" };
     }
-    db.prepare(`
+    db.prepare(
+      `
       INSERT OR IGNORE INTO recommendations (
         id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `,
+    ).run(
       id,
       context.accountId,
       context.profileId,
@@ -237,15 +365,15 @@ function applyRecommendationOperation(
       operation.createdAt,
       incomingUpdatedAt,
     );
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  if (operation.action === 'update') {
-    if (!payload || typeof payload.title !== 'string') {
-      return { status: 'skipped', reason: 'missing recommendation update payload' };
+  if (operation.action === "update") {
+    if (!payload || typeof payload.title !== "string") {
+      return { status: "skipped", reason: "missing recommendation update payload" };
     }
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: 'skipped', reason: 'stale recommendation update' };
+      return { status: "skipped", reason: "stale recommendation update" };
     }
 
     const updates = {
@@ -254,15 +382,16 @@ function applyRecommendationOperation(
     };
 
     const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: 'skipped', reason: 'no supported recommendation updates' };
+    if (!built) return { status: "skipped", reason: "no supported recommendation updates" };
 
-    db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-      .run(...built.values, incomingUpdatedAt, id, context.profileId);
+    db.prepare(
+      `UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
 
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  return { status: 'skipped', reason: `unsupported recommendation action ${operation.action}` };
+  return { status: "skipped", reason: `unsupported recommendation action ${operation.action}` };
 }
 
 function applyContactOperation(
@@ -271,24 +400,24 @@ function applyContactOperation(
 ): ApplySyncOperationResult {
   const payload = objectPayload(operation.payload);
   const id = stableEntityId(operation, payload);
-  if (!id) return { status: 'skipped', reason: 'missing contact id' };
-  const existingUpdatedAt = getExistingTimestamp('contacts', id, context.profileId, 'updatedAt');
-  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, 'updatedAt');
+  if (!id) return { status: "skipped", reason: "missing contact id" };
+  const existingUpdatedAt = getExistingTimestamp("contacts", id, context.profileId, "updatedAt");
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
 
-  if (operation.action === 'delete') {
+  if (operation.action === "delete") {
     if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
-      return { status: 'skipped', reason: 'stale contact delete' };
+      return { status: "skipped", reason: "stale contact delete" };
     }
     db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(id, context.profileId);
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  if (operation.action === 'update') {
-    if (!payload || typeof payload.name !== 'string' || !payload.name.trim()) {
-      return { status: 'skipped', reason: 'missing contact update payload' };
+  if (operation.action === "update") {
+    if (!payload || typeof payload.name !== "string" || !payload.name.trim()) {
+      return { status: "skipped", reason: "missing contact update payload" };
     }
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: 'skipped', reason: 'stale contact update' };
+      return { status: "skipped", reason: "stale contact update" };
     }
 
     const updates = {
@@ -297,21 +426,24 @@ function applyContactOperation(
     };
 
     const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: 'skipped', reason: 'no supported contact updates' };
+    if (!built) return { status: "skipped", reason: "no supported contact updates" };
 
-    db.prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-      .run(...built.values, incomingUpdatedAt, id, context.profileId);
-    return { status: 'applied' };
+    db.prepare(
+      `UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
+    return { status: "applied" };
   }
 
-  if (operation.action === 'create') {
-    if (!payload || typeof payload.name !== 'string' || !payload.name.trim()) {
-      return { status: 'skipped', reason: 'missing contact create payload' };
+  if (operation.action === "create") {
+    if (!payload || typeof payload.name !== "string" || !payload.name.trim()) {
+      return { status: "skipped", reason: "missing contact create payload" };
     }
-    db.prepare(`
+    db.prepare(
+      `
       INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
       VALUES (?, ?, ?, ?, ?, ?, ?)
-    `).run(
+    `,
+    ).run(
       id,
       context.accountId,
       context.profileId,
@@ -320,44 +452,240 @@ function applyContactOperation(
       nullableString(payload.secret),
       incomingUpdatedAt,
     );
-    return { status: 'applied' };
+    return { status: "applied" };
   }
 
-  return { status: 'skipped', reason: `unsupported contact action ${operation.action}` };
+  return { status: "skipped", reason: `unsupported contact action ${operation.action}` };
 }
 
-function stableEntityId(operation: ApplySyncOperationInput, payload: Record<string, unknown> | null): string | null {
-  return operation.entityId || nullableString(payload?.id) || (operation.action === 'create' ? operation.operationId : null);
+function stableEntityId(
+  operation: ApplySyncOperationInput,
+  payload: Record<string, unknown> | null,
+): string | null {
+  return (
+    operation.entityId ||
+    nullableString(payload?.id) ||
+    (operation.action === "create" ? operation.operationId : null)
+  );
 }
 
 function objectPayload(payload: unknown): Record<string, unknown> | null {
-  return payload && typeof payload === 'object' && !Array.isArray(payload)
-    ? payload as Record<string, unknown>
+  return payload && typeof payload === "object" && !Array.isArray(payload)
+    ? (payload as Record<string, unknown>)
     : null;
+}
+
+function normalizeShowUpdatePayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const updates: Record<string, unknown> = {};
+
+  copyNullableString(payload, updates, "title");
+  copyNullableString(payload, updates, "service");
+  copyNumber(payload, updates, "tmdbId");
+  copyNumber(payload, updates, "currentSeason");
+  copyNumber(payload, updates, "currentEpisode");
+  copyNullableString(payload, updates, "status");
+  copyNullableString(payload, updates, "posterUrl");
+  copyNullableString(payload, updates, "nextEpisodeReleaseDate");
+  copyNullableString(payload, updates, "lastAiredDate");
+  copyNumber(payload, updates, "totalSeasons");
+  copyNumber(payload, updates, "totalEpisodes");
+  if (Object.hasOwn(payload, "tmdbData")) {
+    updates.tmdbData = normalizeJsonText(payload.tmdbData);
+  }
+  copyBooleanInteger(payload, updates, "isArchived");
+  copyNullableString(payload, updates, "lastAcknowledgedEpisode");
+  copyNumber(payload, updates, "rating");
+  copyNullableString(payload, updates, "comments");
+  copyNullableString(payload, updates, "lastWatchedAt");
+
+  return updates;
 }
 
 function normalizeShowPayload(payload: Record<string, unknown>): Record<string, unknown> {
   return {
     ...payload,
     tmdbData: normalizeJsonText(payload.tmdbData),
+    isArchived:
+      booleanToSqliteInteger(payload.isArchived) ?? nullableNumber(payload.isArchived) ?? 0,
   };
 }
 
+function normalizeSourceUpdatePayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const updates: Record<string, unknown> = {};
+
+  copyNullableString(payload, updates, "name", { trim: true });
+  copyNullableString(payload, updates, "type");
+  copyBooleanInteger(payload, updates, "isActive");
+  copyNullableString(payload, updates, "networkName");
+  copyNullableString(payload, updates, "aliasForSourceId");
+  copyNullableString(payload, updates, "providedBySourceId");
+  copyNullableString(payload, updates, "suspendedAt");
+
+  return updates;
+}
+
+function hasAnyKey(updates: Record<string, unknown>, keys: string[]): boolean {
+  return keys.some((key) => Object.hasOwn(updates, key));
+}
+
+function readBaseVersions(payload: Record<string, unknown>): {
+  availability: number | null;
+  details: number | null;
+  relationships: number | null;
+} {
+  const raw = objectPayload(payload.baseVersions);
+  return {
+    availability: nullableNumber(raw?.availability),
+    details: nullableNumber(raw?.details),
+    relationships: nullableNumber(raw?.relationships),
+  };
+}
+
+function sourceConcernIsStale(
+  changed: boolean,
+  baseVersion: number | null,
+  currentVersion: number | undefined,
+): boolean {
+  return changed && currentVersion != null && baseVersion != null && baseVersion !== currentVersion;
+}
+
+function sourceHasUnversionedConcernChange({
+  changesAvailability,
+  changesDetails,
+  changesRelationships,
+  baseVersions,
+}: {
+  changesAvailability: boolean;
+  changesDetails: boolean;
+  changesRelationships: boolean;
+  baseVersions: {
+    availability: number | null;
+    details: number | null;
+    relationships: number | null;
+  };
+}): boolean {
+  return (
+    (changesAvailability && baseVersions.availability == null) ||
+    (changesDetails && baseVersions.details == null) ||
+    (changesRelationships && baseVersions.relationships == null)
+  );
+}
+
+function getSourceRow(id: string, profileId: string): SourceVersionRow | null {
+  const row = db
+    .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
+    .get(id, profileId) as SourceVersionRow | undefined;
+  return row ?? null;
+}
+
+function getSourceRows(profileId: string): SourceRow[] {
+  return db.prepare("SELECT * FROM sources WHERE profileId = ?").all(profileId) as SourceRow[];
+}
+
+function sourceNameExists(profileId: string, name: string, exceptId: string): boolean {
+  const row = db
+    .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?")
+    .get(profileId, name.trim(), exceptId);
+  return Boolean(row);
+}
+
+function sourcePayload(id: string, profileId: string): Record<string, unknown> | undefined {
+  const row = getSourceRow(id, profileId);
+  if (!row) return undefined;
+  return {
+    id: row.id,
+    profileId: row.profileId,
+    name: row.name,
+    type: row.type,
+    isActive: row.isActive,
+    networkName: row.networkName,
+    aliasForSourceId: row.aliasForSourceId,
+    providedBySourceId: row.providedBySourceId,
+    suspendedAt: row.suspendedAt,
+    detailsVersion: row.detailsVersion,
+    availabilityVersion: row.availabilityVersion,
+    relationshipVersion: row.relationshipVersion,
+    updatedAt: row.updatedAt,
+  };
+}
+
+interface SourceVersionRow {
+  id: string;
+  profileId: string;
+  name: string;
+  type: string;
+  isActive: number;
+  networkName: string | null;
+  aliasForSourceId: string | null;
+  providedBySourceId: string | null;
+  suspendedAt: string | null;
+  detailsVersion: number;
+  availabilityVersion: number;
+  relationshipVersion: number;
+  updatedAt: string;
+}
+
 function normalizeJsonText(value: unknown): string | null {
-  if (value == null || value === '') return null;
-  return typeof value === 'string' ? value : JSON.stringify(value);
+  if (value == null || value === "") return null;
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function normalizeSourceType(value: string): SourceRow["type"] {
+  return value === "ota" ? "ota" : "streaming";
+}
+
+function normalizeSourceActive(value: unknown): SourceRow["isActive"] {
+  const normalized = booleanToSqliteInteger(value) ?? nullableNumber(value) ?? 1;
+  return normalized === 0 ? 0 : 1;
+}
+
+function copyNullableString(
+  source: Record<string, unknown>,
+  target: Record<string, unknown>,
+  key: string,
+  options: { trim?: boolean } = {},
+): void {
+  if (!Object.hasOwn(source, key)) return;
+  const value = nullableString(source[key]);
+  target[key] = options.trim ? value?.trim() || null : value;
+}
+
+function copyNumber(
+  source: Record<string, unknown>,
+  target: Record<string, unknown>,
+  key: string,
+): void {
+  if (!Object.hasOwn(source, key)) return;
+  target[key] = nullableNumber(source[key]);
+}
+
+function copyBooleanInteger(
+  source: Record<string, unknown>,
+  target: Record<string, unknown>,
+  key: string,
+): void {
+  if (!Object.hasOwn(source, key)) return;
+  target[key] = booleanToSqliteInteger(source[key]) ?? nullableNumber(source[key]);
+}
+
+function booleanToSqliteInteger(value: unknown): number | null {
+  if (typeof value === "boolean") return value ? 1 : 0;
+  return null;
 }
 
 function incomingTimestamp(
   payload: Record<string, unknown> | null,
   fallback: string,
-  key: 'updatedAt',
+  key: "updatedAt",
 ): string {
   const payloadTimestamp = nullableString(payload?.[key]);
   return payloadTimestamp || fallback;
 }
 
-function shouldApplyIncomingChange(existingTimestamp: string | null, incomingTimestampValue: string): boolean {
+function shouldApplyIncomingChange(
+  existingTimestamp: string | null,
+  incomingTimestampValue: string,
+): boolean {
   if (!existingTimestamp) return true;
 
   const existing = Date.parse(existingTimestamp);
@@ -370,20 +698,21 @@ function shouldApplyIncomingChange(existingTimestamp: string | null, incomingTim
 }
 
 function getExistingTimestamp(
-  table: 'shows' | 'sources' | 'recommendations' | 'contacts',
+  table: "shows" | "sources" | "recommendations" | "contacts",
   id: string,
   profileId: string,
-  column: 'updatedAt',
+  column: "updatedAt",
 ): string | null {
-  const row = db.prepare(`SELECT ${column} FROM ${table} WHERE id = ? AND profileId = ?`)
+  const row = db
+    .prepare(`SELECT ${column} FROM ${table} WHERE id = ? AND profileId = ?`)
     .get(id, profileId) as Record<string, unknown> | undefined;
   return nullableString(row?.[column]);
 }
 
 function nullableString(value: unknown): string | null {
-  return typeof value === 'string' && value.length > 0 ? value : null;
+  return typeof value === "string" && value.length > 0 ? value : null;
 }
 
 function nullableNumber(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

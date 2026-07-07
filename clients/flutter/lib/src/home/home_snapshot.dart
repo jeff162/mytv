@@ -13,6 +13,7 @@ class HomeSnapshot {
     required this.tmdbApiKey,
     required this.tmdbWatchRegion,
     required this.session,
+    required this.useHouseholdSources,
   });
 
   final LocalEntityCounts counts;
@@ -24,4 +25,5 @@ class HomeSnapshot {
   final String tmdbApiKey;
   final String tmdbWatchRegion;
   final SessionBootstrapResult session;
+  final bool useHouseholdSources;
 }

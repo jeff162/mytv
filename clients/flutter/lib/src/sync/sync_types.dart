@@ -110,6 +110,64 @@ class SyncDevice {
   }
 }
 
+class SyncPushResponse {
+  const SyncPushResponse({
+    required this.success,
+    required this.accepted,
+    required this.applied,
+    required this.storedOnly,
+    required this.skipped,
+    required this.cursor,
+    required this.errors,
+  });
+
+  final bool success;
+  final int accepted;
+  final int applied;
+  final int storedOnly;
+  final int skipped;
+  final int cursor;
+  final List<SyncPushError> errors;
+
+  bool get needsReconcilePull => skipped > 0;
+
+  Set<String> get errorOperationIds => errors
+      .map((error) => error.operationId)
+      .whereType<String>()
+      .where((operationId) => operationId.isNotEmpty)
+      .toSet();
+
+  factory SyncPushResponse.fromJson(Map<String, Object?> json) {
+    final errorsJson = json['errors'] as List<dynamic>? ?? <dynamic>[];
+    return SyncPushResponse(
+      success: (json['success'] as bool?) ?? false,
+      accepted: (json['accepted'] as num?)?.toInt() ?? 0,
+      applied: (json['applied'] as num?)?.toInt() ?? 0,
+      storedOnly: (json['storedOnly'] as num?)?.toInt() ?? 0,
+      skipped: (json['skipped'] as num?)?.toInt() ?? 0,
+      cursor: (json['cursor'] as num?)?.toInt() ?? 0,
+      errors: errorsJson
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushError.fromJson)
+          .toList(),
+    );
+  }
+}
+
+class SyncPushError {
+  const SyncPushError({required this.operationId, required this.error});
+
+  final String? operationId;
+  final String error;
+
+  factory SyncPushError.fromJson(Map<String, Object?> json) {
+    return SyncPushError(
+      operationId: json['operationId'] as String?,
+      error: json['error'] as String? ?? 'Unknown sync error',
+    );
+  }
+}
+
 class PullSyncResponse {
   const PullSyncResponse({
     required this.success,

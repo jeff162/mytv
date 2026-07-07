@@ -20,6 +20,9 @@ class SessionBootstrapService {
   final AuthState authState;
   final http.Client _httpClient;
   static const String _localProfilesKey = 'session.localProfilesJson';
+  static const String serverAccountSettingsKey =
+      'session.serverAccountSettingsJson';
+  static const String _deviceIdKey = 'device.id';
   static const Duration _startupNetworkBudget = Duration(milliseconds: 750);
   static const Duration _requestTimeout = Duration(seconds: 5);
 
@@ -59,6 +62,18 @@ class SessionBootstrapService {
       path: '/api/profiles',
       accountId: accountId,
     );
+    final accountSettingsJson = await _getJson(
+      clientConfig: clientConfig,
+      path: '/api/account-settings',
+      accountId: accountId,
+    );
+    final accountSettings = AccountSettingsSnapshot.fromJson(
+      accountSettingsJson,
+    );
+    await database.setSetting(
+      key: serverAccountSettingsKey,
+      value: jsonEncode(accountSettings.toJson()),
+    );
 
     final profiles = profilesJson.map(AppProfile.fromJson).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
@@ -66,13 +81,7 @@ class SessionBootstrapService {
     var activeProfileId = await database.getSetting('session.activeProfileId');
     if (activeProfileId == null ||
         profiles.every((profile) => profile.id != activeProfileId)) {
-      activeProfileId = profiles.isNotEmpty ? profiles.first.id : null;
-      if (activeProfileId != null) {
-        await database.setSetting(
-          key: 'session.activeProfileId',
-          value: activeProfileId,
-        );
-      }
+      activeProfileId = null;
     }
 
     return SessionBootstrapResult(
@@ -83,6 +92,7 @@ class SessionBootstrapService {
       mdnsName: configJson['mdnsName'] as String?,
       profiles: profiles,
       activeProfileId: activeProfileId,
+      accountSettings: accountSettings,
     );
   }
 
@@ -90,32 +100,14 @@ class SessionBootstrapService {
     required String accountId,
   }) async {
     var activeProfileId = await database.getSetting('session.activeProfileId');
-    if (activeProfileId == null || activeProfileId.isEmpty) {
-      activeProfileId = 'local-device-profile';
-      await database.setSetting(
-        key: 'session.activeProfileId',
-        value: activeProfileId,
-      );
-    }
-
     final storedProfilesRaw = await database.getSetting(_localProfilesKey);
     final localProfiles = _parseLocalProfiles(storedProfilesRaw);
-
-    if (localProfiles.isEmpty) {
-      localProfiles.add(
-        AppProfile(id: activeProfileId, name: 'Local Device Profile'),
-      );
-    }
 
     final hasActiveProfile = localProfiles.any(
       (profile) => profile.id == activeProfileId,
     );
     if (!hasActiveProfile) {
-      activeProfileId = localProfiles.first.id;
-      await database.setSetting(
-        key: 'session.activeProfileId',
-        value: activeProfileId,
-      );
+      activeProfileId = null;
     }
 
     await database.setSetting(
@@ -148,7 +140,21 @@ class SessionBootstrapService {
 
       return decoded
           .whereType<Map<String, dynamic>>()
-          .map((row) => AppProfile.fromJson(row.cast<String, Object?>()))
+          .map((row) {
+            final json = row.cast<String, Object?>();
+            final profile = AppProfile.fromJson(json);
+            if (json.containsKey('originKind')) {
+              return profile;
+            }
+            return AppProfile(
+              id: profile.id,
+              name: profile.name,
+              avatar: profile.avatar,
+              originKind: 'device',
+              originDeviceId: profile.originDeviceId,
+              originDeviceName: profile.originDeviceName ?? 'This device',
+            );
+          })
           .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
           .toList();
     } catch (_) {
@@ -160,11 +166,32 @@ class SessionBootstrapService {
     await database.setSetting(key: 'session.activeProfileId', value: profileId);
   }
 
+  Future<AppProfile> createServerProfile({required String name}) async {
+    final clientConfig = await database.getClientConfig();
+    final accountId = await _resolveAccountId();
+    final deviceId = await database.getSetting(_deviceIdKey);
+    final profileJson = await _postJson(
+      clientConfig: clientConfig,
+      path: '/api/profiles',
+      accountId: accountId,
+      body: {
+        'name': name,
+        'originKind': 'device',
+        'originDeviceId': deviceId,
+        'originDeviceName': _originDeviceName(),
+      },
+    );
+    return AppProfile.fromJson(profileJson);
+  }
+
   Future<AppProfile> createLocalProfile({required String name}) async {
     final profiles = await _loadLocalProfilesForEditing();
     final profile = AppProfile(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
+      originKind: 'device',
+      originDeviceId: await database.getSetting(_deviceIdKey),
+      originDeviceName: 'This device',
     );
     profiles.add(profile);
     await _saveLocalProfiles(profiles);
@@ -185,6 +212,9 @@ class SessionBootstrapService {
       id: profiles[index].id,
       name: name,
       avatar: profiles[index].avatar,
+      originKind: profiles[index].originKind,
+      originDeviceId: profiles[index].originDeviceId,
+      originDeviceName: profiles[index].originDeviceName,
     );
     await _saveLocalProfiles(profiles);
   }
@@ -218,10 +248,22 @@ class SessionBootstrapService {
       return profiles;
     }
 
-    final activeProfileId =
-        await database.getSetting('session.activeProfileId') ??
-        'local-device-profile';
-    return [AppProfile(id: activeProfileId, name: 'Local Device Profile')];
+    final activeProfileId = await database.getSetting(
+      'session.activeProfileId',
+    );
+    if (activeProfileId != null && activeProfileId.isNotEmpty) {
+      return [
+        AppProfile(
+          id: activeProfileId,
+          name: 'Local Device Profile',
+          originKind: 'device',
+          originDeviceId: await database.getSetting(_deviceIdKey),
+          originDeviceName: 'This device',
+        ),
+      ];
+    }
+
+    return <AppProfile>[];
   }
 
   Future<void> _saveLocalProfiles(List<AppProfile> profiles) async {
@@ -240,14 +282,36 @@ class SessionBootstrapService {
     required String path,
     required String accountId,
   }) async {
-    final headers = <String, String>{'x-account-id': accountId};
-    if (authState.isAuthenticated &&
-        authState.token != null &&
-        authState.token!.isNotEmpty) {
-      headers['authorization'] = 'Bearer ${authState.token}';
-    }
+    final headers = _headers(accountId);
     final response = await _httpClient
         .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
+        .timeout(_requestTimeout);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw SessionBootstrapException(
+        'Request failed for $path: ${response.statusCode} ${response.reasonPhrase}',
+      );
+    }
+    final decoded = jsonDecode(response.body);
+    if (decoded is! Map<String, dynamic>) {
+      throw SessionBootstrapException('Invalid JSON shape from $path');
+    }
+    return decoded.cast<String, Object?>();
+  }
+
+  Future<Map<String, Object?>> _postJson({
+    required ClientAppConfig clientConfig,
+    required String path,
+    required String accountId,
+    required Map<String, Object?> body,
+  }) async {
+    final headers = _headers(accountId);
+    headers['content-type'] = 'application/json';
+    final response = await _httpClient
+        .post(
+          _uri(clientConfig.serverBaseUrl, path),
+          headers: headers,
+          body: jsonEncode(body),
+        )
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -266,12 +330,7 @@ class SessionBootstrapService {
     required String path,
     required String accountId,
   }) async {
-    final headers = <String, String>{'x-account-id': accountId};
-    if (authState.isAuthenticated &&
-        authState.token != null &&
-        authState.token!.isNotEmpty) {
-      headers['authorization'] = 'Bearer ${authState.token}';
-    }
+    final headers = _headers(accountId);
     final response = await _httpClient
         .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
         .timeout(_requestTimeout);
@@ -288,6 +347,27 @@ class SessionBootstrapService {
         .whereType<Map<String, dynamic>>()
         .map((row) => row.cast<String, Object?>())
         .toList();
+  }
+
+  Map<String, String> _headers(String accountId) {
+    final headers = <String, String>{'x-account-id': accountId};
+    if (authState.isAuthenticated &&
+        authState.token != null &&
+        authState.token!.isNotEmpty) {
+      headers['authorization'] = 'Bearer ${authState.token}';
+    }
+    return headers;
+  }
+
+  String _originDeviceName() {
+    try {
+      if (Platform.localHostname.isNotEmpty) {
+        return Platform.localHostname;
+      }
+    } catch (_) {
+      // Platform.localHostname is best-effort metadata for display only.
+    }
+    return 'This device';
   }
 
   Uri _uri(String baseUrl, String path) {

@@ -36,6 +36,9 @@ class TaskErrorPolicy {
         text.contains('socketexception') ||
         text.contains('timed out') ||
         text.contains('connection refused') ||
-        text.contains('network is unreachable');
+        text.contains('network is unreachable') ||
+        text.contains('expected json') ||
+        text.contains('received html') ||
+        text.contains('invalid response');
   }
 }

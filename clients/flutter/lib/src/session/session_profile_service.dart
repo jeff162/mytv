@@ -27,6 +27,18 @@ class SessionProfileService {
     await bootstrapServiceProvider().setActiveProfileId(profileId);
   }
 
+  Future<AppProfile> createProfile(
+    SessionBootstrapResult session, {
+    required String name,
+  }) async {
+    final bootstrapService = bootstrapServiceProvider();
+    final newProfile = session.instanceId.isEmpty
+        ? await bootstrapService.createLocalProfile(name: name)
+        : await bootstrapService.createServerProfile(name: name);
+    await bootstrapService.setActiveProfileId(newProfile.id);
+    return newProfile;
+  }
+
   Future<AppProfile> createLocalProfile({required String name}) async {
     final bootstrapService = bootstrapServiceProvider();
     final newProfile = await bootstrapService.createLocalProfile(name: name);
