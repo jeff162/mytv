@@ -15,14 +15,17 @@ class SettingsTab extends StatelessWidget {
     required this.discoveredServers,
     required this.discoveringServers,
     required this.useHouseholdSources,
+    required this.searchForMatchesWhenAddingShows,
     required this.savingConfig,
     required this.isResettingDevice,
     required this.isSyncing,
     required this.onUseHouseholdSourcesChanged,
+    required this.onSearchForMatchesWhenAddingShowsChanged,
     required this.onServerSelected,
     required this.onRefreshServers,
     required this.onSaveConfig,
     required this.onClearTmdbApiKey,
+    required this.onFetchTmdbKeyFromServer,
     required this.onResetDeviceData,
     required this.onManualSync,
   });
@@ -35,14 +38,209 @@ class SettingsTab extends StatelessWidget {
   final List<DiscoveredServer> discoveredServers;
   final bool discoveringServers;
   final bool useHouseholdSources;
+  final bool searchForMatchesWhenAddingShows;
   final bool savingConfig;
   final bool isResettingDevice;
   final bool isSyncing;
   final ValueChanged<bool> onUseHouseholdSourcesChanged;
+  final ValueChanged<bool> onSearchForMatchesWhenAddingShowsChanged;
   final ValueChanged<DiscoveredServer> onServerSelected;
   final VoidCallback onRefreshServers;
   final VoidCallback onSaveConfig;
   final VoidCallback onClearTmdbApiKey;
+  final VoidCallback onFetchTmdbKeyFromServer;
+  final VoidCallback onResetDeviceData;
+  final VoidCallback onManualSync;
+
+  @override
+  Widget build(BuildContext context) {
+    final session = data.session;
+    final usingLocalProfiles = session.instanceId.isEmpty;
+    final householdSourcesAvailable =
+        !usingLocalProfiles &&
+        session.accountSettings.householdAvailable &&
+        session.accountSettings.householdSources;
+
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 32),
+      children: [
+        const _SectionTitle('App Settings'),
+        _SettingsGroup(
+          children: [
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              secondary: const Icon(Icons.auto_awesome),
+              title: const Text('Search for Matches When Adding Shows'),
+              value: searchForMatchesWhenAddingShows,
+              onChanged: onSearchForMatchesWhenAddingShowsChanged,
+            ),
+            const Divider(height: 1),
+            SwitchListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
+              secondary: const Icon(Icons.home_outlined),
+              title: const Text('Household Sources'),
+              subtitle: householdSourcesAvailable
+                  ? const Text('Use the shared household source list here.')
+                  : const Text(
+                      'Available when connected to a household server.',
+                    ),
+              value: householdSourcesAvailable && useHouseholdSources,
+              onChanged: householdSourcesAvailable
+                  ? onUseHouseholdSourcesChanged
+                  : null,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'Disabling show search will use manual entry by default. Household Sources shares one source list across the household when both the server and this device opt in.',
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        const SizedBox(height: 28),
+        const _SectionTitle('Utilities'),
+        _UtilityButton(
+          icon: Icons.wifi_tethering,
+          label: 'Local Configuration',
+          onTap: () => _pushUtility(
+            context,
+            _NetworkConfigurationPage(
+              data: data,
+              serverUrlController: serverUrlController,
+              deviceNameController: deviceNameController,
+              tmdbApiKeyController: tmdbApiKeyController,
+              tmdbWatchRegionController: tmdbWatchRegionController,
+              discoveredServers: discoveredServers,
+              discoveringServers: discoveringServers,
+              savingConfig: savingConfig,
+              isResettingDevice: isResettingDevice,
+              isSyncing: isSyncing,
+              onServerSelected: onServerSelected,
+              onRefreshServers: onRefreshServers,
+              onSaveConfig: onSaveConfig,
+              onClearTmdbApiKey: onClearTmdbApiKey,
+              onFetchTmdbKeyFromServer: onFetchTmdbKeyFromServer,
+              onResetDeviceData: onResetDeviceData,
+              onManualSync: onManualSync,
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _UtilityButton(
+          icon: Icons.sensors,
+          label: 'Manage Sources',
+          onTap: () => _pushUtility(
+            context,
+            _SimpleUtilityPage(
+              title: 'Manage Sources',
+              icon: Icons.sensors,
+              children: [
+                Text(
+                  'Sources are currently managed from the Library tab in the Flutter app.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Text('Sources: ${data.counts.sources}'),
+                const SizedBox(height: 8),
+                Text(
+                  'This utility page is reserved for matching the server version source manager.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        _UtilityButton(
+          icon: Icons.storage_outlined,
+          label: 'Manage Data',
+          onTap: () => _pushUtility(
+            context,
+            _SimpleUtilityPage(
+              title: 'Manage Data',
+              icon: Icons.storage_outlined,
+              children: [
+                Text(
+                  'Import and export tools from the server version still need their Flutter equivalents.',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 16),
+                FilledButton.tonalIcon(
+                  onPressed: (savingConfig || isResettingDevice)
+                      ? null
+                      : onResetDeviceData,
+                  icon: const Icon(Icons.restart_alt),
+                  label: Text(
+                    isResettingDevice ? 'Clearing...' : 'Clear Device Data',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 28),
+        Center(
+          child: TextButton.icon(
+            onPressed: () => showAboutDialog(
+              context: context,
+              applicationName: 'MyTV Flutter',
+              applicationVersion: 'Device app',
+              children: [
+                Text(
+                  session.instanceId.isEmpty
+                      ? 'Using local device profiles.'
+                      : 'Connected to ${session.serverName}.',
+                ),
+              ],
+            ),
+            icon: const Icon(Icons.info_outline),
+            label: const Text('About'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _pushUtility(BuildContext context, Widget page) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+}
+
+class _NetworkConfigurationPage extends StatelessWidget {
+  const _NetworkConfigurationPage({
+    required this.data,
+    required this.serverUrlController,
+    required this.deviceNameController,
+    required this.tmdbApiKeyController,
+    required this.tmdbWatchRegionController,
+    required this.discoveredServers,
+    required this.discoveringServers,
+    required this.savingConfig,
+    required this.isResettingDevice,
+    required this.isSyncing,
+    required this.onServerSelected,
+    required this.onRefreshServers,
+    required this.onSaveConfig,
+    required this.onClearTmdbApiKey,
+    required this.onFetchTmdbKeyFromServer,
+    required this.onResetDeviceData,
+    required this.onManualSync,
+  });
+
+  final HomeSnapshot data;
+  final TextEditingController serverUrlController;
+  final TextEditingController deviceNameController;
+  final TextEditingController tmdbApiKeyController;
+  final TextEditingController tmdbWatchRegionController;
+  final List<DiscoveredServer> discoveredServers;
+  final bool discoveringServers;
+  final bool savingConfig;
+  final bool isResettingDevice;
+  final bool isSyncing;
+  final ValueChanged<DiscoveredServer> onServerSelected;
+  final VoidCallback onRefreshServers;
+  final VoidCallback onSaveConfig;
+  final VoidCallback onClearTmdbApiKey;
+  final VoidCallback onFetchTmdbKeyFromServer;
   final VoidCallback onResetDeviceData;
   final VoidCallback onManualSync;
 
@@ -50,141 +248,211 @@ class SettingsTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final counts = data.counts;
     final session = data.session;
-    final usingLocalProfiles = session.instanceId.isEmpty;
-    final householdSourcesAvailable =
-        !usingLocalProfiles &&
-        session.accountSettings.householdAvailable &&
-        session.accountSettings.householdSources;
-    final sourcesMode = usingLocalProfiles
+    final sourcesMode = session.instanceId.isEmpty
         ? 'Local device sources'
-        : (useHouseholdSources
+        : (data.useHouseholdSources
               ? 'Household shared sources'
               : 'Server per-profile sources');
 
-    return ListView(
-      children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            border: Border.all(color: Theme.of(context).dividerColor),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Debug Status',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
-                ),
-                const SizedBox(height: 12),
-                Text('Shows: ${counts.shows}'),
-                Text('Sources: ${counts.sources}'),
-                Text('Source mode: $sourcesMode'),
-                Text('Recommendations: ${counts.recommendations}'),
-                Text('Contacts: ${counts.contacts}'),
-                Text('Queued Operations: ${counts.queuedOperations}'),
-                const SizedBox(height: 16),
-                const Text(
-                  'Session Bootstrap',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Auth required: ${session.authorizationRequired ? 'yes' : 'no'}',
-                ),
-                Text('Account: ${session.accountId}'),
-                if (session.instanceId.isNotEmpty)
-                  Text('Server: ${session.serverName}'),
-                if (session.instanceId.isNotEmpty)
-                  Text('Server instance: ${session.instanceId}'),
-                if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
-                  Text('mDNS name: ${session.mdnsName}'),
-              ],
+    return Scaffold(
+      appBar: AppBar(title: const Text('Local Configuration')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border.all(color: Theme.of(context).dividerColor),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Debug Status',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
+                  ),
+                  const SizedBox(height: 12),
+                  Text('Shows: ${counts.shows}'),
+                  Text('Sources: ${counts.sources}'),
+                  Text('Source mode: $sourcesMode'),
+                  Text('Recommendations: ${counts.recommendations}'),
+                  Text('Contacts: ${counts.contacts}'),
+                  Text('Queued Operations: ${counts.queuedOperations}'),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Session Bootstrap',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Auth required: ${session.authorizationRequired ? 'yes' : 'no'}',
+                  ),
+                  Text('Account: ${session.accountId}'),
+                  if (session.instanceId.isNotEmpty)
+                    Text('Server: ${session.serverName}'),
+                  if (session.instanceId.isNotEmpty)
+                    Text('Server instance: ${session.instanceId}'),
+                  if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
+                    Text('mDNS name: ${session.mdnsName}'),
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 24),
-        const Text(
-          'Configuration',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: deviceNameController,
-          decoration: const InputDecoration(
-            labelText: 'Device Name',
-            hintText: 'Kitchen tablet',
-            border: OutlineInputBorder(),
+          const SizedBox(height: 24),
+          const Text(
+            'Configuration',
+            style: TextStyle(fontWeight: FontWeight.bold),
           ),
-        ),
-        const SizedBox(height: 16),
-        _ServerConfiguration(
-          session: session,
-          serverUrlController: serverUrlController,
-          discoveredServers: discoveredServers,
-          discoveringServers: discoveringServers,
-          savingConfig: savingConfig,
-          onServerSelected: onServerSelected,
-          onRefreshServers: onRefreshServers,
-          onSaveConfig: onSaveConfig,
-        ),
-        const SizedBox(height: 24),
-        if (householdSourcesAvailable)
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            title: const Text('Use Household Sources'),
-            subtitle: const Text(
-              'Share this device source list with the household server and use the shared source list here.',
+          const SizedBox(height: 8),
+          TextField(
+            controller: deviceNameController,
+            decoration: const InputDecoration(
+              labelText: 'Device Name',
+              hintText: 'Kitchen tablet',
+              border: OutlineInputBorder(),
             ),
-            value: useHouseholdSources,
-            onChanged: onUseHouseholdSourcesChanged,
           ),
-        const SizedBox(height: 12),
-        _TmdbApiKeyField(
-          controller: tmdbApiKeyController,
-          savingConfig: savingConfig,
-          onClearTmdbApiKey: onClearTmdbApiKey,
-        ),
-        const SizedBox(height: 8),
-        TextField(
-          controller: tmdbWatchRegionController,
-          decoration: const InputDecoration(
-            labelText: 'TMDB Watch Region',
-            hintText: 'US',
-            border: OutlineInputBorder(),
+          const SizedBox(height: 16),
+          _ServerConfiguration(
+            session: session,
+            serverUrlController: serverUrlController,
+            discoveredServers: discoveredServers,
+            discoveringServers: discoveringServers,
+            savingConfig: savingConfig,
+            onServerSelected: onServerSelected,
+            onRefreshServers: onRefreshServers,
+            onSaveConfig: onSaveConfig,
           ),
+          const SizedBox(height: 12),
+          _TmdbApiKeyField(
+            controller: tmdbApiKeyController,
+            savingConfig: savingConfig,
+            canFetchFromServer: session.canProvideTmdbKey,
+            onClearTmdbApiKey: onClearTmdbApiKey,
+            onFetchFromServer: onFetchTmdbKeyFromServer,
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: tmdbWatchRegionController,
+            decoration: const InputDecoration(
+              labelText: 'TMDB Watch Region',
+              hintText: 'US',
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton(
+            onPressed: savingConfig ? null : onSaveConfig,
+            child: Text(savingConfig ? 'Saving...' : 'Save Settings'),
+          ),
+          const SizedBox(height: 24),
+          const Text('Sync', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Text(
+            'Scheduled tasks (sync, date-rollover, TMDB refresh) run automatically when the app is opened.',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          ElevatedButton(
+            onPressed: isSyncing ? null : onManualSync,
+            child: Text(isSyncing ? 'Syncing...' : 'Manual Sync'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
+  const _SettingsGroup({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border.all(color: Theme.of(context).dividerColor),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(children: children),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Text(
+        label.toUpperCase(),
+        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.5,
         ),
-        const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: savingConfig ? null : onSaveConfig,
-          child: Text(savingConfig ? 'Saving...' : 'Save Settings'),
-        ),
-        const SizedBox(height: 8),
-        FilledButton.tonalIcon(
-          onPressed: (savingConfig || isResettingDevice)
-              ? null
-              : onResetDeviceData,
-          icon: const Icon(Icons.restart_alt),
-          label: Text(isResettingDevice ? 'Clearing...' : 'Clear Device Data'),
-        ),
-        const SizedBox(height: 24),
-        const Text('Sync', style: TextStyle(fontWeight: FontWeight.bold)),
-        const SizedBox(height: 8),
-        Text(
-          'Scheduled tasks (sync, date-rollover, TMDB refresh) run automatically when the app is opened.',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        const SizedBox(height: 8),
-        ElevatedButton(
-          onPressed: isSyncing ? null : onManualSync,
-          child: Text(isSyncing ? 'Syncing...' : 'Manual Sync'),
-        ),
-      ],
+      ),
+    );
+  }
+}
+
+class _UtilityButton extends StatelessWidget {
+  const _UtilityButton({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon),
+      label: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
+}
+
+class _SimpleUtilityPage extends StatelessWidget {
+  const _SimpleUtilityPage({
+    required this.title,
+    required this.icon,
+    required this.children,
+  });
+
+  final String title;
+  final IconData icon;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: Text(title)),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Icon(icon, size: 36),
+          const SizedBox(height: 16),
+          ...children,
+        ],
+      ),
     );
   }
 }
@@ -193,12 +461,16 @@ class _TmdbApiKeyField extends StatefulWidget {
   const _TmdbApiKeyField({
     required this.controller,
     required this.savingConfig,
+    required this.canFetchFromServer,
     required this.onClearTmdbApiKey,
+    required this.onFetchFromServer,
   });
 
   final TextEditingController controller;
   final bool savingConfig;
+  final bool canFetchFromServer;
   final VoidCallback onClearTmdbApiKey;
+  final VoidCallback onFetchFromServer;
 
   @override
   State<_TmdbApiKeyField> createState() => _TmdbApiKeyFieldState();
@@ -262,6 +534,16 @@ class _TmdbApiKeyFieldState extends State<_TmdbApiKeyField> {
                     : widget.onClearTmdbApiKey,
                 icon: const Icon(Icons.delete_outline),
                 tooltip: 'Remove stored TMDB key',
+              ),
+            if (widget.canFetchFromServer)
+              IconButton(
+                onPressed: widget.savingConfig
+                    ? null
+                    : widget.onFetchFromServer,
+                icon: const Icon(Icons.cloud_download_outlined),
+                tooltip: hasKey
+                    ? 'Replace TMDB key from server'
+                    : 'Fetch TMDB key from server',
               ),
           ],
         ),

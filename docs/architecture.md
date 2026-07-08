@@ -81,6 +81,19 @@ In household mode, suspending a source suspends it for everyone — that's the w
 
 Native clients treat that server flag as "household sources are available," not as automatic consent to merge local device sources. A joined device has its own `sources.useHouseholdSources` preference, shown in Flutter settings when the connected server has household sources enabled. Until the user opts in on that device, the app keeps presenting its sources as local/per-profile data and regular sync leaves queued source operations local while still syncing non-source work. On first opt-in, Flutter fetches the server's scoped source list, adopts same-name household rows as canonical, downloads missing household rows into the active local profile, and pushes local-only source names up through `/api/sync/push`. That makes the merge an explicit sync transition instead of a surprise side effect of joining a server.
 
+### TMDB key provisioning for native clients
+
+Installed clients need direct TMDB access even when the household server is unreachable, so server-side proxying is not enough. The intended setup flow is key provisioning: a trusted household server may provide its `TMDB_API_KEY` to native/device clients so the client can store it in its own local secure settings and continue using TMDB independently.
+
+This is deliberately opt-in. `PROVIDE_TMDB_KEY_TO_CLIENTS=true` in the server `.env` allows provisioning; unset, empty, or any other value means the server must not return the key. `.env.example` keeps the variable commented so operators see the option without enabling it by accident.
+
+Client behavior should be conservative:
+
+- On first successful server connection, if the local TMDB key is empty and the server allows provisioning, Flutter may fetch the server key and store it locally.
+- Flutter must not automatically overwrite an existing local TMDB key. A device that already has a key keeps it.
+- Local Configuration can provide a "Fetch from Server" recovery action for users who cleared their local key or need to adopt a changed server key; replacing a non-empty local key should require confirmation.
+- Provisioning copies the secret to the device. After that point, the device is using its own local TMDB key, not dynamically borrowing server access.
+
 ### Local App Hosting (Household Instance)
 
 MyTV is designed to run 24/7 on a home network as a multi-user tracker:

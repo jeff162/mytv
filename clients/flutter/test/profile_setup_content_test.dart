@@ -48,16 +48,16 @@ void main() {
     expect(find.text("Who's watching?"), findsOneWidget);
     expect(
       find.text(
-        'Create a local profile or connect to a server to view available profiles.',
+        'Create a new profile or connect to a server to select an existing profile.',
       ),
       findsOneWidget,
     );
     expect(find.text('Device Name'), findsOneWidget);
     expect(find.text('No MyTV servers discovered yet.'), findsOneWidget);
     expect(find.text('Enter Server Address'), findsOneWidget);
-    expect(find.text('Create Local Profile'), findsOneWidget);
+    expect(find.text('Create Profile'), findsOneWidget);
 
-    await tester.tap(find.text('Create Local Profile'));
+    await tester.tap(find.text('Create Profile'));
     await tester.pump();
     expect(createTapped, isTrue);
 
@@ -116,14 +116,14 @@ void main() {
     expect(find.text('Living Room MyTV'), findsOneWidget);
     expect(
       find.text(
-        'Choose a profile from Living Room MyTV or create one from this device.',
+        'Choose an existing profile from Living Room MyTV or create a new profile.',
       ),
       findsOneWidget,
     );
     expect(find.text('Profile list from Living Room MyTV'), findsOneWidget);
     expect(find.text('Jamie - Server'), findsOneWidget);
     expect(find.text('Jamie - Phone'), findsOneWidget);
-    expect(find.text('Create Local Profile'), findsOneWidget);
+    expect(find.text('Create Profile'), findsOneWidget);
 
     await tester.tap(find.text('Jamie - Phone'));
     await tester.pump();
@@ -168,7 +168,7 @@ void main() {
       find.text('No profiles are available on this server yet.'),
       findsOneWidget,
     );
-    expect(find.text('Create Local Profile'), findsOneWidget);
+    expect(find.text('Create Profile'), findsOneWidget);
   });
 
   testWidgets('fresh setup can choose a discovered server', (tester) async {
@@ -214,7 +214,10 @@ void main() {
       ),
     );
 
-    expect(find.text('Discovered MyTV servers'), findsOneWidget);
+    expect(
+      find.text('Select an existing server or enter an address manually'),
+      findsOneWidget,
+    );
     expect(find.text('Living Room MyTV'), findsOneWidget);
     expect(find.text('mytv.local'), findsOneWidget);
 

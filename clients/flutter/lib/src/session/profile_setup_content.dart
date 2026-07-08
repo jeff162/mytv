@@ -56,14 +56,7 @@ class ProfileSetupContent extends StatelessWidget {
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(height: 8),
-            Text(
-              connectedToServer
-                  ? 'Choose a profile from ${session.serverName} or create one from this device.'
-                  : 'Create a local profile or connect to a server to view available profiles.',
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 24),
             TextField(
               controller: deviceNameController,
               decoration: const InputDecoration(
@@ -71,6 +64,13 @@ class ProfileSetupContent extends StatelessWidget {
                 hintText: 'Kitchen tablet',
                 border: OutlineInputBorder(),
               ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              connectedToServer
+                  ? 'Choose an existing profile from ${session.serverName} or create a new profile.'
+                  : 'Create a new profile or connect to a server to select an existing profile.',
+              textAlign: TextAlign.center,
             ),
             const SizedBox(height: 28),
             Text(
@@ -94,7 +94,7 @@ class ProfileSetupContent extends StatelessWidget {
                           ? 'Looking for MyTV servers on this network...'
                           : discoveredServers.isEmpty
                           ? 'No MyTV servers discovered yet.'
-                          : 'Discovered MyTV servers',
+                          : 'Select an existing server or enter an address manually',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ),
@@ -161,7 +161,7 @@ class ProfileSetupContent extends StatelessWidget {
             FilledButton.icon(
               onPressed: onCreateProfile,
               icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Create Local Profile'),
+              label: const Text('Create Profile'),
             ),
           ],
         ),

@@ -216,7 +216,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
               <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
                 <Sparkles size={18} />
               </div>
-              <span className="font-semibold text-zinc-700 dark:text-zinc-200">AI Show Search</span>
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">Search for Matches When Adding Shows</span>
             </div>
             <button
               onClick={toggleAI}
@@ -244,8 +244,8 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
         </div>
         <p className="text-[10px] text-zinc-400 mt-3 px-1 leading-relaxed">
           {settings.householdAvailable !== false
-            ? "Disabling AI Search will use manual entry by default. Household Sources shares one source list across every profile in this account; each profile's own list is preserved while household mode is on and reappears when it's turned off."
-            : 'Disabling AI Search will use manual entry by default.'}
+            ? "Disabling show search will use manual entry by default. Household Sources shares one source list across every profile in this account; each profile's own list is preserved while household mode is on and reappears when it's turned off."
+            : 'Disabling show search will use manual entry by default.'}
         </p>
       </div>
 

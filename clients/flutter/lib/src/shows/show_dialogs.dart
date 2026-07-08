@@ -34,7 +34,7 @@ class EditShowRequest {
 
 Future<CreateShowRequest?> showCreateShowDialog({
   required BuildContext context,
-  required Future<List<TmdbSearchResult>> Function(String query) searchShows,
+  required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
   required Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle,
 }) async {
   final titleController = TextEditingController();
@@ -54,6 +54,9 @@ Future<CreateShowRequest?> showCreateShowDialog({
       return StatefulBuilder(
         builder: (context, setDialogState) {
           Future<void> runTmdbSearch() async {
+            if (searchShows == null) {
+              return;
+            }
             final query = titleController.text.trim();
             final searchId = ++latestSearchId;
             if (query.length < 2) {
@@ -95,6 +98,9 @@ Future<CreateShowRequest?> showCreateShowDialog({
           }
 
           void scheduleTmdbSearch() {
+            if (searchShows == null) {
+              return;
+            }
             searchDebounce?.cancel();
             searchDebounce = Timer(const Duration(milliseconds: 350), () {
               runTmdbSearch();
@@ -125,18 +131,20 @@ Future<CreateShowRequest?> showCreateShowDialog({
                         decoration: InputDecoration(
                           labelText: 'Title',
                           border: const OutlineInputBorder(),
-                          suffixIcon: IconButton(
-                            onPressed: isSearching ? null : runTmdbSearch,
-                            icon: isSearching
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.search),
-                          ),
+                          suffixIcon: searchShows == null
+                              ? null
+                              : IconButton(
+                                  onPressed: isSearching ? null : runTmdbSearch,
+                                  icon: isSearching
+                                      ? const SizedBox(
+                                          width: 18,
+                                          height: 18,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                          ),
+                                        )
+                                      : const Icon(Icons.search),
+                                ),
                         ),
                       ),
                       const SizedBox(height: 12),

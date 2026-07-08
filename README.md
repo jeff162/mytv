@@ -215,6 +215,33 @@ This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not end
 
 By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, a VPN like [Tailscale](https://tailscale.com/) is simpler than enabling auth.
 
+MyTV reads server configuration from a `.env` file. Start by copying [.env.example](./.env.example) to `.env`, then fill in the values that apply to your install.
+
+Common settings:
+
+```env
+# Required for show search, release dates, posters, and watch-provider data.
+TMDB_API_KEY=your_tmdb_key_here
+
+# Optional: region used for TMDB watch-provider suggestions.
+TMDB_WATCH_REGION=US
+
+# Optional: hostname advertised on the local network as http://mytv.local:3000.
+MDNS_NAME=mytv
+
+# Optional: friendly name shown to native/device clients during discovery.
+MYTV_SERVER_NAME=MyTV
+
+# Optional: require a shared password before new native/device clients join.
+MYTV_DEVICE_JOIN_PASSWORD=
+
+# Optional: let native/device clients copy the server TMDB key into local settings.
+# Unset/empty defaults to false.
+# PROVIDE_TMDB_KEY_TO_CLIENTS=true
+```
+
+`PROVIDE_TMDB_KEY_TO_CLIENTS=true` is intended for trusted household deployments. When enabled, a Flutter/native client that connects to this server and has no local TMDB key can copy the server's `TMDB_API_KEY` into its own local settings, so it can keep using TMDB even when the server is unavailable. Clients should not automatically overwrite an existing local TMDB key.
+
 If instead you're hosting MyTV for independent users (each with their own data), enable Firebase authentication:
 
 1. Set `AUTHORIZATION_REQUIRED=true` in `.env`.

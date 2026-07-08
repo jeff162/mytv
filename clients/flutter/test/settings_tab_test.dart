@@ -26,7 +26,7 @@ void main() {
     );
   });
 
-  testWidgets('settings tab shows household source mode from server settings', (
+  testWidgets('settings tab shows app settings and utility entry points', (
     tester,
   ) async {
     await tester.pumpWidget(
@@ -43,6 +43,35 @@ void main() {
       ),
     );
 
+    expect(find.text('APP SETTINGS'), findsOneWidget);
+    expect(find.text('Search for Matches When Adding Shows'), findsOneWidget);
+    expect(find.text('Household Sources'), findsOneWidget);
+    expect(find.text('UTILITIES'), findsOneWidget);
+    expect(find.text('Local Configuration'), findsOneWidget);
+    expect(find.text('Manage Sources'), findsOneWidget);
+    expect(find.text('Manage Data'), findsOneWidget);
+    expect(find.text('About'), findsOneWidget);
+  });
+
+  testWidgets('local configuration shows household source mode from server', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      _settingsHarness(
+        instanceId: 'server-1',
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        useHouseholdSources: true,
+        accountSettings: const AccountSettingsSnapshot(
+          householdSources: true,
+          enableAI: true,
+          showRecommendations: true,
+          householdAvailable: true,
+        ),
+      ),
+    );
+
+    await _openLocalConfiguration(tester);
+
     expect(find.text('Source mode: Household shared sources'), findsOneWidget);
     expect(find.text('Debug Status'), findsOneWidget);
     expect(find.text('Configuration'), findsOneWidget);
@@ -54,9 +83,8 @@ void main() {
     );
   });
 
-  testWidgets('settings server configuration opens manual server editor', (
-    tester,
-  ) async {
+  testWidgets('local configuration opens manual server editor', (tester) async {
+    _useLargeTestView(tester);
     var saved = false;
 
     await tester.pumpWidget(
@@ -69,9 +97,16 @@ void main() {
       ),
     );
 
+    await _openLocalConfiguration(tester);
+
     expect(
       find.text('Configured server: http://mytv.local:3000'),
       findsOneWidget,
+    );
+    await tester.scrollUntilVisible(
+      find.text('Change Manually'),
+      120,
+      scrollable: find.byType(Scrollable).last,
     );
     await tester.tap(find.text('Change Manually'));
     await tester.pumpAndSettle();
@@ -96,6 +131,8 @@ void main() {
       ),
     );
 
+    await _openLocalConfiguration(tester);
+
     expect(find.text('No server configured'), findsOneWidget);
     expect(
       find.text('Configured server: http://mytv.local:3000'),
@@ -103,9 +140,8 @@ void main() {
     );
   });
 
-  testWidgets('settings server configuration lists discovered servers', (
-    tester,
-  ) async {
+  testWidgets('local configuration lists discovered servers', (tester) async {
+    _useLargeTestView(tester);
     DiscoveredServer? selected;
     const server = DiscoveredServer(
       id: 'server-1',
@@ -127,10 +163,17 @@ void main() {
       ),
     );
 
+    await _openLocalConfiguration(tester);
+
     expect(find.text('Discovered MyTV servers'), findsOneWidget);
     expect(find.text('Living Room MyTV'), findsOneWidget);
     expect(find.text('mytv.local'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Living Room MyTV'),
+      120,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('Living Room MyTV'));
     await tester.pump();
 
@@ -151,6 +194,8 @@ void main() {
         tmdbApiKey: 'abc123',
       ),
     );
+
+    await _openLocalConfiguration(tester);
 
     final apiKeyField = find.widgetWithText(
       TextField,
@@ -188,6 +233,8 @@ void main() {
       ),
     );
 
+    await _openLocalConfiguration(tester);
+
     final apiKeyField = find.widgetWithText(
       TextField,
       'TMDB API Key (optional)',
@@ -199,18 +246,18 @@ void main() {
     );
 
     expect(
-      tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.visibility),
-      ).onPressed,
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.visibility))
+          .onPressed,
       isNull,
     );
     await tester.enterText(apiKeyField, 'new-key');
     await tester.pump();
 
     expect(
-      tester.widget<IconButton>(
-        find.widgetWithIcon(IconButton, Icons.visibility),
-      ).onPressed,
+      tester
+          .widget<IconButton>(find.widgetWithIcon(IconButton, Icons.visibility))
+          .onPressed,
       isNotNull,
     );
     await tester.tap(find.byTooltip('Show TMDB API key'));
@@ -219,10 +266,47 @@ void main() {
     expect(tester.widget<TextField>(apiKeyField).obscureText, isFalse);
   });
 
-  testWidgets('settings tab exposes household source opt-in when available', (
+  testWidgets('local configuration can fetch tmdb key from server', (
+    tester,
+  ) async {
+    _useLargeTestView(tester);
+    var fetchTapped = false;
+
+    await tester.pumpWidget(
+      _settingsHarness(
+        instanceId: 'server-1',
+        canProvideTmdbKey: true,
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        onFetchTmdbKeyFromServer: () {
+          fetchTapped = true;
+        },
+      ),
+    );
+
+    await _openLocalConfiguration(tester);
+
+    final apiKeyField = find.widgetWithText(
+      TextField,
+      'TMDB API Key (optional)',
+    );
+    await tester.scrollUntilVisible(
+      apiKeyField,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+
+    expect(find.byTooltip('Fetch TMDB key from server'), findsOneWidget);
+    await tester.tap(find.byTooltip('Fetch TMDB key from server'));
+    await tester.pump();
+
+    expect(fetchTapped, isTrue);
+  });
+
+  testWidgets('settings tab exposes local search and household opt-ins', (
     tester,
   ) async {
     var toggledValue = false;
+    var searchValue = true;
 
     await tester.pumpWidget(
       _settingsHarness(
@@ -237,39 +321,66 @@ void main() {
         onUseHouseholdSourcesChanged: (value) {
           toggledValue = value;
         },
+        onSearchForMatchesWhenAddingShowsChanged: (value) {
+          searchValue = value;
+        },
       ),
     );
+
+    await tester.tap(find.widgetWithText(SwitchListTile, 'Household Sources'));
+    await tester.pump();
+
+    expect(toggledValue, isTrue);
+
+    await tester.tap(
+      find.widgetWithText(
+        SwitchListTile,
+        'Search for Matches When Adding Shows',
+      ),
+    );
+    await tester.pump();
+
+    expect(searchValue, isFalse);
+
+    await _openLocalConfiguration(tester);
 
     expect(
       find.text('Source mode: Server per-profile sources'),
       findsOneWidget,
     );
     expect(find.text('Server: MyTV'), findsOneWidget);
+    expect(find.text('Use Household Sources'), findsNothing);
+  });
+}
 
-    await tester.scrollUntilVisible(
-      find.text('Use Household Sources'),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text('Use Household Sources'), findsOneWidget);
-    await tester.ensureVisible(find.text('Use Household Sources'));
-    await tester.tap(find.byType(SwitchListTile));
-    await tester.pump();
+Future<void> _openLocalConfiguration(WidgetTester tester) async {
+  await tester.tap(find.text('Local Configuration'));
+  await tester.pumpAndSettle();
+}
 
-    expect(toggledValue, isTrue);
+void _useLargeTestView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(800, 1000);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
   });
 }
 
 Widget _settingsHarness({
   required List<AppProfile> profiles,
   String instanceId = '',
+  bool canProvideTmdbKey = false,
   bool useHouseholdSources = false,
+  bool searchForMatchesWhenAddingShows = true,
   AccountSettingsSnapshot accountSettings = AccountSettingsSnapshot.defaults,
   String serverBaseUrl = '',
   String tmdbApiKey = '',
   List<DiscoveredServer> discoveredServers = const [],
   ValueChanged<DiscoveredServer>? onServerSelected,
   ValueChanged<bool>? onUseHouseholdSourcesChanged,
+  ValueChanged<bool>? onSearchForMatchesWhenAddingShowsChanged,
+  VoidCallback? onFetchTmdbKeyFromServer,
   VoidCallback? onSaveConfig,
 }) {
   return MaterialApp(
@@ -296,11 +407,13 @@ Widget _settingsHarness({
             accountId: 'local',
             instanceId: instanceId,
             mdnsName: null,
+            canProvideTmdbKey: canProvideTmdbKey,
             profiles: profiles,
             activeProfileId: profiles.isEmpty ? null : profiles.first.id,
             accountSettings: accountSettings,
           ),
           useHouseholdSources: useHouseholdSources,
+          searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
         ),
         serverUrlController: TextEditingController(text: serverBaseUrl),
         deviceNameController: TextEditingController(text: 'Kitchen tablet'),
@@ -309,14 +422,18 @@ Widget _settingsHarness({
         discoveredServers: discoveredServers,
         discoveringServers: false,
         useHouseholdSources: useHouseholdSources,
+        searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
         savingConfig: false,
         isResettingDevice: false,
         isSyncing: false,
         onUseHouseholdSourcesChanged: onUseHouseholdSourcesChanged ?? (_) {},
+        onSearchForMatchesWhenAddingShowsChanged:
+            onSearchForMatchesWhenAddingShowsChanged ?? (_) {},
         onServerSelected: onServerSelected ?? (_) {},
         onRefreshServers: () {},
         onSaveConfig: onSaveConfig ?? () {},
         onClearTmdbApiKey: () {},
+        onFetchTmdbKeyFromServer: onFetchTmdbKeyFromServer ?? () {},
         onResetDeviceData: () {},
         onManualSync: () {},
       ),

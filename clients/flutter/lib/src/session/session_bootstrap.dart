@@ -196,6 +196,7 @@ class SessionBootstrapService {
       instanceId: instanceId,
       mdnsName: configJson['mdnsName'] as String?,
       serverName: serverName,
+      canProvideTmdbKey: configJson['canProvideTmdbKey'] == true,
       profiles: profiles,
       activeProfileId: activeProfileId,
       accountSettings: accountSettings,

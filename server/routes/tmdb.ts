@@ -39,6 +39,19 @@ router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
   }
 });
 
+router.get("/api/tmdb/client-key", authMiddleware, (_req, res) => {
+  if (process.env.PROVIDE_TMDB_KEY_TO_CLIENTS !== 'true') {
+    return res.status(403).json({ error: "TMDB key provisioning is disabled" });
+  }
+
+  const key = tmdbApiKey();
+  if (!key) {
+    return res.status(404).json({ error: "TMDB key is not configured" });
+  }
+
+  res.json({ tmdbApiKey: key });
+});
+
 // Get Season details (episodes)
 router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });

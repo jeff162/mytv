@@ -16,6 +16,8 @@ class HomeSnapshotService {
   final SessionBootstrapService bootstrapService;
   final SecureSettingsService secureSettingsService;
   static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
+  static const String searchForMatchesWhenAddingShowsKey =
+      'shows.searchForMatchesWhenAddingShows';
 
   Future<HomeSnapshot> load({SessionBootstrapResult? sessionOverride}) async {
     await database.initialize();
@@ -40,6 +42,10 @@ class HomeSnapshotService {
         session.instanceId.isNotEmpty &&
         session.accountSettings.householdSources &&
         await _readBoolSetting(useHouseholdSourcesKey);
+    final searchForMatchesWhenAddingShows = await _readBoolSetting(
+      searchForMatchesWhenAddingShowsKey,
+      defaultValue: true,
+    );
 
     return HomeSnapshot(
       counts: counts,
@@ -53,12 +59,13 @@ class HomeSnapshotService {
       deviceName: deviceName,
       session: session,
       useHouseholdSources: useHouseholdSources,
+      searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
     );
   }
 
-  Future<bool> _readBoolSetting(String key) async {
+  Future<bool> _readBoolSetting(String key, {bool defaultValue = false}) async {
     final value = await database.getSetting(key);
-    if (value == null) return false;
+    if (value == null) return defaultValue;
     return value == '1' || value.toLowerCase() == 'true';
   }
 }

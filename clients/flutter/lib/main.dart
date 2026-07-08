@@ -40,6 +40,7 @@ import 'src/session/session_profile_service.dart';
 import 'src/sync/local_sync_service.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/tmdb/tmdb_models.dart';
+import 'src/tmdb/tmdb_key_provisioning_service.dart';
 import 'src/tmdb/tmdb_service.dart';
 
 void main() {
@@ -391,9 +392,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _showCreateShowDialog() async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
     final request = await showCreateShowDialog(
       context: context,
-      searchShows: _tmdbService.searchShows,
+      searchShows: data.searchForMatchesWhenAddingShows
+          ? _tmdbService.searchShows
+          : null,
       fetchShowBundle: _tmdbService.fetchShowBundle,
     );
 
@@ -849,6 +855,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         transientBaseUrl: transientBaseUrl,
         allowServerIdentityChange: allowServerIdentityChange,
       );
+      if (session.canProvideTmdbKey) {
+        await _provisionTmdbKeyIfEmpty(showStoredMessage: true);
+      }
       setState(() {
         if (switchToHome) {
           _selectedTabIndex = 0;
@@ -892,6 +901,82 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return 'This address answered as a different MyTV server. Check the server address and try again.';
     }
     return 'Could not connect to the server: $error';
+  }
+
+  TmdbKeyProvisioningService _tmdbKeyProvisioningService() {
+    return TmdbKeyProvisioningService(
+      authState: _authService.currentState,
+      secureSettings: _secureSettingsService,
+      serverConnectionService: _serverConnectionService,
+    );
+  }
+
+  Future<TmdbKeyProvisioningResult> _provisionTmdbKeyIfEmpty({
+    bool showStoredMessage = false,
+  }) async {
+    final result = await _tmdbKeyProvisioningService().provisionIfEmpty();
+    if (result == TmdbKeyProvisioningResult.stored) {
+      final key = await _secureSettingsService.readTmdbApiKey();
+      _tmdbApiKeyController.text = key ?? '';
+      if (showStoredMessage) {
+        _showMessage('TMDB API key copied from server.');
+      }
+    }
+    return result;
+  }
+
+  Future<void> _fetchTmdbKeyFromServer() async {
+    final hasExistingKey = _tmdbApiKeyController.text.trim().isNotEmpty;
+    if (hasExistingKey) {
+      final shouldReplace = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Replace TMDB API Key?'),
+            content: const Text(
+              'This will replace the TMDB API key stored on this device with the key provided by the connected server.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Replace'),
+              ),
+            ],
+          );
+        },
+      );
+      if (shouldReplace != true) {
+        return;
+      }
+    }
+
+    setState(() {
+      _savingConfig = true;
+    });
+
+    try {
+      final result = await _tmdbKeyProvisioningService().fetchAndStore();
+      if (result == TmdbKeyProvisioningResult.stored) {
+        final key = await _secureSettingsService.readTmdbApiKey();
+        _tmdbApiKeyController.text = key ?? '';
+        _refreshSnapshot();
+        _showMessage('TMDB API key copied from server.');
+      } else if (result == TmdbKeyProvisioningResult.unavailable) {
+        _showMessage('This server is not providing a TMDB API key.');
+      } else {
+        _showMessage('Could not fetch the TMDB API key from the server.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingConfig = false;
+        });
+      }
+    }
   }
 
   Future<void> _clearTmdbApiKey() async {
@@ -1419,14 +1504,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       discoveredServers: _discoveredServers,
       discoveringServers: _discoveringServers,
       useHouseholdSources: data.useHouseholdSources,
+      searchForMatchesWhenAddingShows: data.searchForMatchesWhenAddingShows,
       savingConfig: _savingConfig,
       isResettingDevice: _isResettingDevice,
       isSyncing: _isSyncing,
       onUseHouseholdSourcesChanged: _setUseHouseholdSources,
+      onSearchForMatchesWhenAddingShowsChanged:
+          _setSearchForMatchesWhenAddingShows,
       onServerSelected: _connectToDiscoveredServer,
       onRefreshServers: _refreshDiscoveredServers,
       onSaveConfig: _saveConfig,
       onClearTmdbApiKey: _clearTmdbApiKey,
+      onFetchTmdbKeyFromServer: _fetchTmdbKeyFromServer,
       onResetDeviceData: _resetDeviceData,
       onManualSync: _performManualSync,
     );
@@ -1453,5 +1542,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _showMessage(
       'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
     );
+  }
+
+  Future<void> _setSearchForMatchesWhenAddingShows(bool value) async {
+    await LocalDatabase.instance.setSetting(
+      key: HomeSnapshotService.searchForMatchesWhenAddingShowsKey,
+      value: value ? 'true' : 'false',
+    );
+    _refreshSnapshot();
   }
 }

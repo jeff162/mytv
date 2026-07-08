@@ -86,6 +86,7 @@ class SessionBootstrapResult {
     required this.profiles,
     required this.activeProfileId,
     this.serverName = 'MyTV',
+    this.canProvideTmdbKey = false,
     this.accountSettings = AccountSettingsSnapshot.defaults,
   });
 
@@ -96,5 +97,6 @@ class SessionBootstrapResult {
   final List<AppProfile> profiles;
   final String? activeProfileId;
   final String serverName;
+  final bool canProvideTmdbKey;
   final AccountSettingsSnapshot accountSettings;
 }

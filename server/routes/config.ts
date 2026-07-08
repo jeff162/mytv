@@ -16,10 +16,14 @@ router.get("/api/config", (_req, res) => {
   // see at `mytv.local`.
   const mdnsName = authorizationRequired ? null : (process.env.MDNS_NAME || 'mytv');
   const serverName = (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
+  const canProvideTmdbKey =
+    process.env.PROVIDE_TMDB_KEY_TO_CLIENTS === 'true' &&
+    !!process.env.TMDB_API_KEY;
 
   res.json({
     authorizationRequired,
     hasTmdb: !!process.env.TMDB_API_KEY,
+    canProvideTmdbKey,
     instanceId: getInstanceId(),
     mdnsName,
     serverName,

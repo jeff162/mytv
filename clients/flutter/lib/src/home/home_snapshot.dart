@@ -15,6 +15,7 @@ class HomeSnapshot {
     required this.deviceName,
     required this.session,
     required this.useHouseholdSources,
+    required this.searchForMatchesWhenAddingShows,
   });
 
   final LocalEntityCounts counts;
@@ -28,4 +29,5 @@ class HomeSnapshot {
   final String deviceName;
   final SessionBootstrapResult session;
   final bool useHouseholdSources;
+  final bool searchForMatchesWhenAddingShows;
 }

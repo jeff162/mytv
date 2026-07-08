@@ -497,6 +497,7 @@ export interface ExportPayload {
 export interface AppConfig {
   authorizationRequired: boolean;
   hasTmdb: boolean;
+  canProvideTmdbKey?: boolean;
   instanceId?: string;
   mdnsName?: string | null;
   serverName?: string;
