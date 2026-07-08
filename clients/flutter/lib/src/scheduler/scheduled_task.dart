@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
 /// Represents a scheduled task with timing and execution state.
 class ScheduledTask {
   ScheduledTask({required this.id, required this.interval, DateTime? lastRunAt})

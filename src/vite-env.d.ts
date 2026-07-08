@@ -1,8 +1,3 @@
-/*
- * SPDX-License-Identifier: MIT
- * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
- */
-
 /// <reference types="vite/client" />
 
 // Build-time constants injected by vite.config.ts's `define` block.

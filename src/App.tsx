@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -370,7 +370,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
                 </p>
                 <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
                   <p>© 2026 Jeffrey Orlin</p>
-                  <p>Licensed under MIT</p>
+                  <p>Licensed under PolyForm Noncommercial 1.0.0</p>
                 </div>
                 <p className="mt-4 text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed px-2">
                   This product uses the <a href="https://www.themoviedb.org/" target="_blank" rel="noopener noreferrer" className="underline hover:text-indigo-500">TMDB</a> API but is not endorsed or certified by TMDB.

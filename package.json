@@ -3,6 +3,7 @@
   "private": true,
   "version": "0.6.0",
   "description": "A self-hosted TV show tracker",
+  "license": "PolyForm-Noncommercial-1.0.0",
   "author": "Jeffrey Orlin (https://github.com/jeff162)",
   "homepage": "https://github.com/jeff162/mytv",
   "type": "module",
@@ -19,6 +20,7 @@
     "lint": "tsc --noEmit",
     "format": "prettier --write .",
     "gen-icons": "node scripts/gen-icons.js",
+    "gen:flutter-metadata": "node scripts/generate-flutter-metadata.js",
     "pack:mac": "vite build && npm run rebuild:electron && electron-builder --mac",
     "pack:win": "vite build && npm run rebuild:electron && electron-builder --win",
     "pack:linux": "vite build && npm run rebuild:electron && electron-builder --linux"

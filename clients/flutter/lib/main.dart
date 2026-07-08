@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -14,6 +17,7 @@ import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
 import 'src/home/recs_tab_content.dart';
 import 'src/home/watch_now_tab_content.dart';
+import 'src/legal/mytv_legal.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/recommendations/recommendation_dialogs.dart';
@@ -45,6 +49,7 @@ import 'src/tmdb/tmdb_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  registerMyTvLicense();
   runApp(const MyTvApp());
 }
 

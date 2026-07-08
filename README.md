@@ -162,11 +162,11 @@ To build standalone executable packages for your operating system:
 
 Built executables are located in the `release/` directory.
 
-### Packaging & PWA Assets
+### Web App Installation & PWA Assets
 
 MyTV is designed as a **Progressive Web App (PWA)**.
 
-- **Instead of packaging for App Stores**: The app is **installed** directly from the browser.
+- **Web client installation**: The web app can be **installed** directly from the browser.
 - **Target Platform Icons**: To customize the home screen icons, add `icon-192.png` and `icon-512.png` to a `public` folder and reference them in a `manifest.webmanifest`.
 - **Packaging for Desktop**: While the Electron build provides a seamless desktop server experience, for users running the app via Node.js/PM2, the **PWA "Install"** feature is the better option to create a native-feeling client on your desktop without running an additional server.
 
@@ -190,7 +190,15 @@ MyTV is designed as a **Progressive Web App (PWA)**.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is source-available under the **PolyForm Noncommercial 1.0.0** license. See the [LICENSE](LICENSE) file for the full license text.
+
+### Licensing & Store Distribution
+
+**The DIY Route:** The source code may be cloned, inspected, modified, and built or installed onto personal devices using personal developer accounts, as long as the use is noncommercial.
+
+**Possible Future Store Release:** An official pre-built version may be offered through the iOS App Store or Google Play Store in the future for people who would rather skip the build process and receive packaged updates.
+
+**The Boundary:** This source code may not be used to redistribute, publish, sell, or offer this application through any public app store, commercial platform, paid service, or competing packaged distribution without separate written permission.
 
 ## Acknowledgements
 

@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
 import '../device/device_identity_service.dart';
 import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';

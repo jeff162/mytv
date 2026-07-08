@@ -236,11 +236,14 @@ When users search for new shows, the system always queries the user's library fi
 
 Type declarations live in `src/vite-env.d.ts`. Adding another constant means three coordinated edits: the `define` block, the `.d.ts`, and the `package.json` field. Don't hardcode versions or repo URLs in JSX — extend this list instead so `package.json` stays the single source of truth.
 
+The Flutter client uses the same product metadata through a checked-in generated file at `clients/flutter/lib/src/generated/app_metadata.dart`. Run `npm run gen:flutter-metadata` after changing `package.json` version or homepage values; the generator rewrites that Dart file from the root package metadata. The file is committed so direct `flutter run` from `clients/flutter` continues to work without an npm step, while release/build scripts still have a simple way to refresh it before packaging.
+
 **Release pipeline coupling**: `.github/workflows/build-electron.yml` fires on tags matching `v*`, so the conventional cut-a-release ritual is:
 
 1. Bump `pkg.version` in `package.json`.
-2. Commit and tag (`git tag v0.X.Y`).
-3. Push the tag — CI builds Electron installers for macOS / Windows / Linux and attaches them to a GitHub Release.
+2. Run `npm run gen:flutter-metadata` so Flutter's checked-in product metadata matches the package version.
+3. Commit and tag (`git tag v0.X.Y`).
+4. Push the tag — CI builds Electron installers for macOS / Windows / Linux and attaches them to a GitHub Release.
 
 Because Vite reads `pkg.version` at build time, every installer in that release reports the matching `__APP_VERSION__` in the About modal. Skipping the `package.json` bump but pushing a tag works mechanically (the workflow only checks the tag) but produces installers that disagree with their release name, so don't.
 

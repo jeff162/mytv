@@ -1,7 +1,11 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
 import 'package:flutter/material.dart';
 
 import '../discovery/server_discovery_service.dart';
 import '../home/home_snapshot.dart';
+import '../legal/mytv_legal.dart';
 import '../session/session_models.dart';
 
 class SettingsTab extends StatelessWidget {
@@ -180,18 +184,7 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 28),
         Center(
           child: TextButton.icon(
-            onPressed: () => showAboutDialog(
-              context: context,
-              applicationName: 'MyTV Flutter',
-              applicationVersion: 'Device app',
-              children: [
-                Text(
-                  session.instanceId.isEmpty
-                      ? 'Using local device profiles.'
-                      : 'Connected to ${session.serverName}.',
-                ),
-              ],
-            ),
+            onPressed: () => _showMyTvAboutDialog(context, session),
             icon: const Icon(Icons.info_outline),
             label: const Text('About'),
           ),
@@ -202,6 +195,138 @@ class SettingsTab extends StatelessWidget {
 
   void _pushUtility(BuildContext context, Widget page) {
     Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  Future<void> _showMyTvAboutDialog(
+    BuildContext context,
+    SessionBootstrapResult session,
+  ) {
+    return showDialog<void>(
+      context: context,
+      builder: (context) => _MyTvAboutDialog(session: session),
+    );
+  }
+}
+
+class _MyTvAboutDialog extends StatelessWidget {
+  const _MyTvAboutDialog({required this.session});
+
+  final SessionBootstrapResult session;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+
+    return Dialog(
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 390),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colorScheme.primary,
+                  borderRadius: BorderRadius.circular(16),
+                  boxShadow: [
+                    BoxShadow(
+                      color: colorScheme.primary.withValues(alpha: 0.25),
+                      blurRadius: 14,
+                      offset: const Offset(0, 8),
+                    ),
+                  ],
+                ),
+                child: const Padding(
+                  padding: EdgeInsets.all(14),
+                  child: Icon(Icons.tv_outlined, color: Colors.white, size: 30),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                'MyTV Tracker',
+                style: theme.textTheme.titleLarge?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Flutter version',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                myTvDisplayVersion,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Text(
+                '© 2026 Jeffrey Orlin',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Licensed under $myTvLicenseName',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 18),
+              Text.rich(
+                TextSpan(
+                  text: 'This product uses the ',
+                  children: [
+                    TextSpan(
+                      text: 'TMDB',
+                      style: TextStyle(
+                        decoration: TextDecoration.underline,
+                        color: colorScheme.primary,
+                      ),
+                    ),
+                    const TextSpan(
+                      text: ' API but is not endorsed or certified by TMDB.',
+                    ),
+                  ],
+                ),
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 22),
+              FilledButton.tonalIcon(
+                onPressed: () => showLicensePage(
+                  context: context,
+                  applicationName: 'MyTV Tracker',
+                  applicationVersion: myTvDisplayVersion,
+                  applicationLegalese: myTvApplicationLegalese,
+                ),
+                icon: const Icon(Icons.article_outlined),
+                label: const Text('View licenses'),
+              ),
+              const SizedBox(height: 14),
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Close'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

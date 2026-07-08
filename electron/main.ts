@@ -1,3 +1,8 @@
+/*
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
 import { app, BrowserWindow, shell, dialog, Menu, ipcMain } from 'electron';
 import crypto from 'crypto';
 import path from 'path';

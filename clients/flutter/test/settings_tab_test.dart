@@ -53,6 +53,31 @@ void main() {
     expect(find.text('About'), findsOneWidget);
   });
 
+  testWidgets('about dialog follows MyTV legal layout', (tester) async {
+    _useLargeTestView(tester);
+
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+      ),
+    );
+
+    await tester.scrollUntilVisible(
+      find.text('About'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('MyTV Tracker'), findsOneWidget);
+    expect(find.text('Flutter version'), findsOneWidget);
+    expect(find.text('v0.6.0'), findsOneWidget);
+    expect(find.textContaining('PolyForm Noncommercial 1.0.0'), findsOneWidget);
+    expect(find.text('View licenses'), findsOneWidget);
+    expect(find.text('Close'), findsOneWidget);
+  });
+
   testWidgets('local configuration shows household source mode from server', (
     tester,
   ) async {
