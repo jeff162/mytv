@@ -19,6 +19,7 @@ class HomeSnapshot {
     required this.session,
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
+    this.rejectedSyncReport,
   });
 
   final LocalEntityCounts counts;
@@ -33,4 +34,19 @@ class HomeSnapshot {
   final SessionBootstrapResult session;
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
+  final RejectedSyncReport? rejectedSyncReport;
+}
+
+class RejectedSyncReport {
+  const RejectedSyncReport({
+    required this.kind,
+    required this.count,
+    required this.reason,
+    required this.at,
+  });
+
+  final String kind;
+  final int count;
+  final String reason;
+  final String at;
 }

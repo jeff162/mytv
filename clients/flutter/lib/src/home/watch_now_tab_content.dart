@@ -15,7 +15,9 @@ class WatchNowTabContent extends StatelessWidget {
     required this.posterUrlForPath,
     required this.onAddShow,
     required this.onStartWatchingNewRelease,
+    required this.onDismissNewRelease,
     required this.onMarkShowWatched,
+    required this.onUpdateProgress,
   });
 
   final List<LocalShow> shows;
@@ -23,18 +25,25 @@ class WatchNowTabContent extends StatelessWidget {
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
   final ValueChanged<LocalShow> onStartWatchingNewRelease;
+  final ValueChanged<LocalShow> onDismissNewRelease;
   final ValueChanged<LocalShow> onMarkShowWatched;
+  final ValueChanged<LocalShow> onUpdateProgress;
 
   @override
   Widget build(BuildContext context) {
     final newReleases = shows.where((show) {
-      final presentation = _buildShowPresentation(show);
-      final hasRemainingContent = (presentation.episodesRemaining ?? 0) > 0;
       final isAvailableNow =
           !show.isArchived &&
           show.status.toLowerCase() == 'watching' &&
           !SourceHelper.isShowSuspended(show, sources);
-      return hasRemainingContent && !isAvailableNow;
+      if (isAvailableNow) return false;
+      if (show.isArchived && show.status.toLowerCase() == 'archived') {
+        return false;
+      }
+
+      final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+      final suspendedAt = _suspendedAtForShow(show);
+      return ShowPayloadHelper.hasNewContent(raw, since: suspendedAt);
     }).toList();
 
     final activeShows =
@@ -115,28 +124,112 @@ class WatchNowTabContent extends StatelessWidget {
     final isSuspended = SourceHelper.isShowSuspended(show, sources);
     final isArchived = show.isArchived;
     final serviceName = show.service?.trim() ?? '';
+    final badge = _newReleaseBadge(show);
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: _buildShowPoster(presentation.posterUrl),
-        title: Text(show.title),
-        subtitle: Text(
-          [
-            if (presentation.remainingLabel != null)
-              presentation.remainingLabel!,
-            if (serviceName.isNotEmpty) serviceName.toUpperCase(),
-            if (isSuspended) 'source suspended',
-            if (isArchived) 'archived',
-          ].join(' • '),
-        ),
-        trailing: FilledButton.tonal(
-          onPressed: isSuspended
-              ? null
-              : () {
-                  onStartWatchingNewRelease(show);
-                },
-          child: const Text('Start Watching'),
+      color: const Color(0xFFF4F1FF),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _buildShowPoster(presentation.posterUrl),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Text(
+                          show.title,
+                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => onDismissNewRelease(show),
+                        style: TextButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          minimumSize: const Size(0, 28),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          isSuspended ? 'Dismiss' : 'Dismiss',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (badge != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            badge.label,
+                            style: const TextStyle(
+                              color: Color(0xFF4F46E5),
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          if (badge.isNewSeason)
+                            const _SmallBadge(
+                              label: 'NEW SEASON',
+                              background: Color(0xFFE74C5B),
+                              foreground: Colors.white,
+                            ),
+                        ],
+                      ),
+                    ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (serviceName.isNotEmpty)
+                        _SmallBadge(
+                          label: serviceName.toUpperCase(),
+                          background: const Color(0xFFE8E8F4),
+                          foreground: const Color(0xFF55506F),
+                        ),
+                      if (isSuspended)
+                        const _SmallBadge(
+                          label: 'SOURCE SUSPENDED',
+                          background: Color(0xFFFFF3D7),
+                          foreground: Color(0xFF8A5B00),
+                        ),
+                      if (isArchived)
+                        const _SmallBadge(
+                          label: 'ARCHIVED',
+                          background: Color(0xFFE7E7EA),
+                          foreground: Color(0xFF55555A),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.tonal(
+                    onPressed: isSuspended
+                        ? null
+                        : () {
+                            onStartWatchingNewRelease(show);
+                          },
+                    child: const Text('Start Watching'),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -154,63 +247,178 @@ class WatchNowTabContent extends StatelessWidget {
               )
               .firstOrNull;
     final sourceIsInactive = matchingSource != null && !matchingSource.isActive;
-    final isCompleted = show.status.toLowerCase() == 'completed';
 
     return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        leading: _buildShowPoster(presentation.posterUrl),
-        title: Text(show.title),
-        subtitle: Text(
-          [
-            if (presentation.upNextLabel != null) presentation.upNextLabel!,
-            if (presentation.seasonsLabel != null) presentation.seasonsLabel!,
-            if (presentation.remainingLabel != null)
-              presentation.remainingLabel!,
-            if (serviceName.isNotEmpty) serviceName.toUpperCase(),
-            if (presentation.upNextLabel == null) show.status,
-            if (sourceIsInactive) 'source inactive',
-          ].join(' • '),
-        ),
-        trailing: FilledButton.tonalIcon(
-          onPressed: isCompleted
-              ? null
-              : () {
-                  onMarkShowWatched(show);
-                },
-          icon: Icon(
-            isCompleted ? Icons.check_circle : Icons.check_circle_outline,
-          ),
-          label: Text(isCompleted ? 'Completed' : 'Watched'),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Stack(
+              children: [
+                _buildShowPoster(presentation.posterUrl, large: true),
+                if (_isRecentlyAired(show))
+                  const Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: ColoredBox(
+                      color: Color(0xFF4F46E5),
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(vertical: 2),
+                        child: Text(
+                          'NEW',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 8,
+                            fontWeight: FontWeight.w900,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (serviceName.isNotEmpty)
+                    _SmallBadge(
+                      label: serviceName.toUpperCase(),
+                      background: const Color(0xFFE7E7EA),
+                      foreground: const Color(0xFF55555A),
+                    ),
+                  const SizedBox(height: 5),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          show.title,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Update show progress',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () => onUpdateProgress(show),
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                      ),
+                    ],
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        presentation.upNextLabel ??
+                            'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
+                        style: const TextStyle(
+                          color: Color(0xFF4F46E5),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      if (presentation.seasonsLabel != null)
+                        Text(
+                          presentation.seasonsLabel!,
+                          style: const TextStyle(
+                            color: Colors.black45,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      if (presentation.remainingLabel != null)
+                        Text(
+                          '• ${presentation.remainingLabel!}',
+                          style: const TextStyle(
+                            color: Color(0xFF078657),
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      if (sourceIsInactive)
+                        const Text(
+                          '• source inactive',
+                          style: TextStyle(
+                            color: Colors.black45,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () {
+                        onMarkShowWatched(show);
+                      },
+                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      label: const Text('Watched'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget _buildShowPoster(String? posterUrl) {
+  Widget _buildShowPoster(String? posterUrl, {bool large = false}) {
+    final width = large ? 64.0 : 48.0;
+    final height = large ? 96.0 : 64.0;
     if (posterUrl == null || posterUrl.isEmpty) {
-      return const CircleAvatar(child: Icon(Icons.movie_outlined));
+      return SizedBox(
+        width: width,
+        height: height,
+        child: const DecoratedBox(
+          decoration: BoxDecoration(color: Color(0xFFE7E7EA)),
+          child: Icon(Icons.movie_outlined),
+        ),
+      );
     }
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
       child: Image.network(
         posterUrl,
-        width: 46,
-        height: 64,
+        width: width,
+        height: height,
         fit: BoxFit.cover,
         errorBuilder: (context, error, stackTrace) {
-          return const SizedBox(
-            width: 46,
-            height: 64,
+          return SizedBox(
+            width: width,
+            height: height,
             child: ColoredBox(
-              color: Color(0xFFDCE7E3),
+              color: const Color(0xFFDCE7E3),
               child: Icon(Icons.broken_image_outlined),
             ),
           );
         },
       ),
     );
+  }
+
+  String? _suspendedAtForShow(LocalShow show) {
+    final serviceName = show.service?.trim();
+    if (serviceName == null || serviceName.isEmpty) return null;
+    final source = sources
+        .where(
+          (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
+        )
+        .firstOrNull;
+    return source?.suspendedAt;
   }
 
   _ShowPresentation _buildShowPresentation(LocalShow show) {
@@ -230,13 +438,13 @@ class WatchNowTabContent extends StatelessWidget {
         ShowPayloadHelper.asIntValue(raw['seasons']) ??
         ShowPayloadHelper.asIntValue(tmdbData?['number_of_seasons']);
     final episodesRemaining =
-        ShowPayloadHelper.asIntValue(raw['episodesRemaining']) ??
-        ShowPayloadHelper.asIntValue(raw['remainingEpisodes']) ??
         ShowPayloadHelper.estimateEpisodesRemaining(
           tmdbData,
           currentSeason ?? 1,
           currentEpisode ?? 0,
-        );
+        ) ??
+        ShowPayloadHelper.asIntValue(raw['episodesRemaining']) ??
+        ShowPayloadHelper.asIntValue(raw['remainingEpisodes']);
 
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);
     final upNextLabel = nextEpisodeLabel != null
@@ -270,20 +478,42 @@ class WatchNowTabContent extends StatelessWidget {
 
   bool _hasAvailableContent(LocalShow show) {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
+    return ShowPayloadHelper.hasAvailableContent(raw);
+  }
+
+  _NewReleaseBadge? _newReleaseBadge(LocalShow show) {
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final latest = ShowPayloadHelper.latestAiredEpisode(
+      ShowPayloadHelper.extractTmdbData(raw),
+    );
+    if (latest == null) return null;
     final currentSeason =
         ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1;
     final currentEpisode =
         ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0;
-    final remaining = ShowPayloadHelper.estimateEpisodesRemaining(
-      tmdbData,
-      currentSeason,
-      currentEpisode,
-    );
-    if (remaining == 0 && ShowPayloadHelper.hasAiredSeasonData(tmdbData)) {
-      return false;
+    if (latest.season > currentSeason) {
+      return _NewReleaseBadge(
+        label:
+            '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(raw), latest.season, long: true)} available',
+        isNewSeason: true,
+      );
     }
-    return true;
+    final count = latest.episode - currentEpisode;
+    if (count > 0) {
+      return _NewReleaseBadge(
+        label: '$count new episode${count == 1 ? '' : 's'}',
+        isNewSeason: false,
+      );
+    }
+    return null;
+  }
+
+  bool _isRecentlyAired(LocalShow show) {
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final value = ShowPayloadHelper.asStringValue(raw['lastAiredDate']);
+    final parsed = value == null ? null : DateTime.tryParse(value);
+    if (parsed == null) return false;
+    return DateTime.now().difference(parsed).inDays < 7;
   }
 
   int _compareAvailableShows(LocalShow a, LocalShow b) {
@@ -292,6 +522,46 @@ class WatchNowTabContent extends StatelessWidget {
     final aDate = ShowPayloadHelper.sortDate(aPayload, a.updatedAt);
     final bDate = ShowPayloadHelper.sortDate(bPayload, b.updatedAt);
     return bDate.compareTo(aDate);
+  }
+}
+
+class _NewReleaseBadge {
+  const _NewReleaseBadge({required this.label, required this.isNewSeason});
+
+  final String label;
+  final bool isNewSeason;
+}
+
+class _SmallBadge extends StatelessWidget {
+  const _SmallBadge({
+    required this.label,
+    required this.background,
+    required this.foreground,
+  });
+
+  final String label;
+  final Color background;
+  final Color foreground;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(5),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: foreground,
+            fontSize: 9,
+            fontWeight: FontWeight.w800,
+          ),
+        ),
+      ),
+    );
   }
 }
 

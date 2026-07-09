@@ -57,6 +57,8 @@ void main() {
             'storedOnly': 0,
             'skipped': 1,
             'cursor': 42,
+            'deviceInactive': true,
+            'snapshotRequired': true,
             'errors': [
               {'operationId': 'op-invalid', 'error': 'bad payload'},
             ],
@@ -71,8 +73,36 @@ void main() {
       expect(response.applied, 1);
       expect(response.skipped, 1);
       expect(response.cursor, 42);
+      expect(response.deviceInactive, isTrue);
+      expect(response.snapshotRequired, isTrue);
       expect(response.needsReconcilePull, isTrue);
       expect(response.errorOperationIds, {'op-invalid'});
+    });
+
+    test('parses stale cursor recovery marker from sync pulls', () async {
+      final client = buildClient(
+        (_) => http.Response(
+          jsonEncode({
+            'success': true,
+            'cursor': 12,
+            'latestSequence': 12,
+            'hasMore': false,
+            'firstRetainedSequence': 10,
+            'snapshotRequired': true,
+            'deviceInactive': true,
+            'operations': [],
+          }),
+          200,
+        ),
+      );
+
+      final response = await client.pullOperations(since: 1);
+
+      expect(response.cursor, 12);
+      expect(response.latestSequence, 12);
+      expect(response.firstRetainedSequence, 10);
+      expect(response.snapshotRequired, isTrue);
+      expect(response.deviceInactive, isTrue);
     });
 
     test('fetches source rows as JSON maps', () async {

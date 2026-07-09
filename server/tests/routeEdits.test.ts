@@ -14,6 +14,7 @@ const { db } = await import("../db");
 const recommendationsRoutes = (await import("../routes/recommendations")).default;
 const contactsRoutes = (await import("../routes/contacts")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
+const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 
 test.after(() => {
@@ -23,9 +24,78 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles;",
+    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles;",
   );
   delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
+  delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
+});
+
+test("web show updates are recorded for device sync pulls", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "3 Body Problem",
+        service: "Netflix",
+        tmdbId: 108545,
+        currentSeason: 1,
+        currentEpisode: 0,
+        status: "watching",
+        tmdbData: { id: 108545, name: "3 Body Problem" },
+      }),
+    });
+    assert.equal(createResponse.status, 200);
+    const created = (await createResponse.json()) as { id: string };
+
+    const patchResponse = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        currentSeason: 1,
+        currentEpisode: 8,
+        status: "completed",
+        isArchived: 1,
+        lastAcknowledgedEpisode: "S1E8",
+      }),
+    });
+    assert.equal(patchResponse.status, 200);
+
+    const operations = db
+      .prepare(
+        "SELECT * FROM sync_operations WHERE entityType = 'show' AND entityId = ? ORDER BY sequence",
+      )
+      .all(created.id) as Array<{ action: string; deviceId: string; payload: string }>;
+    assert.equal(operations.length, 2);
+    assert.equal(operations[0].action, "create");
+    assert.equal(operations[1].action, "update");
+    assert.equal(operations[1].deviceId, "__server__");
+
+    const payload = JSON.parse(operations[1].payload) as Record<string, unknown>;
+    assert.equal(payload.currentSeason, 1);
+    assert.equal(payload.currentEpisode, 8);
+    assert.equal(payload.status, "completed");
+    assert.equal(payload.isArchived, true);
+    assert.deepEqual(payload.tmdbData, { id: 108545, name: "3 Body Problem" });
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      operations: Array<{ entityId: string; action: string }>;
+    };
+    assert.deepEqual(
+      pullBody.operations.map((operation) => [operation.entityId, operation.action]),
+      [
+        [created.id, "create"],
+        [created.id, "update"],
+      ],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
 });
 
 test("profiles allow duplicate display names and preserve origin metadata", async () => {
@@ -140,6 +210,280 @@ test("new sync devices require join password when configured", async () => {
     assert.equal(existingDeviceResponse.status, 200);
   } finally {
     delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("sync pull completes when only same-device operations remain", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          {
+            operationId: "op-phone-1-only",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "show",
+            entityId: "show-phone-1-only",
+            action: "create",
+            payload: {
+              id: "show-phone-1-only",
+              title: "Phone only show",
+              updatedAt: "2026-06-21T13:00:00.000Z",
+            },
+            createdAt: "2026-06-21T13:00:00.000Z",
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as { cursor: number };
+    assert.ok(pushBody.cursor > 0);
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      cursor: number;
+      latestSequence: number;
+      hasMore: boolean;
+      operations: unknown[];
+    };
+    assert.equal(pullBody.cursor, pushBody.cursor);
+    assert.equal(pullBody.latestSequence, pushBody.cursor);
+    assert.equal(pullBody.hasMore, false);
+    assert.deepEqual(pullBody.operations, []);
+
+    const beforeAckDevice = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ?")
+      .get("phone-1") as { lastPulledSequence: number };
+    assert.equal(beforeAckDevice.lastPulledSequence, 0);
+
+    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cursor: pushBody.cursor }),
+    });
+    assert.equal(ackResponse.status, 200);
+    const afterAckDevice = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ?")
+      .get("phone-1") as { lastPulledSequence: number };
+    assert.equal(afterAckDevice.lastPulledSequence, pushBody.cursor);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("sync pull marks stale cursors when retained history starts later", async () => {
+  const insertedAt = "2026-06-21T13:00:00.000Z";
+  const insertOperation = db.prepare(
+    `
+    INSERT INTO sync_operations (
+      operationId,
+      accountId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId,
+      action,
+      payload,
+      createdAt,
+      appliedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  );
+
+  insertOperation.run(
+    "op-retained-old",
+    "local",
+    "primary-user",
+    "__server__",
+    "show",
+    "show-retained-old",
+    "update",
+    JSON.stringify({ id: "show-retained-old", title: "Purged" }),
+    insertedAt,
+    insertedAt,
+  );
+  insertOperation.run(
+    "op-retained-current",
+    "local",
+    "primary-user",
+    "__server__",
+    "show",
+    "show-retained-current",
+    "update",
+    JSON.stringify({ id: "show-retained-current", title: "Retained" }),
+    insertedAt,
+    insertedAt,
+  );
+  db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run("op-retained-old");
+
+  const retained = db
+    .prepare("SELECT MIN(sequence) AS sequence FROM sync_operations")
+    .get() as { sequence: number };
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      firstRetainedSequence: number;
+      snapshotRequired: boolean;
+      operations: Array<{ operationId: string }>;
+    };
+    assert.equal(pullBody.firstRetainedSequence, retained.sequence);
+    assert.equal(pullBody.snapshotRequired, true);
+    assert.deepEqual(
+      pullBody.operations.map((operation) => operation.operationId),
+      ["op-retained-current"],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("active devices hold the sync log purge floor", async () => {
+  seedSyncOperation("op-held-1", "show-held-1");
+  seedSyncOperation("op-held-2", "show-held-2");
+  seedSyncDevice("phone-1", 0, "CURRENT_TIMESTAMP");
+  seedSyncDevice("phone-2", 0, "CURRENT_TIMESTAMP");
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cursor: 2 }),
+    });
+    assert.equal(ackResponse.status, 200);
+    const ackBody = (await ackResponse.json()) as { purgedOperations: number };
+    assert.equal(ackBody.purgedOperations, 0);
+
+    const retained = db
+      .prepare("SELECT COUNT(*) AS count FROM sync_operations")
+      .get() as { count: number };
+    assert.equal(retained.count, 2);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("inactive devices are ignored for purge and require snapshot on return", async () => {
+  process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
+  seedSyncOperation("op-purge-1", "show-purge-1");
+  seedSyncOperation("op-purge-2", "show-purge-2");
+  const latest = db
+    .prepare("SELECT MAX(sequence) AS sequence FROM sync_operations")
+    .get() as { sequence: number };
+  seedSyncDevice("phone-current", 0, "CURRENT_TIMESTAMP");
+  seedSyncDevice("phone-old", 0, "datetime('now', '-31 days')");
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-current/cursor`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cursor: latest.sequence }),
+    });
+    assert.equal(ackResponse.status, 200);
+    const ackBody = (await ackResponse.json()) as { purgedOperations: number };
+    assert.equal(ackBody.purgedOperations, 2);
+
+    const retained = db
+      .prepare("SELECT COUNT(*) AS count FROM sync_operations")
+      .get() as { count: number };
+    assert.equal(retained.count, 0);
+
+    db.prepare(
+      "UPDATE sync_devices SET lastSeenAt = datetime('now', '-31 days') WHERE deviceId = ?",
+    ).run("phone-old");
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-old&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      snapshotRequired: boolean;
+      deviceInactive: boolean;
+    };
+    assert.equal(pullBody.snapshotRequired, true);
+    assert.equal(pullBody.deviceInactive, true);
+  } finally {
+    delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("inactive device pushes are rejected without applying operations", async () => {
+  process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
+  seedSyncDevice("phone-old", 0, "datetime('now', '-31 days')");
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-old",
+        operations: [
+          {
+            operationId: "op-inactive-create",
+            deviceId: "phone-old",
+            profileId: "primary-user",
+            entityType: "show",
+            entityId: "show-inactive-create",
+            action: "create",
+            payload: {
+              id: "show-inactive-create",
+              title: "Inactive stale show",
+              updatedAt: "2026-06-21T13:00:00.000Z",
+            },
+            createdAt: "2026-06-21T13:00:00.000Z",
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as {
+      accepted: number;
+      applied: number;
+      skipped: number;
+      deviceInactive: boolean;
+      snapshotRequired: boolean;
+      errors: Array<{ operationId: string; error: string }>;
+    };
+    assert.equal(pushBody.accepted, 0);
+    assert.equal(pushBody.applied, 0);
+    assert.equal(pushBody.skipped, 1);
+    assert.equal(pushBody.deviceInactive, true);
+    assert.equal(pushBody.snapshotRequired, true);
+    assert.deepEqual(pushBody.errors, [
+      {
+        operationId: "op-inactive-create",
+        error: "device inactive; snapshot required",
+      },
+    ]);
+
+    const show = db.prepare("SELECT id FROM shows WHERE id = ?").get("show-inactive-create");
+    assert.equal(show, undefined);
+    const operation = db
+      .prepare("SELECT operationId FROM sync_operations WHERE operationId = ?")
+      .get("op-inactive-create");
+    assert.equal(operation, undefined);
+  } finally {
+    delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
@@ -409,6 +753,60 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
     );
   }
 });
+
+function seedSyncOperation(operationId: string, entityId: string) {
+  const timestamp = "2026-06-21T13:00:00.000Z";
+  db.prepare(
+    `
+    INSERT INTO sync_operations (
+      operationId,
+      accountId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId,
+      action,
+      payload,
+      createdAt,
+      appliedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    operationId,
+    "local",
+    "primary-user",
+    "__server__",
+    "show",
+    entityId,
+    "update",
+    JSON.stringify({ id: entityId, title: entityId }),
+    timestamp,
+    timestamp,
+  );
+}
+
+function seedSyncDevice(
+  deviceId: string,
+  lastPulledSequence: number,
+  lastSeenExpression: "CURRENT_TIMESTAMP" | "datetime('now', '-31 days')",
+) {
+  db.prepare(
+    `
+    INSERT INTO sync_devices (
+      deviceId,
+      accountId,
+      profileId,
+      name,
+      lastPulledSequence,
+      createdAt,
+      updatedAt,
+      lastSeenAt
+    )
+    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ${lastSeenExpression}, ${lastSeenExpression})
+  `,
+  ).run(deviceId, "local", "primary-user", deviceId, lastPulledSequence);
+}
 
 async function startApp(routes: Array<express.Router>) {
   const app = express();

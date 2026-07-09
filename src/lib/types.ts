@@ -38,7 +38,7 @@ export interface Profile {
   accountId: AccountId;
   name: string;
   avatar: string | null;
-  originKind?: "server" | "device";
+  originKind?: 'server' | 'device';
   originDeviceId?: string | null;
   originDeviceName?: string | null;
   createdAt?: string;
@@ -48,7 +48,7 @@ export interface ProfileInput {
   id?: ProfileId;
   name: string;
   avatar?: string;
-  originKind?: "server" | "device";
+  originKind?: 'server' | 'device';
   originDeviceId?: string | null;
   originDeviceName?: string | null;
 }
@@ -61,7 +61,7 @@ export interface ProfileUpdate {
 
 // --- Show ---
 
-export type ShowStatus = "watching" | "caught-up" | "archived" | "completed";
+export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
 
 export interface Show {
   id: string;
@@ -122,29 +122,29 @@ export interface ShowInput {
 export type ShowUpdate = Partial<
   Pick<
     Show,
-    | "title"
-    | "service"
-    | "tmdbId"
-    | "currentSeason"
-    | "currentEpisode"
-    | "status"
-    | "posterUrl"
-    | "nextEpisodeReleaseDate"
-    | "lastAiredDate"
-    | "totalSeasons"
-    | "totalEpisodes"
-    | "tmdbData"
-    | "isArchived"
-    | "lastAcknowledgedEpisode"
-    | "rating"
-    | "comments"
-    | "lastWatchedAt"
+    | 'title'
+    | 'service'
+    | 'tmdbId'
+    | 'currentSeason'
+    | 'currentEpisode'
+    | 'status'
+    | 'posterUrl'
+    | 'nextEpisodeReleaseDate'
+    | 'lastAiredDate'
+    | 'totalSeasons'
+    | 'totalEpisodes'
+    | 'tmdbData'
+    | 'isArchived'
+    | 'lastAcknowledgedEpisode'
+    | 'rating'
+    | 'comments'
+    | 'lastWatchedAt'
   >
 >;
 
 // --- Source ---
 
-export type SourceType = "streaming" | "ota";
+export type SourceType = 'streaming' | 'ota';
 
 export interface Source {
   id: string;
@@ -175,18 +175,7 @@ export interface SourceInput {
   suspendedAt?: string | null;
 }
 
-export type SourceUpdate = Partial<
-  Pick<
-    Source,
-    | "name"
-    | "type"
-    | "isActive"
-    | "networkName"
-    | "aliasForSourceId"
-    | "providedBySourceId"
-    | "suspendedAt"
-  >
->;
+export type SourceUpdate = Partial<Pick<Source, 'name' | 'type' | 'isActive' | 'networkName' | 'aliasForSourceId' | 'providedBySourceId' | 'suspendedAt'>>;
 
 // --- Recommendation ---
 
@@ -320,10 +309,19 @@ export interface TmdbSeason {
   episode_count?: number;
   air_date?: string | null;
   name?: string;
+  episodes?: TmdbSeasonEpisode[];
   // camelCase aliases observed in older cached rows
   seasonNumber?: number;
   episodeCount?: number;
   airDate?: string | null;
+}
+
+export interface TmdbSeasonEpisode {
+  episode_number?: number;
+  episodeNumber?: number;
+  air_date?: string | null;
+  airDate?: string | null;
+  name?: string;
 }
 
 // `/api/tmdb/search` results.
@@ -377,7 +375,7 @@ export interface SearchResult {
     name: string;
     airDate: string | null;
   }>;
-  source: "tmdb" | "ai";
+  source: 'tmdb' | 'ai';
 }
 
 // --- Share / import ---
@@ -436,7 +434,7 @@ export interface DeleteSourceResponse {
 // --- Export / import ---
 
 export interface ExportPayload {
-  type: "mytv-backup-shows" | "mytv-backup-all" | "mytv-backup-full";
+  type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
   userId?: string;
   accountId?: AccountId;
   profileId?: ProfileId;

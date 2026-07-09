@@ -43,6 +43,14 @@ class LocalSyncService {
       (item) => _isSourceEntity(item.entityType.toLowerCase()),
     );
 
+    if (pushResponse.deviceInactive) {
+      await _discardRejectedQueuedOperations(
+        syncableQueued,
+        reason: 'device inactive; snapshot required',
+      );
+      return 0;
+    }
+
     if (pushResponse.needsReconcilePull) {
       final pullResult = await pullAndApply();
       if (pushedSourceOperations && pullResult.appliedCount == 0) {
@@ -61,10 +69,37 @@ class LocalSyncService {
     return appliedIds.length;
   }
 
+  Future<void> _discardRejectedQueuedOperations(
+    List<LocalSyncQueueItem> queued, {
+    required String reason,
+  }) async {
+    final operationIds = queued.map((item) => item.operationId).toList();
+    await database.markOperationsApplied(operationIds);
+    await database.purgeAppliedOperations(profileId: profileId);
+    await database.setSetting(
+      key: 'sync.lastRejectedOperations.$profileId.kind',
+      value: 'inactiveDevicePushRejected',
+    );
+    await database.setSetting(
+      key: 'sync.lastRejectedOperations.$profileId.count',
+      value: operationIds.length.toString(),
+    );
+    await database.setSetting(
+      key: 'sync.lastRejectedOperations.$profileId.reason',
+      value: reason,
+    );
+    await database.setSetting(
+      key: 'sync.lastRejectedOperations.$profileId.at',
+      value: DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
   Future<PullApplyResult> pullAndApply({int since = 0}) async {
     var cursor = since;
     var latestSequence = since;
     var totalApplied = 0;
+    var snapshotRequired = false;
+    var deviceInactive = false;
 
     while (true) {
       final response = await syncClient.pullOperations(
@@ -73,6 +108,8 @@ class LocalSyncService {
       );
       cursor = response.cursor;
       latestSequence = response.latestSequence;
+      snapshotRequired = snapshotRequired || response.snapshotRequired;
+      deviceInactive = deviceInactive || response.deviceInactive;
 
       for (final operation in response.operations) {
         if (operation.profileId != profileId) continue;
@@ -85,12 +122,20 @@ class LocalSyncService {
           cursor: cursor,
           latestSequence: latestSequence,
           appliedCount: totalApplied,
+          snapshotRequired: snapshotRequired,
+          deviceInactive: deviceInactive,
         );
       }
     }
   }
 
-  Future<ProfileSnapshotSeedResult> seedFromServerSnapshot() async {
+  Future<void> acknowledgePulledCursor({required int cursor}) async {
+    await syncClient.updateCursor(cursor: cursor);
+  }
+
+  Future<ProfileSnapshotSeedResult> seedFromServerSnapshot({
+    bool authoritative = false,
+  }) async {
     final shows = await syncClient.fetchShows();
     final sources = await syncClient.fetchSources();
     final recommendations = await syncClient.fetchRecommendations();
@@ -100,7 +145,17 @@ class LocalSyncService {
     for (final row in shows) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
-      await _applyShow(id, row, _rowTimestamp(row));
+      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: 'show',
+        entityId: id,
+      );
+      await _applyShow(
+        id,
+        row,
+        _rowTimestamp(row),
+        authoritative: !hasPendingLocalChange,
+      );
       seededShows++;
     }
 
@@ -108,7 +163,17 @@ class LocalSyncService {
     for (final row in sources) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
-      await _applySource(id, row, _rowTimestamp(row));
+      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: 'source',
+        entityId: id,
+      );
+      await _applySource(
+        id,
+        row,
+        _rowTimestamp(row),
+        authoritative: authoritative && !hasPendingLocalChange,
+      );
       seededSources++;
     }
 
@@ -116,7 +181,17 @@ class LocalSyncService {
     for (final row in recommendations) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
-      await _applyRecommendation(id, row, _rowTimestamp(row));
+      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: 'recommendation',
+        entityId: id,
+      );
+      await _applyRecommendation(
+        id,
+        row,
+        _rowTimestamp(row),
+        authoritative: authoritative && !hasPendingLocalChange,
+      );
       seededRecommendations++;
     }
 
@@ -124,7 +199,17 @@ class LocalSyncService {
     for (final row in contacts) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
-      await _applyContact(id, row, _rowTimestamp(row));
+      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: 'contact',
+        entityId: id,
+      );
+      await _applyContact(
+        id,
+        row,
+        _rowTimestamp(row),
+        authoritative: authoritative && !hasPendingLocalChange,
+      );
       seededContacts++;
     }
 
@@ -229,41 +314,62 @@ class LocalSyncService {
   Future<void> _applyShow(
     String id,
     Map<String, Object?> payload,
-    String createdAt,
-  ) async {
+    String createdAt, {
+    bool authoritative = false,
+  }) async {
+    final normalizedPayload = _normalizeShowPayload(payload);
     final existing = await database.getEntityRow(table: 'shows', id: id);
-    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
-    if (!_shouldApplyIncomingChange(
-      existing: existing,
-      incomingUpdatedAt: incomingUpdatedAt,
-    )) {
+    final incomingUpdatedAt =
+        _asString(normalizedPayload['updatedAt']) ?? createdAt;
+    if (!authoritative &&
+        !_shouldApplyIncomingChange(
+          existing: existing,
+          incomingUpdatedAt: incomingUpdatedAt,
+        )) {
       return;
     }
     await database.upsertShow(
       LocalShow(
         id: id,
         profileId:
-            _asString(payload['profileId']) ??
+            _asString(normalizedPayload['profileId']) ??
             _asString(existing?['profileId']) ??
             profileId,
         title:
-            _asString(payload['title']) ??
+            _asString(normalizedPayload['title']) ??
             _asString(existing?['title']) ??
             'Unknown',
         status:
-            _asString(payload['status']) ??
+            _asString(normalizedPayload['status']) ??
             _asString(existing?['status']) ??
             'watching',
         service:
-            _asString(payload['service']) ?? _asString(existing?['service']),
+            _asString(normalizedPayload['service']) ??
+            _asString(existing?['service']),
         isArchived:
-            _asBool(payload['isArchived']) ??
+            _asBool(normalizedPayload['isArchived']) ??
             _asBool(existing?['isArchived']) ??
             false,
         updatedAt: incomingUpdatedAt,
-        rawJson: jsonEncode(payload),
+        rawJson: jsonEncode(normalizedPayload),
       ),
     );
+  }
+
+  Map<String, Object?> _normalizeShowPayload(Map<String, Object?> payload) {
+    final normalized = <String, Object?>{...payload};
+    final tmdbData = normalized['tmdbData'];
+    if (tmdbData is String && tmdbData.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(tmdbData);
+        if (decoded is Map<String, dynamic>) {
+          normalized['tmdbData'] = decoded.cast<String, Object?>();
+        }
+      } catch (_) {
+        // Leave malformed legacy payloads as-is; show metadata is optional.
+      }
+    }
+    return normalized;
   }
 
   Future<List<LocalSource>> _fetchCanonicalSources() async {
@@ -410,15 +516,17 @@ class LocalSyncService {
   Future<void> _applySource(
     String id,
     Map<String, Object?> payload,
-    String createdAt,
-  ) async {
+    String createdAt, {
+    bool authoritative = false,
+  }) async {
     final existing = await database.getEntityRow(table: 'sources', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
-    if (!_shouldApplyIncomingSourceChange(
-      existing: existing,
-      payload: payload,
-      incomingUpdatedAt: incomingUpdatedAt,
-    )) {
+    if (!authoritative &&
+        !_shouldApplyIncomingSourceChange(
+          existing: existing,
+          payload: payload,
+          incomingUpdatedAt: incomingUpdatedAt,
+        )) {
       return;
     }
     final incomingName =
@@ -470,17 +578,19 @@ class LocalSyncService {
   Future<void> _applyRecommendation(
     String id,
     Map<String, Object?> payload,
-    String createdAt,
-  ) async {
+    String createdAt, {
+    bool authoritative = false,
+  }) async {
     final existing = await database.getEntityRow(
       table: 'recommendations',
       id: id,
     );
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
-    if (!_shouldApplyIncomingChange(
-      existing: existing,
-      incomingUpdatedAt: incomingUpdatedAt,
-    )) {
+    if (!authoritative &&
+        !_shouldApplyIncomingChange(
+          existing: existing,
+          incomingUpdatedAt: incomingUpdatedAt,
+        )) {
       return;
     }
     await database.upsertRecommendation(
@@ -509,14 +619,16 @@ class LocalSyncService {
   Future<void> _applyContact(
     String id,
     Map<String, Object?> payload,
-    String createdAt,
-  ) async {
+    String createdAt, {
+    bool authoritative = false,
+  }) async {
     final existing = await database.getEntityRow(table: 'contacts', id: id);
     final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
-    if (!_shouldApplyIncomingChange(
-      existing: existing,
-      incomingUpdatedAt: incomingUpdatedAt,
-    )) {
+    if (!authoritative &&
+        !_shouldApplyIncomingChange(
+          existing: existing,
+          incomingUpdatedAt: incomingUpdatedAt,
+        )) {
       return;
     }
     await database.upsertContact(
@@ -719,11 +831,15 @@ class PullApplyResult {
     required this.cursor,
     required this.latestSequence,
     required this.appliedCount,
+    required this.snapshotRequired,
+    required this.deviceInactive,
   });
 
   final int cursor;
   final int latestSequence;
   final int appliedCount;
+  final bool snapshotRequired;
+  final bool deviceInactive;
 }
 
 class HouseholdSourceMergeResult {

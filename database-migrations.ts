@@ -34,7 +34,7 @@ import Database from "better-sqlite3";
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
  */
-export const LATEST_SCHEMA_VERSION = 17;
+export const LATEST_SCHEMA_VERSION = 18;
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -78,6 +78,7 @@ export function buildBaseSchema(db: Database.Database): void {
       tmdbId INTEGER,
       currentSeason INTEGER DEFAULT 1,
       currentEpisode INTEGER DEFAULT 0,
+      progressVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT DEFAULT 'watching',
       posterUrl TEXT,
       nextEpisodeReleaseDate TEXT,
@@ -750,6 +751,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       db.prepare("UPDATE sources SET detailsVersion = COALESCE(detailsVersion, 1)").run();
       db.prepare("UPDATE sources SET availabilityVersion = COALESCE(availabilityVersion, 1)").run();
       db.prepare("UPDATE sources SET relationshipVersion = COALESCE(relationshipVersion, 1)").run();
+    },
+    18: (db) => {
+      // Shows now track watched-progress as a versioned concern so
+      // offline devices can say which progress state their edit was
+      // based on. The server owns this counter and bumps it only for
+      // current season/episode changes.
+      console.log("[DB] Migration v18: Adding show progress versions");
+      addColumnIfMissing(db, "shows", "progressVersion", "INTEGER NOT NULL DEFAULT 1");
+      db.prepare("UPDATE shows SET progressVersion = COALESCE(progressVersion, 1)").run();
     },
   };
 

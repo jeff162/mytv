@@ -121,6 +121,8 @@ class SyncPushResponse {
     required this.storedOnly,
     required this.skipped,
     required this.cursor,
+    required this.deviceInactive,
+    required this.snapshotRequired,
     required this.errors,
   });
 
@@ -130,9 +132,11 @@ class SyncPushResponse {
   final int storedOnly;
   final int skipped;
   final int cursor;
+  final bool deviceInactive;
+  final bool snapshotRequired;
   final List<SyncPushError> errors;
 
-  bool get needsReconcilePull => skipped > 0;
+  bool get needsReconcilePull => skipped > 0 || snapshotRequired;
 
   Set<String> get errorOperationIds => errors
       .map((error) => error.operationId)
@@ -149,6 +153,8 @@ class SyncPushResponse {
       storedOnly: (json['storedOnly'] as num?)?.toInt() ?? 0,
       skipped: (json['skipped'] as num?)?.toInt() ?? 0,
       cursor: (json['cursor'] as num?)?.toInt() ?? 0,
+      deviceInactive: (json['deviceInactive'] as bool?) ?? false,
+      snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
       errors: errorsJson
           .whereType<Map<String, Object?>>()
           .map(SyncPushError.fromJson)
@@ -177,13 +183,19 @@ class PullSyncResponse {
     required this.cursor,
     required this.latestSequence,
     required this.hasMore,
+    required this.snapshotRequired,
+    required this.deviceInactive,
     required this.operations,
+    this.firstRetainedSequence,
   });
 
   final bool success;
   final int cursor;
   final int latestSequence;
   final bool hasMore;
+  final int? firstRetainedSequence;
+  final bool snapshotRequired;
+  final bool deviceInactive;
   final List<SyncOperationWithSequence> operations;
 
   factory PullSyncResponse.fromJson(Map<String, Object?> json) {
@@ -197,6 +209,9 @@ class PullSyncResponse {
       cursor: (json['cursor'] as num).toInt(),
       latestSequence: (json['latestSequence'] as num).toInt(),
       hasMore: (json['hasMore'] as bool?) ?? false,
+      firstRetainedSequence: (json['firstRetainedSequence'] as num?)?.toInt(),
+      snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
+      deviceInactive: (json['deviceInactive'] as bool?) ?? false,
       operations: ops,
     );
   }

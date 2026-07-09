@@ -36,11 +36,119 @@ class SourceHelper {
       return false;
     }
 
-    final matchingSource = sources
+    final matchingSource = sourceByServiceName(sources, serviceName);
+    return blockingSource(matchingSource, sources) != null;
+  }
+
+  static String displaySourceName(
+    String? serviceName,
+    List<LocalSource> sources,
+  ) {
+    final normalized = normalizeOptionalValue(serviceName);
+    if (normalized == null) {
+      return '';
+    }
+
+    final direct = sourceByServiceName(sources, normalized);
+    if (direct == null) {
+      return normalized;
+    }
+
+    final aliasRoot = aliasRootSource(direct, sources);
+    final providerId = normalizeOptionalValue(aliasRoot.providedBySourceId);
+    if (providerId != null) {
+      final carrier = sourceById(sources, providerId);
+      if (carrier != null) {
+        return aliasRootSource(carrier, sources).name;
+      }
+    }
+    return aliasRoot.name;
+  }
+
+  static String? suspendedAtForShow(LocalShow show, List<LocalSource> sources) {
+    final serviceName = normalizeOptionalValue(show.service);
+    if (serviceName == null) {
+      return null;
+    }
+
+    final matchingSource = sourceByServiceName(sources, serviceName);
+    return blockingSource(matchingSource, sources)?.suspendedAt;
+  }
+
+  static LocalSource? sourceByServiceName(
+    List<LocalSource> sources,
+    String serviceName,
+  ) {
+    return sources
         .where(
           (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
         )
         .firstOrNull;
-    return matchingSource != null && !matchingSource.isActive;
+  }
+
+  static LocalSource? sourceById(List<LocalSource> sources, String sourceId) {
+    return sources.where((source) => source.id == sourceId).firstOrNull;
+  }
+
+  static LocalSource aliasRootSource(
+    LocalSource source,
+    List<LocalSource> sources, [
+    Set<String>? visited,
+  ]) {
+    final seen = visited ?? <String>{};
+    if (seen.contains(source.id)) {
+      return source;
+    }
+    seen.add(source.id);
+
+    final aliasForSourceId = normalizeOptionalValue(source.aliasForSourceId);
+    if (aliasForSourceId == null) {
+      return source;
+    }
+
+    final target = sourceById(sources, aliasForSourceId);
+    return target == null ? source : aliasRootSource(target, sources, seen);
+  }
+
+  static LocalSource? blockingSource(
+    LocalSource? source,
+    List<LocalSource> sources, [
+    Set<String>? visited,
+  ]) {
+    if (source == null) {
+      return null;
+    }
+
+    final seen = visited ?? <String>{};
+    if (seen.contains(source.id)) {
+      return null;
+    }
+    seen.add(source.id);
+
+    final aliasForSourceId = normalizeOptionalValue(source.aliasForSourceId);
+    if (aliasForSourceId != null) {
+      return blockingSource(
+        sourceById(sources, aliasForSourceId),
+        sources,
+        seen,
+      );
+    }
+
+    if (!source.isActive) {
+      return source;
+    }
+
+    final providedBySourceId = normalizeOptionalValue(
+      source.providedBySourceId,
+    );
+    if (providedBySourceId != null) {
+      return blockingSource(
+        sourceById(sources, providedBySourceId),
+        sources,
+        seen,
+      );
+    }
+
+    return null;
   }
 }

@@ -488,7 +488,69 @@ class _NetworkConfigurationPage extends StatelessWidget {
             onPressed: isSyncing ? null : onManualSync,
             child: Text(isSyncing ? 'Syncing...' : 'Manual Sync'),
           ),
+          if (data.rejectedSyncReport != null) ...[
+            const SizedBox(height: 12),
+            _RejectedSyncReportNotice(report: data.rejectedSyncReport!),
+          ],
         ],
+      ),
+    );
+  }
+}
+
+class _RejectedSyncReportNotice extends StatelessWidget {
+  const _RejectedSyncReportNotice({required this.report});
+
+  final RejectedSyncReport report;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final countLabel = report.count == 1
+        ? '1 local change'
+        : '${report.count} local changes';
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colorScheme.errorContainer.withValues(alpha: 0.35),
+        border: Border.all(color: colorScheme.error.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(Icons.sync_problem, color: colorScheme.error),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Local changes not applied',
+                    style: TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '$countLabel were rejected during sync. The local database was refreshed from the server.',
+                  ),
+                  if (report.at.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      'Last rejection: ${report.at}',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    report.reason,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

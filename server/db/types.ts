@@ -39,6 +39,7 @@ export interface ShowRow {
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
+  progressVersion: number;
   status: string;
   posterUrl: string | null;
   nextEpisodeReleaseDate: string | null;

@@ -68,6 +68,7 @@ function applyShowOperation(
   if (!id) return { status: "skipped", reason: "missing show id" };
   const existingUpdatedAt = getExistingTimestamp("shows", id, context.profileId, "updatedAt");
   const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
+  const existingShow = getShowRow(id, context.profileId);
 
   if (operation.action === "delete") {
     if (!shouldApplyIncomingChange(existingUpdatedAt, operation.createdAt)) {
@@ -79,10 +80,25 @@ function applyShowOperation(
 
   if (operation.action === "update") {
     if (!payload) return { status: "skipped", reason: "missing show update payload" };
-    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
+    const updates = normalizeShowUpdatePayload(payload);
+    const changesProgress = hasAnyKey(updates, ["currentSeason", "currentEpisode"]);
+    const baseVersions = readBaseVersions(payload);
+
+    if (
+      changesProgress &&
+      existingShow &&
+      baseVersions.progress != null &&
+      baseVersions.progress !== existingShow.progressVersion &&
+      !incomingShowProgressIsAhead(payload, existingShow)
+    ) {
+      return { status: "skipped", reason: "stale show progress version" };
+    }
+    if (
+      !(changesProgress && baseVersions.progress != null) &&
+      !shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)
+    ) {
       return { status: "skipped", reason: "stale show update" };
     }
-    const updates = normalizeShowUpdatePayload(payload);
     if (
       updates.currentEpisode !== undefined ||
       updates.currentSeason !== undefined ||
@@ -90,12 +106,15 @@ function applyShowOperation(
     ) {
       updates.lastWatchedAt = updates.lastWatchedAt || operation.createdAt;
     }
+    if (changesProgress) {
+      updates.progressVersion = (existingShow?.progressVersion ?? 0) + 1;
+    }
     const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
     if (!built) return { status: "skipped", reason: "no supported show updates" };
     db.prepare(
       `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
     ).run(...built.values, incomingUpdatedAt, id, context.profileId);
-    return { status: "applied" };
+    return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
 
   if (operation.action === "create") {
@@ -107,11 +126,11 @@ function applyShowOperation(
       `
       INSERT OR IGNORE INTO shows (
         id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
-        status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
+        progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
         comments, lastWatchedAt, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -122,6 +141,7 @@ function applyShowOperation(
       nullableNumber(show.tmdbId),
       nullableNumber(show.currentSeason) ?? 1,
       nullableNumber(show.currentEpisode) ?? 0,
+      nullableNumber(show.progressVersion) ?? 1,
       nullableString(show.status) ?? "watching",
       nullableString(show.posterUrl),
       nullableString(show.nextEpisodeReleaseDate),
@@ -137,7 +157,7 @@ function applyShowOperation(
       operation.createdAt,
       incomingUpdatedAt,
     );
-    return { status: "applied" };
+    return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
 
   return { status: "skipped", reason: `unsupported show action ${operation.action}` };
@@ -529,12 +549,14 @@ function hasAnyKey(updates: Record<string, unknown>, keys: string[]): boolean {
 }
 
 function readBaseVersions(payload: Record<string, unknown>): {
+  progress: number | null;
   availability: number | null;
   details: number | null;
   relationships: number | null;
 } {
   const raw = objectPayload(payload.baseVersions);
   return {
+    progress: nullableNumber(raw?.progress),
     availability: nullableNumber(raw?.availability),
     details: nullableNumber(raw?.details),
     relationships: nullableNumber(raw?.relationships),
@@ -559,6 +581,7 @@ function sourceHasUnversionedConcernChange({
   changesDetails: boolean;
   changesRelationships: boolean;
   baseVersions: {
+    progress?: number | null;
     availability: number | null;
     details: number | null;
     relationships: number | null;
@@ -569,6 +592,49 @@ function sourceHasUnversionedConcernChange({
     (changesDetails && baseVersions.details == null) ||
     (changesRelationships && baseVersions.relationships == null)
   );
+}
+
+function getShowRow(id: string, profileId: string): ShowProgressRow | null {
+  const row = db
+    .prepare(
+      "SELECT id, profileId, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ? AND profileId = ?",
+    )
+    .get(id, profileId) as ShowProgressRow | undefined;
+  return row ?? null;
+}
+
+function incomingShowProgressIsAhead(
+  payload: Record<string, unknown>,
+  existingShow: ShowProgressRow,
+): boolean {
+  const incomingSeason = nullableNumber(payload.currentSeason) ?? existingShow.currentSeason;
+  const incomingEpisode = nullableNumber(payload.currentEpisode) ?? existingShow.currentEpisode;
+  return progressPosition(incomingSeason, incomingEpisode) >
+    progressPosition(existingShow.currentSeason, existingShow.currentEpisode);
+}
+
+function progressPosition(season: number, episode: number): number {
+  return season * 10000 + episode;
+}
+
+function showPayload(id: string, profileId: string): Record<string, unknown> | undefined {
+  const row = db
+    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .get(id, profileId) as Record<string, unknown> | undefined;
+  if (!row) return undefined;
+  return {
+    ...row,
+    isArchived: row.isArchived === 1,
+    tmdbData: parseJsonPayload(row.tmdbData),
+  };
+}
+
+interface ShowProgressRow {
+  id: string;
+  profileId: string;
+  currentSeason: number;
+  currentEpisode: number;
+  progressVersion: number;
 }
 
 function getSourceRow(id: string, profileId: string): SourceVersionRow | null {
@@ -628,6 +694,15 @@ interface SourceVersionRow {
 function normalizeJsonText(value: unknown): string | null {
   if (value == null || value === "") return null;
   return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+function parseJsonPayload(value: unknown): unknown {
+  if (typeof value !== "string" || value.length === 0) return value ?? null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return value;
+  }
 }
 
 function normalizeSourceType(value: string): SourceRow["type"] {

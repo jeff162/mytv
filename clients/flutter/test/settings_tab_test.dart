@@ -205,6 +205,35 @@ void main() {
     expect(selected?.id, 'server-1');
   });
 
+  testWidgets('local configuration reports rejected sync operations', (
+    tester,
+  ) async {
+    _useLargeTestView(tester);
+
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        rejectedSyncReport: const RejectedSyncReport(
+          kind: 'inactiveDevicePushRejected',
+          count: 2,
+          reason: 'device inactive; snapshot required',
+          at: '2026-07-09T12:00:00.000Z',
+        ),
+      ),
+    );
+
+    await _openLocalConfiguration(tester);
+
+    expect(find.text('Local changes not applied'), findsOneWidget);
+    expect(
+      find.text(
+        '2 local changes were rejected during sync. The local database was refreshed from the server.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.text('device inactive; snapshot required'), findsOneWidget);
+  });
+
   testWidgets('settings tmdb api key can be shown and hidden', (tester) async {
     tester.view.physicalSize = const Size(800, 1000);
     tester.view.devicePixelRatio = 1.0;
@@ -402,6 +431,7 @@ Widget _settingsHarness({
   String serverBaseUrl = '',
   String tmdbApiKey = '',
   List<DiscoveredServer> discoveredServers = const [],
+  RejectedSyncReport? rejectedSyncReport,
   ValueChanged<DiscoveredServer>? onServerSelected,
   ValueChanged<bool>? onUseHouseholdSourcesChanged,
   ValueChanged<bool>? onSearchForMatchesWhenAddingShowsChanged,
@@ -439,6 +469,7 @@ Widget _settingsHarness({
           ),
           useHouseholdSources: useHouseholdSources,
           searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
+          rejectedSyncReport: rejectedSyncReport,
         ),
         serverUrlController: TextEditingController(text: serverBaseUrl),
         deviceNameController: TextEditingController(text: 'Kitchen tablet'),

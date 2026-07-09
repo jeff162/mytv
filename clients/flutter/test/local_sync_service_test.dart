@@ -157,6 +157,124 @@ void main() {
     });
 
     test(
+      'pull result reports when server requires snapshot recovery',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-stale-cursor';
+        final profileId = 'profile-$suffix';
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _buildSyncClient(
+            profileId: profileId,
+            responseBody: {
+              'success': true,
+              'cursor': 12,
+              'latestSequence': 12,
+              'hasMore': false,
+              'firstRetainedSequence': 10,
+              'snapshotRequired': true,
+              'deviceInactive': true,
+              'operations': [],
+            },
+          ),
+        );
+
+        final result = await service.pullAndApply(since: 1);
+
+        expect(result.cursor, 12);
+        expect(result.latestSequence, 12);
+        expect(result.appliedCount, 0);
+        expect(result.snapshotRequired, isTrue);
+        expect(result.deviceInactive, isTrue);
+      },
+    );
+
+    test(
+      'inactive device push discards queued operations with report',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-inactive-push';
+        final profileId = 'profile-$suffix';
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'queued-inactive-$suffix',
+            profileId: profileId,
+            entityType: 'show',
+            entityId: 'show-$suffix',
+            action: 'update',
+            payloadJson: jsonEncode({
+              'id': 'show-$suffix',
+              'profileId': profileId,
+              'title': 'Stale local edit',
+              'updatedAt': '2026-06-21T13:00:00.000Z',
+            }),
+            createdAt: '2026-06-21T13:00:00.000Z',
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 0,
+                    'applied': 0,
+                    'storedOnly': 0,
+                    'skipped': 1,
+                    'cursor': 12,
+                    'deviceInactive': true,
+                    'snapshotRequired': true,
+                    'errors': [
+                      {
+                        'operationId': 'queued-inactive-$suffix',
+                        'error': 'device inactive; snapshot required',
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+
+        final counts = await database.getCounts(profileId: profileId);
+        expect(pushed, 0);
+        expect(counts.queuedOperations, 0);
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.kind',
+          ),
+          'inactiveDevicePushRejected',
+        );
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.count',
+          ),
+          '1',
+        );
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.reason',
+          ),
+          'device inactive; snapshot required',
+        );
+      },
+    );
+
+    test(
       'skipped push pulls canonical source state and clears queue',
       () async {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-source';
@@ -847,6 +965,207 @@ void main() {
       expect(recommendations.single.title, 'Server Rec');
       expect(contacts.single.name, 'Cathy');
     });
+
+    test(
+      'server snapshot repairs stale local show state even when local timestamp is newer',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-show-snapshot';
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
+        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Foundation',
+            status: 'watching',
+            isArchived: false,
+            updatedAt: localUpdatedAt,
+            rawJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'title': 'Foundation',
+              'status': 'watching',
+              'isArchived': false,
+              'currentSeason': 3,
+              'currentEpisode': 10,
+              'updatedAt': localUpdatedAt,
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _snapshotSyncClient(
+            profileId: profileId,
+            shows: [
+              {
+                'id': showId,
+                'profileId': profileId,
+                'title': 'Foundation',
+                'status': 'completed',
+                'isArchived': 1,
+                'currentSeason': 3,
+                'currentEpisode': 10,
+                'updatedAt': serverUpdatedAt,
+              },
+            ],
+          ),
+        );
+
+        await service.seedFromServerSnapshot();
+
+        final row = await database.getEntityRow(table: 'shows', id: showId);
+        expect(row, isNotNull);
+        expect(row!['status'], 'completed');
+        expect(row['isArchived'], 1);
+        expect(row['updatedAt'], serverUpdatedAt);
+        final raw =
+            jsonDecode(row['rawJson'] as String) as Map<String, dynamic>;
+        expect(raw['currentSeason'], 3);
+        expect(raw['currentEpisode'], 10);
+      },
+    );
+
+    test(
+      'server snapshot does not overwrite pending local show edits',
+      () async {
+        final suffix =
+            '${DateTime.now().microsecondsSinceEpoch}-show-snapshot-pending';
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
+        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Foundation',
+            status: 'watching',
+            isArchived: false,
+            updatedAt: localUpdatedAt,
+            rawJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'title': 'Foundation',
+              'status': 'watching',
+              'isArchived': false,
+              'updatedAt': localUpdatedAt,
+            }),
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'pending-show-$suffix',
+            profileId: profileId,
+            entityType: 'show',
+            entityId: showId,
+            action: 'update',
+            createdAt: localUpdatedAt,
+            payloadJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'status': 'watching',
+              'isArchived': false,
+              'updatedAt': localUpdatedAt,
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _snapshotSyncClient(
+            profileId: profileId,
+            shows: [
+              {
+                'id': showId,
+                'profileId': profileId,
+                'title': 'Foundation',
+                'status': 'completed',
+                'isArchived': 1,
+                'updatedAt': serverUpdatedAt,
+              },
+            ],
+          ),
+        );
+
+        await service.seedFromServerSnapshot();
+
+        final row = await database.getEntityRow(table: 'shows', id: showId);
+        expect(row, isNotNull);
+        expect(row!['status'], 'watching');
+        expect(row['isArchived'], 0);
+        expect(row['updatedAt'], localUpdatedAt);
+      },
+    );
+
+    test(
+      'authoritative server snapshot repairs stale local source state',
+      () async {
+        final suffix =
+            '${DateTime.now().microsecondsSinceEpoch}-source-snapshot';
+        final profileId = 'profile-$suffix';
+        final sourceId = 'source-$suffix';
+        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
+        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+
+        await database.upsertSource(
+          LocalSource(
+            id: sourceId,
+            profileId: profileId,
+            name: 'Netflix',
+            type: 'streaming',
+            isActive: false,
+            updatedAt: localUpdatedAt,
+            availabilityVersion: 3,
+            suspendedAt: localUpdatedAt,
+            rawJson: jsonEncode({
+              'id': sourceId,
+              'profileId': profileId,
+              'name': 'Netflix',
+              'type': 'streaming',
+              'isActive': false,
+              'availabilityVersion': 3,
+              'suspendedAt': localUpdatedAt,
+              'updatedAt': localUpdatedAt,
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _snapshotSyncClient(
+            profileId: profileId,
+            sources: [
+              {
+                'id': sourceId,
+                'profileId': profileId,
+                'name': 'Netflix',
+                'type': 'streaming',
+                'isActive': 1,
+                'suspendedAt': null,
+                'availabilityVersion': 4,
+                'updatedAt': serverUpdatedAt,
+              },
+            ],
+          ),
+        );
+
+        await service.seedFromServerSnapshot(authoritative: true);
+
+        final row = await database.getEntityRow(table: 'sources', id: sourceId);
+        expect(row, isNotNull);
+        expect(row!['isActive'], 1);
+        expect(row['suspendedAt'], isNull);
+        expect(row['updatedAt'], serverUpdatedAt);
+      },
+    );
   });
 }
 
@@ -863,6 +1182,32 @@ SyncClient _buildSyncClient({
     httpClient: MockClient((http.Request request) async {
       if (request.url.path == '/api/sync/pull') {
         return http.Response(jsonEncode(responseBody), 200);
+      }
+      return http.Response(jsonEncode({'success': true}), 200);
+    }),
+  );
+}
+
+SyncClient _snapshotSyncClient({
+  required String profileId,
+  List<Map<String, Object?>> shows = const [],
+  List<Map<String, Object?>> sources = const [],
+}) {
+  return SyncClient(
+    baseUrl: 'http://localhost:3000',
+    deviceId: 'test-device',
+    authTokenProvider: () async => null,
+    accountIdProvider: () async => 'local',
+    profileIdProvider: () async => profileId,
+    httpClient: MockClient((http.Request request) async {
+      switch (request.url.path) {
+        case '/api/shows':
+          return http.Response(jsonEncode(shows), 200);
+        case '/api/sources':
+          return http.Response(jsonEncode(sources), 200);
+        case '/api/recommendations':
+        case '/api/contacts':
+          return http.Response(jsonEncode([]), 200);
       }
       return http.Response(jsonEncode({'success': true}), 200);
     }),

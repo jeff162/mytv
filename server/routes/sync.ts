@@ -29,6 +29,7 @@ interface IncomingSyncOperation {
 const router = Router();
 const MAX_PULL_LIMIT = 500;
 const DEFAULT_PULL_LIMIT = 100;
+const DEFAULT_SYNC_DEVICE_ACTIVE_DAYS = 30;
 
 router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
@@ -99,9 +100,10 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
     WHERE accountId = ? AND profileId = ? AND deviceId = ?
   `,
   ).run(cursor, accountId, profileId, deviceId);
+  const purgedOperations = purgeAcknowledgedSyncOperations(accountId, profileId);
 
   const device = getDevice(accountId, profileId, deviceId);
-  return res.json({ success: true, device });
+  return res.json({ success: true, device, purgedOperations });
 });
 
 router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
@@ -124,6 +126,28 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   });
   for (const deviceId of incomingDeviceIds) {
     if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
+  }
+
+  const inactiveDeviceId = Array.from(incomingDeviceIds).find((deviceId) => {
+    const device = getDevice(accountId, profileId, deviceId);
+    return device ? isDeviceInactive(device) : false;
+  });
+  if (inactiveDeviceId) {
+    const cursor = getLatestSequence(accountId, profileId);
+    return res.json({
+      success: true,
+      accepted: 0,
+      applied: 0,
+      storedOnly: 0,
+      skipped: operations.length,
+      errors: operations.map((operation) => ({
+        operationId: asString(operation.operationId),
+        error: "device inactive; snapshot required",
+      })),
+      cursor,
+      deviceInactive: true,
+      snapshotRequired: true,
+    });
   }
 
   if (pushingDeviceId)
@@ -220,7 +244,17 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   const cursor = getLatestSequence(accountId, profileId);
-  return res.json({ success: true, accepted, applied, storedOnly, skipped, errors, cursor });
+  return res.json({
+    success: true,
+    accepted,
+    applied,
+    storedOnly,
+    skipped,
+    errors,
+    cursor,
+    deviceInactive: false,
+    snapshotRequired: false,
+  });
 });
 
 router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
@@ -235,8 +269,13 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   const deviceId = typeof req.query.deviceId === "string" ? req.query.deviceId : "";
   const excludeDeviceId =
     typeof req.query.excludeDeviceId === "string" ? req.query.excludeDeviceId : deviceId;
-  const deviceCursor = deviceId ? getDeviceCursor(accountId, profileId, deviceId) : 0;
+  const device = deviceId ? getDevice(accountId, profileId, deviceId) : null;
+  const deviceInactive = device ? isDeviceInactive(device) : false;
+  const deviceCursor = device?.lastPulledSequence ?? 0;
   const effectiveSince = Math.max(since, deviceCursor);
+  const firstRetainedSequence = getFirstRetainedSequence(accountId, profileId);
+  const snapshotRequired =
+    deviceInactive || (firstRetainedSequence !== null && effectiveSince < firstRetainedSequence - 1);
 
   const rows = db
     .prepare(
@@ -262,28 +301,24 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
 
   const operations = rows.map(rowToOperation);
   const latestSequence = getLatestSequence(accountId, profileId);
-  const cursor = rows.length > 0 ? rows[rows.length - 1].sequence : effectiveSince;
+  const hasMore = rows.length === limit;
+  const cursor = hasMore
+    ? rows[rows.length - 1].sequence
+    : latestSequence;
 
   if (deviceId) {
     if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
-
     ensureDevice(accountId, profileId, deviceId, null);
-    db.prepare(
-      `
-      UPDATE sync_devices
-      SET lastPulledSequence = MAX(lastPulledSequence, ?),
-          lastSeenAt = CURRENT_TIMESTAMP,
-          updatedAt = CURRENT_TIMESTAMP
-      WHERE accountId = ? AND profileId = ? AND deviceId = ?
-    `,
-    ).run(cursor, accountId, profileId, deviceId);
   }
 
   return res.json({
     success: true,
     cursor,
     latestSequence,
-    hasMore: cursor < latestSequence,
+    hasMore,
+    firstRetainedSequence,
+    snapshotRequired,
+    deviceInactive,
     operations,
   });
 });
@@ -335,9 +370,59 @@ function getDevice(accountId: string, profileId: string, deviceId: string): Sync
   );
 }
 
-function getDeviceCursor(accountId: string, profileId: string, deviceId: string): number {
-  const device = getDevice(accountId, profileId, deviceId);
-  return device?.lastPulledSequence ?? 0;
+function purgeAcknowledgedSyncOperations(accountId: string, profileId: string): number {
+  const floor = getActiveDeviceCursorFloor(accountId, profileId);
+  if (floor === null) return 0;
+  const result = db
+    .prepare(
+      `
+    DELETE FROM sync_operations
+    WHERE accountId = ?
+      AND profileId = ?
+      AND sequence <= ?
+  `,
+    )
+    .run(accountId, profileId, floor);
+  return result.changes;
+}
+
+function getActiveDeviceCursorFloor(accountId: string, profileId: string): number | null {
+  const row = db
+    .prepare(
+      `
+    SELECT MIN(lastPulledSequence) AS sequence
+    FROM sync_devices
+    WHERE accountId = ?
+      AND profileId = ?
+      AND lastSeenAt >= datetime('now', ?)
+  `,
+    )
+    .get(accountId, profileId, activeDeviceCutoffModifier()) as { sequence: number | null };
+  return row.sequence ?? null;
+}
+
+function isDeviceInactive(device: SyncDeviceRow): boolean {
+  const seenAt = Date.parse(normalizeSqliteTimestamp(device.lastSeenAt));
+  if (!Number.isFinite(seenAt)) return false;
+  return Date.now() - seenAt > syncDeviceActiveMs();
+}
+
+function activeDeviceCutoffModifier(): string {
+  return `-${syncDeviceActiveDays()} days`;
+}
+
+function syncDeviceActiveMs(): number {
+  return syncDeviceActiveDays() * 24 * 60 * 60 * 1000;
+}
+
+function syncDeviceActiveDays(): number {
+  const raw = process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
+  const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_DEVICE_ACTIVE_DAYS;
+}
+
+function normalizeSqliteTimestamp(value: string): string {
+  return value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
 }
 
 function parseOperations(value: unknown): IncomingSyncOperation[] | null {
@@ -433,6 +518,19 @@ function getLatestSequence(accountId: string, profileId: string): number {
   return row.sequence;
 }
 
+function getFirstRetainedSequence(accountId: string, profileId: string): number | null {
+  const row = db
+    .prepare(
+      `
+    SELECT MIN(sequence) as sequence
+    FROM sync_operations
+    WHERE accountId = ? AND profileId = ?
+  `,
+    )
+    .get(accountId, profileId) as { sequence: number | null };
+  return row.sequence ?? null;
+}
+
 function parsePayload(value: string | null): unknown {
   if (value == null) return null;
   try {
@@ -443,7 +541,12 @@ function parsePayload(value: string | null): unknown {
 }
 
 function parseNonNegativeInt(value: unknown, fallback: number): number {
-  const parsed = typeof value === "string" ? Number.parseInt(value, 10) : NaN;
+  const parsed =
+    typeof value === "number"
+      ? value
+      : typeof value === "string"
+        ? Number.parseInt(value, 10)
+        : NaN;
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 

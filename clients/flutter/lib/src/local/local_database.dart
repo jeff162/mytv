@@ -401,6 +401,34 @@ class LocalDatabase {
     );
   }
 
+  Future<bool> hasPendingOperationForEntity({
+    required String profileId,
+    required String entityType,
+    required String entityId,
+  }) async {
+    final db = await _requireDb();
+    final singular = entityType.endsWith('s')
+        ? entityType.substring(0, entityType.length - 1)
+        : entityType;
+    final plural = singular.endsWith('s') ? singular : '${singular}s';
+    final count =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            '''
+            SELECT COUNT(*)
+            FROM sync_queue
+            WHERE profileId = ?
+              AND entityId = ?
+              AND appliedAt IS NULL
+              AND (entityType = ? OR entityType = ?)
+            ''',
+            [profileId, entityId, singular, plural],
+          ),
+        ) ??
+        0;
+    return count > 0;
+  }
+
   Future<LocalEntityCounts> getCounts({required String profileId}) async {
     final db = await _requireDb();
     final shows =

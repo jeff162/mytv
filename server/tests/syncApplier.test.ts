@@ -93,6 +93,118 @@ test("applies show updates with JSON and boolean payload values", () => {
   });
 });
 
+test("skips stale show progress version updates that do not move ahead", () => {
+  db.prepare(
+    `
+    INSERT INTO shows (
+      id, userId, profileId, title, currentSeason, currentEpisode,
+      progressVersion, status, createdAt, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "show-progress-stale",
+    "local",
+    "profile-1",
+    "Progress show",
+    6,
+    2,
+    4,
+    "watching",
+    "2026-06-21T10:00:00.000Z",
+    "2026-06-21T10:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-show-progress-stale",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: "show-progress-stale",
+      action: "update",
+      payload: {
+        id: "show-progress-stale",
+        profileId: "profile-1",
+        currentSeason: 6,
+        currentEpisode: 1,
+        baseVersions: { progress: 3 },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "skipped");
+  assert.equal(result.reason, "stale show progress version");
+  const row = db
+    .prepare("SELECT currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ?")
+    .get("show-progress-stale") as Record<string, unknown>;
+  assert.equal(row.currentSeason, 6);
+  assert.equal(row.currentEpisode, 2);
+  assert.equal(row.progressVersion, 4);
+});
+
+test("applies stale show progress version updates that move farther ahead", () => {
+  db.prepare(
+    `
+    INSERT INTO shows (
+      id, userId, profileId, title, currentSeason, currentEpisode,
+      progressVersion, status, createdAt, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "show-progress-ahead",
+    "local",
+    "profile-1",
+    "Progress show",
+    6,
+    1,
+    4,
+    "watching",
+    "2026-06-21T10:00:00.000Z",
+    "2026-06-21T10:00:00.000Z",
+  );
+
+  const result = applySyncOperation(
+    {
+      operationId: "op-show-progress-ahead",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: "show-progress-ahead",
+      action: "update",
+      payload: {
+        id: "show-progress-ahead",
+        profileId: "profile-1",
+        currentSeason: 6,
+        currentEpisode: 2,
+        baseVersions: { progress: 3 },
+        updatedAt: "2026-06-21T13:00:00.000Z",
+      },
+      createdAt: "2026-06-21T13:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(result.status, "applied");
+  assert.equal(result.canonicalPayload?.progressVersion, 5);
+  const row = db
+    .prepare("SELECT currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ?")
+    .get("show-progress-ahead") as Record<string, unknown>;
+  assert.equal(row.currentSeason, 6);
+  assert.equal(row.currentEpisode, 2);
+  assert.equal(row.progressVersion, 5);
+});
+
 test("applies source updates with boolean payload values", () => {
   db.prepare(
     `

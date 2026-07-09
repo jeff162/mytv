@@ -107,7 +107,10 @@ class TmdbService {
         .toList();
   }
 
-  Future<TmdbShowBundle> fetchShowBundle(int tmdbId) async {
+  Future<TmdbShowBundle> fetchShowBundle(
+    int tmdbId, {
+    int? currentSeason,
+  }) async {
     final apiKey = await _requireApiKey();
     final watchRegion = await _watchRegion();
     final detailsFuture = _getJson(
@@ -129,7 +132,10 @@ class TmdbService {
     );
     final posterPath = details['poster_path']?.toString();
 
-    final rawDetails = Map<String, Object?>.from(details);
+    final rawDetails = await _withEpisodeDates(
+      Map<String, Object?>.from(details),
+      currentSeason: currentSeason,
+    );
     rawDetails['service'] = suggestedService;
     rawDetails['watch_region'] = watchRegion;
     rawDetails['watch_providers'] = _extractRegionalProviders(
@@ -143,6 +149,135 @@ class TmdbService {
       suggestedService: suggestedService,
       posterUrl: posterUrlForPath(posterPath),
     );
+  }
+
+  Future<Map<String, Object?>> _withEpisodeDates(
+    Map<String, Object?> details, {
+    int? currentSeason,
+  }) async {
+    final tmdbId = (details['id'] as num?)?.toInt();
+    final seasonsValue = details['seasons'];
+    if (tmdbId == null || seasonsValue is! List<dynamic>) {
+      return details;
+    }
+
+    final targets = _episodeDateSeasonTargets(details, currentSeason);
+    if (targets.isEmpty) return details;
+
+    final episodesBySeason = <int, List<Map<String, Object?>>>{};
+    for (final seasonNumber in targets) {
+      try {
+        final seasonDetails = await _getJson(
+          '/tv/$tmdbId/season/$seasonNumber',
+          queryParameters: {
+            'api_key': await _requireApiKey(),
+            'language': 'en-US',
+          },
+        );
+        final episodes = seasonDetails['episodes'];
+        if (episodes is List<dynamic>) {
+          episodesBySeason[seasonNumber] = episodes
+              .whereType<Map<String, dynamic>>()
+              .map(
+                (episode) => <String, Object?>{
+                  'episode_number': episode['episode_number'],
+                  'name': episode['name'],
+                  'air_date': episode['air_date'],
+                },
+              )
+              .toList();
+        }
+      } catch (_) {
+        // Missing season details should not prevent the show itself from saving.
+      }
+    }
+
+    if (episodesBySeason.isEmpty) return details;
+    details['seasons'] = seasonsValue.map((season) {
+      if (season is! Map) return season;
+      final seasonMap = season.cast<String, Object?>();
+      final seasonNumber =
+          (seasonMap['season_number'] as num?)?.toInt() ??
+          (seasonMap['seasonNumber'] as num?)?.toInt();
+      final episodes = episodesBySeason[seasonNumber];
+      if (episodes == null) return seasonMap;
+      return <String, Object?>{...seasonMap, 'episodes': episodes};
+    }).toList();
+    return details;
+  }
+
+  List<int> _episodeDateSeasonTargets(
+    Map<String, Object?> details,
+    int? currentSeason,
+  ) {
+    final targets = <int>{};
+    void add(Object? value) {
+      final number = value is num ? value.toInt() : int.tryParse('$value');
+      if (number != null && number > 0) targets.add(number);
+    }
+
+    add(currentSeason);
+    if (currentSeason != null) add(currentSeason + 1);
+    add((details['last_episode_to_air'] as Map?)?['season_number']);
+    add((details['next_episode_to_air'] as Map?)?['season_number']);
+
+    final seasonsValue = details['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final now = DateTime.now();
+      final seasons = seasonsValue
+          .whereType<Map>()
+          .map((season) => season.cast<String, Object?>())
+          .where((season) {
+            final number =
+                (season['season_number'] as num?)?.toInt() ??
+                (season['seasonNumber'] as num?)?.toInt() ??
+                0;
+            return number > 0;
+          })
+          .toList();
+      final aired =
+          seasons.where((season) {
+            final airDate = (season['air_date'] ?? season['airDate'])
+                ?.toString();
+            final parsed = airDate == null ? null : DateTime.tryParse(airDate);
+            return parsed != null && !parsed.isAfter(now);
+          }).toList()..sort((a, b) {
+            final left =
+                (a['season_number'] as num?)?.toInt() ??
+                (a['seasonNumber'] as num?)?.toInt() ??
+                0;
+            final right =
+                (b['season_number'] as num?)?.toInt() ??
+                (b['seasonNumber'] as num?)?.toInt() ??
+                0;
+            return left.compareTo(right);
+          });
+      if (aired.isNotEmpty) {
+        add(aired.last['season_number'] ?? aired.last['seasonNumber']);
+      }
+      final upcoming =
+          seasons.where((season) {
+            final airDate = (season['air_date'] ?? season['airDate'])
+                ?.toString();
+            final parsed = airDate == null ? null : DateTime.tryParse(airDate);
+            return parsed != null && parsed.isAfter(now);
+          }).toList()..sort((a, b) {
+            final left =
+                (a['season_number'] as num?)?.toInt() ??
+                (a['seasonNumber'] as num?)?.toInt() ??
+                0;
+            final right =
+                (b['season_number'] as num?)?.toInt() ??
+                (b['seasonNumber'] as num?)?.toInt() ??
+                0;
+            return left.compareTo(right);
+          });
+      if (upcoming.isNotEmpty) {
+        add(upcoming.first['season_number'] ?? upcoming.first['seasonNumber']);
+      }
+    }
+
+    return targets.take(4).toList();
   }
 
   String? posterUrlForPath(String? posterPath, {String size = 'w500'}) {

@@ -49,6 +49,9 @@ class HomeSnapshotService {
       searchForMatchesWhenAddingShowsKey,
       defaultValue: true,
     );
+    final rejectedSyncReport = await _loadRejectedSyncReport(
+      effectiveProfileId,
+    );
 
     return HomeSnapshot(
       counts: counts,
@@ -63,7 +66,32 @@ class HomeSnapshotService {
       session: session,
       useHouseholdSources: useHouseholdSources,
       searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
+      rejectedSyncReport: rejectedSyncReport,
     );
+  }
+
+  Future<RejectedSyncReport?> _loadRejectedSyncReport(String profileId) async {
+    final countRaw = await database.getSetting(
+      'sync.lastRejectedOperations.$profileId.count',
+    );
+    final count = int.tryParse(countRaw ?? '');
+    if (count == null || count <= 0) return null;
+    final kind =
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.kind',
+        ) ??
+        'syncRejectedOperations';
+    final reason =
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.reason',
+        ) ??
+        'sync rejected local changes';
+    final at =
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.at',
+        ) ??
+        '';
+    return RejectedSyncReport(kind: kind, count: count, reason: reason, at: at);
   }
 
   Future<bool> _readBoolSetting(String key, {bool defaultValue = false}) async {

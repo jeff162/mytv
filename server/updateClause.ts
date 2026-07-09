@@ -26,6 +26,7 @@ export const SHOW_UPDATABLE_COLUMNS = new Set<string>([
   "tmdbId",
   "currentSeason",
   "currentEpisode",
+  "progressVersion",
   "status",
   "posterUrl",
   "nextEpisodeReleaseDate",

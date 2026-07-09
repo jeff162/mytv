@@ -36,23 +36,29 @@ class SyncOrchestrator {
     final lastCursor = await database.getSetting(cursorKey);
     final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
     final result = await syncService.pullAndApply(since: cursorInt);
+    await syncService.seedFromServerSnapshot(
+      authoritative: result.snapshotRequired || result.deviceInactive,
+    );
     await database.setSetting(key: cursorKey, value: result.cursor.toString());
+    await syncService.acknowledgePulledCursor(cursor: result.cursor);
   }
 
   Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
     final activeProfileId = await _activeProfileId();
     final syncService = await _buildSyncService(profileId: activeProfileId);
     await syncService.pushQueuedOperations();
-    final seedResult = await syncService.seedFromServerSnapshot();
-
     final cursorKey = await _cursorKey(activeProfileId);
     final lastCursor = await database.getSetting(cursorKey);
     final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
     final pullResult = await syncService.pullAndApply(since: cursorInt);
+    final seedResult = await syncService.seedFromServerSnapshot(
+      authoritative: pullResult.snapshotRequired || pullResult.deviceInactive,
+    );
     await database.setSetting(
       key: cursorKey,
       value: pullResult.cursor.toString(),
     );
+    await syncService.acknowledgePulledCursor(cursor: pullResult.cursor);
 
     return seedResult;
   }

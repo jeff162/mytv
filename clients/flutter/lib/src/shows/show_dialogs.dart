@@ -6,8 +6,29 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
+import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
 import 'show_payload_helper.dart';
+
+const _showStatusOptions = <String>[
+  'watching',
+  'caught-up',
+  'archived',
+  'completed',
+];
+
+const _popularServices = <String>[
+  'Netflix',
+  'Disney+',
+  'Prime Video',
+  'Hulu',
+  'Apple TV+',
+  'Max',
+  'Paramount+',
+  'Peacock',
+  'YouTube TV',
+  'Over the Air',
+];
 
 class CreateShowRequest {
   const CreateShowRequest({
@@ -35,6 +56,30 @@ class EditShowRequest {
   final String status;
 }
 
+class UpdateProgressRequest {
+  const UpdateProgressRequest({
+    required this.service,
+    required this.status,
+    required this.payloadUpdates,
+  });
+
+  final String? service;
+  final String status;
+  final Map<String, Object?> payloadUpdates;
+}
+
+class ArchiveShowRequest {
+  const ArchiveShowRequest({
+    required this.status,
+    required this.isArchived,
+    required this.payloadUpdates,
+  });
+
+  final String status;
+  final bool isArchived;
+  final Map<String, Object?> payloadUpdates;
+}
+
 Future<CreateShowRequest?> showCreateShowDialog({
   required BuildContext context,
   required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
@@ -42,7 +87,6 @@ Future<CreateShowRequest?> showCreateShowDialog({
 }) async {
   final titleController = TextEditingController();
   final serviceController = TextEditingController();
-  final statusController = TextEditingController(text: 'watching');
   var searchResults = <TmdbSearchResult>[];
   TmdbSearchResult? selectedResult;
   var searchError = '';
@@ -158,14 +202,6 @@ Future<CreateShowRequest?> showCreateShowDialog({
                           border: OutlineInputBorder(),
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: statusController,
-                        decoration: const InputDecoration(
-                          labelText: 'Status (watching/completed/paused)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
                       if (searchError.isNotEmpty) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -232,7 +268,6 @@ Future<CreateShowRequest?> showCreateShowDialog({
                                     final title = titleController.text.trim();
                                     final service = serviceController.text
                                         .trim();
-                                    final status = statusController.text.trim();
                                     if (title.isEmpty) {
                                       return;
                                     }
@@ -267,9 +302,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
                                         CreateShowRequest(
                                           title: resolvedTitle,
                                           service: resolvedService,
-                                          status: status.isEmpty
-                                              ? 'watching'
-                                              : status,
+                                          status: 'watching',
                                           tmdbBundle: tmdbBundle,
                                         ),
                                       );
@@ -295,11 +328,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
     },
   );
 
-  _disposeControllersAfterRouteTransition([
-    titleController,
-    serviceController,
-    statusController,
-  ]);
+  _disposeControllersAfterRouteTransition([titleController, serviceController]);
   searchDebounce?.cancel();
 
   return request;
@@ -311,79 +340,931 @@ Future<EditShowRequest?> showEditShowDialog({
 }) async {
   final titleController = TextEditingController(text: show.title);
   final serviceController = TextEditingController(text: show.service ?? '');
-  final statusController = TextEditingController(text: show.status);
+  var selectedStatus = _showStatusOptions.contains(show.status)
+      ? show.status
+      : 'watching';
 
   final request = await showDialog<EditShowRequest>(
     context: context,
     builder: (context) {
-      return AlertDialog(
-        title: const Text('Edit Show'),
-        content: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                autofocus: true,
-                decoration: const InputDecoration(
-                  labelText: 'Title',
-                  border: OutlineInputBorder(),
-                ),
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return AlertDialog(
+            title: const Text('Edit Show'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    controller: titleController,
+                    autofocus: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Title',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: serviceController,
+                    decoration: const InputDecoration(
+                      labelText: 'Service (optional)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    initialValue: selectedStatus,
+                    decoration: const InputDecoration(
+                      labelText: 'Status',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: _showStatusOptions.map((status) {
+                      return DropdownMenuItem(
+                        value: status,
+                        child: Text(status.replaceAll('-', ' ')),
+                      );
+                    }).toList(),
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setDialogState(() {
+                        selectedStatus = value;
+                      });
+                    },
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: serviceController,
-                decoration: const InputDecoration(
-                  labelText: 'Service (optional)',
-                  border: OutlineInputBorder(),
-                ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(),
+                child: const Text('Cancel'),
               ),
-              const SizedBox(height: 12),
-              TextField(
-                controller: statusController,
-                decoration: const InputDecoration(
-                  labelText: 'Status (watching/completed/paused)',
-                  border: OutlineInputBorder(),
-                ),
+              FilledButton(
+                onPressed: () {
+                  final title = titleController.text.trim();
+                  final service = serviceController.text.trim();
+                  if (title.isEmpty) {
+                    return;
+                  }
+                  Navigator.of(context).pop(
+                    EditShowRequest(
+                      title: title,
+                      service: service.isEmpty ? null : service,
+                      status: selectedStatus,
+                    ),
+                  );
+                },
+                child: const Text('Save'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final title = titleController.text.trim();
-              final service = serviceController.text.trim();
-              final status = statusController.text.trim();
-              if (title.isEmpty) {
-                return;
+          );
+        },
+      );
+    },
+  );
+
+  _disposeControllersAfterRouteTransition([titleController, serviceController]);
+
+  return request;
+}
+
+Future<UpdateProgressRequest?> showUpdateProgressDialog({
+  required BuildContext context,
+  required LocalShow show,
+  required List<LocalSource> sources,
+}) async {
+  final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+  final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
+  final initialHasNew = ShowPayloadHelper.hasNewContent(payload);
+  final isActuallyCaughtUp = show.status == 'caught-up' && !initialHasNew;
+  final seasonController = TextEditingController();
+  final episodeController = TextEditingController();
+  final customServiceController = TextEditingController();
+  final seasonOptions = _seasonOptions(tmdbData);
+  var selectedSeason =
+      ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1;
+  var selectedEpisode =
+      ShowPayloadHelper.asIntValue(payload['currentEpisode']) ?? 0;
+  var serviceSelection = _initialServiceSelection(show, payload, sources);
+  var selectedStatus = isActuallyCaughtUp
+      ? 'caught-up'
+      : (show.status == 'caught-up' ? 'watching' : show.status);
+  if (selectedStatus != 'watching' && selectedStatus != 'caught-up') {
+    selectedStatus = 'watching';
+  }
+
+  void syncManualControllers() {
+    seasonController.text = selectedSeason.toString();
+    episodeController.text = selectedEpisode.toString();
+  }
+
+  syncManualControllers();
+
+  final request = await showDialog<UpdateProgressRequest>(
+    context: context,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          final selectedServiceText = _serviceValue(
+            serviceSelection,
+            customServiceController.text,
+          );
+          final displayedService = SourceHelper.displaySourceName(
+            selectedServiceText,
+            sources,
+          );
+          final showServiceHint =
+              selectedServiceText.trim().isNotEmpty &&
+              displayedService.isNotEmpty &&
+              displayedService.toLowerCase() !=
+                  selectedServiceText.trim().toLowerCase();
+          final episodeOptions = _episodeOptionsForSeason(
+            tmdbData,
+            selectedSeason,
+          );
+          final hasSeasonPicker = seasonOptions.isNotEmpty;
+          final hasEpisodePicker = episodeOptions.isNotEmpty;
+
+          void markCaughtUp() {
+            final latest = ShowPayloadHelper.latestAiredEpisode(tmdbData);
+            setDialogState(() {
+              selectedStatus = 'caught-up';
+              if (latest != null) {
+                selectedSeason = latest.season;
+                selectedEpisode = latest.episode;
+                syncManualControllers();
               }
-              Navigator.of(context).pop(
-                EditShowRequest(
-                  title: title,
-                  service: service.isEmpty ? null : service,
-                  status: status.isEmpty ? show.status : status,
+            });
+          }
+
+          return Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 440),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _DialogTitleRow(
+                        icon: Icons.edit_outlined,
+                        title: 'Update Show',
+                        subtitle: show.title,
+                      ),
+                      const SizedBox(height: 24),
+                      const _DialogSectionLabel('Your Progress'),
+                      const SizedBox(height: 8),
+                      SegmentedButton<String>(
+                        segments: const [
+                          ButtonSegment(
+                            value: 'watching',
+                            label: Text('Watching'),
+                          ),
+                          ButtonSegment(
+                            value: 'caught-up',
+                            label: Text('Caught Up'),
+                          ),
+                        ],
+                        selected: {selectedStatus},
+                        onSelectionChanged: (selection) {
+                          if (selection.first == 'caught-up') {
+                            markCaughtUp();
+                            return;
+                          }
+                          setDialogState(() {
+                            selectedStatus = selection.first;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 16),
+                      if (selectedStatus == 'watching') ...[
+                        Row(
+                          children: [
+                            Expanded(
+                              child: hasSeasonPicker
+                                  ? DropdownButtonFormField<int>(
+                                      isExpanded: true,
+                                      initialValue:
+                                          _containsSeason(
+                                            seasonOptions,
+                                            selectedSeason,
+                                          )
+                                          ? selectedSeason
+                                          : null,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Season',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: seasonOptions
+                                          .map(
+                                            (season) => DropdownMenuItem<int>(
+                                              value: season.number,
+                                              child: Text(season.label),
+                                            ),
+                                          )
+                                          .toList(),
+                                      onChanged: (value) {
+                                        if (value == null) return;
+                                        setDialogState(() {
+                                          selectedSeason = value;
+                                          selectedEpisode = 0;
+                                          syncManualControllers();
+                                        });
+                                      },
+                                    )
+                                  : TextField(
+                                      controller: seasonController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Season',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      onChanged: (value) {
+                                        selectedSeason =
+                                            int.tryParse(value.trim()) ?? 1;
+                                      },
+                                    ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: hasEpisodePicker
+                                  ? DropdownButtonFormField<int>(
+                                      isExpanded: true,
+                                      initialValue:
+                                          _containsEpisode(
+                                            episodeOptions,
+                                            selectedEpisode,
+                                          )
+                                          ? selectedEpisode
+                                          : 0,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Last Episode',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      items: [
+                                        const DropdownMenuItem<int>(
+                                          value: 0,
+                                          child: Text('No episodes watched'),
+                                        ),
+                                        ...episodeOptions.map(
+                                          (episode) => DropdownMenuItem<int>(
+                                            value: episode.number,
+                                            enabled: episode.isAired,
+                                            child: Text(
+                                              episode.label,
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      onChanged: (value) {
+                                        if (value == null) return;
+                                        setDialogState(() {
+                                          selectedEpisode = value;
+                                          syncManualControllers();
+                                        });
+                                      },
+                                    )
+                                  : TextField(
+                                      controller: episodeController,
+                                      keyboardType: TextInputType.number,
+                                      decoration: const InputDecoration(
+                                        labelText: 'Last Episode',
+                                        border: OutlineInputBorder(),
+                                      ),
+                                      onChanged: (value) {
+                                        selectedEpisode =
+                                            int.tryParse(value.trim()) ?? 0;
+                                      },
+                                    ),
+                            ),
+                          ],
+                        ),
+                      ] else ...[
+                        Container(
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFE8F4EC),
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: const Color(0xFFC7E7D1)),
+                          ),
+                          child: Column(
+                            children: [
+                              const Text(
+                                'Status: Caught Up',
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  color: Color(0xFF2F6F46),
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Watching flow will resume when new episodes air.',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(color: const Color(0xFF3E7A53)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 16),
+                      DropdownButtonFormField<String>(
+                        isExpanded: true,
+                        initialValue: serviceSelection,
+                        decoration: const InputDecoration(
+                          labelText: 'Streaming Service',
+                          border: OutlineInputBorder(),
+                        ),
+                        items: _serviceOptions(show, payload, sources)
+                            .map(
+                              (option) => DropdownMenuItem<String>(
+                                value: option.value,
+                                child: Text(option.label),
+                              ),
+                            )
+                            .toList(),
+                        onChanged: (value) {
+                          if (value == null) return;
+                          setDialogState(() {
+                            serviceSelection = value;
+                            if (value != _customServiceValue) {
+                              customServiceController.clear();
+                            }
+                          });
+                        },
+                      ),
+                      if (serviceSelection == _customServiceValue) ...[
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: customServiceController,
+                          autofocus: true,
+                          onChanged: (_) {
+                            setDialogState(() {});
+                          },
+                          decoration: const InputDecoration(
+                            labelText: 'Custom Service',
+                            hintText: 'e.g. Plex, Criterion...',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ],
+                      if (showServiceHint) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          'Tiles show this as $displayedService.',
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ],
+                      const SizedBox(height: 24),
+                      FilledButton.icon(
+                        onPressed: () {
+                          if (!hasSeasonPicker) {
+                            selectedSeason =
+                                int.tryParse(seasonController.text.trim()) ?? 1;
+                          }
+                          if (!hasEpisodePicker) {
+                            selectedEpisode =
+                                int.tryParse(episodeController.text.trim()) ??
+                                0;
+                          }
+                          final latest = ShowPayloadHelper.latestAiredEpisode(
+                            tmdbData,
+                          );
+                          var effectiveStatus = selectedStatus;
+                          if (latest != null &&
+                              (selectedStatus == 'watching' ||
+                                  selectedStatus == 'caught-up')) {
+                            final atOrPastLatest =
+                                selectedSeason > latest.season ||
+                                (selectedSeason == latest.season &&
+                                    selectedEpisode >= latest.episode);
+                            effectiveStatus = atOrPastLatest
+                                ? 'caught-up'
+                                : 'watching';
+                          }
+
+                          final service = _serviceValue(
+                            serviceSelection,
+                            customServiceController.text,
+                          ).trim();
+                          Navigator.of(context).pop(
+                            UpdateProgressRequest(
+                              service: service.isEmpty ? null : service,
+                              status: effectiveStatus,
+                              payloadUpdates: {
+                                'currentSeason': selectedSeason < 1
+                                    ? 1
+                                    : selectedSeason,
+                                'currentEpisode': selectedEpisode < 0
+                                    ? 0
+                                    : selectedEpisode,
+                                if (effectiveStatus == 'caught-up' &&
+                                    latest != null)
+                                  'lastAcknowledgedEpisode':
+                                      'S${latest.season}E${latest.episode}',
+                              },
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.save_outlined),
+                        label: const Text('Save Changes'),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
                 ),
-              );
-            },
-            child: const Text('Save'),
-          ),
-        ],
+              ),
+            ),
+          );
+        },
       );
     },
   );
 
   _disposeControllersAfterRouteTransition([
-    titleController,
-    serviceController,
-    statusController,
+    seasonController,
+    episodeController,
+    customServiceController,
   ]);
 
   return request;
+}
+
+const _customServiceValue = '__custom_service__';
+
+class _ServiceOption {
+  const _ServiceOption(this.value, this.label);
+
+  final String value;
+  final String label;
+}
+
+class _SeasonOption {
+  const _SeasonOption({required this.number, required this.label});
+
+  final int number;
+  final String label;
+}
+
+class _EpisodeOption {
+  const _EpisodeOption({
+    required this.number,
+    required this.label,
+    required this.isAired,
+  });
+
+  final int number;
+  final String label;
+  final bool isAired;
+}
+
+String _initialServiceSelection(
+  LocalShow show,
+  Map<String, Object?> payload,
+  List<LocalSource> sources,
+) {
+  final service = (show.service ?? '').trim();
+  if (service.isNotEmpty) return service;
+  final suggestion = _tmdbServiceSuggestion(payload);
+  if (suggestion != null) return suggestion;
+  if (sources.isNotEmpty) return sources.first.name;
+  return _customServiceValue;
+}
+
+String _serviceValue(String selection, String customText) {
+  if (selection == _customServiceValue) return customText;
+  return selection;
+}
+
+List<_ServiceOption> _serviceOptions(
+  LocalShow show,
+  Map<String, Object?> payload,
+  List<LocalSource> sources,
+) {
+  final optionsByKey = <String, _ServiceOption>{};
+  void add(String value, String label) {
+    final trimmedValue = value.trim();
+    if (trimmedValue.isEmpty) return;
+    optionsByKey.putIfAbsent(
+      trimmedValue.toLowerCase(),
+      () => _ServiceOption(trimmedValue, label),
+    );
+  }
+
+  final current = (show.service ?? '').trim();
+  add(current, current);
+
+  final suggestion = _tmdbServiceSuggestion(payload);
+  if (suggestion != null) {
+    add(suggestion, 'Suggested: $suggestion');
+  }
+
+  final sortedSources = [...sources]
+    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  for (final source in sortedSources) {
+    add(source.name, source.name);
+  }
+  for (final service in _popularServices) {
+    add(service, service);
+  }
+
+  final options = optionsByKey.values.toList();
+  options.add(const _ServiceOption(_customServiceValue, 'Add or Search More'));
+  return options;
+}
+
+String? _tmdbServiceSuggestion(Map<String, Object?> payload) {
+  final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
+  final service = ShowPayloadHelper.asStringValue(tmdbData?['service']);
+  if (service != null) return service;
+  final networks = tmdbData?['networks'];
+  if (networks is List<dynamic> && networks.isNotEmpty) {
+    final first = networks.first;
+    if (first is Map) {
+      return ShowPayloadHelper.asStringValue(first['name']);
+    }
+  }
+  return null;
+}
+
+List<_SeasonOption> _seasonOptions(Map<String, Object?>? tmdbData) {
+  final seasonsValue = tmdbData?['seasons'];
+  if (seasonsValue is! List<dynamic>) return const [];
+
+  final seasons =
+      seasonsValue
+          .whereType<Map>()
+          .map((season) => season.cast<String, Object?>())
+          .map((season) {
+            final number =
+                ShowPayloadHelper.asIntValue(season['season_number']) ??
+                ShowPayloadHelper.asIntValue(season['seasonNumber']);
+            if (number == null || number <= 0) return null;
+            final name = ShowPayloadHelper.asStringValue(season['name']);
+            final year = ShowPayloadHelper.asStringValue(
+              season['air_date'] ?? season['airDate'],
+            )?.split('-').first;
+            final defaultName = RegExp(
+              r'^Season \d+$',
+              caseSensitive: false,
+            ).hasMatch(name ?? '');
+            final base = name == null || defaultName ? 'Season $number' : name;
+            final label = year == null ? base : '$base ($year)';
+            return _SeasonOption(number: number, label: label);
+          })
+          .whereType<_SeasonOption>()
+          .toList()
+        ..sort((a, b) => a.number.compareTo(b.number));
+  return seasons;
+}
+
+List<_EpisodeOption> _episodeOptionsForSeason(
+  Map<String, Object?>? tmdbData,
+  int seasonNumber,
+) {
+  final seasonsValue = tmdbData?['seasons'];
+  if (seasonsValue is! List<dynamic>) return const [];
+
+  Map<String, Object?>? selectedSeason;
+  for (final season in seasonsValue.whereType<Map>()) {
+    final seasonMap = season.cast<String, Object?>();
+    final number =
+        ShowPayloadHelper.asIntValue(seasonMap['season_number']) ??
+        ShowPayloadHelper.asIntValue(seasonMap['seasonNumber']);
+    if (number == seasonNumber) {
+      selectedSeason = seasonMap;
+      break;
+    }
+  }
+  if (selectedSeason == null) return const [];
+
+  final episodes = selectedSeason['episodes'];
+  if (episodes is List<dynamic> && episodes.isNotEmpty) {
+    return episodes
+        .whereType<Map>()
+        .map((episode) => episode.cast<String, Object?>())
+        .map((episode) {
+          final number =
+              ShowPayloadHelper.asIntValue(episode['episode_number']) ??
+              ShowPayloadHelper.asIntValue(episode['episodeNumber']);
+          if (number == null || number <= 0) return null;
+          final name = ShowPayloadHelper.asStringValue(episode['name']);
+          final airDate = ShowPayloadHelper.asStringValue(
+            episode['air_date'] ?? episode['airDate'],
+          );
+          final defaultName = RegExp(
+            r'^Episode \d+$',
+            caseSensitive: false,
+          ).hasMatch(name ?? '');
+          final suffix = airDate != null && !_hasAiredByDate(airDate)
+              ? ' - $airDate'
+              : (!defaultName && name != null ? ': $name' : '');
+          return _EpisodeOption(
+            number: number,
+            label: 'Ep $number$suffix',
+            isAired: _hasAiredByDate(airDate),
+          );
+        })
+        .whereType<_EpisodeOption>()
+        .toList()
+      ..sort((a, b) => a.number.compareTo(b.number));
+  }
+
+  final count =
+      ShowPayloadHelper.asIntValue(selectedSeason['episode_count']) ??
+      ShowPayloadHelper.asIntValue(selectedSeason['episodeCount']) ??
+      0;
+  if (count <= 0) return const [];
+  final airDate = ShowPayloadHelper.asStringValue(
+    selectedSeason['air_date'] ?? selectedSeason['airDate'],
+  );
+  final seasonHasAired = airDate == null || _hasAiredByDate(airDate);
+  if (!seasonHasAired) {
+    return const [];
+  }
+  return List.generate(
+    count,
+    (index) => _EpisodeOption(
+      number: index + 1,
+      label: 'Ep ${index + 1}',
+      isAired: true,
+    ),
+  );
+}
+
+bool _containsSeason(List<_SeasonOption> seasons, int seasonNumber) {
+  return seasons.any((season) => season.number == seasonNumber);
+}
+
+bool _containsEpisode(List<_EpisodeOption> episodes, int episodeNumber) {
+  return episodeNumber == 0 ||
+      episodes.any((episode) => episode.number == episodeNumber);
+}
+
+bool _hasAiredByDate(String? airDate) {
+  if (airDate == null || airDate.isEmpty) return true;
+  final parts = airDate.split('-').map(int.tryParse).toList();
+  if (parts.length < 3 ||
+      parts[0] == null ||
+      parts[1] == null ||
+      parts[2] == null) {
+    return true;
+  }
+  final localAirDate = DateTime(parts[0]!, parts[1]!, parts[2]!);
+  return !localAirDate.isAfter(DateTime.now());
+}
+
+Future<ArchiveShowRequest?> showArchiveShowDialog({
+  required BuildContext context,
+  required LocalShow show,
+  required bool reviewOnly,
+}) async {
+  final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+  var rating = ShowPayloadHelper.asIntValue(payload['rating']) ?? 0;
+  final commentsController = TextEditingController(
+    text: ShowPayloadHelper.asStringValue(payload['comments']) ?? '',
+  );
+
+  final request = await showDialog<ArchiveShowRequest>(
+    context: context,
+    builder: (context) {
+      return StatefulBuilder(
+        builder: (context, setDialogState) {
+          return Dialog(
+            insetPadding: const EdgeInsets.all(16),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 390),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _CenteredDialogHeader(
+                        icon: reviewOnly
+                            ? Icons.star_rounded
+                            : Icons.archive_outlined,
+                        iconColor: reviewOnly
+                            ? Colors.amber
+                            : const Color(0xFF4F46E5),
+                        title:
+                            '${reviewOnly ? 'Review' : 'Archive'} "${show.title}"',
+                        subtitle: reviewOnly
+                            ? 'Share your thoughts on this show'
+                            : 'Review and move to your collection',
+                      ),
+                      const SizedBox(height: 24),
+                      const _DialogSectionLabel('Final Rating'),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: List.generate(5, (index) {
+                          final value = index + 1;
+                          return IconButton(
+                            onPressed: () {
+                              setDialogState(() {
+                                rating = value;
+                              });
+                            },
+                            icon: Icon(
+                              value <= rating
+                                  ? Icons.star_rounded
+                                  : Icons.star_border_rounded,
+                              color: value <= rating
+                                  ? Colors.amber
+                                  : Theme.of(context).disabledColor,
+                              size: 32,
+                            ),
+                          );
+                        }),
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: commentsController,
+                        minLines: 4,
+                        maxLines: 6,
+                        decoration: const InputDecoration(
+                          labelText: 'Review / Final Thoughts',
+                          hintText: 'What did you think of the show?',
+                          prefixIcon: Icon(Icons.chat_bubble_outline),
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 24),
+                      FilledButton(
+                        onPressed: reviewOnly && rating == 0
+                            ? null
+                            : () {
+                                final finalStatus = reviewOnly
+                                    ? show.status
+                                    : ShowPayloadHelper.isCaughtUp(payload) ||
+                                          ShowPayloadHelper.isFullyWatched(
+                                            payload,
+                                          )
+                                    ? 'completed'
+                                    : 'archived';
+                                Navigator.of(context).pop(
+                                  ArchiveShowRequest(
+                                    status: finalStatus,
+                                    isArchived: reviewOnly
+                                        ? show.isArchived
+                                        : true,
+                                    payloadUpdates: {
+                                      'rating': rating,
+                                      'comments': commentsController.text
+                                          .trim(),
+                                    },
+                                  ),
+                                );
+                              },
+                        child: Text(
+                          reviewOnly ? 'Save Review' : 'Archive Show',
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        child: const Text('Cancel'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+        },
+      );
+    },
+  );
+
+  _disposeControllersAfterRouteTransition([commentsController]);
+
+  return request;
+}
+
+class _DialogTitleRow extends StatelessWidget {
+  const _DialogTitleRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(
+            color: const Color(0xFFECE9FF),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Icon(icon, color: const Color(0xFF4F46E5)),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                title,
+                style: Theme.of(
+                  context,
+                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ],
+          ),
+        ),
+        IconButton(
+          tooltip: 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    );
+  }
+}
+
+class _CenteredDialogHeader extends StatelessWidget {
+  const _CenteredDialogHeader({
+    required this.icon,
+    required this.iconColor,
+    required this.title,
+    required this.subtitle,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final String title;
+  final String subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Container(
+          width: 72,
+          height: 72,
+          decoration: BoxDecoration(
+            color: iconColor.withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(22),
+          ),
+          child: Icon(icon, color: iconColor, size: 34),
+        ),
+        const SizedBox(height: 14),
+        Text(
+          title,
+          textAlign: TextAlign.center,
+          style: Theme.of(
+            context,
+          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          subtitle,
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+      ],
+    );
+  }
+}
+
+class _DialogSectionLabel extends StatelessWidget {
+  const _DialogSectionLabel(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      label.toUpperCase(),
+      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+        color: const Color(0xFF8A8D99),
+        fontWeight: FontWeight.w900,
+        letterSpacing: 1.2,
+      ),
+    );
+  }
 }
 
 Future<bool> confirmDeleteShowDialog({

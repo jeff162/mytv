@@ -132,6 +132,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _discoveringServers = false;
   int _selectedTabIndex = 0;
   int _libraryBucketIndex = 0;
+  bool _libraryFilterNewOnly = false;
   int _nextUndoToastId = 0;
   int _nextStatusToastId = 0;
   bool _hasHydratedUiFromSnapshot = false;
@@ -590,36 +591,109 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _showEditShowDialog(LocalShow show) async {
-    final request = await showEditShowDialog(context: context, show: show);
+  Future<void> _showUpdateProgressDialog(LocalShow show) async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
+    final request = await showUpdateProgressDialog(
+      context: context,
+      show: show,
+      sources: data.sources,
+    );
+
+    if (request == null) return;
+    await _maybeCreateServiceSource(request.service, data.sources);
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: request.service,
+      status: request.status,
+      isArchived: false,
+      payloadUpdates: request.payloadUpdates,
+    );
+
+    if (mounted) {
+      _showMessage('Show progress updated locally and queued for sync.');
+    }
+  }
+
+  Future<void> _showArchiveShowDialog(LocalShow show) async {
+    await _showReviewOrArchiveDialog(show, reviewOnly: false);
+  }
+
+  Future<void> _showReviewShowDialog(LocalShow show) async {
+    await _showReviewOrArchiveDialog(show, reviewOnly: true);
+  }
+
+  Future<void> _showReviewOrArchiveDialog(
+    LocalShow show, {
+    required bool reviewOnly,
+  }) async {
+    final request = await showArchiveShowDialog(
+      context: context,
+      show: show,
+      reviewOnly: reviewOnly,
+    );
 
     if (request == null) return;
     await _updateLocalShow(
       show,
-      title: request.title,
-      service: request.service,
+      title: show.title,
+      service: show.service,
       status: request.status,
-      isArchived: show.isArchived,
+      isArchived: request.isArchived,
+      payloadUpdates: request.payloadUpdates,
     );
 
     if (mounted) {
-      _showMessage('Show updated locally and queued for sync.');
+      _showMessage(
+        reviewOnly
+            ? 'Review saved locally and queued for sync.'
+            : 'Show archived locally and queued for sync.',
+      );
     }
   }
 
-  Future<void> _toggleArchived(LocalShow show) async {
+  Future<void> _restoreShow(LocalShow show) async {
     await _updateLocalShow(
       show,
       title: show.title,
       service: show.service,
-      status: show.status,
-      isArchived: !show.isArchived,
+      status: 'watching',
+      isArchived: false,
     );
 
-    _showMessage(
-      show.isArchived
-          ? 'Show restored locally and queued for sync.'
-          : 'Show archived locally and queued for sync.',
+    if (mounted) {
+      _showMessage('Show restored locally and queued for sync.');
+    }
+  }
+
+  Future<void> _maybeCreateServiceSource(
+    String? service,
+    List<LocalSource> sources,
+  ) async {
+    final normalizedService = service?.trim();
+    if (normalizedService == null ||
+        normalizedService.isEmpty ||
+        normalizedService.toLowerCase() == 'other' ||
+        normalizedService.toLowerCase() == 'unknown') {
+      return;
+    }
+
+    final exists = sources.any(
+      (source) => source.name.toLowerCase() == normalizedService.toLowerCase(),
+    );
+    if (exists) {
+      return;
+    }
+
+    await _sourceMutationService.createSource(
+      name: normalizedService,
+      type: 'streaming',
+      networkName: null,
+      aliasForSourceId: null,
+      providedBySourceId: null,
+      suspendedAt: null,
     );
   }
 
@@ -1526,7 +1600,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
       onStartWatchingNewRelease: _startWatchingNewRelease,
+      onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
+      onUpdateProgress: _showUpdateProgressDialog,
     );
   }
 
@@ -1562,18 +1638,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _startWatchingNewRelease(LocalShow show) async {
+    final now = DateTime.now().toUtc().toIso8601String();
     await _updateLocalShow(
       show,
       title: show.title,
       service: show.service,
       status: 'watching',
       isArchived: false,
+      payloadUpdates: {'lastWatchedAt': now},
     );
 
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Moved "${show.title}" into Watch Now.')),
     );
+  }
+
+  Future<void> _dismissNewRelease(LocalShow show) async {
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final latest = ShowPayloadHelper.latestAiredEpisode(
+      ShowPayloadHelper.extractTmdbData(raw),
+    );
+    if (latest == null) return;
+
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      status: show.status,
+      isArchived: show.isArchived,
+      payloadUpdates: {
+        'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
+      },
+    );
+
+    if (!mounted) return;
+    _showMessage('Dismissed new release for "${show.title}".');
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
@@ -1612,15 +1712,32 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
-    final activeShows = data.shows
-        .where((show) => !show.isArchived)
-        .where((show) => !SourceHelper.isShowSuspended(show, data.sources))
+    final activeShows =
+        data.shows
+            .where((show) => !show.isArchived)
+            .where((show) => !SourceHelper.isShowSuspended(show, data.sources))
+            .toList()
+          ..sort(_compareShowsByTitle);
+    final suspendedShows =
+        data.shows
+            .where((show) => !show.isArchived)
+            .where((show) => SourceHelper.isShowSuspended(show, data.sources))
+            .toList()
+          ..sort(_compareShowsByTitle);
+    final archivedShows = data.shows.where((show) => show.isArchived).toList()
+      ..sort(_compareShowsByTitle);
+    final bucketShows = <List<LocalShow>>[
+      activeShows,
+      suspendedShows,
+      archivedShows,
+    ];
+    final newCounts = bucketShows
+        .map(
+          (shows) => shows
+              .where((show) => _hasUnacknowledgedContent(show, data.sources))
+              .length,
+        )
         .toList();
-    final suspendedShows = data.shows
-        .where((show) => !show.isArchived)
-        .where((show) => SourceHelper.isShowSuspended(show, data.sources))
-        .toList();
-    final archivedShows = data.shows.where((show) => show.isArchived).toList();
 
     final bucketLabels = <String>[
       'Active (${activeShows.length})',
@@ -1628,17 +1745,28 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       'Archived (${archivedShows.length})',
     ];
 
-    final visibleShows = _libraryBucketIndex == 0
-        ? activeShows
-        : (_libraryBucketIndex == 1 ? suspendedShows : archivedShows);
+    final selectedShows = bucketShows[_libraryBucketIndex];
+    final visibleShows = _libraryFilterNewOnly
+        ? selectedShows
+              .where((show) => _hasUnacknowledgedContent(show, data.sources))
+              .toList()
+        : selectedShows;
     final usingHouseholdSources = data.useHouseholdSources;
 
     return LibraryTabContent(
       bucketLabels: bucketLabels,
+      newCounts: newCounts,
       selectedBucketIndex: _libraryBucketIndex,
+      filterNewOnly: _libraryFilterNewOnly,
       onBucketSelected: (index) {
         setState(() {
           _libraryBucketIndex = index;
+          _libraryFilterNewOnly = false;
+        });
+      },
+      onToggleNewFilter: () {
+        setState(() {
+          _libraryFilterNewOnly = !_libraryFilterNewOnly;
         });
       },
       visibleShows: visibleShows,
@@ -1657,15 +1785,28 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ? 'No household sources yet. Add one to share it through this server.'
           : 'No local sources yet. Add one here to test source syncing and editing.',
       sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
-      onEditShow: _showEditShowDialog,
-      onToggleArchived: _toggleArchived,
+      onUpdateProgress: _showUpdateProgressDialog,
+      onArchiveShow: _showArchiveShowDialog,
+      onReviewShow: _showReviewShowDialog,
+      onRestoreShow: _restoreShow,
       onDeleteShow: _confirmDeleteShow,
       onAddSource: _showCreateSourceDialog,
       onEditSource: _showEditSourceDialog,
       onToggleSourceActive: _toggleSourceActive,
       onDeleteSource: _confirmDeleteSource,
     );
+  }
+
+  bool _hasUnacknowledgedContent(LocalShow show, List<LocalSource> sources) {
+    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
+    return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
+  }
+
+  int _compareShowsByTitle(LocalShow a, LocalShow b) {
+    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   }
 
   Widget _buildRecsTab(HomeSnapshot data) {

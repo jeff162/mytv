@@ -41,7 +41,7 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
-    return await res.json() as T;
+    return (await res.json()) as T;
   } catch (e) {
     console.error(`TMDB fetch failed for ${url}:`, e);
     return null;
@@ -51,7 +51,75 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
 export async function fetchShowDetails(tmdbId: number | string): Promise<any | null> {
   const key = tmdbApiKey();
   if (!key) return null;
-  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
+  const details = await fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
+  return enrichShowDetailsWithEpisodeDates(details);
+}
+
+async function enrichShowDetailsWithEpisodeDates(details: any | null, currentSeason?: number | null): Promise<any | null> {
+  if (!details || !Array.isArray(details.seasons)) return details;
+
+  const seasonNumbers = episodeDateSeasonTargets(details, currentSeason);
+  if (seasonNumbers.length === 0) return details;
+
+  const seasonDetails = await Promise.all(
+    seasonNumbers.map(async (seasonNumber) => ({
+      seasonNumber,
+      details: await fetchSeasonDetails(details.id, seasonNumber),
+    })),
+  );
+  const episodesBySeason = new Map<number, any[]>();
+  for (const entry of seasonDetails) {
+    if (Array.isArray(entry.details?.episodes)) {
+      episodesBySeason.set(entry.seasonNumber, entry.details.episodes);
+    }
+  }
+  if (episodesBySeason.size === 0) return details;
+
+  return {
+    ...details,
+    seasons: details.seasons.map((season: any) => {
+      const seasonNumber = season.season_number ?? season.seasonNumber;
+      const episodes = episodesBySeason.get(seasonNumber);
+      if (!episodes) return season;
+      return {
+        ...season,
+        episodes: episodes.map((episode: any) => ({
+          episode_number: episode.episode_number,
+          name: episode.name,
+          air_date: episode.air_date ?? null,
+        })),
+      };
+    }),
+  };
+}
+
+function episodeDateSeasonTargets(details: any, currentSeason?: number | null): number[] {
+  const targets = new Set<number>();
+  const add = (value: unknown) => {
+    const number = typeof value === 'number' ? value : Number(value);
+    if (Number.isFinite(number) && number > 0) targets.add(number);
+  };
+
+  add(currentSeason);
+  if (currentSeason != null) add(currentSeason + 1);
+  add(details.last_episode_to_air?.season_number);
+  add(details.next_episode_to_air?.season_number);
+
+  const seasons = Array.isArray(details.seasons) ? details.seasons : [];
+  const now = Date.now();
+  const regularSeasons = seasons
+    .map((season: any) => ({
+      seasonNumber: season.season_number ?? season.seasonNumber,
+      airDate: season.air_date ?? season.airDate ?? null,
+      episodeCount: season.episode_count ?? season.episodeCount ?? 0,
+    }))
+    .filter((season: any) => typeof season.seasonNumber === 'number' && season.seasonNumber > 0);
+  const airedSeasons = regularSeasons.filter((season: any) => season.airDate && new Date(season.airDate).getTime() <= now).sort((a: any, b: any) => a.seasonNumber - b.seasonNumber);
+  add(airedSeasons.at(-1)?.seasonNumber);
+  const upcomingSeasons = regularSeasons.filter((season: any) => season.airDate && new Date(season.airDate).getTime() > now).sort((a: any, b: any) => a.seasonNumber - b.seasonNumber);
+  add(upcomingSeasons[0]?.seasonNumber);
+
+  return [...targets].slice(0, 4);
 }
 
 export async function fetchWatchProviders(tmdbId: number | string): Promise<any | null> {
@@ -62,17 +130,12 @@ export async function fetchWatchProviders(tmdbId: number | string): Promise<any 
 
 function pickFirstProvider(providers: any[] | undefined): string | null {
   if (!Array.isArray(providers) || providers.length === 0) return null;
-  return [...providers]
-    .sort((a, b) => (a.display_priority ?? Number.MAX_SAFE_INTEGER) - (b.display_priority ?? Number.MAX_SAFE_INTEGER))[0]
-    ?.provider_name ?? null;
+  return [...providers].sort((a, b) => (a.display_priority ?? Number.MAX_SAFE_INTEGER) - (b.display_priority ?? Number.MAX_SAFE_INTEGER))[0]?.provider_name ?? null;
 }
 
 export function getSuggestedService(details: any, watchProviders: any, region = tmdbWatchRegion()): string | null {
   const regionalProviders = watchProviders?.results?.[region];
-  const currentProvider =
-    pickFirstProvider(regionalProviders?.flatrate) ??
-    pickFirstProvider(regionalProviders?.ads) ??
-    pickFirstProvider(regionalProviders?.free);
+  const currentProvider = pickFirstProvider(regionalProviders?.flatrate) ?? pickFirstProvider(regionalProviders?.ads) ?? pickFirstProvider(regionalProviders?.free);
 
   if (currentProvider) return currentProvider;
 
@@ -83,19 +146,17 @@ export function getSuggestedService(details: any, watchProviders: any, region = 
   return null;
 }
 
-export async function fetchShowDetailsWithProviders(tmdbId: number | string, region = tmdbWatchRegion()): Promise<any | null> {
-  const [details, watchProviders] = await Promise.all([
-    fetchShowDetails(tmdbId),
-    fetchWatchProviders(tmdbId),
-  ]);
+export async function fetchShowDetailsWithProviders(tmdbId: number | string, region = tmdbWatchRegion(), currentSeason?: number | null): Promise<any | null> {
+  const [details, watchProviders] = await Promise.all([fetchShowDetails(tmdbId), fetchWatchProviders(tmdbId)]);
 
   if (!details) return null;
+  const enrichedDetails = await enrichShowDetailsWithEpisodeDates(details, currentSeason);
 
   const regionalProviders = watchProviders?.results?.[region] ?? null;
-  const service = getSuggestedService(details, watchProviders, region);
+  const service = getSuggestedService(enrichedDetails, watchProviders, region);
 
   return {
-    ...details,
+    ...enrichedDetails,
     service,
     watch_region: region,
     watch_providers: regionalProviders,

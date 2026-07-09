@@ -39,7 +39,12 @@ class ShowMutationService {
         continue;
       }
 
-      final bundle = await tmdbService.fetchShowBundle(tmdbId);
+      final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+      final bundle = await tmdbService.fetchShowBundle(
+        tmdbId,
+        currentSeason:
+            ShowPayloadHelper.asIntValue(existingPayload['currentSeason']) ?? 1,
+      );
       final mergedPayload = ShowPayloadHelper.buildShowPayload(
         id: show.id,
         profileId: show.profileId,
@@ -50,7 +55,7 @@ class ShowMutationService {
         status: show.status,
         isArchived: show.isArchived,
         updatedAt: show.updatedAt,
-        existingPayload: ShowPayloadHelper.decodeObjectMap(show.rawJson),
+        existingPayload: existingPayload,
         tmdbBundle: bundle,
       );
 
@@ -132,6 +137,7 @@ class ShowMutationService {
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
     final now = DateTime.now().toUtc().toIso8601String();
+    final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final payload = ShowPayloadHelper.buildShowPayload(
       id: show.id,
       profileId: show.profileId,
@@ -140,9 +146,22 @@ class ShowMutationService {
       status: status,
       isArchived: isArchived,
       updatedAt: now,
-      existingPayload: ShowPayloadHelper.decodeObjectMap(show.rawJson),
+      existingPayload: existingPayload,
       payloadUpdates: payloadUpdates,
     );
+    final changesProgress =
+        payloadUpdates.containsKey('currentSeason') ||
+        payloadUpdates.containsKey('currentEpisode');
+    if (changesProgress) {
+      final baseProgressVersion =
+          ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ?? 1;
+      payload['baseVersions'] = {
+        ...((payload['baseVersions'] as Map?)?.cast<String, Object?>() ??
+            const <String, Object?>{}),
+        'progress': baseProgressVersion,
+      };
+      payload['progressVersion'] = baseProgressVersion + 1;
+    }
 
     await database.upsertShow(
       LocalShow(
