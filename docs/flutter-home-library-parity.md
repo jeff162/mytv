@@ -96,7 +96,7 @@ Primary Flutter surfaces:
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter now matches the server rule that caught-up returning shows archive early rather than becoming completed. Remaining work: compare required fields, comments, rating behavior, and visual modal shape. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
 | Delete action | Confirmation and resulting sync behavior match server version. | intentional | Server uses a two-click inline confirm rail; Flutter uses a native confirmation dialog. Both route to local delete + queued sync. |
-| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | partial | Flutter Library cards now expose a Recommend action that creates a local recommendation from the show. The full server ShareModal behavior, including external bundles and household target selection, is not yet ported. |
+| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | partial | Flutter Library cards now expose a Share action that sends household recommendations to selected server profiles through `/api/share/send-local`. External encrypted share bundles are not yet ported. |
 
 ## Update Progress Workflow
 
@@ -117,7 +117,7 @@ Primary Flutter surfaces:
 | Rating | Required/optional behavior matches server mode. | partial | Needs direct check. |
 | Comments | Review comments save and display like server version. | partial | Needs card display comparison. |
 | Completed vs archived early | Server semantics decide whether the show is completed or archived early. | partial | Covered for one-season completed shows and caught-up returning shows with announced future seasons. More fixture coverage is still useful for ended multi-season shows. |
-| Share review | Server can share/recommend review context where supported. | missing | Decide whether to defer or port in this pass. |
+| Share review | Server can share/recommend review context where supported. | deferred | Household show sharing is available from Library cards. Review-text sharing and external encrypted bundles should be handled with the broader native share flow later. |
 
 ## Add Show Workflow
 

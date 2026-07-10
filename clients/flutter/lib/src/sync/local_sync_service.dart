@@ -52,13 +52,6 @@ class LocalSyncService {
       return 0;
     }
 
-    if (pushResponse.needsReconcilePull) {
-      final pullResult = await pullAndApply();
-      if (pushedSourceOperations && pullResult.appliedCount == 0) {
-        await _reconcileCanonicalSources();
-      }
-    }
-
     final errorOperationIds = pushResponse.errorOperationIds;
     if (errorOperationIds.isNotEmpty) {
       await _discardRejectedQueuedOperations(
@@ -69,12 +62,22 @@ class LocalSyncService {
         reason: pushResponse.errorSummary,
       );
     }
+
     final appliedIds = syncableQueued
         .map((item) => item.operationId)
         .where((operationId) => !errorOperationIds.contains(operationId))
         .toList();
     await database.markOperationsApplied(appliedIds);
     await database.purgeAppliedOperations(profileId: profileId);
+
+    if (pushResponse.needsReconcilePull) {
+      final pullResult = await pullAndApply();
+      if (errorOperationIds.isNotEmpty) {
+        await seedFromServerSnapshot(authoritative: true);
+      } else if (pushedSourceOperations && pullResult.appliedCount == 0) {
+        await _reconcileCanonicalSources();
+      }
+    }
 
     return appliedIds.length;
   }
@@ -100,10 +103,65 @@ class LocalSyncService {
       key: 'sync.lastRejectedOperations.$profileId.reason',
       value: reason,
     );
+    final detail = _describeRejectedOperations(queued, reason);
+    if (detail != null) {
+      await database.setSetting(
+        key: 'sync.lastRejectedOperations.$profileId.detail',
+        value: detail,
+      );
+    }
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.at',
       value: DateTime.now().toUtc().toIso8601String(),
     );
+  }
+
+  String? _describeRejectedOperations(
+    List<LocalSyncQueueItem> queued,
+    String reason,
+  ) {
+    if (queued.isEmpty) return null;
+    if (queued.length > 1) {
+      return '${queued.length} local updates were skipped because the server had newer data. The device now reflects the server copy.';
+    }
+
+    final item = queued.single;
+    Map<String, Object?>? payload;
+    try {
+      payload = _decodePayload(item.payloadJson);
+    } catch (_) {
+      payload = null;
+    }
+    final title = payload == null ? null : _stringValue(payload['title']);
+    final entityLabel = title == null || title.isEmpty
+        ? item.entityType.toLowerCase()
+        : '"$title"';
+
+    if (item.entityType.toLowerCase() == 'show' &&
+        reason == 'stale show progress version') {
+      final progressLabel = _progressLabel(payload);
+      return 'Local watched progress for $entityLabel${progressLabel == null ? '' : ' ($progressLabel)'} was skipped because the server already had newer watch progress. The device now reflects the server copy.';
+    }
+
+    if (item.entityType.toLowerCase() == 'show' &&
+        reason == 'stale show update after delete') {
+      return 'A local change for $entityLabel was skipped because that show was already removed on the server. The device now reflects the server copy.';
+    }
+
+    return 'A local ${item.entityType.toLowerCase()} ${item.action} was skipped because the server had newer data. The device now reflects the server copy.';
+  }
+
+  String? _progressLabel(Map<String, Object?>? payload) {
+    if (payload == null) return null;
+    final season = _asInt(payload['currentSeason']);
+    final episode = _asInt(payload['currentEpisode']);
+    if (season == null || episode == null) return null;
+    return 'S$season E$episode';
+  }
+
+  String? _stringValue(Object? value) {
+    if (value is String) return value.trim();
+    return null;
   }
 
   Future<PullApplyResult> pullAndApply({int since = 0}) async {

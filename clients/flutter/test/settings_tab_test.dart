@@ -218,6 +218,7 @@ void main() {
           count: 2,
           reason: 'device inactive; snapshot required',
           at: '2026-07-09T12:00:00.000Z',
+          detail: 'The server marked this device inactive.',
         ),
       ),
     );
@@ -232,6 +233,10 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('device inactive; snapshot required'), findsOneWidget);
+    expect(
+      find.text('The server marked this device inactive.'),
+      findsOneWidget,
+    );
   });
 
   testWidgets('settings tmdb api key can be shown and hidden', (tester) async {

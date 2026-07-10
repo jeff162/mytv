@@ -28,7 +28,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onArchiveShow,
     required this.onReviewShow,
     required this.onRestoreShow,
-    required this.onRecommendShow,
+    required this.onShareShow,
     required this.onDeleteShow,
     required this.onAddSource,
     required this.onEditSource,
@@ -54,7 +54,7 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onArchiveShow;
   final ValueChanged<LocalShow> onReviewShow;
   final ValueChanged<LocalShow> onRestoreShow;
-  final ValueChanged<LocalShow> onRecommendShow;
+  final ValueChanged<LocalShow> onShareShow;
   final ValueChanged<LocalShow> onDeleteShow;
   final VoidCallback onAddSource;
   final ValueChanged<LocalSource> onEditSource;
@@ -370,10 +370,10 @@ class LibraryTabContent extends StatelessWidget {
                       ),
                       OutlinedButton.icon(
                         onPressed: () {
-                          onRecommendShow(show);
+                          onShareShow(show);
                         },
                         icon: const Icon(Icons.ios_share, size: 16),
-                        label: const Text('Recommend'),
+                        label: const Text('Share'),
                       ),
                       if (show.isArchived)
                         OutlinedButton.icon(

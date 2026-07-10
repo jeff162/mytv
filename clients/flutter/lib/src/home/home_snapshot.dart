@@ -43,10 +43,12 @@ class RejectedSyncReport {
     required this.count,
     required this.reason,
     required this.at,
+    this.detail,
   });
 
   final String kind;
   final int count;
   final String reason;
   final String at;
+  final String? detail;
 }

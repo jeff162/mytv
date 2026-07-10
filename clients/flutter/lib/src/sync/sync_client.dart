@@ -185,6 +185,22 @@ class SyncClient {
     return _fetchJsonList('/api/contacts');
   }
 
+  Future<int> sendLocalRecommendations({
+    required List<String> showIds,
+    required List<String> recipientProfileIds,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/send-local'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'showIds': showIds,
+        'recipientProfileIds': recipientProfileIds,
+      }),
+    );
+    final payload = _expectSuccess(response);
+    return payload['sentTo'] as int? ?? recipientProfileIds.length;
+  }
+
   Future<List<Map<String, Object?>>> _fetchJsonList(String path) async {
     final response = await _httpClient.get(
       _uri(path),

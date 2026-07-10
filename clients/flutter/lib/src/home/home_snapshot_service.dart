@@ -91,7 +91,16 @@ class HomeSnapshotService {
           'sync.lastRejectedOperations.$profileId.at',
         ) ??
         '';
-    return RejectedSyncReport(kind: kind, count: count, reason: reason, at: at);
+    final detail = await database.getSetting(
+      'sync.lastRejectedOperations.$profileId.detail',
+    );
+    return RejectedSyncReport(
+      kind: kind,
+      count: count,
+      reason: reason,
+      at: at,
+      detail: detail,
+    );
   }
 
   Future<bool> _readBoolSetting(String key, {bool defaultValue = false}) async {

@@ -149,6 +149,30 @@ void main() {
       expect(recommendations.single['title'], 'Severance');
       expect(contacts.single['name'], 'Cathy');
     });
+
+    test(
+      'sends local recommendations to selected household profiles',
+      () async {
+        late http.Request capturedRequest;
+        final client = buildClient((request) {
+          capturedRequest = request;
+          return http.Response(jsonEncode({'success': true, 'sentTo': 2}), 200);
+        });
+
+        final sentTo = await client.sendLocalRecommendations(
+          showIds: const ['show-1'],
+          recipientProfileIds: const ['profile-2', 'profile-3'],
+        );
+
+        final body = jsonDecode(capturedRequest.body) as Map<String, dynamic>;
+        expect(capturedRequest.url.path, '/api/share/send-local');
+        expect(capturedRequest.headers['x-account-id'], 'local');
+        expect(capturedRequest.headers['x-profile-id'], 'profile-1');
+        expect(body['showIds'], ['show-1']);
+        expect(body['recipientProfileIds'], ['profile-2', 'profile-3']);
+        expect(sentTo, 2);
+      },
+    );
   });
 
   group('TaskErrorPolicy', () {

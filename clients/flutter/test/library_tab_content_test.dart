@@ -18,7 +18,7 @@ void main() {
     ],
     List<int> newCounts = const [0, 0, 0],
     ValueChanged<LocalShow>? onRestoreShow,
-    ValueChanged<LocalShow>? onRecommendShow,
+    ValueChanged<LocalShow>? onShareShow,
     ValueChanged<LocalShow>? onDeleteShow,
   }) {
     return MaterialApp(
@@ -42,7 +42,7 @@ void main() {
           onArchiveShow: (_) {},
           onReviewShow: (_) {},
           onRestoreShow: onRestoreShow ?? (_) {},
-          onRecommendShow: onRecommendShow ?? (_) {},
+          onShareShow: onShareShow ?? (_) {},
           onDeleteShow: onDeleteShow ?? (_) {},
           onAddSource: () {},
           onEditSource: (_) {},
@@ -214,8 +214,8 @@ void main() {
     expect(find.text('Netflix'), findsOneWidget);
   });
 
-  testWidgets('library cards expose a recommend action', (tester) async {
-    LocalShow? recommendedShow;
+  testWidgets('library cards expose a share action', (tester) async {
+    LocalShow? sharedShow;
     final shows = [
       LocalShow(
         id: 'show-1',
@@ -248,8 +248,8 @@ void main() {
             onArchiveShow: (_) {},
             onReviewShow: (_) {},
             onRestoreShow: (_) {},
-            onRecommendShow: (show) {
-              recommendedShow = show;
+            onShareShow: (show) {
+              sharedShow = show;
             },
             onDeleteShow: (_) {},
             onAddSource: () {},
@@ -261,10 +261,10 @@ void main() {
       ),
     );
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Recommend'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Share'));
     await tester.pump();
 
-    expect(recommendedShow?.title, 'A Good Show');
+    expect(sharedShow?.title, 'A Good Show');
   });
 
   testWidgets('library cards route delete action', (tester) async {

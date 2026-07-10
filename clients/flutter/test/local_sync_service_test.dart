@@ -274,94 +274,155 @@ void main() {
       },
     );
 
-    test(
-      'server rejected push discards queued operation with report',
-      () async {
-        final suffix = '${DateTime.now().microsecondsSinceEpoch}-rejected-push';
-        final profileId = 'profile-$suffix';
-        final operationId = 'queued-rejected-$suffix';
-        await database.enqueueOperation(
-          LocalSyncQueueItem(
-            operationId: operationId,
-            profileId: profileId,
-            entityType: 'show',
-            entityId: 'show-$suffix',
-            action: 'update',
-            payloadJson: jsonEncode({
-              'id': 'show-$suffix',
-              'profileId': profileId,
-              'title': 'Rejected local edit',
-              'updatedAt': '2026-06-21T13:00:00.000Z',
-            }),
-            createdAt: '2026-06-21T13:00:00.000Z',
-          ),
-        );
-
-        final service = LocalSyncService(
-          database: database,
+    test('server rejected push discards queued operation with report', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-rejected-push';
+      final profileId = 'profile-$suffix';
+      final operationId = 'queued-rejected-$suffix';
+      final showId = 'show-$suffix';
+      await database.upsertShow(
+        LocalShow(
+          id: showId,
           profileId: profileId,
-          syncClient: SyncClient(
-            baseUrl: 'http://localhost:3000',
-            deviceId: 'test-device',
-            authTokenProvider: () async => null,
-            accountIdProvider: () async => 'local',
-            profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
-              if (request.url.path == '/api/sync/push') {
-                return http.Response(
-                  jsonEncode({
-                    'success': true,
-                    'accepted': 1,
-                    'applied': 0,
-                    'storedOnly': 0,
-                    'skipped': 1,
-                    'cursor': 12,
-                    'errors': [
-                      {
-                        'operationId': operationId,
-                        'error': 'stale show update after delete',
-                      },
-                    ],
-                  }),
-                  200,
-                );
-              }
-              if (request.url.path == '/api/sync/pull') {
-                return http.Response(
-                  jsonEncode({
-                    'success': true,
-                    'cursor': 12,
-                    'latestSequence': 12,
-                    'hasMore': false,
-                    'operations': [],
-                  }),
-                  200,
-                );
-              }
-              return http.Response(jsonEncode({'success': true}), 200);
-            }),
-          ),
-        );
+          title: 'Rejected local edit',
+          status: 'watching',
+          service: 'Hulu',
+          updatedAt: '2026-06-21T13:00:00.000Z',
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Rejected local edit',
+            'status': 'watching',
+            'service': 'Hulu',
+            'currentSeason': 5,
+            'currentEpisode': 4,
+            'updatedAt': '2026-06-21T13:00:00.000Z',
+            'progressVersion': 3,
+          }),
+        ),
+      );
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: operationId,
+          profileId: profileId,
+          entityType: 'show',
+          entityId: showId,
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Rejected local edit',
+            'currentSeason': 5,
+            'currentEpisode': 4,
+            'updatedAt': '2026-06-21T13:00:00.000Z',
+          }),
+          createdAt: '2026-06-21T13:00:00.000Z',
+        ),
+      );
 
-        final pushed = await service.pushQueuedOperations();
+      final service = LocalSyncService(
+        database: database,
+        profileId: profileId,
+        syncClient: SyncClient(
+          baseUrl: 'http://localhost:3000',
+          deviceId: 'test-device',
+          authTokenProvider: () async => null,
+          accountIdProvider: () async => 'local',
+          profileIdProvider: () async => profileId,
+          httpClient: MockClient((http.Request request) async {
+            if (request.url.path == '/api/sync/push') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'accepted': 1,
+                  'applied': 0,
+                  'storedOnly': 0,
+                  'skipped': 1,
+                  'cursor': 12,
+                  'errors': [
+                    {
+                      'operationId': operationId,
+                      'error': 'stale show progress version',
+                    },
+                  ],
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/api/sync/pull') {
+              return http.Response(
+                jsonEncode({
+                  'success': true,
+                  'cursor': 12,
+                  'latestSequence': 12,
+                  'hasMore': false,
+                  'operations': [],
+                }),
+                200,
+              );
+            }
+            if (request.url.path == '/api/shows') {
+              return http.Response(
+                jsonEncode([
+                  {
+                    'id': showId,
+                    'profileId': profileId,
+                    'title': 'Rejected local edit',
+                    'status': 'watching',
+                    'service': 'Hulu',
+                    'currentSeason': 5,
+                    'currentEpisode': 5,
+                    'updatedAt': '2026-06-21T14:00:00.000Z',
+                    'progressVersion': 4,
+                  },
+                ]),
+                200,
+              );
+            }
+            if (request.url.path == '/api/sources' ||
+                request.url.path == '/api/recommendations' ||
+                request.url.path == '/api/contacts') {
+              return http.Response(jsonEncode([]), 200);
+            }
+            return http.Response(jsonEncode({'success': true}), 200);
+          }),
+        ),
+      );
 
-        final counts = await database.getCounts(profileId: profileId);
-        expect(pushed, 0);
-        expect(counts.queuedOperations, 0);
-        expect(
-          await database.getSetting(
-            'sync.lastRejectedOperations.$profileId.kind',
-          ),
-          'serverRejectedPushOperations',
-        );
-        expect(
-          await database.getSetting(
-            'sync.lastRejectedOperations.$profileId.reason',
-          ),
-          'stale show update after delete',
-        );
-      },
-    );
+      final pushed = await service.pushQueuedOperations();
+
+      final counts = await database.getCounts(profileId: profileId);
+      expect(pushed, 0);
+      expect(counts.queuedOperations, 0);
+      expect(
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.kind',
+        ),
+        'serverRejectedPushOperations',
+      );
+      expect(
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.reason',
+        ),
+        'stale show progress version',
+      );
+      expect(
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.detail',
+        ),
+        'Local watched progress for "Rejected local edit" (S5 E4) was skipped because the server already had newer watch progress. The device now reflects the server copy.',
+      );
+      final repairedShow = await database.getEntityRow(
+        table: 'shows',
+        id: showId,
+      );
+      expect(repairedShow?['updatedAt'], '2026-06-21T14:00:00.000Z');
+      final repairedPayload =
+          jsonDecode(repairedShow!['rawJson']! as String)
+              as Map<String, dynamic>;
+      expect(repairedPayload['currentSeason'], 5);
+      expect(repairedPayload['currentEpisode'], 5);
+      expect(repairedPayload['progressVersion'], 4);
+    });
 
     test(
       'skipped push pulls canonical source state and clears queue',

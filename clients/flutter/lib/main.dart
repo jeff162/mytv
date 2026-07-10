@@ -42,6 +42,8 @@ import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
 import 'src/sync/local_sync_service.dart';
+import 'src/sync/opportunistic_sync_service.dart';
+import 'src/sync/sync_client.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_key_provisioning_service.dart';
@@ -100,6 +102,8 @@ class _InlineStatusToast {
 }
 
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
+  static const _watchedSyncDebounceDelay = Duration(milliseconds: 500);
+
   final _serverUrlController = TextEditingController();
   final _deviceNameController = TextEditingController();
   final _tmdbApiKeyController = TextEditingController();
@@ -117,6 +121,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final SourceMutationService _sourceMutationService;
   late final SessionProfileService _sessionProfileService;
   late final SyncOrchestrator _syncOrchestrator;
+  late final OpportunisticSyncService _opportunisticSyncService;
   late final TmdbService _tmdbService;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
@@ -183,6 +188,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       profileIdProvider: _getStoredActiveProfileId,
       serverConnectionService: _serverConnectionService,
     );
+    _opportunisticSyncService = OpportunisticSyncService(
+      synchronize: _performSyncNow,
+    );
     _tmdbService = TmdbService(secureSettings: _secureSettingsService);
     _showMutationService = ShowMutationService(
       database: LocalDatabase.instance,
@@ -212,6 +220,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _evaluateScheduledTasks();
+      _requestOpportunisticSync();
     }
   }
 
@@ -312,7 +321,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!await _hasStoredActiveProfile()) {
       return;
     }
-    await _synchronizeNow();
+    await _opportunisticSyncService.runNow();
   }
 
   void _handleDateRolloverTask() {
@@ -343,10 +352,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _synchronizeNow() async {
+    await _opportunisticSyncService.runNow(
+      bypassBackoff: true,
+      suppressOfflineErrors: false,
+    );
+  }
+
+  Future<void> _performSyncNow() async {
     if (!await _hasStoredActiveProfile()) {
       return;
     }
     await _syncOrchestrator.synchronizeNow();
+    if (_homeSnapshotService != null) {
+      _refreshSnapshot();
+    }
+  }
+
+  void _requestOpportunisticSync({Duration? initialDebounceDelay}) {
+    if (!mounted) return;
+    _opportunisticSyncService.requestSync(
+      initialDebounceDelay: initialDebounceDelay,
+    );
   }
 
   Future<void> _refreshDiscoveredServers() async {
@@ -388,6 +414,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     for (final toast in _inlineStatusToasts) {
       toast.timer.cancel();
     }
+    _opportunisticSyncService.dispose();
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
     _deviceNameController.dispose();
@@ -723,6 +750,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _updateLocalShow(
@@ -732,6 +760,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String status,
     required bool isArchived,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
+    Duration? syncDebounceDelay,
   }) async {
     await _showMutationService.updateShow(
       show,
@@ -743,12 +772,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync(initialDebounceDelay: syncDebounceDelay);
   }
 
   Future<void> _deleteLocalShow(LocalShow show) async {
     await _showMutationService.deleteShow(show);
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _showCreateSourceDialog() async {
@@ -810,6 +841,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _updateLocalSource(
@@ -834,6 +866,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _toggleSourceActive(LocalSource source) async {
@@ -865,6 +898,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _sourceMutationService.deleteSource(source);
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
     _showMessage('Source deleted locally and queued for sync.');
   }
 
@@ -902,6 +936,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _confirmDeleteRecommendation(
@@ -916,6 +951,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _recommendationMutationService.deleteRecommendation(recommendation);
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
     _showMessage('Recommendation deleted locally and queued for sync.');
   }
 
@@ -928,6 +964,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         _libraryBucketIndex = 0;
       },
     );
+    _requestOpportunisticSync();
     _showMessage('Accepted "${recommendation.title}" into Library.');
   }
 
@@ -977,6 +1014,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _updateLocalContact(
@@ -993,6 +1031,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _confirmDeleteContact(LocalContact contact) async {
@@ -1005,6 +1044,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _contactMutationService.deleteContact(contact);
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
     _showMessage('Contact deleted locally and queued for sync.');
   }
 
@@ -1046,6 +1086,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Future<void> _saveConfig() async {
@@ -1692,6 +1733,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       status: nextStatus,
       isArchived: false,
       payloadUpdates: progressUpdates,
+      syncDebounceDelay: _watchedSyncDebounceDelay,
     );
 
     if (!mounted) return;
@@ -1791,7 +1833,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onArchiveShow: _showArchiveShowDialog,
       onReviewShow: _showReviewShowDialog,
       onRestoreShow: _restoreShow,
-      onRecommendShow: _recommendShow,
+      onShareShow: _shareShow,
       onDeleteShow: _confirmDeleteShow,
       onAddSource: _showCreateSourceDialog,
       onEditSource: _showEditSourceDialog,
@@ -1806,23 +1848,151 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
   }
 
-  Future<void> _recommendShow(LocalShow show) async {
-    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final comments = ShowPayloadHelper.asStringValue(payload['comments']);
-    await _createLocalRecommendation(
-      title: show.title,
-      recommender: null,
-      service: show.service,
-      notes: comments,
-    );
+  int _compareShowsByTitle(LocalShow a, LocalShow b) {
+    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  }
 
-    if (mounted) {
-      _showMessage('Recommendation created locally and queued for sync.');
+  Future<void> _shareShow(LocalShow show) async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
+    final activeProfileId = data.session.activeProfileId;
+    final recipientProfiles =
+        data.session.profiles
+            .where((profile) => profile.id != activeProfileId)
+            .toList()
+          ..sort(
+            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+          );
+
+    if (data.config.serverBaseUrl.trim().isEmpty ||
+        data.session.instanceId.isEmpty) {
+      _showMessage('Connect to a household server before sharing shows.');
+      return;
+    }
+    if (recipientProfiles.isEmpty) {
+      _showMessage('No other household profiles are available to share with.');
+      return;
+    }
+
+    final recipientIds = await _showShareShowDialog(
+      show: show,
+      profiles: recipientProfiles,
+    );
+    if (recipientIds == null || recipientIds.isEmpty) return;
+
+    SyncClient? client;
+    try {
+      await _synchronizeNow();
+      client = await _buildSyncClient();
+      final sentTo = await client.sendLocalRecommendations(
+        showIds: [show.id],
+        recipientProfileIds: recipientIds,
+      );
+      if (!mounted) return;
+      _showMessage(
+        'Shared "${show.title}" with $sentTo household profile${sentTo == 1 ? '' : 's'}.',
+      );
+    } catch (error) {
+      if (!mounted) return;
+      _showMessage('Unable to share "${show.title}": $error');
+    } finally {
+      client?.dispose();
     }
   }
 
-  int _compareShowsByTitle(LocalShow a, LocalShow b) {
-    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
+  Future<SyncClient> _buildSyncClient() async {
+    final config = await _serverConnectionService.requestConfig();
+    final deviceId = await _deviceIdFuture;
+    return SyncClient(
+      baseUrl: config.serverBaseUrl,
+      deviceId: deviceId,
+      authTokenProvider: () async => _authService.currentState.token,
+      accountIdProvider: () async => _authService.currentState.accountId,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+  }
+
+  Future<List<String>?> _showShareShowDialog({
+    required LocalShow show,
+    required List<AppProfile> profiles,
+  }) {
+    final selected = <String>{};
+    return showDialog<List<String>>(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              title: const Text('Share Show'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 420),
+                child: SizedBox(
+                  width: double.maxFinite,
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Send "${show.title}" to household profiles.'),
+                        const SizedBox(height: 12),
+                        ...profiles.map((profile) {
+                          final checked = selected.contains(profile.id);
+                          return CheckboxListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: checked,
+                            title: Text(_profileShareLabel(profile)),
+                            subtitle: Text(
+                              profile.originKind == 'device'
+                                  ? 'Device profile'
+                                  : 'Server profile',
+                            ),
+                            onChanged: (value) {
+                              setDialogState(() {
+                                if (value == true) {
+                                  selected.add(profile.id);
+                                } else {
+                                  selected.remove(profile.id);
+                                }
+                              });
+                            },
+                          );
+                        }),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                  },
+                  child: const Text('Cancel'),
+                ),
+                FilledButton.icon(
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () {
+                          Navigator.of(context).pop(selected.toList());
+                        },
+                  icon: const Icon(Icons.ios_share),
+                  label: const Text('Share'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  String _profileShareLabel(AppProfile profile) {
+    final deviceName = profile.originDeviceName?.trim();
+    if (deviceName != null && deviceName.isNotEmpty) {
+      return '${profile.name} ($deviceName)';
+    }
+    return profile.name;
   }
 
   Widget _buildRecsTab(HomeSnapshot data) {

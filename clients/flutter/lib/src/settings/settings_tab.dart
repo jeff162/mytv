@@ -509,6 +509,7 @@ class _RejectedSyncReportNotice extends StatelessWidget {
     final countLabel = report.count == 1
         ? '1 local change'
         : '${report.count} local changes';
+    final verb = report.count == 1 ? 'was' : 'were';
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colorScheme.errorContainer.withValues(alpha: 0.35),
@@ -532,8 +533,12 @@ class _RejectedSyncReportNotice extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    '$countLabel were rejected during sync. The local database was refreshed from the server.',
+                    '$countLabel $verb rejected during sync. The local database was refreshed from the server.',
                   ),
+                  if (report.detail != null && report.detail!.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(report.detail!),
+                  ],
                   if (report.at.isNotEmpty) ...[
                     const SizedBox(height: 4),
                     Text(
