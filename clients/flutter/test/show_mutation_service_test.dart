@@ -70,15 +70,10 @@ void main() {
         service: null,
         status: 'watching',
         isArchived: false,
-        payloadUpdates: const {
-          'currentSeason': 6,
-          'currentEpisode': 2,
-        },
+        payloadUpdates: const {'currentSeason': 6, 'currentEpisode': 2},
       );
 
-      final queued = await database.getQueuedOperations(
-        profileId: profileId,
-      );
+      final queued = await database.getQueuedOperations(profileId: profileId);
       final payload =
           jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
 
@@ -87,5 +82,64 @@ void main() {
       expect(payload['progressVersion'], 5);
       expect(payload['baseVersions'], {'progress': 4});
     });
+
+    test(
+      'restore-style updates clear archive state and resume watching',
+      () async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = '2026-06-21T12:00:00.000Z';
+        final show = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Archived Show',
+          status: 'completed',
+          isArchived: true,
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Archived Show',
+            'status': 'completed',
+            'isArchived': true,
+            'currentSeason': 1,
+            'currentEpisode': 8,
+            'updatedAt': updatedAt,
+          }),
+        );
+
+        await database.upsertShow(show);
+
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'watching',
+          isArchived: false,
+        );
+
+        final rows = await database.getShows(profileId: profileId);
+        final restored = rows.single;
+        final restoredPayload =
+            jsonDecode(restored.rawJson!) as Map<String, dynamic>;
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final queuedPayload =
+            jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
+
+        expect(restored.status, 'watching');
+        expect(restored.isArchived, isFalse);
+        expect(restoredPayload['status'], 'watching');
+        expect(restoredPayload['isArchived'], isFalse);
+        expect(queuedPayload['status'], 'watching');
+        expect(queuedPayload['isArchived'], isFalse);
+      },
+    );
   });
 }

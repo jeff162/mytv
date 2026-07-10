@@ -60,7 +60,7 @@ Primary Flutter surfaces:
 | Server/offline banner | Only appears when a server is configured; shows online/offline state above the page header. | partial | Implemented globally, but should be checked on Home, Library, Recs, and Settings. |
 | New Releases section | Shows eligible archived/caught-up/watching items with newly available episodes. | partial | Flutter has a New Releases section, but eligibility must be checked against the server helper rules, including future-dated episodes. |
 | Available Now section | Shows watchable active items, sorted like the server version. | partial | Recent sort work exists, but needs fixture-level comparison with the server list. |
-| Empty states | Uses server copy and placement for no available shows / no new releases. | missing | Needs parity check and implementation where absent. |
+| Empty states | Uses server copy and placement for no available shows / no new releases. | partial | Available Now empty copy now matches the server; New Releases absence still needs visual/placement comparison. |
 | Add show action | Opens the same add/search flow semantics as the server. | partial | Search-as-type and manual behavior need a server-flow comparison. |
 
 ## Watch Now Cards
@@ -79,24 +79,24 @@ Primary Flutter surfaces:
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
 | Header | Profile circle, "Library" title, subtitle/actions consistent with web. | partial | Needs visual pass. |
-| Tabs/sections | Active, Suspended, and Archive organization matches the web version. | partial | Flutter has sections, but exact membership still needs verification against the server profile. |
+| Tabs/sections | Active, Suspended, and Archive organization matches the web version. | partial | Flutter uses the same active/suspended/archived split shape as `ShowList`; Jamie profile rows matched server status/archive/progress fields in the local database. Still needs visual/manual placement comparison after running the app. |
 | Active list ordering | Alphabetical order by title. | matched | Recently corrected after user report. Keep a test so it does not regress. |
-| Archive list ordering | Matches server order and grouping. | partial | Needs explicit fixture comparison. |
+| Archive list ordering | Matches server order and grouping. | partial | Early-archived shows no longer surface "new episodes" badges, matching the server helper. Still needs explicit fixture comparison for ordering and placement. |
 | Suspended grouping | Groups by suspended source like the server version. | partial | Needs comparison, including unavailable/provider relationships. |
-| Source manager access | Server Library exposes source management in the Library context. | mismatch | Flutter still has source CRUD in Library plus separate Settings utility work. This needs a deliberate parity decision. |
-| Empty states | Copy and placement match server sections. | missing | Needs implementation/check. |
+| Source manager access | Server Library exposes source management in the Library context. | partial | Flutter now opens source CRUD from a Library utility control instead of rendering sources inline. The modal still needs visual comparison with the server source manager. |
+| Empty states | Copy and placement match server sections. | partial | Active/Suspended/Archive empty copy now mirrors the server. Icon treatment and placement still need visual comparison. |
 
 ## Library Cards
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
 | Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | partial | Flutter now includes the archived rating overlay, italic title treatment, last-watched date, and review comments. Remaining work: share/delete/source-manager action parity and final spacing comparison. |
-| Progress label | Shows server-equivalent "Up Next" or "Last watched" text. | partial | Flutter uses the same label shape, but user-found 3 Body Problem/Foundation mismatches still need sync and placement verification before marking matched. |
+| Progress label | Shows server-equivalent "Up Next" or "Last watched" text. | partial | Flutter uses the same label shape; Jamie profile sync data now matches the server for 3 Body Problem/Foundation. Remaining risk is render-helper parity, not row divergence. |
 | Update progress action | Opens the same update-progress workflow used by Watch Now. | partial | Library is closer than Home, but it still lacks server-equivalent pickers. |
-| Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Recent Flutter dialog exists; compare required fields, completed/caught-up handling, comments, and rating behavior. |
-| Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | partial | Needs fixture comparison. |
-| Delete action | Confirmation and resulting sync behavior match server version. | partial | Needs compare; do not rely on a generic delete dialog if server has a distinct flow. |
-| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | missing | Decide whether this is in the current Home/Library parity pass or explicitly defer. |
+| Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter now matches the server rule that caught-up returning shows archive early rather than becoming completed. Remaining work: compare required fields, comments, rating behavior, and visual modal shape. |
+| Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
+| Delete action | Confirmation and resulting sync behavior match server version. | intentional | Server uses a two-click inline confirm rail; Flutter uses a native confirmation dialog. Both route to local delete + queued sync. |
+| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | partial | Flutter Library cards now expose a Recommend action that creates a local recommendation from the show. The full server ShareModal behavior, including external bundles and household target selection, is not yet ported. |
 
 ## Update Progress Workflow
 
@@ -107,7 +107,7 @@ Primary Flutter surfaces:
 | Season picker | Uses a picker populated from show metadata, with sensible fallback when metadata is absent. | matched | Flutter uses stored TMDB season metadata when present and falls back to numeric entry when metadata is absent. |
 | Episode picker | Uses a picker based on selected season episodes and respects future availability rules. | partial | Flutter uses stored TMDB episode metadata and labels future episodes without allowing them to be selected. It does not yet fetch missing season details live the way the server modal can. |
 | Service picker | Uses server-equivalent source/service picker behavior. | partial | Flutter now offers TMDB suggestions, existing sources, common services, and custom entry. The visual dropdown is simpler than the server popover. |
-| Save semantics | Produces the same show payload as the server for watching, caught-up, completed, and newly released states. | partial | `ShowPayloadHelper` is the mirror point, but cases need to be server-derived. |
+| Save semantics | Produces the same show payload as the server for watching, caught-up, completed, and newly released states. | partial | `ShowPayloadHelper` is the mirror point, but cases need to be server-derived. Covered so far: caught-up shows with a newly aired season open at the new season like the server modal; same-season new releases can be marked caught up; future-dated episode rows do not pull caught-up shows into watching; missing-metadata manual season/episode saves keep manual progress. |
 
 ## Archive and Review Workflow
 
@@ -116,7 +116,7 @@ Primary Flutter surfaces:
 | Modal shape | Dialog title, fields, actions, and visual treatment follow server `ArchiveModal`. | partial | Flutter has a dedicated dialog; still needs visual comparison. |
 | Rating | Required/optional behavior matches server mode. | partial | Needs direct check. |
 | Comments | Review comments save and display like server version. | partial | Needs card display comparison. |
-| Completed vs archived early | Server semantics decide whether the show is completed or archived early. | partial | Current behavior needs verification for caught-up shows with announced future seasons. |
+| Completed vs archived early | Server semantics decide whether the show is completed or archived early. | partial | Covered for one-season completed shows and caught-up returning shows with announced future seasons. More fixture coverage is still useful for ended multi-season shows. |
 | Share review | Server can share/recommend review context where supported. | missing | Decide whether to defer or port in this pass. |
 
 ## Add Show Workflow
@@ -141,6 +141,8 @@ These cases should drive tests and manual comparison:
 - A show with a newly announced season but no aired episodes does not leave
   caught-up solely because season metadata exists.
 - Archived and completed shows appear in the same Library archive grouping.
+- Shows archived early do not surface "new episode" badges just because newer
+  episodes exist.
 - Suspended-source shows move to the same suspended section/grouping.
 - Service/source display uses the same effective source rules in both clients.
 - Current profile changes made on the server version appear in Flutter after
@@ -148,8 +150,9 @@ These cases should drive tests and manual comparison:
 
 ## Next Implementation Order
 
-1. Add server-derived tests for update-progress save payloads, including future
-   episode and caught-up/new-release cases.
+1. Continue adding server-derived tests for update-progress save payloads where
+   new edge cases appear. Newly aired season, same-season new release,
+   future-dated episode, and missing-metadata manual fallback cases are covered.
 2. Compare Library membership and archive grouping against one real server
    profile fixture, then fix placement mismatches.
 3. Do a visual pass on Watch Now and Library cards after the workflow behavior

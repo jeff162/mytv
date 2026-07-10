@@ -45,6 +45,17 @@ class ShowPayloadHelper {
     return text;
   }
 
+  static bool? asBoolValue(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1') return true;
+      if (normalized == 'false' || normalized == '0') return false;
+    }
+    return null;
+  }
+
   static Map<String, Object?>? extractTmdbData(Map<String, Object?> payload) {
     final tmdbData = payload['tmdbData'];
     if (tmdbData is Map<String, dynamic>) {
@@ -216,6 +227,11 @@ class ShowPayloadHelper {
     final tmdbData = extractTmdbData(payload);
     final latest = latestAiredEpisode(tmdbData);
     if (latest == null) return false;
+
+    if (asBoolValue(payload['isArchived']) == true &&
+        asStringValue(payload['status']) == 'archived') {
+      return false;
+    }
 
     final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
     final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;

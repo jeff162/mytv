@@ -232,6 +232,267 @@ void main() {
     expect(request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E8');
   });
 
+  testWidgets(
+    'update progress dialog starts caught-up shows at the newly aired season',
+    (tester) async {
+      UpdateProgressRequest? request;
+      final show = LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'New Season Show',
+        status: 'caught-up',
+        service: 'Netflix',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 3,
+          'currentEpisode': 10,
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 3,
+                'episode_count': 10,
+                'air_date': '2025-01-01',
+              },
+              {
+                'season_number': 4,
+                'episode_count': 1,
+                'air_date': '2026-07-01',
+              },
+            ],
+          },
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return FilledButton(
+                  onPressed: () async {
+                    request = await showUpdateProgressDialog(
+                      context: context,
+                      show: show,
+                      sources: const [],
+                    );
+                  },
+                  child: const Text('Open'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(request, isNotNull);
+      expect(request!.status, 'watching');
+      expect(request!.payloadUpdates['currentSeason'], 4);
+      expect(request!.payloadUpdates['currentEpisode'], 0);
+      expect(
+        request!.payloadUpdates.containsKey('lastAcknowledgedEpisode'),
+        isFalse,
+      );
+    },
+  );
+
+  testWidgets(
+    'update progress dialog lets same-season new releases be marked caught up',
+    (tester) async {
+      UpdateProgressRequest? request;
+      final show = LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Same Season Release',
+        status: 'caught-up',
+        service: 'Netflix',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 5,
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 7,
+                'air_date': '2025-01-01',
+                'episodes': [
+                  for (var episode = 1; episode <= 6; episode++)
+                    {'episode_number': episode, 'air_date': '2026-01-01'},
+                  {'episode_number': 7, 'air_date': '2099-01-01'},
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return FilledButton(
+                  onPressed: () async {
+                    request = await showUpdateProgressDialog(
+                      context: context,
+                      show: show,
+                      sources: const [],
+                    );
+                  },
+                  child: const Text('Open'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(DropdownButtonFormField<int>).last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Ep 6').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(request, isNotNull);
+      expect(request!.status, 'caught-up');
+      expect(request!.payloadUpdates['currentSeason'], 1);
+      expect(request!.payloadUpdates['currentEpisode'], 6);
+      expect(request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E6');
+    },
+  );
+
+  testWidgets(
+    'update progress dialog ignores future-dated episode rows for caught-up state',
+    (tester) async {
+      UpdateProgressRequest? request;
+      final show = LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Future Episode Show',
+        status: 'caught-up',
+        service: 'Netflix',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 5,
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 6,
+                'air_date': '2025-01-01',
+                'episodes': [
+                  for (var episode = 1; episode <= 5; episode++)
+                    {'episode_number': episode, 'air_date': '2026-01-01'},
+                  {'episode_number': 6, 'air_date': '2099-01-01'},
+                ],
+              },
+            ],
+          },
+        }),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return FilledButton(
+                  onPressed: () async {
+                    request = await showUpdateProgressDialog(
+                      context: context,
+                      show: show,
+                      sources: const [],
+                    );
+                  },
+                  child: const Text('Open'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(request, isNotNull);
+      expect(request!.status, 'caught-up');
+      expect(request!.payloadUpdates['currentSeason'], 1);
+      expect(request!.payloadUpdates['currentEpisode'], 5);
+      expect(request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E5');
+    },
+  );
+
+  testWidgets(
+    'update progress dialog saves manual season and episode when metadata is missing',
+    (tester) async {
+      UpdateProgressRequest? request;
+      final show = LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Manual Show',
+        status: 'watching',
+        service: 'Plex',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({'currentSeason': 2, 'currentEpisode': 3}),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return FilledButton(
+                  onPressed: () async {
+                    request = await showUpdateProgressDialog(
+                      context: context,
+                      show: show,
+                      sources: const [],
+                    );
+                  },
+                  child: const Text('Open'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Season'), '4');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Last Episode'),
+        '2',
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Save Changes'));
+      await tester.pumpAndSettle();
+
+      expect(request, isNotNull);
+      expect(request!.status, 'watching');
+      expect(request!.payloadUpdates['currentSeason'], 4);
+      expect(request!.payloadUpdates['currentEpisode'], 2);
+      expect(
+        request!.payloadUpdates.containsKey('lastAcknowledgedEpisode'),
+        isFalse,
+      );
+    },
+  );
+
   testWidgets('update progress dialog uses metadata-backed pickers', (
     tester,
   ) async {
@@ -373,6 +634,60 @@ void main() {
 
     expect(request, isNotNull);
     expect(request!.status, 'completed');
+    expect(request!.isArchived, isTrue);
+  });
+
+  testWidgets('archive dialog does not complete caught-up returning shows', (
+    tester,
+  ) async {
+    ArchiveShowRequest? request;
+    final show = LocalShow(
+      id: 'show-1',
+      profileId: 'profile-1',
+      title: 'Returning Show',
+      status: 'caught-up',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+      rawJson: jsonEncode({
+        'currentSeason': 3,
+        'currentEpisode': 10,
+        'tmdbData': {
+          'status': 'Returning Series',
+          'seasons': [
+            {'season_number': 3, 'episode_count': 10, 'air_date': '2024-01-01'},
+            {'season_number': 4, 'episode_count': 0},
+          ],
+        },
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  request = await showArchiveShowDialog(
+                    context: context,
+                    show: show,
+                    reviewOnly: false,
+                  );
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
+    await tester.pumpAndSettle();
+
+    expect(request, isNotNull);
+    expect(request!.status, 'archived');
     expect(request!.isArchived, isTrue);
   });
 }

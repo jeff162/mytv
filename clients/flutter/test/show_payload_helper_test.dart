@@ -93,6 +93,22 @@ void main() {
       },
     );
 
+    test('new content is suppressed for shows archived early', () {
+      final payload = {
+        'currentSeason': 1,
+        'currentEpisode': 1,
+        'status': 'archived',
+        'isArchived': true,
+        'tmdbData': {
+          'seasons': [
+            {'season_number': 1, 'episode_count': 2, 'air_date': '2026-07-01'},
+          ],
+        },
+      };
+
+      expect(ShowPayloadHelper.hasNewContent(payload), isFalse);
+    });
+
     test('available content follows web no-tmdb behavior', () {
       final payload = {'currentSeason': 1, 'currentEpisode': 0};
 

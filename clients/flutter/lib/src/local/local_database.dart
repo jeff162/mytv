@@ -15,7 +15,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 3;
+  static const int _schemaVersion = 4;
   Database? _db;
   Future<void>? _initializing;
 
@@ -65,6 +65,9 @@ class LocalDatabase {
         if (oldVersion < 3) {
           await _migrateToVersion3(db);
         }
+        if (oldVersion < 4) {
+          await _migrateToVersion4(db);
+        }
       },
     );
   }
@@ -108,6 +111,12 @@ class LocalDatabase {
       table: 'sources',
       column: 'relationshipVersion',
       definition: 'INTEGER NOT NULL DEFAULT 1',
+    );
+  }
+
+  Future<void> _migrateToVersion4(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_queue_profile_entity ON sync_queue (profileId, entityType, entityId, appliedAt)',
     );
   }
 
@@ -225,6 +234,9 @@ class LocalDatabase {
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_queue_profile_created ON sync_queue (profileId, createdAt ASC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_queue_profile_entity ON sync_queue (profileId, entityType, entityId, appliedAt)',
     );
 
     await db.execute('''
@@ -427,6 +439,63 @@ class LocalDatabase {
         ) ??
         0;
     return count > 0;
+  }
+
+  Future<bool> hasPendingDeleteOperationForEntity({
+    required String profileId,
+    required String entityType,
+    required String entityId,
+  }) async {
+    final db = await _requireDb();
+    final singular = entityType.endsWith('s')
+        ? entityType.substring(0, entityType.length - 1)
+        : entityType;
+    final plural = singular.endsWith('s') ? singular : '${singular}s';
+    final count =
+        Sqflite.firstIntValue(
+          await db.rawQuery(
+            '''
+            SELECT COUNT(*)
+            FROM sync_queue
+            WHERE profileId = ?
+              AND entityId = ?
+              AND appliedAt IS NULL
+              AND (entityType = ? OR entityType = ?)
+              AND LOWER(action) IN ('delete', 'remove', 'archive-delete')
+            ''',
+            [profileId, entityId, singular, plural],
+          ),
+        ) ??
+        0;
+    return count > 0;
+  }
+
+  Future<int> deleteEntitiesNotIn({
+    required String table,
+    required String profileId,
+    required Set<String> retainedIds,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      table,
+      columns: ['id'],
+      where: 'profileId = ?',
+      whereArgs: [profileId],
+    );
+    var deleted = 0;
+    for (final row in rows) {
+      final id = row['id'] as String;
+      if (retainedIds.contains(id)) continue;
+      if (await hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: table,
+        entityId: id,
+      )) {
+        continue;
+      }
+      deleted += await db.delete(table, where: 'id = ?', whereArgs: [id]);
+    }
+    return deleted;
   }
 
   Future<LocalEntityCounts> getCounts({required String profileId}) async {

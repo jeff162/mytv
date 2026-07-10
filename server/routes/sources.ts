@@ -24,6 +24,7 @@ import {
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
+import { recordServerSyncOperation } from "../services/syncLog";
 
 const router = Router();
 
@@ -53,6 +54,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     const accountId = req.accountId || "local";
+    const activeProfileId = req.profileId || "";
     const scopeId = getSourceScopeId(accountId, req.profileId);
     const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
@@ -107,6 +109,20 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
       aliasForSourceId ? null : providedBySourceId || null,
       null,
     );
+    const row = selectSourceForSync(id, scopeId);
+    if (row) {
+      recordServerSyncOperation({
+        accountId,
+        profileId: activeProfileId,
+        entityType: "source",
+        entityId: id,
+        action: "create",
+        payload: sourceSyncPayload(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
     res.json({
       id,
       name: trimmedName,
@@ -132,6 +148,7 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (keys.length === 0) return res.json({ status: "no updates" });
 
   const scopeId = getSourceScopeId(req.accountId, req.profileId);
+  const activeProfileId = req.profileId || "";
 
   if (updates.name) {
     const existing = db
@@ -165,7 +182,23 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     const stmt = db.prepare(
       `UPDATE sources SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`,
     );
-    stmt.run(...built.values, id, scopeId);
+    const result = stmt.run(...built.values, id, scopeId);
+    if (result.changes > 0) {
+      const row = selectSourceForSync(id, scopeId);
+      if (row) {
+        recordServerSyncOperation({
+          accountId: req.accountId || "local",
+          profileId: activeProfileId,
+          entityType: "source",
+          entityId: id,
+          action: "update",
+          payload: sourceSyncPayload(row),
+          createdAt: row.updatedAt,
+          requestMethod: req.method,
+          requestUrl: req.originalUrl,
+        });
+      }
+    }
     res.json({ status: "updated" });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
@@ -176,6 +209,8 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   try {
     const scopeId = getSourceScopeId(req.accountId, req.profileId);
+    const activeProfileId = req.profileId || "";
+    const row = selectSourceForSync(id, scopeId);
     const result = db.transaction(() => {
       db.prepare(
         "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?",
@@ -199,6 +234,24 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
       return deleted;
     })();
 
+    if (row && result.changes > 0) {
+      recordServerSyncOperation({
+        accountId: req.accountId || "local",
+        profileId: activeProfileId,
+        entityType: "source",
+        entityId: id,
+        action: "delete",
+        payload: {
+          id,
+          profileId: scopeId,
+          updatedAt: new Date().toISOString(),
+        },
+        tombstoneProfileId: scopeId,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
+
     res.json({ status: "deleted", changes: result.changes });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
@@ -213,4 +266,19 @@ function hasAnyUpdate(updates: Record<string, unknown>, keys: string[]): boolean
 
 function sqlIncrement(column: string): SqlExpression {
   return sqlExpression(`${column} + 1`);
+}
+
+function selectSourceForSync(id: string, profileId: string): SourceRow | null {
+  return (
+    (db.prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?").get(id, profileId) as
+      | SourceRow
+      | undefined) ?? null
+  );
+}
+
+function sourceSyncPayload(row: SourceRow): Record<string, unknown> {
+  return {
+    ...row,
+    isActive: row.isActive === 1,
+  };
 }

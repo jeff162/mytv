@@ -28,6 +28,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onArchiveShow,
     required this.onReviewShow,
     required this.onRestoreShow,
+    required this.onRecommendShow,
     required this.onDeleteShow,
     required this.onAddSource,
     required this.onEditSource,
@@ -53,6 +54,7 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onArchiveShow;
   final ValueChanged<LocalShow> onReviewShow;
   final ValueChanged<LocalShow> onRestoreShow;
+  final ValueChanged<LocalShow> onRecommendShow;
   final ValueChanged<LocalShow> onDeleteShow;
   final VoidCallback onAddSource;
   final ValueChanged<LocalSource> onEditSource;
@@ -102,8 +104,6 @@ class LibraryTabContent extends StatelessWidget {
         ],
         const SizedBox(height: 12),
         _buildShowSection(context),
-        const SizedBox(height: 24),
-        _buildSourceSection(context),
       ],
     );
   }
@@ -119,6 +119,14 @@ class LibraryTabContent extends StatelessWidget {
                 style: const TextStyle(fontWeight: FontWeight.bold),
               ),
             ),
+            IconButton(
+              tooltip: 'Manage Sources',
+              onPressed: () {
+                _showSourceManager(context);
+              },
+              icon: const Icon(Icons.settings_input_antenna),
+            ),
+            const SizedBox(width: 4),
             FilledButton.icon(
               onPressed: onAddShow,
               icon: const Icon(Icons.add),
@@ -360,6 +368,13 @@ class LibraryTabContent extends StatelessWidget {
                           presentation.hasReview ? 'Edit Review' : 'Review',
                         ),
                       ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          onRecommendShow(show);
+                        },
+                        icon: const Icon(Icons.ios_share, size: 16),
+                        label: const Text('Recommend'),
+                      ),
                       if (show.isArchived)
                         OutlinedButton.icon(
                           onPressed: () {
@@ -473,30 +488,49 @@ class LibraryTabContent extends StatelessWidget {
     return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   }
 
-  Widget _buildSourceSection(BuildContext context) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                sourcesSectionTitle,
-                style: const TextStyle(fontWeight: FontWeight.bold),
+  Future<void> _showSourceManager(BuildContext context) {
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          title: Row(
+            children: [
+              Expanded(child: Text(sourcesSectionTitle)),
+              IconButton(
+                tooltip: 'Add Source',
+                onPressed: () {
+                  Navigator.of(dialogContext).pop();
+                  onAddSource();
+                },
+                icon: const Icon(Icons.add),
               ),
-            ),
-            FilledButton.icon(
-              onPressed: onAddSource,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
+            ],
+          ),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: sources.isEmpty
+                ? Text(sourcesEmptyMessage)
+                : SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: sources
+                          .map(
+                            (source) => _buildSourceCard(dialogContext, source),
+                          )
+                          .toList(),
+                    ),
+                  ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () {
+                Navigator.of(dialogContext).pop();
+              },
+              child: const Text('Close'),
             ),
           ],
-        ),
-        const SizedBox(height: 8),
-        if (sources.isEmpty)
-          Text(sourcesEmptyMessage)
-        else
-          ...sources.map((source) => _buildSourceCard(context, source)),
-      ],
+        );
+      },
     );
   }
 

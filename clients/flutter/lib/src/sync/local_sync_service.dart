@@ -46,6 +46,7 @@ class LocalSyncService {
     if (pushResponse.deviceInactive) {
       await _discardRejectedQueuedOperations(
         syncableQueued,
+        kind: 'inactiveDevicePushRejected',
         reason: 'device inactive; snapshot required',
       );
       return 0;
@@ -59,6 +60,15 @@ class LocalSyncService {
     }
 
     final errorOperationIds = pushResponse.errorOperationIds;
+    if (errorOperationIds.isNotEmpty) {
+      await _discardRejectedQueuedOperations(
+        syncableQueued
+            .where((item) => errorOperationIds.contains(item.operationId))
+            .toList(),
+        kind: 'serverRejectedPushOperations',
+        reason: pushResponse.errorSummary,
+      );
+    }
     final appliedIds = syncableQueued
         .map((item) => item.operationId)
         .where((operationId) => !errorOperationIds.contains(operationId))
@@ -71,14 +81,16 @@ class LocalSyncService {
 
   Future<void> _discardRejectedQueuedOperations(
     List<LocalSyncQueueItem> queued, {
+    required String kind,
     required String reason,
   }) async {
+    if (queued.isEmpty) return;
     final operationIds = queued.map((item) => item.operationId).toList();
     await database.markOperationsApplied(operationIds);
     await database.purgeAppliedOperations(profileId: profileId);
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.kind',
-      value: 'inactiveDevicePushRejected',
+      value: kind,
     );
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.count',
@@ -142,9 +154,11 @@ class LocalSyncService {
     final contacts = await syncClient.fetchContacts();
 
     var seededShows = 0;
+    final showIds = <String>{};
     for (final row in shows) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
+      showIds.add(id);
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'show',
@@ -158,11 +172,20 @@ class LocalSyncService {
       );
       seededShows++;
     }
+    final prunedShows = authoritative
+        ? await database.deleteEntitiesNotIn(
+            table: 'shows',
+            profileId: profileId,
+            retainedIds: showIds,
+          )
+        : 0;
 
     var seededSources = 0;
+    final sourceIds = <String>{};
     for (final row in sources) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
+      sourceIds.add(id);
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'source',
@@ -176,11 +199,20 @@ class LocalSyncService {
       );
       seededSources++;
     }
+    final prunedSources = authoritative
+        ? await database.deleteEntitiesNotIn(
+            table: 'sources',
+            profileId: profileId,
+            retainedIds: sourceIds,
+          )
+        : 0;
 
     var seededRecommendations = 0;
+    final recommendationIds = <String>{};
     for (final row in recommendations) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
+      recommendationIds.add(id);
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'recommendation',
@@ -194,11 +226,20 @@ class LocalSyncService {
       );
       seededRecommendations++;
     }
+    final prunedRecommendations = authoritative
+        ? await database.deleteEntitiesNotIn(
+            table: 'recommendations',
+            profileId: profileId,
+            retainedIds: recommendationIds,
+          )
+        : 0;
 
     var seededContacts = 0;
+    final contactIds = <String>{};
     for (final row in contacts) {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
+      contactIds.add(id);
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'contact',
@@ -212,12 +253,23 @@ class LocalSyncService {
       );
       seededContacts++;
     }
+    final prunedContacts = authoritative
+        ? await database.deleteEntitiesNotIn(
+            table: 'contacts',
+            profileId: profileId,
+            retainedIds: contactIds,
+          )
+        : 0;
 
     return ProfileSnapshotSeedResult(
       shows: seededShows,
       sources: seededSources,
       recommendations: seededRecommendations,
       contacts: seededContacts,
+      prunedShows: prunedShows,
+      prunedSources: prunedSources,
+      prunedRecommendations: prunedRecommendations,
+      prunedContacts: prunedContacts,
     );
   }
 
@@ -289,6 +341,14 @@ class LocalSyncService {
       }
       await database.deleteEntity(table: table, id: entityId);
       return true;
+    }
+
+    if (await database.hasPendingDeleteOperationForEntity(
+      profileId: profileId,
+      entityType: entityType,
+      entityId: entityId,
+    )) {
+      return false;
     }
 
     if (entityType == 'show' || entityType == 'shows') {
@@ -818,12 +878,20 @@ class ProfileSnapshotSeedResult {
     required this.sources,
     required this.recommendations,
     required this.contacts,
+    this.prunedShows = 0,
+    this.prunedSources = 0,
+    this.prunedRecommendations = 0,
+    this.prunedContacts = 0,
   });
 
   final int shows;
   final int sources;
   final int recommendations;
   final int contacts;
+  final int prunedShows;
+  final int prunedSources;
+  final int prunedRecommendations;
+  final int prunedContacts;
 }
 
 class PullApplyResult {

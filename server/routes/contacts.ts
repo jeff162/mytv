@@ -9,6 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { ContactRow, RecommendationRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
+import { recordServerSyncOperation } from "../services/syncLog";
 
 const router = Router();
 
@@ -40,6 +41,8 @@ router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
+  const accountId = req.accountId || "local";
+  const activeProfileId = req.profileId || "default";
   // `friendProfileId` is the friend's profile id (the sender when a
   // share bundle arrives). Backward-compatible with offline-queued
   // requests that still use the old `profileId` field name.
@@ -47,11 +50,27 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   const friendId = friendProfileId ?? profileId ?? null;
   const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
   db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, req.accountId, req.profileId, name, friendId, secret);
+    .run(id, accountId, activeProfileId, name, friendId, secret);
+  const row = selectContactForSync(id, activeProfileId);
+  if (row) {
+    recordServerSyncOperation({
+      accountId,
+      profileId: activeProfileId,
+      entityType: "contact",
+      entityId: id,
+      action: "create",
+      payload: contactSyncPayload(row),
+      createdAt: row.updatedAt,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
+  }
   res.json({ id, name, friendProfileId: friendId, secret });
 });
 
 router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
+  const accountId = req.accountId || "local";
+  const activeProfileId = req.profileId || "default";
   const payload = req.body as Record<string, unknown>;
   if (payload.name !== undefined && (typeof payload.name !== 'string' || !payload.name.trim())) {
     return res.status(400).json({ error: "name must be a non-empty string when provided" });
@@ -79,16 +98,61 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
 
   const result = db
     .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`)
-    .run(...built.values, req.params.id, req.profileId);
+    .run(...built.values, req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Contact not found" });
+  }
+  const row = selectContactForSync(req.params.id, activeProfileId);
+  if (row) {
+    recordServerSyncOperation({
+      accountId,
+      profileId: activeProfileId,
+      entityType: "contact",
+      entityId: req.params.id,
+      action: "update",
+      payload: contactSyncPayload(row),
+      createdAt: row.updatedAt,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
   }
   res.json({ success: true });
 });
 
 router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
-  db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(req.params.id, req.profileId);
+  const accountId = req.accountId || "local";
+  const activeProfileId = req.profileId || "default";
+  const row = selectContactForSync(req.params.id, activeProfileId);
+  const result = db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(req.params.id, activeProfileId);
+  if (row && result.changes > 0) {
+    recordServerSyncOperation({
+      accountId,
+      profileId: activeProfileId,
+      entityType: "contact",
+      entityId: req.params.id,
+      action: "delete",
+      payload: {
+        id: req.params.id,
+        profileId: activeProfileId,
+        updatedAt: new Date().toISOString(),
+      },
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
+  }
   res.json({ success: true });
 });
 
 export default router;
+
+function selectContactForSync(id: string, profileId: string): ContactRow | null {
+  return (
+    (db.prepare("SELECT * FROM contacts WHERE id = ? AND profileId = ?").get(id, profileId) as
+      | ContactRow
+      | undefined) ?? null
+  );
+}
+
+function contactSyncPayload(row: ContactRow): Record<string, unknown> {
+  return { ...row };
+}

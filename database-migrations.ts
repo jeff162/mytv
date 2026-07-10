@@ -34,7 +34,7 @@ import Database from "better-sqlite3";
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
  */
-export const LATEST_SCHEMA_VERSION = 18;
+export const LATEST_SCHEMA_VERSION = 19;
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -225,6 +225,16 @@ export function buildBaseSchema(db: Database.Database): void {
       PRIMARY KEY (deviceId, accountId, profileId)
     );
 
+    CREATE TABLE IF NOT EXISTS sync_tombstones (
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT NOT NULL,
+      deletedAt TEXT NOT NULL,
+      operationId TEXT,
+      PRIMARY KEY (accountId, profileId, entityType, entityId)
+    );
+
     CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
     CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status);
     CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
@@ -236,6 +246,7 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence);
     CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence);
     CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC);
   `);
 }
 
@@ -760,6 +771,28 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       console.log("[DB] Migration v18: Adding show progress versions");
       addColumnIfMissing(db, "shows", "progressVersion", "INTEGER NOT NULL DEFAULT 1");
       db.prepare("UPDATE shows SET progressVersion = COALESCE(progressVersion, 1)").run();
+    },
+    19: (db) => {
+      // Deletes are remembered independently from the live product
+      // rows so older devices cannot resurrect a row by replaying an
+      // old create/update after another device has removed it.
+      console.log("[DB] Migration v19: Adding sync tombstones");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_tombstones (
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT NOT NULL,
+          deletedAt TEXT NOT NULL,
+          operationId TEXT,
+          PRIMARY KEY (accountId, profileId, entityType, entityId)
+        )
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC)",
+      ).run();
     },
   };
 

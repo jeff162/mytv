@@ -227,6 +227,10 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
         }
       } else if (isRejectedSyncOperation(applyResult.reason)) {
         skipped++;
+        errors.push({
+          operationId: normalized.operation.operationId,
+          error: applyResult.reason ?? "sync operation rejected",
+        });
         db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
           normalized.operation.operationId,
         );

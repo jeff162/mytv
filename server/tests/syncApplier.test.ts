@@ -19,7 +19,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts;",
+    "DELETE FROM sync_tombstones; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts;",
   );
 });
 
@@ -885,5 +885,68 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   row = db
     .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
     .get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
+  assert.equal(row, undefined);
+});
+
+test("delete tombstones prevent stale show resurrection", () => {
+  const deleteResult = applySyncOperation(
+    {
+      operationId: "op-show-delete-tombstone",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: "show-deleted",
+      action: "delete",
+      payload: {
+        id: "show-deleted",
+        profileId: "profile-1",
+      },
+      createdAt: "2026-06-21T12:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(deleteResult.status, "applied");
+  const tombstone = db
+    .prepare(
+      "SELECT * FROM sync_tombstones WHERE accountId = ? AND profileId = ? AND entityType = ? AND entityId = ?",
+    )
+    .get("local", "profile-1", "show", "show-deleted") as
+    | Record<string, unknown>
+    | undefined;
+  assert.ok(tombstone);
+  assert.equal(tombstone.deletedAt, "2026-06-21T12:00:00.000Z");
+
+  const staleCreateResult = applySyncOperation(
+    {
+      operationId: "op-show-stale-create",
+      profileId: "profile-1",
+      deviceId: "device-2",
+      entityType: "show",
+      entityId: "show-deleted",
+      action: "create",
+      payload: {
+        id: "show-deleted",
+        profileId: "profile-1",
+        title: "Old offline copy",
+        status: "watching",
+        updatedAt: "2026-06-21T10:00:00.000Z",
+      },
+      createdAt: "2026-06-21T10:00:00.000Z",
+    },
+    {
+      accountId: "local",
+      profileId: "profile-1",
+    },
+  );
+
+  assert.equal(staleCreateResult.status, "skipped");
+  assert.equal(staleCreateResult.reason, "stale show create after delete");
+  const row = db
+    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .get("show-deleted", "profile-1") as Record<string, unknown> | undefined;
   assert.equal(row, undefined);
 });

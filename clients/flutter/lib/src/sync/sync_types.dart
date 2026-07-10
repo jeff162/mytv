@@ -144,6 +144,17 @@ class SyncPushResponse {
       .where((operationId) => operationId.isNotEmpty)
       .toSet();
 
+  String get errorSummary {
+    final uniqueReasons = errors
+        .map((error) => error.error.trim())
+        .where((error) => error.isNotEmpty)
+        .toSet()
+        .toList();
+    if (uniqueReasons.isEmpty) return 'sync operation rejected';
+    if (uniqueReasons.length == 1) return uniqueReasons.single;
+    return uniqueReasons.join('; ');
+  }
+
   factory SyncPushResponse.fromJson(Map<String, Object?> json) {
     final errorsJson = json['errors'] as List<dynamic>? ?? <dynamic>[];
     return SyncPushResponse(

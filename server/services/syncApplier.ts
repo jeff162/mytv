@@ -8,6 +8,11 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import {
+  clearSyncTombstone,
+  isStaleAgainstTombstone,
+  recordSyncTombstone,
+} from "./syncTombstones";
+import {
   buildUpdateClause,
   CONTACT_UPDATABLE_COLUMNS,
   RECOMMENDATION_UPDATABLE_COLUMNS,
@@ -75,6 +80,7 @@ function applyShowOperation(
       return { status: "skipped", reason: "stale show delete" };
     }
     db.prepare("DELETE FROM shows WHERE id = ? AND profileId = ?").run(id, context.profileId);
+    recordDeleteTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
   }
 
@@ -84,6 +90,9 @@ function applyShowOperation(
     const changesProgress = hasAnyKey(updates, ["currentSeason", "currentEpisode"]);
     const baseVersions = readBaseVersions(payload);
 
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale show update after delete" };
+    }
     if (
       changesProgress &&
       existingShow &&
@@ -121,6 +130,9 @@ function applyShowOperation(
     if (!payload || typeof payload.title !== "string") {
       return { status: "skipped", reason: "missing show create payload" };
     }
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale show create after delete" };
+    }
     const show = normalizeShowPayload(payload);
     db.prepare(
       `
@@ -157,6 +169,7 @@ function applyShowOperation(
       operation.createdAt,
       incomingUpdatedAt,
     );
+    clearOperationTombstone(operation, context, id, context.profileId);
     return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
 
@@ -186,6 +199,7 @@ function applySourceOperation(
       "UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?",
     ).run(scopeId, id);
     db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
+    recordDeleteTombstone(operation, context, id, scopeId);
     return { status: "applied" };
   }
 
@@ -197,6 +211,9 @@ function applySourceOperation(
     const changesDetails = hasAnyKey(updates, ["name", "type", "networkName"]);
     const changesRelationships = hasAnyKey(updates, ["aliasForSourceId", "providedBySourceId"]);
 
+    if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
+      return { status: "skipped", reason: "stale source update after delete" };
+    }
     if (
       sourceConcernIsStale(
         changesAvailability,
@@ -262,6 +279,9 @@ function applySourceOperation(
   if (operation.action === "create") {
     if (!payload || typeof payload.name !== "string" || typeof payload.type !== "string") {
       return { status: "skipped", reason: "missing source create payload" };
+    }
+    if (operationIsStaleAgainstTombstone(operation, context, id, scopeId)) {
+      return { status: "skipped", reason: "stale source create after delete" };
     }
     const sourceType = normalizeSourceType(payload.type);
     const isActive = normalizeSourceActive(payload.isActive);
@@ -329,6 +349,7 @@ function applySourceOperation(
       nullableNumber(payload.relationshipVersion) ?? 1,
       incomingUpdatedAt,
     );
+    clearOperationTombstone(operation, context, id, scopeId);
     return { status: "applied", canonicalPayload: sourcePayload(id, scopeId) };
   }
 
@@ -358,12 +379,16 @@ function applyRecommendationOperation(
       id,
       context.profileId,
     );
+    recordDeleteTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
   }
 
   if (operation.action === "create") {
     if (!payload || typeof payload.title !== "string") {
       return { status: "skipped", reason: "missing recommendation create payload" };
+    }
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale recommendation create after delete" };
     }
     db.prepare(
       `
@@ -385,12 +410,16 @@ function applyRecommendationOperation(
       operation.createdAt,
       incomingUpdatedAt,
     );
+    clearOperationTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
   }
 
   if (operation.action === "update") {
     if (!payload || typeof payload.title !== "string") {
       return { status: "skipped", reason: "missing recommendation update payload" };
+    }
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale recommendation update after delete" };
     }
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
       return { status: "skipped", reason: "stale recommendation update" };
@@ -429,12 +458,16 @@ function applyContactOperation(
       return { status: "skipped", reason: "stale contact delete" };
     }
     db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(id, context.profileId);
+    recordDeleteTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
   }
 
   if (operation.action === "update") {
     if (!payload || typeof payload.name !== "string" || !payload.name.trim()) {
       return { status: "skipped", reason: "missing contact update payload" };
+    }
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale contact update after delete" };
     }
     if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
       return { status: "skipped", reason: "stale contact update" };
@@ -458,6 +491,9 @@ function applyContactOperation(
     if (!payload || typeof payload.name !== "string" || !payload.name.trim()) {
       return { status: "skipped", reason: "missing contact create payload" };
     }
+    if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+      return { status: "skipped", reason: "stale contact create after delete" };
+    }
     db.prepare(
       `
       INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
@@ -472,6 +508,7 @@ function applyContactOperation(
       nullableString(payload.secret),
       incomingUpdatedAt,
     );
+    clearOperationTombstone(operation, context, id, context.profileId);
     return { status: "applied" };
   }
 
@@ -487,6 +524,51 @@ function stableEntityId(
     nullableString(payload?.id) ||
     (operation.action === "create" ? operation.operationId : null)
   );
+}
+
+function recordDeleteTombstone(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+  entityId: string,
+  profileId: string,
+): void {
+  recordSyncTombstone({
+    accountId: context.accountId,
+    profileId,
+    entityType: operation.entityType,
+    entityId,
+    deletedAt: operation.createdAt,
+    operationId: operation.operationId,
+  });
+}
+
+function operationIsStaleAgainstTombstone(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+  entityId: string,
+  profileId: string,
+): boolean {
+  return isStaleAgainstTombstone({
+    accountId: context.accountId,
+    profileId,
+    entityType: operation.entityType,
+    entityId,
+    incomingAt: operation.createdAt,
+  });
+}
+
+function clearOperationTombstone(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+  entityId: string,
+  profileId: string,
+): void {
+  clearSyncTombstone({
+    accountId: context.accountId,
+    profileId,
+    entityType: operation.entityType,
+    entityId,
+  });
 }
 
 function objectPayload(payload: unknown): Record<string, unknown> | null {

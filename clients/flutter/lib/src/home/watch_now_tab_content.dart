@@ -110,7 +110,7 @@ class WatchNowTabContent extends StatelessWidget {
           const Card(
             child: Padding(
               padding: EdgeInsets.all(16),
-              child: Text('No active shows yet. Add one from Home or Library.'),
+              child: Text('No shows marked as currently watching.'),
             ),
           )
         else

@@ -275,6 +275,95 @@ void main() {
     );
 
     test(
+      'server rejected push discards queued operation with report',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-rejected-push';
+        final profileId = 'profile-$suffix';
+        final operationId = 'queued-rejected-$suffix';
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: operationId,
+            profileId: profileId,
+            entityType: 'show',
+            entityId: 'show-$suffix',
+            action: 'update',
+            payloadJson: jsonEncode({
+              'id': 'show-$suffix',
+              'profileId': profileId,
+              'title': 'Rejected local edit',
+              'updatedAt': '2026-06-21T13:00:00.000Z',
+            }),
+            createdAt: '2026-06-21T13:00:00.000Z',
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: SyncClient(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'test-device',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => profileId,
+            httpClient: MockClient((http.Request request) async {
+              if (request.url.path == '/api/sync/push') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'accepted': 1,
+                    'applied': 0,
+                    'storedOnly': 0,
+                    'skipped': 1,
+                    'cursor': 12,
+                    'errors': [
+                      {
+                        'operationId': operationId,
+                        'error': 'stale show update after delete',
+                      },
+                    ],
+                  }),
+                  200,
+                );
+              }
+              if (request.url.path == '/api/sync/pull') {
+                return http.Response(
+                  jsonEncode({
+                    'success': true,
+                    'cursor': 12,
+                    'latestSequence': 12,
+                    'hasMore': false,
+                    'operations': [],
+                  }),
+                  200,
+                );
+              }
+              return http.Response(jsonEncode({'success': true}), 200);
+            }),
+          ),
+        );
+
+        final pushed = await service.pushQueuedOperations();
+
+        final counts = await database.getCounts(profileId: profileId);
+        expect(pushed, 0);
+        expect(counts.queuedOperations, 0);
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.kind',
+          ),
+          'serverRejectedPushOperations',
+        );
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$profileId.reason',
+          ),
+          'stale show update after delete',
+        );
+      },
+    );
+
+    test(
       'skipped push pulls canonical source state and clears queue',
       () async {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-source';
@@ -1164,6 +1253,44 @@ void main() {
         expect(row!['isActive'], 1);
         expect(row['suspendedAt'], isNull);
         expect(row['updatedAt'], serverUpdatedAt);
+      },
+    );
+
+    test(
+      'authoritative server snapshot prunes rows missing from the server',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-prune';
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Deleted on server',
+            status: 'watching',
+            updatedAt: '2026-06-21T09:00:00.000Z',
+            rawJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'title': 'Deleted on server',
+              'updatedAt': '2026-06-21T09:00:00.000Z',
+            }),
+          ),
+        );
+
+        final service = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _snapshotSyncClient(profileId: profileId),
+        );
+
+        final result = await service.seedFromServerSnapshot(
+          authoritative: true,
+        );
+
+        expect(result.prunedShows, 1);
+        expect(await database.getEntityRow(table: 'shows', id: showId), isNull);
       },
     );
   });

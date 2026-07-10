@@ -445,6 +445,41 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
       ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1;
   var selectedEpisode =
       ShowPayloadHelper.asIntValue(payload['currentEpisode']) ?? 0;
+  if (show.status == 'caught-up' && initialHasNew) {
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final currentSeasonData = seasonsValue.whereType<Map>().firstWhere((
+        season,
+      ) {
+        final seasonMap = season.cast<String, Object?>();
+        final seasonNumber =
+            ShowPayloadHelper.asIntValue(seasonMap['season_number']) ??
+            ShowPayloadHelper.asIntValue(seasonMap['seasonNumber']);
+        return seasonNumber == selectedSeason;
+      }, orElse: () => const <String, Object?>{}).cast<String, Object?>();
+      final currentEpisodeCount =
+          ShowPayloadHelper.asIntValue(currentSeasonData['episode_count']) ??
+          ShowPayloadHelper.asIntValue(currentSeasonData['episodeCount']) ??
+          0;
+      final nextSeasonData = seasonsValue.whereType<Map>().firstWhere((season) {
+        final seasonMap = season.cast<String, Object?>();
+        final seasonNumber =
+            ShowPayloadHelper.asIntValue(seasonMap['season_number']) ??
+            ShowPayloadHelper.asIntValue(seasonMap['seasonNumber']);
+        return seasonNumber == selectedSeason + 1;
+      }, orElse: () => const <String, Object?>{}).cast<String, Object?>();
+      final nextSeasonEpisodeCount =
+          ShowPayloadHelper.asIntValue(nextSeasonData['episode_count']) ??
+          ShowPayloadHelper.asIntValue(nextSeasonData['episodeCount']) ??
+          0;
+      if (currentEpisodeCount > 0 &&
+          selectedEpisode >= currentEpisodeCount &&
+          nextSeasonEpisodeCount > 0) {
+        selectedSeason += 1;
+        selectedEpisode = 0;
+      }
+    }
+  }
   var serviceSelection = _initialServiceSelection(show, payload, sources);
   var selectedStatus = isActuallyCaughtUp
       ? 'caught-up'
@@ -1104,10 +1139,7 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
                             : () {
                                 final finalStatus = reviewOnly
                                     ? show.status
-                                    : ShowPayloadHelper.isCaughtUp(payload) ||
-                                          ShowPayloadHelper.isFullyWatched(
-                                            payload,
-                                          )
+                                    : ShowPayloadHelper.isFullyWatched(payload)
                                     ? 'completed'
                                     : 'archived';
                                 Navigator.of(context).pop(

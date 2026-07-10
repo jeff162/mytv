@@ -539,6 +539,12 @@ test("stale source availability sync operations are not broadcast", async () => 
     const pushBody = (await pushResponse.json()) as Record<string, unknown>;
     assert.equal(pushBody.accepted, 1);
     assert.equal(pushBody.skipped, 1);
+    assert.deepEqual(pushBody.errors, [
+      {
+        operationId: "op-stale-source-availability",
+        error: "stale source availability version",
+      },
+    ]);
 
     const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
     assert.equal(pullResponse.status, 200);

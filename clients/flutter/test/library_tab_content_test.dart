@@ -17,6 +17,9 @@ void main() {
       'Archived (0)',
     ],
     List<int> newCounts = const [0, 0, 0],
+    ValueChanged<LocalShow>? onRestoreShow,
+    ValueChanged<LocalShow>? onRecommendShow,
+    ValueChanged<LocalShow>? onDeleteShow,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -38,8 +41,9 @@ void main() {
           onUpdateProgress: (_) {},
           onArchiveShow: (_) {},
           onReviewShow: (_) {},
-          onRestoreShow: (_) {},
-          onDeleteShow: (_) {},
+          onRestoreShow: onRestoreShow ?? (_) {},
+          onRecommendShow: onRecommendShow ?? (_) {},
+          onDeleteShow: onDeleteShow ?? (_) {},
           onAddSource: () {},
           onEditSource: (_) {},
           onToggleSourceActive: (_) {},
@@ -185,6 +189,141 @@ void main() {
     expect(find.text('BRAVO'), findsNothing);
   });
 
+  testWidgets('source management opens from the library utility control', (
+    tester,
+  ) async {
+    final sources = [
+      LocalSource(
+        id: 'netflix',
+        profileId: 'profile-1',
+        name: 'Netflix',
+        type: 'streaming',
+        isActive: true,
+        updatedAt: '2026-07-01T00:00:00.000Z',
+      ),
+    ];
+
+    await tester.pumpWidget(buildLibrary(shows: const [], sources: sources));
+
+    expect(find.text('Netflix'), findsNothing);
+
+    await tester.tap(find.byTooltip('Manage Sources'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Local Sources'), findsOneWidget);
+    expect(find.text('Netflix'), findsOneWidget);
+  });
+
+  testWidgets('library cards expose a recommend action', (tester) async {
+    LocalShow? recommendedShow;
+    final shows = [
+      LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'A Good Show',
+        status: 'watching',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: LibraryTabContent(
+            bucketLabels: const ['Active (1)', 'Suspended (0)', 'Archived (0)'],
+            newCounts: const [0, 0, 0],
+            selectedBucketIndex: 0,
+            filterNewOnly: false,
+            onBucketSelected: (_) {},
+            onToggleNewFilter: () {},
+            visibleShows: shows,
+            showsSectionTitle: 'Shows',
+            showsEmptyMessage: 'No shows',
+            sourcesSectionTitle: 'Local Sources',
+            sourcesEmptyMessage: 'No sources',
+            sources: const [],
+            posterUrlForPath: (_) => null,
+            onAddShow: () {},
+            onUpdateProgress: (_) {},
+            onArchiveShow: (_) {},
+            onReviewShow: (_) {},
+            onRestoreShow: (_) {},
+            onRecommendShow: (show) {
+              recommendedShow = show;
+            },
+            onDeleteShow: (_) {},
+            onAddSource: () {},
+            onEditSource: (_) {},
+            onToggleSourceActive: (_) {},
+            onDeleteSource: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Recommend'));
+    await tester.pump();
+
+    expect(recommendedShow?.title, 'A Good Show');
+  });
+
+  testWidgets('library cards route delete action', (tester) async {
+    LocalShow? deletedShow;
+    final shows = [
+      LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Delete Candidate',
+        status: 'watching',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: shows,
+        onDeleteShow: (show) {
+          deletedShow = show;
+        },
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+
+    expect(deletedShow?.title, 'Delete Candidate');
+  });
+
+  testWidgets('archived cards route unarchive action', (tester) async {
+    LocalShow? restoredShow;
+    final shows = [
+      LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Restore Candidate',
+        status: 'completed',
+        isArchived: true,
+        updatedAt: '2026-07-01T00:00:00.000Z',
+      ),
+    ];
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: shows,
+        selectedBucketIndex: 2,
+        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (1)'],
+        onRestoreShow: (show) {
+          restoredShow = show;
+        },
+      ),
+    );
+
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Unarchive'));
+    await tester.pump();
+
+    expect(restoredShow?.title, 'Restore Candidate');
+  });
+
   testWidgets('archived shows split finished early from completed', (
     tester,
   ) async {
@@ -220,6 +359,48 @@ void main() {
     expect(find.text('COMPLETED'), findsWidgets);
     expect(find.text('Early Archive'), findsOneWidget);
     expect(find.text('Completed Show'), findsOneWidget);
+  });
+
+  testWidgets('archived early shows do not surface new episode badges', (
+    tester,
+  ) async {
+    final shows = [
+      LocalShow(
+        id: 'archived-early',
+        profileId: 'profile-1',
+        title: 'Archived Early',
+        status: 'archived',
+        isArchived: true,
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 1,
+          'status': 'archived',
+          'isArchived': true,
+          'tmdbData': {
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 2,
+                'air_date': '2026-07-01',
+              },
+            ],
+          },
+        }),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: shows,
+        selectedBucketIndex: 2,
+        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (1)'],
+      ),
+    );
+
+    expect(find.text('Archived Early'), findsOneWidget);
+    expect(find.text('ARCHIVED'), findsOneWidget);
+    expect(find.text('NEW EPISODES'), findsNothing);
   });
 
   testWidgets('archived cards show review details like the server card', (

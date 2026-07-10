@@ -1774,10 +1774,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ? 'Active Shows'
           : (_libraryBucketIndex == 1 ? 'Suspended Shows' : 'Archived Shows'),
       showsEmptyMessage: _libraryBucketIndex == 0
-          ? 'No active shows yet. Add one to start your library.'
+          ? 'Watchlist is empty.'
           : (_libraryBucketIndex == 1
-                ? 'No suspended shows right now.'
-                : 'No archived shows right now.'),
+                ? 'No suspended shows found.'
+                : 'Archive is empty.'),
       sourcesSectionTitle: usingHouseholdSources
           ? 'Household Sources'
           : 'Local Sources',
@@ -1791,6 +1791,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onArchiveShow: _showArchiveShowDialog,
       onReviewShow: _showReviewShowDialog,
       onRestoreShow: _restoreShow,
+      onRecommendShow: _recommendShow,
       onDeleteShow: _confirmDeleteShow,
       onAddSource: _showCreateSourceDialog,
       onEditSource: _showEditSourceDialog,
@@ -1803,6 +1804,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
     return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
+  }
+
+  Future<void> _recommendShow(LocalShow show) async {
+    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final comments = ShowPayloadHelper.asStringValue(payload['comments']);
+    await _createLocalRecommendation(
+      title: show.title,
+      recommender: null,
+      service: show.service,
+      notes: comments,
+    );
+
+    if (mounted) {
+      _showMessage('Recommendation created locally and queued for sync.');
+    }
   }
 
   int _compareShowsByTitle(LocalShow a, LocalShow b) {

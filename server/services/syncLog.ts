@@ -5,6 +5,7 @@
 
 import crypto from "crypto";
 import { db } from "../db";
+import { recordSyncTombstone } from "./syncTombstones";
 
 const SERVER_DEVICE_ID = "__server__";
 
@@ -16,6 +17,7 @@ export interface RecordServerSyncOperationInput {
   action: "create" | "update" | "delete";
   payload: Record<string, unknown> | null;
   createdAt?: string;
+  tombstoneProfileId?: string;
   requestMethod?: string;
   requestUrl?: string;
 }
@@ -23,6 +25,7 @@ export interface RecordServerSyncOperationInput {
 export function recordServerSyncOperation(input: RecordServerSyncOperationInput): void {
   const createdAt = input.createdAt ?? new Date().toISOString();
   const appliedAt = new Date().toISOString();
+  const operationId = crypto.randomUUID();
   db.prepare(
     `
     INSERT INTO sync_operations (
@@ -42,7 +45,7 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
-    crypto.randomUUID(),
+    operationId,
     input.accountId,
     input.profileId,
     SERVER_DEVICE_ID,
@@ -55,5 +58,15 @@ export function recordServerSyncOperation(input: RecordServerSyncOperationInput)
     input.requestMethod ?? null,
     input.requestUrl ?? null,
   );
-}
 
+  if (input.action === "delete" && input.entityId) {
+    recordSyncTombstone({
+      accountId: input.accountId,
+      profileId: input.tombstoneProfileId ?? input.profileId,
+      entityType: input.entityType,
+      entityId: input.entityId,
+      deletedAt: createdAt,
+      operationId,
+    });
+  }
+}
