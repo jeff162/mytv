@@ -138,7 +138,7 @@ function OfflineIndicator() {
 
 // In Local Mode, it uses custom UI to switch/edit SQLite profiles.
 function Settings({ settings, updateSettings }: { settings: AccountSettings, updateSettings: (updates: Partial<AccountSettings>) => Promise<void> }) {
-  const { activeProfile } = useAuth();
+  const { activeProfile, serverConfig } = useAuth();
   const { refresh } = useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
@@ -355,6 +355,11 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
                 <div className="w-14 h-14 mx-auto mb-4 bg-indigo-600 rounded-2xl flex items-center justify-center shadow-lg shadow-indigo-200 dark:shadow-none">
                   <Tv size={28} className="text-white" />
                 </div>
+                {serverConfig?.serverName && (
+                  <p className="text-sm font-bold text-zinc-700 dark:text-zinc-200 break-words px-2 mb-1">
+                    {serverConfig.serverName}
+                  </p>
+                )}
                 <p className="text-[11px] font-mono text-zinc-500 dark:text-zinc-400 break-all px-2">
                   {window.location.host}
                 </p>
@@ -401,10 +406,18 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
 // Re-mounting the layout component utilizing refreshKey supports the 
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
-  const { activeProfile, loading } = useAuth();
+  const { activeProfile, loading, serverConfig } = useAuth();
   const { refresh } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
   const { settings, update: updateSettings } = useAccountSettings();
+
+  // Put the server name in the browser tab so tabs open on different
+  // servers can be told apart. The default name adds nothing, so keep the
+  // plain title for it.
+  useEffect(() => {
+    const serverName = serverConfig?.serverName?.trim();
+    document.title = serverName && serverName !== 'MyTV' ? `MyTV · ${serverName}` : 'MyTV Tracker';
+  }, [serverConfig?.serverName]);
   const [activeTab, setActiveTab] = useState('watch-now');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);

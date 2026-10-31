@@ -54,7 +54,7 @@ import {
   setAccountSetting,
   type AccountSettingKey,
 } from "../sourceScope";
-import { getInstanceId, setInstanceId } from "../instance";
+import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 
 const router = Router();
@@ -73,21 +73,30 @@ function readAccountSettings(accountId: string): Required<BackupSettings> {
   };
 }
 
-// SHA-256 of the JSON-serialized backup payload. Backups aren't
-// encrypted, so this is an integrity check rather than a security
-// boundary — a tampered file is detectable, not prevented. The
-// round trip is stable because:
-//   - Producer constructs `payloadWithoutHash`, hashes it, then
-//     emits `{ ...payloadWithoutHash, integrityHash }`. The hash
-//     field is always last on the wire.
-//   - Consumer destructures `{ integrityHash, ...rest } = body`.
-//     V8 preserves insertion order for string keys, so `rest`
-//     re-serializes to the exact bytes the producer hashed.
-// If a future change reorders fields in the export response, the
-// hash check on older backups stays valid because the consumer
-// hashes whatever order it received.
+// SHA-256 of the backup's canonical JSON: object keys sorted at every
+// level, array order kept, and a JSON round trip first so the producer's
+// in-memory values (undefined fields, Dates) hash the same as the parsed
+// file. Canonical form means any reader that parses and re-serializes the
+// file, in any language, computes the same hash; nothing depends on key
+// order surviving. Backups aren't encrypted, so this detects tampering and
+// corruption rather than preventing it.
+function canonicalJson(value: unknown): string {
+  const sortKeys = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+        out[key] = sortKeys((v as Record<string, unknown>)[key]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
+}
+
 function computeIntegrityHash(payloadWithoutHash: object): string {
-  return crypto.createHash("sha256").update(JSON.stringify(payloadWithoutHash)).digest("hex");
+  return crypto.createHash("sha256").update(canonicalJson(payloadWithoutHash)).digest("hex");
 }
 
 interface IntegrityCheckResult {
@@ -95,15 +104,17 @@ interface IntegrityCheckResult {
   reason?: string;
 }
 
-// Verify a backup body's `integrityHash` against a fresh hash of
-// its other fields. Backups predating this field (no `integrityHash`
+// Verify a backup's `integrityHash` against a fresh hash of its
+// other fields. The caller passes the backup file exactly as exported,
+// never the import request around it, so import options can't leak
+// into the hash. Backups predating this field (no `integrityHash`
 // key) skip verification and return ok — we don't want to lock
 // existing users out of their own data. Mismatch is a hard failure
 // because the alternative is silently importing a corrupted file.
 function verifyBackupIntegrity(
   body: { integrityHash?: unknown } & Record<string, unknown>,
 ): IntegrityCheckResult {
-  if (typeof body !== "object" || body == null) {
+  if (typeof body !== "object" || body == null || Array.isArray(body)) {
     return { ok: false, reason: "Backup payload is not an object." };
   }
   const claimed = body.integrityHash;
@@ -154,6 +165,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         instanceId,
+        serverName: getServerName(),
+        mdnsName: getMdnsName(),
         ...snapshot,
       };
       res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
@@ -169,6 +182,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: new Date().toISOString(),
         instanceId,
+        serverName: getServerName(),
+        mdnsName: getMdnsName(),
         userId: payloadId,
         accountId,
         profileId: req.profileId,
@@ -203,6 +218,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       schemaVersion: LATEST_SCHEMA_VERSION,
       exportedAt: new Date().toISOString(),
       instanceId,
+      serverName: getServerName(),
+      mdnsName: getMdnsName(),
       userId: payloadId,
       accountId,
       profileId: req.profileId,
@@ -262,14 +279,21 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
   }
 });
 
+// Request body: `{ backup, strategy?, recommenderName? }`. `backup` is
+// the exported file untouched; the import options sit beside it so they
+// can never change what the integrity hash covers.
 router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
+  const { backup, strategy = "additive", recommenderName = "Backup Import" } = req.body;
+  if (!backup || typeof backup !== "object" || Array.isArray(backup)) {
+    return res.status(400).json({ error: "Request must include the backup file as `backup`." });
+  }
+
   // Integrity check before any side effects. Older backups without
-  // an integrityHash skip the check and proceed (we don't want to
-  // lock anyone out of their pre-feature backups). Anything with a
+  // an integrityHash skip the check and proceed. Anything with a
   // mismatched hash is refused with a 400 — silent partial imports
   // of corrupted data are the worst-case outcome we're protecting
   // against here.
-  const integrity = verifyBackupIntegrity(req.body ?? {});
+  const integrity = verifyBackupIntegrity(backup);
   if (!integrity.ok) {
     return res.status(400).json({ error: integrity.reason });
   }
@@ -283,10 +307,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     networkPrefs = [],
     profile,
     settings,
-    strategy = "additive",
-    recommenderName = "Backup Import",
     instanceId: incomingInstanceId,
-  } = req.body;
+  } = backup;
   const incomingSettings: BackupSettings | undefined =
     settings && typeof settings === "object" ? settings : undefined;
   const accountId = req.accountId!;
@@ -296,7 +318,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   // doesn't have to special-case the multi-profile shape.
   if (type === "mytv-backup-full") {
     try {
-      const result = importFullBackup(req.body, strategy);
+      const result = importFullBackup(backup, strategy);
       // GUID rule: if the user proceeded past the mismatch warning
       // (or there was no mismatch), inherit the backup's instanceId
       // so subsequent backups stay tagged with the source-of-truth

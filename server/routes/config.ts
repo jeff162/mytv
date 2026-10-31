@@ -4,15 +4,13 @@
  */
 
 import { Router } from "express";
-import { getInstanceId } from "../instance";
+import { getInstanceId, getMdnsName, getServerName } from "../instance";
 
 const router = Router();
 
 router.get("/api/config", (_req, res) => {
-  // Defaults to 'mytv' for parity with the mDNS module (server/mdns.ts)
-  // — that's the same default users see at `mytv.local`.
-  const mdnsName = process.env.MDNS_NAME || 'mytv';
-  const serverName = (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
+  const mdnsName = getMdnsName();
+  const serverName = getServerName();
   const canProvideTmdbKey =
     process.env.PROVIDE_TMDB_KEY_TO_CLIENTS === 'true' &&
     !!process.env.TMDB_API_KEY;

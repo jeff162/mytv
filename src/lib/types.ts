@@ -459,6 +459,11 @@ export interface ExportPayload {
   // MyTV install. Optional on read so backups predating this field
   // (and bundles received from friends) still parse.
   instanceId?: string;
+  // The exporting server's display name (MYTV_SERVER_NAME) and mDNS
+  // hostname label (MDNS_NAME). For people to recognise where a backup
+  // came from; never used to match servers. Absent on older backups.
+  serverName?: string;
+  mdnsName?: string;
   // Full server backup carries every profile's data + every
   // account-scoped table. The fields below are present only on
   // `mytv-backup-full`. profiles[] is the array of profile rows;

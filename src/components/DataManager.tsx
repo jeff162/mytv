@@ -214,13 +214,10 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     setConfirmingDestructive(false);
 
     try {
-      const payload = {
-        ...parsedData,
+      const res = await api.importData(parsedData, {
         strategy: importStrategy,
         recommenderName: importRecommenderName || 'Imported Data',
-      };
-
-      const res = await api.importData(payload);
+      });
       if (res.success) {
         toast.success(incomingIsFull ? 'Full server backup restored. Refreshing…' : 'Import complete. Updating UI…');
         window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
@@ -463,10 +460,20 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
                 <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
                   <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">This server</div>
+                  {(serverConfig?.serverName || serverConfig?.mdnsName) && (
+                    <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
+                      {[serverConfig?.serverName, serverConfig?.mdnsName && `${serverConfig.mdnsName}.local`].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                   <div className="break-all text-zinc-600 dark:text-zinc-300">{serverConfig?.instanceId ?? '—'}</div>
                 </div>
                 <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
                   <div className="font-black uppercase tracking-widest text-zinc-400 mb-1">Backup</div>
+                  {(guidWarning.data?.serverName || guidWarning.data?.mdnsName) && (
+                    <div className="font-sans font-bold text-xs text-zinc-700 dark:text-zinc-200 break-words mb-1">
+                      {[guidWarning.data?.serverName, guidWarning.data?.mdnsName && `${guidWarning.data.mdnsName}.local`].filter(Boolean).join(' · ')}
+                    </div>
+                  )}
                   <div className="break-all text-zinc-600 dark:text-zinc-300">{guidWarning.data?.instanceId ?? '—'}</div>
                 </div>
               </div>

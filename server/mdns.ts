@@ -24,7 +24,7 @@
 import { Bonjour } from 'bonjour-service';
 import mdns from 'multicast-dns';
 import os from 'os';
-import { getInstanceId } from './instance';
+import { getInstanceId, getMdnsName, getServerName } from './instance';
 
 export function getLocalIp() {
   const interfaces = os.networkInterfaces();
@@ -122,9 +122,9 @@ async function announceService(port: number, fullHost: string, mdnsName: string,
 }
 
 export function startMdnsAdvertising(port: number) {
-  const mdnsName = process.env.MDNS_NAME || 'mytv';
+  const mdnsName = getMdnsName();
   const fullHost = `${mdnsName}.local`;
-  const serverName = (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
+  const serverName = getServerName();
 
   try {
     const ip = getLocalIp();

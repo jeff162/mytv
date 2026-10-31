@@ -443,10 +443,15 @@ export const api = {
     });
   },
 
-  async importData(data: ExportPayload): Promise<ImportDataResponse> {
+  // `backup` must be the parsed file untouched: the server checks its
+  // integrity hash. Import options travel beside it, never inside it.
+  async importData(
+    backup: ExportPayload,
+    options: { strategy: 'replace' | 'additive' | 'recommendations'; recommenderName: string },
+  ): Promise<ImportDataResponse> {
     return fetchWithAuth('/api/import', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify({ backup, ...options })
     });
   },
 

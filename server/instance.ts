@@ -42,3 +42,15 @@ export function setInstanceId(id: string): void {
   `).run(id);
   cached = id;
 }
+
+// Human display label (MYTV_SERVER_NAME) and mDNS hostname label
+// (MDNS_NAME, without `.local`). Unlike the instance GUID these are
+// configuration, not identity: shown in /api/config, mDNS announcements
+// and backups so people can recognise a server, never used to match one.
+export function getServerName(): string {
+  return (process.env.MYTV_SERVER_NAME || 'MyTV').trim() || 'MyTV';
+}
+
+export function getMdnsName(): string {
+  return process.env.MDNS_NAME || 'mytv';
+}
