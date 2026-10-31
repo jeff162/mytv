@@ -30,6 +30,9 @@
    GEMINI_API_KEY="your_gemini_api_key"
    ```
 
+   When adding a new server environment variable, add it to `.env.example`
+   too, because that file is how a new setup discovers which settings exist.
+
 4. **(Optional)** To require Firebase Google authentication on every request, set `AUTHORIZATION_REQUIRED=true` in `.env`, then copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration). This is for hosting MyTV for independent users; household self-hosting can leave `AUTHORIZATION_REQUIRED` unset.
 
 ### Getting a TMDB API Key
@@ -117,6 +120,22 @@ clients use stored Local Configuration instead.
 For a household-server test, start the server in a separate terminal with
 `npm run dev`, then use the Flutter welcome flow to discover or enter the
 server and select a profile.
+
+### Flutter conventions
+
+- Show-management behavior comes from the web app. Before changing Watch Now,
+  Library, show dialogs or show-state rules, read the matching web code (the
+  parity checklist lists the files). `ShowPayloadHelper` mirrors
+  `src/lib/utils.ts`, and its tests come from web behavior cases, because tests
+  written from the Flutter code only confirm what it already does.
+- `test/fixtures/show-parity.json` at the repository root is read by both the
+  server and Flutter test suites. When show-classification behavior changes,
+  add or update a fixture so both clients are held to the same result.
+- A workflow used from both Home and Library (update progress, archive, add
+  show) is one shared component, because page-specific copies drift.
+- Local actions write to SQLite and queue a sync operation first. An ordinary
+  user action does not wait on the server, since the app has to work without
+  one.
 
 ### Verify changes
 
