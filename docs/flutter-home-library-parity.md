@@ -130,6 +130,13 @@ Primary Flutter surfaces:
 
 ## Logic Cases To Verify
 
+The executable baseline for the highest-risk show classifications is
+`test/fixtures/show-parity.json`. Both `server/tests/showParityFixtures.test.ts`
+and `clients/flutter/test/show_parity_fixtures_test.dart` read this same file.
+Add a fixture before or alongside a behavior change so the web and Flutter
+implementations are independently held to the same expected result. The fixture
+is intentionally a compact behavior contract, not a shared implementation.
+
 These cases should drive tests and manual comparison:
 
 - A watched click on an active show advances by exactly one available episode.

@@ -1,0 +1,120 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+
+void main() {
+  final fixture = _loadFixture();
+  final cases = (fixture['cases'] as List<dynamic>)
+      .whereType<Map<String, dynamic>>();
+
+  for (final fixtureCase in cases) {
+    final id = fixtureCase['id'] as String;
+    test('show parity fixture: $id', () {
+      final show = (fixtureCase['show'] as Map<String, dynamic>)
+          .cast<String, Object?>();
+      final expected = (fixtureCase['expected'] as Map<String, dynamic>)
+          .cast<String, Object?>();
+      final sourceSuspended = fixtureCase['sourceSuspended'] == true;
+      final suspendedSince = fixtureCase['suspendedSince'] as String?;
+      final isArchived = ShowPayloadHelper.asBoolValue(show['isArchived']) ??
+          false;
+      final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
+      final availableNow = !isArchived &&
+          !sourceSuspended &&
+          status == 'watching' &&
+          ShowPayloadHelper.hasAvailableContent(show);
+      final newRelease = !availableNow &&
+          !(isArchived && status == 'archived') &&
+          ShowPayloadHelper.hasNewContent(
+            show,
+            since: sourceSuspended ? suspendedSince : null,
+          );
+      final upcoming = ShowPayloadHelper.upcomingSeason(show);
+
+      expect(availableNow, expected['availableNow']);
+      expect(newRelease, expected['newRelease']);
+      expect(
+        _libraryBucket(isArchived: isArchived, sourceSuspended: sourceSuspended),
+        expected['libraryBucket'],
+      );
+      expect(
+        ShowPayloadHelper.nextEpisodeLabel(show),
+        expected['nextEpisode'],
+      );
+      expect(
+        ShowPayloadHelper.lastWatchedEpisodeLabel(show),
+        expected['lastWatched'],
+      );
+      expect(ShowPayloadHelper.isCaughtUp(show), expected['caughtUp']);
+      expect(ShowPayloadHelper.isFullyWatched(show), expected['fullyWatched']);
+      expect(
+        upcoming == null
+            ? null
+            : {'season': upcoming.seasonNumber, 'status': upcoming.status},
+        expected['upcomingSeason'],
+      );
+    });
+  }
+
+  test('show parity fixture: available-now ordering', () {
+    final cases = (fixture['cases'] as List<dynamic>)
+        .whereType<Map<String, dynamic>>()
+        .map((fixtureCase) {
+          final show = (fixtureCase['show'] as Map<String, dynamic>)
+              .cast<String, Object?>();
+          final isArchived =
+              ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
+          final sourceSuspended = fixtureCase['sourceSuspended'] == true;
+          final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
+          final availableNow = !isArchived &&
+              !sourceSuspended &&
+              status == 'watching' &&
+              ShowPayloadHelper.hasAvailableContent(show);
+          return (id: fixtureCase['id'] as String, show: show, availableNow: availableNow);
+        })
+        .where((fixtureCase) => fixtureCase.availableNow)
+        .toList()
+      ..sort((a, b) {
+        final aDate = ShowPayloadHelper.sortDate(
+          a.show,
+          '1970-01-01T00:00:00.000Z',
+        );
+        final bDate = ShowPayloadHelper.sortDate(
+          b.show,
+          '1970-01-01T00:00:00.000Z',
+        );
+        return bDate.compareTo(aDate);
+      });
+
+    expect(
+      cases.map((fixtureCase) => fixtureCase.id).toList(),
+      fixture['availableNowOrder'],
+    );
+  });
+}
+
+Map<String, dynamic> _loadFixture() {
+  var directory = Directory.current;
+  while (true) {
+    final file = File('${directory.path}/test/fixtures/show-parity.json');
+    if (file.existsSync()) {
+      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    }
+    final parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Unable to find test/fixtures/show-parity.json');
+    }
+    directory = parent;
+  }
+}
+
+String _libraryBucket({
+  required bool isArchived,
+  required bool sourceSuspended,
+}) {
+  if (isArchived) return 'archived';
+  if (sourceSuspended) return 'suspended';
+  return 'active';
+}
