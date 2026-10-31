@@ -84,6 +84,120 @@ To test the production web build locally without Electron:
 1. `npm run build`
 2. `npm start`
 
+## Flutter Development
+
+The native client lives in `clients/flutter/`. It is a separate Flutter
+application with its own local SQLite database and test suite. The server can
+run independently while the Flutter client is developed.
+
+### Prerequisites
+
+- A Flutter SDK compatible with `clients/flutter/pubspec.yaml`.
+- Platform tooling for the target being run. Linux development works well from
+  WSL when Flutter is installed inside WSL; Android, iOS, and Windows builds
+  need their usual host-platform SDKs.
+- A TMDB key if testing search, metadata refresh, or provider lookups. The key
+  can be entered in Flutter Local Configuration or supplied by a trusted server
+  that enables `PROVIDE_TMDB_KEY_TO_CLIENTS=true`.
+
+### Run the client
+
+From the repository root:
+
+```bash
+cd clients/flutter
+flutter pub get
+flutter run -d linux
+```
+
+Use the normal Flutter device selector for another supported target. The
+Flutter `.env` file is optional and is only a development fallback. Deployed
+clients use stored Local Configuration instead.
+
+For a household-server test, start the server in a separate terminal with
+`npm run dev`, then use the Flutter welcome flow to discover or enter the
+server and select a profile.
+
+### Verify changes
+
+Run the narrowest relevant checks first. Before handing off a meaningful
+Flutter change, use:
+
+```bash
+cd clients/flutter
+dart format lib test
+flutter analyze
+flutter test
+```
+
+Focused tests are useful while working, for example:
+
+```bash
+flutter test test/show_payload_helper_test.dart
+flutter test test/local_sync_service_test.dart
+flutter test test/opportunistic_sync_service_test.dart
+```
+
+Server tests use Node's built-in test runner and temporary SQLite databases:
+
+```bash
+node --import tsx --test server/tests/*.test.ts
+```
+
+Static TypeScript checking is available through:
+
+```bash
+npm run lint
+```
+
+For behavioral work spanning the web and Flutter clients, also follow the
+manual cases in [sync-scenarios.md](./sync-scenarios.md) and the parity matrix
+in [flutter-home-library-parity.md](./flutter-home-library-parity.md).
+
+### Local data and reset boundaries
+
+The server and each Flutter installation have separate databases:
+
+- The Node development server normally uses `mytv.db` at the repository root,
+  unless `DB_NAME` changes it.
+- A Linux/WSL Flutter development session normally stores its SQLite database
+  under `clients/flutter/.dart_tool/sqflite_common_ffi/databases/` as
+  `mytv_flutter_local.db`.
+- Packaged desktop and mobile Flutter locations are platform-managed and should
+  be inspected with platform tooling instead of assuming the development path.
+
+Deleting the Flutter database resets that one client installation: profiles,
+stored server configuration, local TMDB key fallback, queued operations, and
+local entity copies are removed. It does **not** alter `mytv.db`. Stop Flutter
+before doing this, and do not use it as a casual way to diagnose sync problems:
+preserving the database is often necessary to inspect its queue and cursor.
+
+Deleting or replacing `mytv.db` resets the server-side household state and is
+a separate, much higher-impact operation. Shut down the server and back up the
+file first. See the root README for normal export/import and backup behavior.
+
+### Network discovery diagnostics
+
+In household mode the server advertises `_mytv._tcp.local`. On Linux systems
+with Avahi tools installed, this verifies what a Bonjour client can see:
+
+```bash
+avahi-browse -rt _mytv._tcp
+```
+
+The output should include the friendly server name, hostname, address, port,
+and TXT fields such as `instanceId`, `serverName`, and `mdnsName`. A Node-only
+alternative is:
+
+```bash
+node -e "const { Bonjour } = require('bonjour-service'); const bonjour = new Bonjour(); const browser = bonjour.find({ type: 'mytv' }, service => console.log(JSON.stringify(service, null, 2))); setTimeout(() => { browser.stop(); bonjour.destroy(); }, 8000);"
+```
+
+If these tools see a server but Flutter does not, the problem is likely the
+Flutter discovery runtime, platform multicast permission, or network boundary,
+not the server advertisement. If neither sees it, inspect the server startup
+log, firewall, multicast support, and `.env` configuration.
+
 ## Occasional log noise
 
 ### `Error: Service name is already in use on the network`

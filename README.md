@@ -6,6 +6,10 @@ MyTV is a personal show tracker designed to help manage your library across mult
 
 Strategic client direction: Flutter native clients (iOS, Android, Windows, Linux) are the planned primary installed apps. The current React web app and Electron wrapper remain supported transition paths while the native client data layer is completed.
 
+For a project-level description of the product direction, local-first design,
+current Flutter work, and remaining work, see
+[Project Overview](./docs/PROJECT_OVERVIEW.md).
+
 <div align="center">
   <table>
     <tr>
