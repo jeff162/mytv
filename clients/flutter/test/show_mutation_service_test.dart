@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
+import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 import 'support/test_database.dart';
@@ -83,6 +84,83 @@ void main() {
       expect(payload['progressVersion'], 5);
       expect(payload['baseVersions'], {'progress': 4});
     });
+
+    test(
+      'undoing a watched click builds on the current progress version',
+      () async {
+        // The server rejects a backwards progress move whose base version is
+        // not the one it holds, so undo must be based on the version left by
+        // the latest Watched click, not the pre-click copy of the show.
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = '2026-06-21T12:00:00.000Z';
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Undo Show',
+            status: 'watching',
+            updatedAt: updatedAt,
+            rawJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'title': 'Undo Show',
+              'currentSeason': 1,
+              'currentEpisode': 1,
+              'progressVersion': 4,
+              'lastWatchedAt': '2026-06-01T00:00:00.000Z',
+              'updatedAt': updatedAt,
+            }),
+          ),
+        );
+
+        Future<LocalShow> current() async =>
+            (await database.getShow(profileId: profileId, id: showId))!;
+
+        Future<void> markWatched(LocalShow show, int episode) {
+          return service.updateShow(
+            show,
+            title: show.title,
+            service: null,
+            status: 'watching',
+            isArchived: false,
+            payloadUpdates: {
+              'currentSeason': 1,
+              'currentEpisode': episode,
+              'lastWatchedAt': '2026-06-2${episode}T00:00:00.000Z',
+            },
+          );
+        }
+
+        await markWatched(await current(), 2);
+        final beforeSecondClick = await current();
+        await markWatched(beforeSecondClick, 3);
+
+        await service.undoWatchedProgress(beforeSecondClick);
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final undoPayload =
+            jsonDecode(queued.last.payloadJson!) as Map<String, dynamic>;
+        expect(undoPayload['currentEpisode'], 2);
+        expect(undoPayload['lastWatchedAt'], '2026-06-22T00:00:00.000Z');
+        // Two Watched clicks took the version from 4 to 6.
+        expect(undoPayload['baseVersions'], {'progress': 6});
+        expect(undoPayload['progressVersion'], 7);
+
+        final restored = ShowPayloadHelper.decodeObjectMap(
+          (await current()).rawJson,
+        );
+        expect(restored['currentEpisode'], 2);
+        expect(restored['progressVersion'], 7);
+      },
+    );
 
     test(
       'restore-style updates clear archive state and resume watching',

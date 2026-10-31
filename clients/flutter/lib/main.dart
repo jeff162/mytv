@@ -29,6 +29,7 @@ import 'src/server/server_connection_service.dart';
 import 'src/server/server_status_banner.dart';
 import 'src/shows/library_ordering.dart';
 import 'src/theme/mytv_theme.dart';
+import 'src/theme/toast_stack.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
@@ -77,30 +78,6 @@ class _HomeScreen extends StatefulWidget {
   State<_HomeScreen> createState() => _HomeScreenState();
 }
 
-class _WatchedUndoToast {
-  const _WatchedUndoToast({
-    required this.id,
-    required this.show,
-    required this.timer,
-  });
-
-  final int id;
-  final LocalShow show;
-  final Timer timer;
-}
-
-class _InlineStatusToast {
-  const _InlineStatusToast({
-    required this.id,
-    required this.message,
-    required this.timer,
-  });
-
-  final int id;
-  final String message;
-  final Timer timer;
-}
-
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   static const _watchedSyncDebounceDelay = Duration(milliseconds: 500);
 
@@ -138,12 +115,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   int _selectedTabIndex = 0;
   int _libraryBucketIndex = 0;
   bool _libraryFilterNewOnly = false;
-  int _nextUndoToastId = 0;
-  int _nextStatusToastId = 0;
   bool _hasHydratedUiFromSnapshot = false;
   List<DiscoveredServer> _discoveredServers = const [];
-  final List<_WatchedUndoToast> _watchedUndoToasts = <_WatchedUndoToast>[];
-  final List<_InlineStatusToast> _inlineStatusToasts = <_InlineStatusToast>[];
+  final ToastController _toasts = ToastController();
 
   void _hydrateUiFromSnapshot(HomeSnapshot data) {
     if (_hasHydratedUiFromSnapshot) {
@@ -408,12 +382,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final toast in _watchedUndoToasts) {
-      toast.timer.cancel();
-    }
-    for (final toast in _inlineStatusToasts) {
-      toast.timer.cancel();
-    }
+    _toasts.dispose();
     _opportunisticSyncService.dispose();
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
@@ -443,139 +412,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       return;
     }
 
-    ScaffoldMessenger.of(
-      context,
-    ).showSnackBar(SnackBar(content: Text(message)));
-  }
-
-  Widget _buildWatchedUndoToastStack() {
-    if (_watchedUndoToasts.isEmpty && _inlineStatusToasts.isEmpty) {
-      return const SizedBox.shrink();
-    }
-
-    return Positioned(
-      left: 16,
-      right: 16,
-      bottom: 16,
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final toast in _watchedUndoToasts)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Material(
-                  elevation: 6,
-                  borderRadius: BorderRadius.circular(8),
-                  color: Theme.of(context).colorScheme.inverseSurface,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Marked "${toast.show.title}" watched.',
-                            style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onInverseSurface,
-                            ),
-                          ),
-                        ),
-                        TextButton(
-                          onPressed: () {
-                            _dismissWatchedUndoToast(toast.id);
-                            unawaited(_undoMarkShowWatched(toast.show));
-                          },
-                          child: const Text('Undo'),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            for (final toast in _inlineStatusToasts)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Material(
-                  elevation: 6,
-                  borderRadius: BorderRadius.circular(8),
-                  color: Theme.of(context).colorScheme.inverseSurface,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 14,
-                    ),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        toast.message,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.onInverseSurface,
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _showInlineStatusToast(String message) {
-    final id = _nextStatusToastId++;
-    late final Timer timer;
-    timer = Timer(const Duration(seconds: 3), () {
-      _dismissInlineStatusToast(id);
-    });
-
-    setState(() {
-      _inlineStatusToasts.add(
-        _InlineStatusToast(id: id, message: message, timer: timer),
-      );
-    });
-  }
-
-  void _dismissInlineStatusToast(int id) {
-    if (!mounted) return;
-
-    setState(() {
-      final index = _inlineStatusToasts.indexWhere((toast) => toast.id == id);
-      if (index < 0) return;
-      final toast = _inlineStatusToasts.removeAt(index);
-      toast.timer.cancel();
-    });
+    _toasts.show(message);
   }
 
   void _showWatchedUndoToast(LocalShow previousShow) {
-    final id = _nextUndoToastId++;
-    late final Timer timer;
-    timer = Timer(const Duration(seconds: 6), () {
-      _dismissWatchedUndoToast(id);
-    });
-
-    setState(() {
-      _watchedUndoToasts.add(
-        _WatchedUndoToast(id: id, show: previousShow, timer: timer),
-      );
-    });
-  }
-
-  void _dismissWatchedUndoToast(int id) {
-    if (!mounted) return;
-
-    setState(() {
-      final index = _watchedUndoToasts.indexWhere((toast) => toast.id == id);
-      if (index < 0) return;
-      final toast = _watchedUndoToasts.removeAt(index);
-      toast.timer.cancel();
-    });
+    _toasts.undo(
+      'Marked watched: ${previousShow.title}',
+      () => unawaited(_undoMarkShowWatched(previousShow)),
+    );
   }
 
   bool _needsProfileSetup(HomeSnapshot data) {
@@ -599,6 +443,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ? _tmdbService.searchShows
           : null,
       fetchShowBundle: _tmdbService.fetchShowBundle,
+      trackedStatusByTmdbId: {
+        for (final show in data.shows)
+          ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.status,
+      },
     );
 
     if (request == null) return;
@@ -610,11 +458,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Show created locally and queued for sync.'),
-        ),
-      );
+      _toasts.show('Show created locally and queued for sync.');
     }
   }
 
@@ -1507,6 +1351,17 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     const tabTitles = <String>['Watch Now', 'Library', 'Recs', 'Settings'];
 
+    // Toasts sit above every screen state (startup, profile setup, tabs) so
+    // messages raised from any of them are visible, as SnackBars were.
+    return Stack(
+      children: [
+        Positioned.fill(child: _buildHomeBody(tabTitles)),
+        ToastStack(controller: _toasts),
+      ],
+    );
+  }
+
+  Widget _buildHomeBody(List<String> tabTitles) {
     return FutureBuilder<HomeSnapshot>(
       future: _snapshotFuture,
       initialData: _lastSnapshot,
@@ -1604,14 +1459,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               ),
             ),
           ),
-          body: Stack(
-            children: [
-              usesPageHeader
-                  ? body
-                  : Padding(padding: const EdgeInsets.all(16), child: body),
-              _buildWatchedUndoToastStack(),
-            ],
-          ),
+          body: usesPageHeader
+              ? body
+              : Padding(padding: const EdgeInsets.all(16), child: body),
           bottomNavigationBar: NavigationBar(
             selectedIndex: _selectedTabIndex,
             onDestinationSelected: (index) {
@@ -1724,9 +1574,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Moved "${show.title}" into Watch Now.')),
-    );
+    _toasts.show('Moved "${show.title}" into Watch Now.');
   }
 
   Future<void> _dismissNewRelease(LocalShow show) async {
@@ -1775,16 +1623,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _undoMarkShowWatched(LocalShow previousShow) async {
-    await _updateLocalShow(
-      previousShow,
-      title: previousShow.title,
-      service: previousShow.service,
-      status: previousShow.status,
-      isArchived: previousShow.isArchived,
-    );
-
-    if (!mounted) return;
-    _showInlineStatusToast('Restored "${previousShow.title}".');
+    await _showMutationService.undoWatchedProgress(previousShow);
+    _refreshSnapshot();
+    _requestOpportunisticSync();
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {

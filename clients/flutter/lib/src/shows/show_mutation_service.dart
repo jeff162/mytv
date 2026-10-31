@@ -128,6 +128,43 @@ class ShowMutationService {
     );
   }
 
+  /// Reverses a Watched click by writing the pre-click progress onto the
+  /// show's current row, like the web's `updateShow(id, snapshot)`.
+  ///
+  /// It must not write [previousShow] back wholesale: that copy carries the
+  /// progress version from before the click, and by the time the user taps
+  /// Undo the Watched change has usually synced. The server would then see a
+  /// backwards move with a stale base version and reject it, and the next
+  /// sync would quietly put the watched progress back. Building on the
+  /// current row bases the undo on the version the server now holds.
+  Future<void> undoWatchedProgress(LocalShow previousShow) async {
+    final current =
+        await database.getShow(
+          profileId: previousShow.profileId,
+          id: previousShow.id,
+        ) ??
+        previousShow;
+    final previous = ShowPayloadHelper.decodeObjectMap(previousShow.rawJson);
+    await updateShow(
+      current,
+      title: current.title,
+      service: current.service,
+      status: previousShow.status,
+      isArchived: previousShow.isArchived,
+      payloadUpdates: {
+        'currentSeason': ShowPayloadHelper.asIntValue(
+          previous['currentSeason'],
+        ),
+        'currentEpisode': ShowPayloadHelper.asIntValue(
+          previous['currentEpisode'],
+        ),
+        'lastWatchedAt': ShowPayloadHelper.asStringValue(
+          previous['lastWatchedAt'],
+        ),
+      },
+    );
+  }
+
   Future<void> updateShow(
     LocalShow show, {
     required String title,

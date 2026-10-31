@@ -560,6 +560,20 @@ class LocalDatabase {
     return rows.map(LocalShow.fromRow).toList();
   }
 
+  Future<LocalShow?> getShow({
+    required String profileId,
+    required String id,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'shows',
+      where: 'profileId = ? AND id = ?',
+      whereArgs: [profileId, id],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : LocalShow.fromRow(rows.single);
+  }
+
   Future<List<LocalSource>> getSources({required String profileId}) async {
     final db = await _requireDb();
     final rows = await db.query(

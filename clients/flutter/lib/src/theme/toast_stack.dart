@@ -1,0 +1,244 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import 'mytv_theme.dart';
+
+/// App-wide toasts, ported from the web `ToastContext` (see "Undo toasts" in
+/// `docs/ui-patterns.md`).
+///
+/// - Toasts stack from the top of the screen, newest at the bottom of the
+///   stack, like the web.
+/// - Plain messages last [messageDuration]; undo toasts last [undoDuration].
+/// - Tapping Undo on one toast restarts the full undo window on every other
+///   undo toast, because someone walking back one click often has more to
+///   walk back, and toasts should not vanish mid-scan.
+/// - The X dismisses without undoing.
+class ToastController extends ChangeNotifier {
+  static const messageDuration = Duration(seconds: 3);
+  static const undoDuration = Duration(seconds: 5);
+
+  final List<ToastEntry> _toasts = <ToastEntry>[];
+  final Map<int, Timer> _timers = <int, Timer>{};
+  int _nextId = 0;
+
+  List<ToastEntry> get toasts => List.unmodifiable(_toasts);
+
+  void show(String message) {
+    _add(ToastEntry(id: _nextId++, message: message), messageDuration);
+  }
+
+  void undo(String message, VoidCallback onUndo) {
+    _add(
+      ToastEntry(id: _nextId++, message: message, onUndo: onUndo),
+      undoDuration,
+    );
+  }
+
+  void dismiss(int id) {
+    _timers.remove(id)?.cancel();
+    final before = _toasts.length;
+    _toasts.removeWhere((toast) => toast.id == id);
+    if (_toasts.length != before) notifyListeners();
+  }
+
+  void handleUndo(int id) {
+    final toast = _toasts.where((toast) => toast.id == id).firstOrNull;
+    if (toast?.onUndo == null) return;
+    toast!.onUndo!();
+    dismiss(id);
+    for (final remaining in _toasts) {
+      if (remaining.onUndo != null) {
+        _schedule(remaining.id, undoDuration);
+      }
+    }
+  }
+
+  void _add(ToastEntry toast, Duration duration) {
+    _toasts.add(toast);
+    _schedule(toast.id, duration);
+    notifyListeners();
+  }
+
+  void _schedule(int id, Duration duration) {
+    _timers.remove(id)?.cancel();
+    _timers[id] = Timer(duration, () => dismiss(id));
+  }
+
+  @override
+  void dispose() {
+    for (final timer in _timers.values) {
+      timer.cancel();
+    }
+    _timers.clear();
+    super.dispose();
+  }
+}
+
+class ToastEntry {
+  const ToastEntry({required this.id, required this.message, this.onUndo});
+
+  final int id;
+  final String message;
+  final VoidCallback? onUndo;
+}
+
+/// Renders [controller]'s toasts pinned to the top centre. Must be placed in
+/// a [Stack] that covers the screen.
+class ToastStack extends StatelessWidget {
+  const ToastStack({super.key, required this.controller});
+
+  final ToastController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return Positioned(
+      top: 0,
+      left: 0,
+      right: 0,
+      child: SafeArea(
+        bottom: false,
+        child: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final toasts = controller.toasts;
+            if (toasts.isEmpty) return const SizedBox.shrink();
+            return Align(
+              alignment: Alignment.topCenter,
+              child: FractionallySizedBox(
+                widthFactor: 0.9,
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 384),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final toast in toasts)
+                          _ToastCard(
+                            key: ValueKey(toast.id),
+                            toast: toast,
+                            controller: controller,
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _ToastCard extends StatelessWidget {
+  const _ToastCard({super.key, required this.toast, required this.controller});
+
+  final ToastEntry toast;
+  final ToastController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    // Slides down into place on first build, like the web's motion entry.
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      builder: (context, t, child) => Opacity(
+        opacity: t,
+        child: Transform.translate(
+          offset: Offset(0, -50 * (1 - t)),
+          child: child,
+        ),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: MyTvColors.indigo600,
+          elevation: 8,
+          shadowColor: Colors.black45,
+          borderRadius: BorderRadius.circular(16),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Padding(
+                    padding: EdgeInsets.all(6),
+                    child: Icon(
+                      Icons.info_outline,
+                      size: 16,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      toast.message,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w500,
+                        height: 1.35,
+                      ),
+                    ),
+                  ),
+                ),
+                if (toast.onUndo != null) ...[
+                  const SizedBox(width: 8),
+                  TextButton.icon(
+                    onPressed: () => controller.handleUndo(toast.id),
+                    style: TextButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      backgroundColor: Colors.white.withValues(alpha: 0.15),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      minimumSize: const Size(0, 28),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      textStyle: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 1.2,
+                      ),
+                    ),
+                    icon: const Icon(Icons.undo, size: 12),
+                    label: const Text('UNDO'),
+                  ),
+                ],
+                IconButton(
+                  tooltip: 'Dismiss',
+                  onPressed: () => controller.dismiss(toast.id),
+                  icon: const Icon(Icons.close, size: 16),
+                  color: Colors.white70,
+                  padding: const EdgeInsets.all(4),
+                  constraints: const BoxConstraints(),
+                  style: IconButton.styleFrom(
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

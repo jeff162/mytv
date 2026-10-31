@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
+import '../theme/mytv_theme.dart';
 import 'show_payload_helper.dart';
 
 const _showStatusOptions = <String>[
@@ -80,14 +81,34 @@ class ArchiveShowRequest {
   final Map<String, Object?> payloadUpdates;
 }
 
+/// Badge for a search result already in the library, by its status. The web
+/// `AddShowModal` uses the same labels.
+String trackedShowLabel(String status) {
+  return switch (status) {
+    'caught-up' => 'Caught Up',
+    'archived' => 'Archived',
+    'completed' => 'Completed',
+    _ => 'Tracking',
+  };
+}
+
+/// Add Show dialog, following the web `AddShowModal` search rules:
+/// - Results already in the library (matched by TMDB id through
+///   [trackedStatusByTmdbId]) show a status badge, are dimmed, and cannot be
+///   picked, so the same show is not added twice.
+/// - Only three results show at first, preferring ones not yet tracked, with
+///   a "See all" button for the rest. When everything is tracked (or there is
+///   a single result) the first three show so the user can see why.
 Future<CreateShowRequest?> showCreateShowDialog({
   required BuildContext context,
   required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
   required Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle,
+  Map<int, String> trackedStatusByTmdbId = const <int, String>{},
 }) async {
   final titleController = TextEditingController();
   final serviceController = TextEditingController();
   var searchResults = <TmdbSearchResult>[];
+  var showAllResults = false;
   TmdbSearchResult? selectedResult;
   var searchError = '';
   var isSearching = false;
@@ -109,6 +130,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
             if (query.length < 2) {
               setDialogState(() {
                 searchResults = <TmdbSearchResult>[];
+                showAllResults = false;
                 selectedResult = null;
                 searchError = '';
               });
@@ -153,6 +175,19 @@ Future<CreateShowRequest?> showCreateShowDialog({
               runTmdbSearch();
             });
           }
+
+          bool isTracked(TmdbSearchResult result) =>
+              trackedStatusByTmdbId.containsKey(result.tmdbId);
+          final untracked = searchResults
+              .where((result) => !isTracked(result))
+              .toList();
+          final visibleResults = showAllResults
+              ? searchResults
+              : (untracked.isEmpty || searchResults.length == 1
+                    ? searchResults.take(3).toList()
+                    : untracked.take(3).toList());
+          final hasHiddenResults =
+              !showAllResults && searchResults.length > visibleResults.length;
 
           return Dialog(
             child: ConstrainedBox(
@@ -216,39 +251,80 @@ Future<CreateShowRequest?> showCreateShowDialog({
                           style: TextStyle(fontWeight: FontWeight.bold),
                         ),
                         const SizedBox(height: 8),
-                        SizedBox(
-                          height: 220,
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: showAllResults ? 320 : 240,
+                          ),
                           child: ListView.builder(
-                            itemCount: searchResults.length,
+                            shrinkWrap: true,
+                            itemCount: visibleResults.length,
                             itemBuilder: (context, index) {
-                              final result = searchResults[index];
+                              final result = visibleResults[index];
+                              final trackedStatus =
+                                  trackedStatusByTmdbId[result.tmdbId];
                               final isSelected =
                                   selectedResult?.tmdbId == result.tmdbId;
-                              return Card(
-                                color: isSelected
-                                    ? Theme.of(
-                                        context,
-                                      ).colorScheme.secondaryContainer
-                                    : null,
-                                child: ListTile(
-                                  leading: _buildShowPoster(result.posterUrl),
-                                  title: Text(result.title),
-                                  subtitle: Text(result.year ?? 'Unknown year'),
-                                  trailing: isSelected
-                                      ? const Icon(Icons.check_circle)
+                              return Opacity(
+                                opacity: trackedStatus == null ? 1 : 0.6,
+                                child: Card(
+                                  color: isSelected
+                                      ? Theme.of(
+                                          context,
+                                        ).colorScheme.secondaryContainer
                                       : null,
-                                  onTap: () {
-                                    searchDebounce?.cancel();
-                                    setDialogState(() {
-                                      selectedResult = result;
-                                      titleController.text = result.title;
-                                    });
-                                  },
+                                  child: ListTile(
+                                    leading: _buildShowPoster(result.posterUrl),
+                                    title: Text(result.title),
+                                    subtitle: Wrap(
+                                      spacing: 8,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(result.year ?? 'Unknown year'),
+                                        if (trackedStatus != null)
+                                          _TrackedBadge(
+                                            label: trackedShowLabel(
+                                              trackedStatus,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                    trailing: isSelected
+                                        ? const Icon(Icons.check_circle)
+                                        : null,
+                                    onTap: trackedStatus != null
+                                        ? null
+                                        : () {
+                                            searchDebounce?.cancel();
+                                            setDialogState(() {
+                                              selectedResult = result;
+                                              titleController.text =
+                                                  result.title;
+                                            });
+                                          },
+                                  ),
                                 ),
                               );
                             },
                           ),
                         ),
+                        if (hasHiddenResults)
+                          TextButton(
+                            onPressed: () {
+                              setDialogState(() {
+                                showAllResults = true;
+                              });
+                            },
+                            child: Text(
+                              'SEE ALL ${searchResults.length} RESULTS',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w900,
+                                letterSpacing: 1.6,
+                              ),
+                            ),
+                          ),
                       ],
                       const SizedBox(height: 12),
                       Row(
@@ -1326,6 +1402,34 @@ Future<bool> confirmDeleteShowDialog({
   );
 
   return confirmed == true;
+}
+
+class _TrackedBadge extends StatelessWidget {
+  const _TrackedBadge({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: MyTvColors.indigo100,
+        borderRadius: BorderRadius.circular(2),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            color: MyTvColors.indigo700,
+            fontSize: 9,
+            fontWeight: FontWeight.w900,
+            letterSpacing: 0.9,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 Widget _buildShowPoster(String? posterUrl) {

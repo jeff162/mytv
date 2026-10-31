@@ -75,6 +75,89 @@ void main() {
     expect(request!.tmdbBundle?.tmdbId, 42);
   });
 
+  testWidgets(
+    'create show dialog marks tracked results and hides them behind See all',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) {
+                return FilledButton(
+                  onPressed: () {
+                    showCreateShowDialog(
+                      context: context,
+                      searchShows: (query) async => const [
+                        TmdbSearchResult(
+                          tmdbId: 1,
+                          title: 'Tracked Watching',
+                          year: '2020',
+                          posterUrl: null,
+                        ),
+                        TmdbSearchResult(
+                          tmdbId: 2,
+                          title: 'Tracked Completed',
+                          year: '2021',
+                          posterUrl: null,
+                        ),
+                        TmdbSearchResult(
+                          tmdbId: 3,
+                          title: 'New One',
+                          year: '2022',
+                          posterUrl: null,
+                        ),
+                      ],
+                      fetchShowBundle: (tmdbId) async =>
+                          throw UnimplementedError(),
+                      trackedStatusByTmdbId: const {
+                        1: 'watching',
+                        2: 'completed',
+                      },
+                    );
+                  },
+                  child: const Text('Open'),
+                );
+              },
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Title'), 'show');
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+
+      // Untracked results come first; tracked ones wait behind See all.
+      expect(find.text('New One'), findsOneWidget);
+      expect(find.text('Tracked Watching'), findsNothing);
+      await tester.tap(find.text('SEE ALL 3 RESULTS'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('TRACKING'), findsOneWidget);
+      expect(find.text('COMPLETED'), findsOneWidget);
+
+      await tester.tap(find.text('Tracked Watching'));
+      await tester.pumpAndSettle();
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.widgetWithText(TextField, 'Title'))
+            .controller!
+            .text,
+        'show',
+      );
+    },
+  );
+
+  test('tracked labels name each library status', () {
+    expect(trackedShowLabel('watching'), 'Tracking');
+    expect(trackedShowLabel('caught-up'), 'Caught Up');
+    expect(trackedShowLabel('archived'), 'Archived');
+    expect(trackedShowLabel('completed'), 'Completed');
+  });
+
   testWidgets('edit show dialog returns edited fields', (tester) async {
     EditShowRequest? request;
     const show = LocalShow(

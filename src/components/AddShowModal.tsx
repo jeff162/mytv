@@ -338,7 +338,7 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                                 <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
                                 {s.isTracking && (
                                   <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                    {s.existingStatus === 'caught-up' ? 'Caught Up' : s.existingStatus === 'archived' ? 'Archived' : 'Tracking'}
+                                    {s.existingStatus === 'caught-up' ? 'Caught Up' : s.existingStatus === 'archived' ? 'Archived' : s.existingStatus === 'completed' ? 'Completed' : 'Tracking'}
                                   </span>
                                 )}
                               </div>

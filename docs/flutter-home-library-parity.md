@@ -70,7 +70,7 @@ Primary Flutter surfaces:
 | Card visual treatment | Poster, title, service badge, progress text, remaining count, and card spacing match server tone. | partial | Ported from the web Tailwind classes via `MyTvColors`/`SurfaceCard`, including pinned section headers, the carrier/alias service name, and the new-release card (which, like the web, shows no service badge). Needs a check in the running app. |
 | New badge | Newly available content displays the same badge/placement rules. | partial | Needs comparison with server card state. |
 | Watched button | Marks the next episode watched, updates the row without a full-screen flash, and queues sync. | partial | Flutter behavior was improved, but needs fixture comparison for episode progression and completed/caught-up transitions. |
-| Undo notifications | Multiple watched actions stack notifications; each has its own undo; restoration does not block older undo buttons. | partial | Flutter now stacks undo notifications, but the final overlay behavior needs re-checking on device-sized windows. |
+| Undo notifications | Multiple watched actions stack notifications from the top of the screen; each has its own undo and dismiss; undoing one restarts the undo window on the rest; undo reverses the change with no further message. | partial | Undo writes the pre-click progress onto the current row (`ShowMutationService.undoWatchedProgress`) so it carries the server's current progress version and is not rejected as stale once the Watched change has synced. Flutter's shared `ToastController`/`ToastStack` ports the web `ToastContext` (position, styling, 5 s undo / 3 s message, timer restart), with widget tests for order and restart. All Flutter messages, including the former snackbars, use it. Needs a check in the running app. |
 | Edit/progress action | The card opens the update-progress workflow, not a raw edit-show form. | matched | Home now routes the card affordance through the same update-progress dialog used by Library. |
 | Start watching | New release start action follows server semantics for transitioning archived/caught-up content back into active watching. | partial | Needs direct comparison against web behavior. |
 
@@ -126,7 +126,7 @@ Primary Flutter surfaces:
 | Search-as-type | Adding a show searches as the user types when enabled. | partial | Flutter was corrected earlier, but both Home and Recs entry points need verification. |
 | Manual fallback | Manual entry exists when search is disabled or no match is chosen. | partial | Need parity check with server copy and save behavior. |
 | Source selection | Adding a show uses source/service options like the server version. | partial | Needs the same ServicePicker decision as update progress. |
-| Duplicate handling | Existing-show conflicts behave like the server version. | missing | Needs fixture/test. |
+| Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | partial | Flutter matches by TMDB id like the web, with a widget test. Manual entry (no TMDB match) does not check for duplicates in either client. |
 
 ## Logic Cases To Verify
 
