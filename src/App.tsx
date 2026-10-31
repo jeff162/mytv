@@ -23,7 +23,7 @@ import DataManager from './components/DataManager';
 import { api } from './lib/api';
 import { useAccountSettings } from './lib/useAccountSettings';
 import type { AccountSettings } from './lib/types';
-import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, Github, Home } from 'lucide-react';
+import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, ExternalLink, Home } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const subscribeToOnline = (callback: () => void) => {
@@ -382,7 +382,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
                     rel="noopener noreferrer"
                     className="mt-6 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors text-sm font-bold"
                   >
-                    <Github size={14} />
+                    <ExternalLink size={14} />
                     View on GitHub
                   </a>
                 )}

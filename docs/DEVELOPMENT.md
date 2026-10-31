@@ -4,7 +4,7 @@
 
 ## Prerequisites
 
-- Node.js (v20+)
+- Node.js (v22.12+)
 - A TMDB key from [https://www.themoviedb.org/](https://www.themoviedb.org/) -or- a Google Cloud Project with the Gemini API enabled.
 - A machine to run the server. A Firebase project is optional and only needed if you want to require Google authentication on every request.
 
@@ -52,18 +52,6 @@ npm run dev
 ```
 
 The app will be available at `http://localhost:3000`.
-
-### ⚠️ Troubleshooting Native Modules
-
-Because MyTV uses a native database driver (`better-sqlite3`), `npm run dev` may throw a `NODE_MODULE_VERSION` error after a production Electron build.
-
-**To fix this, run:**
-
-```bash
-npm run rebuild:node
-```
-
-This re-compiles the database driver to match your system's Node.js version.
 
 ## Building the Desktop App (Electron)
 

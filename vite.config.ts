@@ -29,7 +29,7 @@ export default defineConfig(({mode}) => {
           entry: 'electron/main.ts',
           vite: {
             build: {
-              rollupOptions: {
+              rolldownOptions: {
                 // Externalize all dependencies so native modules like better-sqlite3 work
                 // We exclude 'electron' because it is handled by the plugin, 
                 // but keep better-sqlite3 external to avoid bundling issues.
@@ -69,15 +69,17 @@ export default defineConfig(({mode}) => {
       },
     },
     build: {
-      rollupOptions: {
+      rolldownOptions: {
         output: {
-          manualChunks: {
-            'react-vendor': ['react', 'react-dom'],
-            'lucide': ['lucide-react'],
-            'motion': ['motion']
-          }
-        }
-      }
+          codeSplitting: {
+            groups: [
+              { name: 'react-vendor', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+              { name: 'lucide', test: /[\\/]node_modules[\\/]lucide-react[\\/]/ },
+              { name: 'motion', test: /[\\/]node_modules[\\/](motion|motion-dom|motion-utils|framer-motion)[\\/]/ },
+            ],
+          },
+        },
+      },
     },
     server: {
       host: true,

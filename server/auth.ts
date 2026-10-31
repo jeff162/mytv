@@ -22,7 +22,15 @@ import type { Request, Response, NextFunction } from "express";
 import { db } from "./db";
 import type { ProfileRow } from "./db/types";
 
-export interface AuthedRequest extends Request {
+// Express 5 types every route param as `string | string[]`, because
+// wildcard params (`/{*path}`) arrive as arrays. API routes only use
+// named `:id`-style params, which are always single strings, so this
+// type narrows them back. Don't put a wildcard param on a route that
+// uses this type: its value would be typed as a string but arrive as
+// an array.
+type NamedRouteParams = Record<string, string>;
+
+export interface AuthedRequest extends Request<NamedRouteParams> {
   accountId?: string;
   profileId?: string;
 }

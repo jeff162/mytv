@@ -67,6 +67,14 @@ async function startServer() {
    }
 
    app.use(express.json({ limit: '50mb' }));
+   // Express 5 leaves req.body undefined when a request has no JSON body,
+   // where Express 4 gave {}. Route handlers destructure req.body directly,
+   // so without this default a bodiless request crashes the handler (500)
+   // instead of reaching its validation (400).
+   app.use((req, _res, next) => {
+      req.body ??= {};
+      next();
+   });
    app.use('/cache', express.static(CACHE_DIR));
 
    // Order matters for the auth middleware: routes that don't
@@ -112,7 +120,7 @@ async function startServer() {
          throw new Error(`Production assets not found in ${distPath}`);
       }
       app.use(express.static(distPath));
-      app.get('*', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
+      app.get('/{*path}', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
    }
 
    const server = app.listen(PORT, "0.0.0.0", () => {

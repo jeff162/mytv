@@ -14,6 +14,8 @@ import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
 
+import 'support/test_database.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -21,8 +23,7 @@ void main() {
     late LocalDatabase database;
 
     setUpAll(() async {
-      database = LocalDatabase.instance;
-      await database.initialize();
+      database = await initializeTestDatabase();
     });
 
     test(

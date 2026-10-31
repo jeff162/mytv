@@ -212,7 +212,7 @@ This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not end
 
 ## Requirements & Platform Support
 
-- **Node.js**: v18.0.0 or higher.
+- **Node.js**: v22.12.0 or higher.
 - **Platforms**: Windows, macOS, Linux, and Raspberry Pi (ARM).
 - **Environment**: Configurable via `.env` file (see `PORT` variable).
 - **Native Modules**: This project uses `better-sqlite3`. On Linux/Raspberry Pi, `build-essential` may need to be installed if pre-built binaries aren't available for the architecture.

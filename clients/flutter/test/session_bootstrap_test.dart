@@ -8,6 +8,8 @@ import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 
+import 'support/test_database.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -15,8 +17,7 @@ void main() {
     late LocalDatabase database;
 
     setUpAll(() async {
-      database = LocalDatabase.instance;
-      await database.initialize();
+      database = await initializeTestDatabase();
     });
 
     setUp(() async {

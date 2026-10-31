@@ -7,6 +7,8 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
+import 'support/test_database.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -14,8 +16,7 @@ void main() {
     late LocalDatabase database;
 
     setUpAll(() async {
-      database = LocalDatabase.instance;
-      await database.initialize();
+      database = await initializeTestDatabase();
     });
 
     test('show progress updates include base progress version', () async {

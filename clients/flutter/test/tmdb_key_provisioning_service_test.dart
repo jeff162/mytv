@@ -9,6 +9,8 @@ import 'package:mytv_flutter/src/security/secure_settings_service.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_key_provisioning_service.dart';
 
+import 'support/test_database.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -18,8 +20,7 @@ void main() {
     late ServerConnectionService serverConnectionService;
 
     setUpAll(() async {
-      database = LocalDatabase.instance;
-      await database.initialize();
+      database = await initializeTestDatabase();
     });
 
     setUp(() async {
