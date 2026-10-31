@@ -121,5 +121,16 @@
   },
   "overrides": {
     "serialize-javascript": "^7.0.5"
+  },
+  "allowScripts": {
+    "@firebase/util@1.15.3": true,
+    "@google/genai@1.52.0": true,
+    "better-sqlite3@12.10.0": true,
+    "electron@41.10.7": true,
+    "electron-winstaller@5.4.0": true,
+    "esbuild@0.27.2": true,
+    "esbuild@0.25.12": true,
+    "protobufjs@7.6.6": true,
+    "sharp@0.34.5": true
   }
 }
