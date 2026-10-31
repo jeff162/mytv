@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
@@ -49,6 +51,78 @@ void main() {
       expect(runs, 1);
       await Future<void>.delayed(const Duration(milliseconds: 30));
       expect(runs, 2);
+      service.dispose();
+    });
+
+    test('schedules a follow-up when a local change arrives during sync',
+        () async {
+      final firstRunCanFinish = Completer<void>();
+      final secondRunStarted = Completer<void>();
+      var runs = 0;
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 30),
+        synchronize: () async {
+          runs++;
+          if (runs == 1) {
+            await firstRunCanFinish.future;
+            return;
+          }
+          secondRunStarted.complete();
+        },
+      );
+
+      service.requestSync(
+        initialDebounceDelay: const Duration(milliseconds: 1),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(runs, 1);
+      expect(service.isRunning, isTrue);
+
+      service.requestSync(
+        initialDebounceDelay: const Duration(milliseconds: 1),
+      );
+      firstRunCanFinish.complete();
+
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(runs, 1);
+      await secondRunStarted.future.timeout(const Duration(seconds: 1));
+      expect(runs, 2);
+      service.dispose();
+    });
+
+    test('retains a local change during a manual sync that clears backoff',
+        () async {
+      final manualRunCanFinish = Completer<void>();
+      final followUpRunStarted = Completer<void>();
+      var runs = 0;
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 10),
+        retryDelays: const [Duration(minutes: 5)],
+        synchronize: () async {
+          runs++;
+          if (runs == 1) {
+            throw http.ClientException('Connection refused');
+          }
+          if (runs == 2) {
+            await manualRunCanFinish.future;
+            return;
+          }
+          followUpRunStarted.complete();
+        },
+      );
+
+      await service.runNow();
+      expect(service.nextAllowedAttemptAt, isNotNull);
+
+      final manualSync = service.runNow(bypassBackoff: true);
+      await Future<void>.delayed(const Duration(milliseconds: 1));
+      expect(service.isRunning, isTrue);
+      service.requestSync();
+      manualRunCanFinish.complete();
+      await manualSync;
+
+      await followUpRunStarted.future.timeout(const Duration(seconds: 1));
+      expect(runs, 3);
       service.dispose();
     });
 

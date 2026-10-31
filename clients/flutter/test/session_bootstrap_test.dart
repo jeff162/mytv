@@ -168,6 +168,35 @@ void main() {
       },
     );
 
+    test('offline restart preserves an active local profile', () async {
+      final firstService = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        discoveryService: const _NoServersDiscoveryService(),
+        httpClient: MockClient((request) async {
+          return http.Response('server unavailable', 503);
+        }),
+      );
+      final profile = await firstService.createLocalProfile(name: 'Jamie');
+      await firstService.setActiveProfileId(profile.id);
+
+      final restartedService = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        discoveryService: const _NoServersDiscoveryService(),
+        httpClient: MockClient((request) async {
+          return http.Response('server unavailable', 503);
+        }),
+      );
+
+      final session = await restartedService.bootstrap();
+
+      expect(session.activeProfileId, profile.id);
+      expect(session.profiles, hasLength(1));
+      expect(session.profiles.single.name, 'Jamie');
+      expect(await database.getSetting('session.activeProfileId'), profile.id);
+    });
+
     test('explicit server connect can use a transient resolved address', () async {
       await database.saveClientConfig(
         const ClientAppConfig(

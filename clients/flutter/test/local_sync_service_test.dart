@@ -4,8 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:mytv_flutter/src/auth/auth_models.dart';
+import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/security/secure_settings_service.dart';
+import 'package:mytv_flutter/src/session/session_bootstrap.dart';
+import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
 
@@ -422,6 +427,33 @@ void main() {
       expect(repairedPayload['currentSeason'], 5);
       expect(repairedPayload['currentEpisode'], 5);
       expect(repairedPayload['progressVersion'], 4);
+
+      final snapshotService = HomeSnapshotService(
+        database: database,
+        bootstrapService: SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+        ),
+        secureSettingsService: SecureSettingsService(database: database),
+      );
+      final snapshot = await snapshotService.load(
+        sessionOverride: SessionBootstrapResult(
+          authorizationRequired: false,
+          accountId: 'local',
+          instanceId: 'server-1',
+          mdnsName: 'mytv',
+          profiles: [
+            AppProfile(id: profileId, name: 'Rejected local edit'),
+          ],
+          activeProfileId: profileId,
+        ),
+      );
+
+      final visiblePayload =
+          jsonDecode(snapshot.shows.single.rawJson!) as Map<String, dynamic>;
+      expect(visiblePayload['currentEpisode'], 5);
+      expect(snapshot.rejectedSyncReport?.count, 1);
+      expect(snapshot.rejectedSyncReport?.detail, contains('S5 E4'));
     });
 
     test(

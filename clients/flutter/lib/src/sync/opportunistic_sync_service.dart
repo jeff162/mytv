@@ -28,6 +28,7 @@ class OpportunisticSyncService {
 
   Timer? _timer;
   bool _isRunning = false;
+  bool _requestPendingAfterCurrentRun = false;
   int _failureCount = 0;
   DateTime? _nextAllowedAttemptAt;
 
@@ -36,6 +37,14 @@ class OpportunisticSyncService {
   DateTime? get nextAllowedAttemptAt => _nextAllowedAttemptAt;
 
   void requestSync({Duration? initialDebounceDelay}) {
+    if (_isRunning) {
+      // A local mutation can happen while its predecessor is syncing. Keep a
+      // follow-up request so that operation is not stranded until another app
+      // lifecycle event happens to trigger sync.
+      _requestPendingAfterCurrentRun = true;
+      return;
+    }
+
     if (!_canAttemptNow()) {
       return;
     }
@@ -75,12 +84,18 @@ class OpportunisticSyncService {
       rethrow;
     } finally {
       _isRunning = false;
+      final shouldScheduleFollowUp = _requestPendingAfterCurrentRun;
+      _requestPendingAfterCurrentRun = false;
+      if (shouldScheduleFollowUp && _canAttemptNow()) {
+        _schedule(_debounceDelay);
+      }
     }
   }
 
   void dispose() {
     _timer?.cancel();
     _timer = null;
+    _requestPendingAfterCurrentRun = false;
   }
 
   bool _canAttemptNow() {
@@ -93,5 +108,12 @@ class OpportunisticSyncService {
         _retryDelays[_failureCount.clamp(0, _retryDelays.length - 1).toInt()];
     _failureCount++;
     _nextAllowedAttemptAt = DateTime.now().add(delay);
+  }
+
+  void _schedule(Duration delay) {
+    _timer?.cancel();
+    _timer = Timer(delay, () {
+      unawaited(runNow());
+    });
   }
 }
