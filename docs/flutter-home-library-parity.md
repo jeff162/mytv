@@ -79,10 +79,10 @@ Primary Flutter surfaces:
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
 | Header | Profile circle, "Library" title, subtitle/actions consistent with web. | partial | Needs visual pass. |
-| Tabs/sections | Active, Suspended, and Archive organization matches the web version. | partial | Flutter uses the same active/suspended/archived split shape as `ShowList`; Jamie profile rows matched server status/archive/progress fields in the local database. Still needs visual/manual placement comparison after running the app. |
-| Active list ordering | Alphabetical order by title. | matched | Recently corrected after user report. Keep a test so it does not regress. |
-| Archive list ordering | Matches server order and grouping. | partial | Early-archived shows no longer surface "new episodes" badges, matching the server helper. Still needs explicit fixture comparison for ordering and placement. |
-| Suspended grouping | Groups by suspended source like the server version. | partial | Needs comparison, including unavailable/provider relationships. |
+| Tabs/sections | Active, Suspended, and Archive organization matches the web version. | matched | Both clients split sections through a shared-rule helper (`src/lib/libraryGroups.ts`, `lib/src/shows/library_ordering.dart`) held to the `library` section of the shared fixture, including archived-wins-over-suspended and carrier/alias suspension. The visual tab treatment belongs to the Header row. |
+| Active list ordering | Alphabetical order by title, case-insensitive and accent-aware. | matched | Covered by the shared fixture. Flutter folds accents to approximate the web's `localeCompare`, because Dart has no built-in collation and a plain compare puts accented titles after Z. |
+| Archive list ordering | "Finished Early" by most recently watched, then "Completed" alphabetically. | matched | Covered by the shared fixture. Early-archived shows do not surface "new episodes" badges, matching the server helper. Ties in last-watched time have no defined order in either client, and an archived row whose status is neither `archived` nor `completed` appears in neither group (see TODO). |
+| Suspended grouping | Groups by the carrier or alias-root name shown on the card; groups alphabetical, watching first within a group. | matched | Covered by the shared fixture, including a carrier (provided-by) and an alias source. Group names sort case-insensitively in both clients. |
 | Source manager access | Server Library exposes source management in the Library context. | partial | Flutter now opens source CRUD from a Library utility control instead of rendering sources inline. The modal still needs visual comparison with the server source manager. |
 | Empty states | Copy and placement match server sections. | partial | Active/Suspended/Archive empty copy now mirrors the server. Icon treatment and placement still need visual comparison. |
 
@@ -147,7 +147,8 @@ These cases should drive tests and manual comparison:
 - A caught-up show with an aired new episode appears in New Releases.
 - A show with a newly announced season but no aired episodes does not leave
   caught-up solely because season metadata exists.
-- Archived and completed shows appear in the same Library archive grouping.
+- Archived and completed shows appear in the same Library archive grouping
+  (covered by the fixture's `library` section).
 - Shows archived early do not surface "new episode" badges just because newer
   episodes exist.
 - Suspended-source shows move to the same suspended section/grouping.
@@ -160,7 +161,5 @@ These cases should drive tests and manual comparison:
 1. Continue adding server-derived tests for update-progress save payloads where
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
-2. Compare Library membership and archive grouping against one real server
-   profile fixture, then fix placement mismatches.
-3. Do a visual pass on Watch Now and Library cards after the workflow behavior
+2. Do a visual pass on Watch Now and Library cards after the workflow behavior
    is trustworthy.

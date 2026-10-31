@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
+import '../shows/library_ordering.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
 
@@ -154,46 +155,19 @@ class LibraryTabContent extends StatelessWidget {
   }
 
   List<Widget> _buildSuspendedGroups(BuildContext context) {
-    final grouped = <String, List<LocalShow>>{};
-    for (final show in visibleShows) {
-      final displaySource = SourceHelper.displaySourceName(
-        show.service,
+    return [
+      for (final group in LibraryOrdering.suspendedGroups(
+        visibleShows,
         sources,
-      );
-      final groupName = displaySource.isEmpty ? 'Other' : displaySource;
-      grouped.putIfAbsent(groupName, () => <LocalShow>[]).add(show);
-    }
-
-    final groupNames = grouped.keys.toList()
-      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
-    final groups = <Widget>[];
-    for (final groupName in groupNames) {
-      final groupShows = grouped[groupName]!
-        ..sort((a, b) {
-          final aWatching = a.status == 'watching' ? 0 : 1;
-          final bWatching = b.status == 'watching' ? 0 : 1;
-          if (aWatching != bWatching) {
-            return aWatching.compareTo(bWatching);
-          }
-          return _compareShowsByTitle(a, b);
-        });
-      groups.add(_buildGroup(context, groupName, groupShows));
-    }
-    return groups;
+      ))
+        _buildGroup(context, group.name, group.shows),
+    ];
   }
 
   List<Widget> _buildArchivedGroups(BuildContext context) {
-    final finishedEarly =
-        visibleShows.where((show) => show.status == 'archived').toList()
-          ..sort((a, b) {
-            final aTime = _lastWatchedAtMillis(a);
-            final bTime = _lastWatchedAtMillis(b);
-            return bTime.compareTo(aTime);
-          });
-    final completed =
-        visibleShows.where((show) => show.status == 'completed').toList()
-          ..sort(_compareShowsByTitle);
-
+    final (:finishedEarly, :completed) = LibraryOrdering.archivedGroups(
+      visibleShows,
+    );
     return [
       if (finishedEarly.isNotEmpty)
         _buildGroup(context, 'Finished Early', finishedEarly),
@@ -473,19 +447,6 @@ class LibraryTabContent extends StatelessWidget {
         ],
       ),
     );
-  }
-
-  static int _lastWatchedAtMillis(LocalShow show) {
-    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final value = ShowPayloadHelper.asStringValue(payload['lastWatchedAt']);
-    if (value == null) {
-      return 0;
-    }
-    return DateTime.tryParse(value)?.millisecondsSinceEpoch ?? 0;
-  }
-
-  static int _compareShowsByTitle(LocalShow a, LocalShow b) {
-    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   }
 
   Future<void> _showSourceManager(BuildContext context) {

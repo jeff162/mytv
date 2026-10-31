@@ -27,6 +27,7 @@ import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/server/server_connection_service.dart';
 import 'src/server/server_status_banner.dart';
+import 'src/shows/library_ordering.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
@@ -1754,20 +1755,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
-    final activeShows =
-        data.shows
-            .where((show) => !show.isArchived)
-            .where((show) => !SourceHelper.isShowSuspended(show, data.sources))
-            .toList()
-          ..sort(_compareShowsByTitle);
-    final suspendedShows =
-        data.shows
-            .where((show) => !show.isArchived)
-            .where((show) => SourceHelper.isShowSuspended(show, data.sources))
-            .toList()
-          ..sort(_compareShowsByTitle);
-    final archivedShows = data.shows.where((show) => show.isArchived).toList()
-      ..sort(_compareShowsByTitle);
+    final (
+      active: activeShows,
+      suspended: suspendedShows,
+      archived: archivedShows,
+    ) = LibraryOrdering.buckets(
+      data.shows,
+      data.sources,
+    );
     final bucketShows = <List<LocalShow>>[
       activeShows,
       suspendedShows,
@@ -1846,10 +1841,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
     return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
-  }
-
-  int _compareShowsByTitle(LocalShow a, LocalShow b) {
-    return a.title.toLowerCase().compareTo(b.title.toLowerCase());
   }
 
   Future<void> _shareShow(LocalShow show) async {

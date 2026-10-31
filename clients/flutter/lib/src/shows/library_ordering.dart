@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import '../local/local_models.dart';
+import '../sources/source_helper.dart';
+import 'show_payload_helper.dart';
+
+typedef LibraryBuckets = ({
+  List<LocalShow> active,
+  List<LocalShow> suspended,
+  List<LocalShow> archived,
+});
+
+typedef SuspendedGroup = ({String name, List<LocalShow> shows});
+
+typedef ArchivedGroups = ({
+  List<LocalShow> finishedEarly,
+  List<LocalShow> completed,
+});
+
+/// Library membership and ordering, mirroring the web `libraryGroups.ts`.
+///
+/// The shared fixture `test/fixtures/show-parity.json` (`library` section)
+/// holds both clients to the same result, so change them together.
+/// - Archived wins over suspended: an archived show on a paused source is in
+///   the archive, not the suspended section.
+/// - Titles and group names sort case-insensitively and accent-aware, so
+///   "Émile" sorts with E and "fubo" sorts before "Hulu".
+/// - Archive splits into "Finished Early" (most recently watched first) and
+///   "Completed" (alphabetical). Archived rows with any other status are not
+///   shown in either group.
+/// - Suspended shows group by the name shown on the card (carrier or alias
+///   root), watching shows first within a group, then alphabetical.
+class LibraryOrdering {
+  const LibraryOrdering._();
+
+  /// Approximates the web's `String.localeCompare`: accents are folded and
+  /// case is ignored. Dart has no built-in collation, and a plain
+  /// `compareTo` puts every accented title after Z.
+  static int compareNames(String a, String b) {
+    final folded = _fold(a).compareTo(_fold(b));
+    return folded != 0 ? folded : a.compareTo(b);
+  }
+
+  static List<LocalShow> sortedByTitle(Iterable<LocalShow> shows) {
+    return shows.toList()..sort((a, b) => compareNames(a.title, b.title));
+  }
+
+  static LibraryBuckets buckets(
+    Iterable<LocalShow> shows,
+    List<LocalSource> sources,
+  ) {
+    final active = <LocalShow>[];
+    final suspended = <LocalShow>[];
+    final archived = <LocalShow>[];
+    for (final show in shows) {
+      if (show.isArchived) {
+        archived.add(show);
+      } else if (SourceHelper.isShowSuspended(show, sources)) {
+        suspended.add(show);
+      } else {
+        active.add(show);
+      }
+    }
+    return (
+      active: sortedByTitle(active),
+      suspended: sortedByTitle(suspended),
+      archived: sortedByTitle(archived),
+    );
+  }
+
+  static List<SuspendedGroup> suspendedGroups(
+    Iterable<LocalShow> shows,
+    List<LocalSource> sources,
+  ) {
+    final grouped = <String, List<LocalShow>>{};
+    for (final show in shows) {
+      final displaySource = SourceHelper.displaySourceName(
+        show.service,
+        sources,
+      );
+      final name = displaySource.isEmpty ? 'Other' : displaySource;
+      grouped.putIfAbsent(name, () => <LocalShow>[]).add(show);
+    }
+
+    final names = grouped.keys.toList()..sort(compareNames);
+    return [
+      for (final name in names)
+        (
+          name: name,
+          shows: grouped[name]!
+            ..sort((a, b) {
+              final aWatching = a.status == 'watching' ? 0 : 1;
+              final bWatching = b.status == 'watching' ? 0 : 1;
+              if (aWatching != bWatching) {
+                return aWatching.compareTo(bWatching);
+              }
+              return compareNames(a.title, b.title);
+            }),
+        ),
+    ];
+  }
+
+  static ArchivedGroups archivedGroups(Iterable<LocalShow> shows) {
+    final finishedEarly =
+        shows.where((show) => show.status == 'archived').toList()..sort((a, b) {
+          return _lastWatchedAtMillis(b).compareTo(_lastWatchedAtMillis(a));
+        });
+    final completed = sortedByTitle(
+      shows.where((show) => show.status == 'completed'),
+    );
+    return (finishedEarly: finishedEarly, completed: completed);
+  }
+
+  static int _lastWatchedAtMillis(LocalShow show) {
+    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final value = ShowPayloadHelper.asStringValue(payload['lastWatchedAt']);
+    if (value == null) {
+      return 0;
+    }
+    return DateTime.tryParse(value)?.millisecondsSinceEpoch ?? 0;
+  }
+
+  static String _fold(String value) {
+    final buffer = StringBuffer();
+    for (final rune in value.toLowerCase().runes) {
+      final char = String.fromCharCode(rune);
+      buffer.write(_foldedLetters[char] ?? char);
+    }
+    return buffer.toString();
+  }
+
+  static final Map<String, String> _foldedLetters = _buildFoldedLetters();
+
+  static Map<String, String> _buildFoldedLetters() {
+    const groups = <String, String>{
+      'a': 'àáâãäåāăą',
+      'c': 'çćĉċč',
+      'd': 'ďđ',
+      'e': 'èéêëēĕėęě',
+      'g': 'ĝğġģ',
+      'h': 'ĥħ',
+      'i': 'ìíîïĩīĭįı',
+      'j': 'ĵ',
+      'k': 'ķ',
+      'l': 'ĺļľŀł',
+      'n': 'ñńņňŉ',
+      'o': 'òóôõöøōŏő',
+      'r': 'ŕŗř',
+      's': 'śŝşš',
+      't': 'ţťŧ',
+      'u': 'ùúûüũūŭůűų',
+      'w': 'ŵ',
+      'y': 'ýÿŷ',
+      'z': 'źżž',
+    };
+    final map = <String, String>{
+      'ß': 'ss',
+      'æ': 'ae',
+      'œ': 'oe',
+      'þ': 'th',
+      'ð': 'd',
+    };
+    groups.forEach((base, accented) {
+      for (final rune in accented.runes) {
+        map[String.fromCharCode(rune)] = base;
+      }
+    });
+    return map;
+  }
+}

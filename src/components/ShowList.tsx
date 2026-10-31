@@ -15,6 +15,7 @@ import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
 import { cn, formatDate, hasNewContent, isFullyWatched, isCaughtUp, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
+import { groupArchivedShows, groupSuspendedShows, libraryBuckets, sortByTitle } from '../lib/libraryGroups';
 import { AnimatePresence, motion } from 'motion/react';
 import ArchiveModal from './ArchiveModal';
 import UpdateProgressModal from './UpdateProgressModal';
@@ -257,69 +258,36 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     }
   }, [isShareMode]);
 
-  const archivedShows = useMemo(() => shows.filter(s => !!s.isArchived), [shows]);
-  const suspendedShows = useMemo(() => shows.filter(s => !s.isArchived && s.isSuspended), [shows]);
-  const activeShows = useMemo(() => shows.filter(s => !s.isArchived && !s.isSuspended), [shows]);
+  const { active: activeShows, suspended: suspendedShows, archived: archivedShows } = useMemo(
+    () => libraryBuckets(shows),
+    [shows],
+  );
 
   const filteredShows = useMemo(() => {
-    let source = [...activeShows];
-    if (activeTab === 'archived') source = [...archivedShows];
+    let source = activeShows;
+    if (activeTab === 'archived') source = archivedShows;
     else if (activeTab === 'suspended') source = suspendedShows;
-    
+
     if (filterNewOnly) {
       source = source.filter(hasUnacknowledgedContent);
     }
-    
-    if (activeTab !== 'suspended') {
-      source.sort((a, b) => a.title.localeCompare(b.title));
-    }
-    return source;
+
+    return activeTab === 'suspended' ? source : sortByTitle(source);
   }, [activeTab, archivedShows, suspendedShows, activeShows, filterNewOnly]);
 
   const suspendedGroups = useMemo(() => {
     const showsToGroup = filterNewOnly ? suspendedShows.filter(hasUnacknowledgedContent) : suspendedShows;
-    // Group by the same name shown on the tile (carrier / alias-root)
-    // so a Bravo / Fox / ABC suspended under Fubo all collect under
-    // "Fubo" instead of fragmenting by underlying network.
-    const groups = showsToGroup.reduce((acc: any, show) => {
-      const service = getDisplaySourceName(show.service, sources) || 'Other';
-      if (!acc[service]) acc[service] = [];
-      acc[service].push(show);
-      return acc;
-    }, {});
-
-    Object.keys(groups).forEach(service => {
-      groups[service].sort((a: any, b: any) => {
-        const aWatching = a.status === 'watching' ? 0 : 1;
-        const bWatching = b.status === 'watching' ? 0 : 1;
-        if (aWatching !== bWatching) return aWatching - bWatching;
-        return a.title.localeCompare(b.title);
-      });
-    });
-
-    return groups;
+    return groupSuspendedShows(showsToGroup, sources);
   }, [suspendedShows, filterNewOnly, sources]);
 
   const archivedGroups = useMemo(() => {
     const showsToGroup = filterNewOnly ? archivedShows.filter(hasUnacknowledgedContent) : archivedShows;
-    
-    const early = showsToGroup.filter(s => s.status === 'archived').sort((a, b) => {
-      const aTime = new Date(a.lastWatchedAt || 0).getTime();
-      const bTime = new Date(b.lastWatchedAt || 0).getTime();
-      return bTime - aTime;
-    });
-    
-    const completed = showsToGroup.filter(s => s.status === 'completed').sort((a, b) => {
-      return a.title.localeCompare(b.title);
-    });
-
+    const { finishedEarly, completed } = groupArchivedShows(showsToGroup);
     return {
-      "Finished Early": early,
+      "Finished Early": finishedEarly,
       "Completed": completed
     };
   }, [archivedShows, filterNewOnly]);
-
-  const sortedServices = useMemo(() => Object.keys(suspendedGroups).sort(), [suspendedGroups]);
 
   const getNewCount = (showsList: any[]) => {
     return showsList.filter(s => hasUnacknowledgedContent(s)).length;
@@ -471,8 +439,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
 
       <div className="space-y-4">
         {activeTab === 'suspended' ? (
-          sortedServices.length > 0 ? (
-            sortedServices.map(service => (
+          suspendedGroups.length > 0 ? (
+            suspendedGroups.map(({ name: service, shows: groupShows }) => (
               <div key={service} className="space-y-3">
                 <div className="sticky top-0 z-10 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm py-2 px-1">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">
@@ -482,7 +450,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                   </h2>
                 </div>
                 <div className="space-y-4">
-                  {suspendedGroups[service].map((show: any) => (
+                  {groupShows.map((show: any) => (
                     <ShowCard 
                       key={show.id}
                       show={show}

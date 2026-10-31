@@ -13,7 +13,14 @@ import {
   isCaughtUp,
   isFullyWatched,
 } from '../../src/lib/utils';
-import type { Show } from '../../src/lib/types';
+import {
+  annotateShows,
+  groupArchivedShows,
+  groupSuspendedShows,
+  libraryBuckets,
+  sortByTitle,
+} from '../../src/lib/libraryGroups';
+import type { Show, Source } from '../../src/lib/types';
 
 type Expected = {
   availableNow: boolean;
@@ -34,9 +41,27 @@ type FixtureCase = {
   expected: Expected;
 };
 
+type LibraryFixture = {
+  sources: Array<{
+    id: string;
+    name: string;
+    isActive: boolean;
+    suspendedAt?: string;
+    aliasForSourceId?: string;
+    providedBySourceId?: string;
+  }>;
+  shows: Array<Record<string, unknown> & { id: string }>;
+  expected: {
+    active: string[];
+    suspendedGroups: Array<{ name: string; shows: string[] }>;
+    archived: { finishedEarly: string[]; completed: string[] };
+  };
+};
+
 type Fixture = {
   cases: FixtureCase[];
   availableNowOrder: string[];
+  library: LibraryFixture;
 };
 
 const fixture = JSON.parse(
@@ -47,7 +72,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
   return {
     id,
     title: input.title as string,
-    service: null,
+    service: (input.service as string | null | undefined) ?? null,
     tmdbId: null,
     currentSeason: input.currentSeason as number,
     currentEpisode: input.currentEpisode as number,
@@ -120,4 +145,38 @@ test('show parity fixture: available-now ordering', () => {
     .map(({ id }) => id);
 
   assert.deepEqual(orderedIds, fixture.availableNowOrder);
+});
+
+test('show parity fixture: library membership and ordering', () => {
+  const { library } = fixture;
+  const sources: Source[] = library.sources.map((source) => ({
+    id: source.id,
+    name: source.name,
+    type: 'streaming',
+    isActive: source.isActive ? 1 : 0,
+    networkName: null,
+    aliasForSourceId: source.aliasForSourceId ?? null,
+    providedBySourceId: source.providedBySourceId ?? null,
+    suspendedAt: source.suspendedAt ?? null,
+  }));
+  const shows = annotateShows(
+    library.shows.map((show) => asShow(show, show.id)),
+    sources,
+  );
+  const ids = (list: Show[]) => list.map((show) => show.id);
+  const buckets = libraryBuckets(shows);
+
+  assert.deepEqual(ids(sortByTitle(buckets.active)), library.expected.active);
+  assert.deepEqual(
+    groupSuspendedShows(buckets.suspended, sources).map((group) => ({
+      name: group.name,
+      shows: ids(group.shows),
+    })),
+    library.expected.suspendedGroups,
+  );
+  const archived = groupArchivedShows(buckets.archived);
+  assert.deepEqual(
+    { finishedEarly: ids(archived.finishedEarly), completed: ids(archived.completed) },
+    library.expected.archived,
+  );
 });

@@ -39,15 +39,11 @@ import {
   updateLocalSource,
 } from './localLibrarySync';
 import { getWatchedProgressUpdate } from './utils';
-import { getBlockingSource, getEffectiveActive, getSourceByServiceName } from './sourceGraph';
+import { getEffectiveActive } from './sourceGraph';
+import { annotateShows, type AnnotatedShow } from './libraryGroups';
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from './types';
 
-// A show with `isSuspended` computed from whether its `service`
-// matches a source whose `isActive === 0`.
-export interface AnnotatedShow extends Show {
-  isSuspended: boolean;
-  suspendedSince: string | null;
-}
+export type { AnnotatedShow };
 
 interface LibraryContextType {
   shows: AnnotatedShow[];
@@ -85,18 +81,6 @@ interface LibraryContextType {
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
 
-function annotate(shows: Show[], sources: Source[]): AnnotatedShow[] {
-  return shows.map((show) => {
-    const source = getSourceByServiceName(sources, show.service);
-    const blockingSource = source ? getBlockingSource(source, sources) : null;
-    return {
-      ...show,
-      isSuspended: !!blockingSource,
-      suspendedSince: blockingSource?.suspendedAt ?? null,
-    };
-  });
-}
-
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
   const [rawShows, setRawShows] = useState<Show[]>([]);
@@ -111,7 +95,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // Annotated view derived from raw state — auto-recomputes when
   // either shows or sources change, so toggling a source's
   // `isActive` instantly re-derives `isSuspended` for every show.
-  const shows = useMemo(() => annotate(rawShows, sources), [rawShows, sources]);
+  const shows = useMemo(() => annotateShows(rawShows, sources), [rawShows, sources]);
 
   const refetch = useCallback(async () => {
     if (!activeProfile) {

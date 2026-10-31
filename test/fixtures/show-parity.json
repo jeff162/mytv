@@ -296,5 +296,43 @@
       }
     }
   ],
-  "availableNowOrder": ["watching-available-recent", "watching-available-older"]
+  "availableNowOrder": ["watching-available-recent", "watching-available-older"],
+  "library": {
+    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order.",
+    "sources": [
+      { "id": "src-netflix", "name": "Netflix", "isActive": true },
+      { "id": "src-fubo", "name": "fubo", "isActive": false, "suspendedAt": "2020-06-01T00:00:00.000Z" },
+      { "id": "src-bravo", "name": "Bravo", "isActive": true, "providedBySourceId": "src-fubo" },
+      { "id": "src-hulu", "name": "Hulu", "isActive": false, "suspendedAt": "2020-07-01T00:00:00.000Z" },
+      { "id": "src-hulu-plus", "name": "Hulu Plus", "isActive": true, "aliasForSourceId": "src-hulu" }
+    ],
+    "shows": [
+      { "id": "active-zebra", "title": "Zebra Show", "status": "watching", "isArchived": false, "service": "Netflix" },
+      { "id": "active-emile", "title": "Émile Show", "status": "caught-up", "isArchived": false, "service": "Netflix" },
+      { "id": "active-apple", "title": "apple Show", "status": "watching", "isArchived": false, "service": null },
+      { "id": "active-banana", "title": "Banana Show", "status": "watching", "isArchived": false, "service": "Peacock" },
+      { "id": "suspended-zulu", "title": "Zulu Watching", "status": "watching", "isArchived": false, "service": "Bravo" },
+      { "id": "suspended-alpha", "title": "Alpha Caught Up", "status": "caught-up", "isArchived": false, "service": "fubo" },
+      { "id": "suspended-mike", "title": "Mike Watching", "status": "watching", "isArchived": false, "service": "fubo" },
+      { "id": "suspended-hulu", "title": "Hulu Alias Show", "status": "watching", "isArchived": false, "service": "Hulu Plus" },
+      { "id": "early-oldest", "title": "Aardvark Early", "status": "archived", "isArchived": true, "service": "Netflix", "lastWatchedAt": "2020-01-01T00:00:00.000Z" },
+      { "id": "early-newest", "title": "Yak Early", "status": "archived", "isArchived": true, "service": "fubo", "lastWatchedAt": "2020-03-01T00:00:00.000Z" },
+      { "id": "early-middle", "title": "Moose Early", "status": "archived", "isArchived": true, "service": null, "lastWatchedAt": "2020-02-01T00:00:00.000Z" },
+      { "id": "early-never-watched", "title": "Badger Early", "status": "archived", "isArchived": true, "service": null },
+      { "id": "completed-zeta", "title": "Zeta Completed", "status": "completed", "isArchived": true, "service": "Netflix" },
+      { "id": "completed-angstrom", "title": "Ångström Completed", "status": "completed", "isArchived": true, "service": "Hulu Plus" },
+      { "id": "completed-mid", "title": "Mid Completed", "status": "completed", "isArchived": true, "service": null }
+    ],
+    "expected": {
+      "active": ["active-apple", "active-banana", "active-emile", "active-zebra"],
+      "suspendedGroups": [
+        { "name": "fubo", "shows": ["suspended-mike", "suspended-zulu", "suspended-alpha"] },
+        { "name": "Hulu", "shows": ["suspended-hulu"] }
+      ],
+      "archived": {
+        "finishedEarly": ["early-newest", "early-middle", "early-oldest", "early-never-watched"],
+        "completed": ["completed-angstrom", "completed-mid", "completed-zeta"]
+      }
+    }
+  }
 }
