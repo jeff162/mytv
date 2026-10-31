@@ -5,9 +5,7 @@
 
 // mDNS / Bonjour announcement so a household instance is reachable at
 // `mytv.local` (or whatever MDNS_NAME is set to in `.env`) and discoverable
-// by native/device clients. Only runs when AUTHORIZATION_REQUIRED is
-// unset/false — Firebase-auth deployments typically serve from a public URL
-// and don't need LAN discovery.
+// by native/device clients.
 //
 // We respond manually to mDNS A queries via `multicast-dns` rather
 // than relying on Bonjour's auto-respond, because Bonjour's

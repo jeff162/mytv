@@ -24,8 +24,9 @@
 
 // --- Identity ---
 
-// Top-level account scope. Firebase mode: Google user UID.
-// Local mode: the literal string `'local'`.
+// Top-level account scope. Always the literal string `'local'`: one
+// household server has one account. Kept as a column and type so the
+// schema and backups don't change shape.
 export type AccountId = string;
 
 // Per-user identifier within an account. UUID.
@@ -479,21 +480,17 @@ export interface ExportPayload {
 
 // --- App config ---
 
-// `/api/config` response. Used by AuthContext to decide whether
-// the deployment expects Firebase-authenticated requests and to
-// surface TMDB-dependent features. Default deployments run without
-// authentication; Firebase auth is opt-in for multi-tenant hosting.
+// `/api/config` response. Used by AuthContext to surface
+// TMDB-dependent features and server identity.
 //
 // `instanceId` is a per-database GUID generated on first server
 // boot and embedded in every backup payload. The DataManager uses
 // it to warn before restoring a backup from a different MyTV
 // install. `mdnsName` is the configured mDNS hostname (e.g. the
-// 'mytv' in `mytv.local`); null when authorizationRequired=true,
-// since mDNS isn't running in that mode. Used as a filename hint
+// 'mytv' in `mytv.local`). Used as a filename hint
 // when generating backup downloads. `serverName` is human display
 // text and is deliberately separate from the network hostname.
 export interface AppConfig {
-  authorizationRequired: boolean;
   hasTmdb: boolean;
   canProvideTmdbKey?: boolean;
   instanceId?: string;
@@ -507,17 +504,10 @@ export interface AppConfig {
 // accountId) so they ride along with backups. `householdSources`
 // also drives the source scope id resolution on every source
 // read/write — see server/sourceScope.ts.
-//
-// `householdAvailable` is environment-derived (server-only): the
-// deployment's AUTHORIZATION_REQUIRED flag. When auth is required,
-// each account is an independent user, so household-shared sources
-// don't apply — the GET masks `householdSources` to false and the
-// PUT rejects any attempt to enable it. The UI hides the toggle.
 export interface AccountSettings {
   householdSources: boolean;
   enableAI: boolean;
   showRecommendations: boolean;
-  householdAvailable?: boolean;
 }
 
 // --- API client envelopes ---

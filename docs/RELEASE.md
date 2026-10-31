@@ -74,7 +74,7 @@ future distribution paths, not a completed release pipeline.
 - [ ] Verify the PolyForm Noncommercial license and any third-party notices are
   appropriate for the intended channel and legal arrangement.
 - [ ] Confirm privacy disclosures accurately describe local storage, optional
-  household-server traffic, TMDB usage, and any optional Firebase use.
+  household-server traffic, and TMDB usage.
 - [ ] Define update, rollback, support, and data-migration expectations before
   distributing a build that may outlive a development environment.
 

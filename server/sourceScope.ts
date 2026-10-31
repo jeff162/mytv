@@ -54,19 +54,10 @@ export function setAccountSetting(accountId: string, key: AccountSettingKey, val
 }
 
 export function isHouseholdMode(accountId: string): boolean {
-  // Household mode is only meaningful when the deployment treats
-  // every profile in an account as the same group of people. Under
-  // `AUTHORIZATION_REQUIRED=true` accounts are independent users,
-  // so we ignore any stale `householdSources=true` row left over
-  // from a prior local-mode install — source queries fall back to
-  // per-profile scope. The settings route also masks the value on
-  // the wire so the UI never offers to flip it.
-  //
-  // For fresh no-auth installs the default is `true`, seeded once at
-  // schema bootstrap (`server/db.ts`); existing pre-feature accounts
-  // have no row and so fall through to `false` here, which preserves
-  // their per-profile source data.
-  if (process.env.AUTHORIZATION_REQUIRED === 'true') return false;
+  // For fresh installs the default is `true`, seeded once at schema
+  // bootstrap (`server/db.ts`); existing pre-feature accounts have no
+  // row and so fall through to `false` here, which preserves their
+  // per-profile source data.
   return getAccountSetting<boolean>(accountId, "householdSources", false) === true;
 }
 

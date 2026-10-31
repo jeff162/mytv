@@ -407,8 +407,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         }
       }
 
-      // Step 1: Handle LOCAL mode data where userId is actually a profile ID.
-      // If a row in shows/etc has a userId that exists in the profiles table, it's local.
+      // Rows whose userId is actually a profile ID move that id into
+      // profileId and take the `local` account.
       const profiles = db.prepare("SELECT id FROM profiles").all() as any[];
       const profileIds = profiles.map((p) => p.id);
 
@@ -424,42 +424,6 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         db.prepare(
           `UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`,
         ).run();
-      }
-
-      // Step 2: Handle FIREBASE mode data where userId is the Google Auth UID and profileId is now NULL.
-      for (const table of tablesToAddProfileId) {
-        const rowsMissingProfile = db
-          .prepare(`SELECT DISTINCT userId FROM ${table} WHERE profileId IS NULL OR profileId = ''`)
-          .all() as any[];
-
-        for (const row of rowsMissingProfile) {
-          const googleUid = row.userId;
-          // Check if we already created a default profile for this Google UID
-          let defaultProfile = db
-            .prepare("SELECT id FROM profiles WHERE accountId = ? LIMIT 1")
-            .get(googleUid) as any;
-
-          if (!defaultProfile) {
-            const newProfileId = Date.now().toString(36) + Math.random().toString(36).substring(2);
-            db.prepare(
-              "INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)",
-            ).run(
-              newProfileId,
-              googleUid,
-              "My Profile",
-              "https://api.dicebear.com/7.x/initials/svg?seed=MP&backgroundColor=283593",
-            );
-            defaultProfile = { id: newProfileId };
-
-            db.prepare(
-              `UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`,
-            ).run(defaultProfile.id, googleUid);
-          } else {
-            db.prepare(
-              `UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`,
-            ).run(defaultProfile.id, googleUid);
-          }
-        }
       }
     },
     6: (db) => {

@@ -25,7 +25,6 @@ const DEFAULT_SETTINGS: AccountSettings = {
   householdSources: false,
   enableAI: true,
   showRecommendations: true,
-  householdAvailable: true,
 };
 
 const LEGACY_CONFIG_KEY = 'mytv_config';

@@ -193,8 +193,6 @@ class SessionBootstrapService {
     }
 
     return SessionBootstrapResult(
-      authorizationRequired:
-          (configJson['authorizationRequired'] as bool?) ?? false,
       accountId: accountId,
       instanceId: instanceId,
       mdnsName: configJson['mdnsName'] as String?,
@@ -233,7 +231,6 @@ class SessionBootstrapService {
     );
 
     return SessionBootstrapResult(
-      authorizationRequired: false,
       accountId: accountId,
       instanceId: '',
       mdnsName: null,

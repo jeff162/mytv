@@ -44,8 +44,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [contactAddContext, setContactAddContext] = useState<{name: string, profileId: string, secret?: string} | undefined>(undefined);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
-  const fullBackupAvailable = serverConfig?.authorizationRequired === false;
-
   const [exportStrategyModal, setExportStrategyModal] = useState(false);
   const [exportStrategy, setExportStrategy] = useState<ExportStrategy>('all');
 
@@ -143,10 +141,6 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
     }
     if (data.type === 'mytv-recommendations-file' || data.v === 1) {
       toast.error("Recommendation files are now handled on the Recommendations page.");
-      return;
-    }
-    if (data.type === 'mytv-backup-full' && !fullBackupAvailable) {
-      toast.error("Full server backups can only be restored when AUTHORIZATION_REQUIRED is not set.");
       return;
     }
     if (isBackupType(data.type) || (!data.type && Array.isArray(data.shows))) {
@@ -286,8 +280,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
             <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">Import & Export</h2>
           </div>
           <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Save your view of MyTV — shows, sources, friends, settings — to a file, or restore from a previous backup.
-            {fullBackupAvailable && ' A Full Server Backup option is also available for capturing every profile on this server.'}
+            Save your view of MyTV — shows, sources, friends, settings — to a file, or restore from a previous backup. A Full Server Backup option is also available for capturing every profile on this server.
           </p>
           
           <div className="flex flex-col gap-3">
@@ -520,15 +513,13 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                   </div>
                 </label>
 
-                {fullBackupAvailable && (
-                  <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'full' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
-                    <input type="radio" name="exportStrategy" value="full" checked={exportStrategy === 'full'} onChange={() => setExportStrategy('full')} className="mt-1" />
-                    <div>
-                      <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Full Server Backup</div>
-                      <div className="text-xs text-zinc-500 mt-1">Every profile on this server plus all account-scoped data. The in-app equivalent of copying the SQLite database file. Available because this deployment runs without authentication.</div>
-                    </div>
-                  </label>
-                )}
+                <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'full' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
+                  <input type="radio" name="exportStrategy" value="full" checked={exportStrategy === 'full'} onChange={() => setExportStrategy('full')} className="mt-1" />
+                  <div>
+                    <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">Full Server Backup</div>
+                    <div className="text-xs text-zinc-500 mt-1">Every profile on this server plus all account-scoped data. The in-app equivalent of copying the SQLite database file.</div>
+                  </div>
+                </label>
 
                 <label className={`flex gap-3 p-4 rounded-xl border cursor-pointer transition-colors ${exportStrategy === 'recommendations' ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-500/10' : 'border-zinc-200 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50'}`}>
                   <input type="radio" name="exportStrategy" value="recommendations" checked={exportStrategy === 'recommendations'} onChange={() => setExportStrategy('recommendations')} className="mt-1" />

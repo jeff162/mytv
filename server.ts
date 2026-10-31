@@ -3,15 +3,14 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 // --- Core System Model ---
-// This Express application operates in two distinct modes:
-// 1. Firebase Mode: Uses Firebase Auth (when a valid firebase config exists in the UI).
-// 2. Local Mode: Uses a local SQLite database (`mytv.db`) and a custom Profile system.
-//    In this mode, "authentication" is simulated by passing the active profile's UUID
-//    in the `x-user-id` header for all protected API calls.
+// One household server: a local SQLite database (`mytv.db`) holding every
+// profile under the single `local` account. There is no login; clients pick
+// a profile and send its id in the `x-profile-id` header (see
+// `server/auth.ts`). The trust boundary is the household network.
 //
-// When running locally, the server also attempts to announce itself on the local network
-// using mDNS (e.g., `mytv.local`) so that users can reach the UI from TVs or phones
-// without knowing the specific IP address.
+// The server also announces itself on the local network using mDNS (e.g.,
+// `mytv.local`) so that users can reach the UI from TVs or phones without
+// knowing the specific IP address.
 //
 // This file is the wiring layer only — module-level setup
 // (database, image cache, AI client) happens at import time in
@@ -54,17 +53,19 @@ async function startServer() {
    const app = express();
    const PORT = Number(process.env.PORT) || 3000;
 
-   if (process.env.LOCAL_DB_MODE !== undefined) {
-      console.warn(
-         "[mytv] LOCAL_DB_MODE is deprecated. Use AUTHORIZATION_REQUIRED instead — " +
-         "the boolean is inverted (LOCAL_DB_MODE=true → AUTHORIZATION_REQUIRED=false).",
+   // The Firebase-authenticated mode was removed (docs/decisions.md,
+   // ADR-013). Refuse to start rather than ignore the old setting: an
+   // operator who set it believes each user's data is protected, and the
+   // server would silently serve every account to anyone on the network.
+   if (process.env.AUTHORIZATION_REQUIRED === 'true') {
+      throw new Error(
+         "AUTHORIZATION_REQUIRED=true is no longer supported: the Firebase-authenticated " +
+         "mode was removed. MyTV now runs only as a household server with no login. " +
+         "Remove AUTHORIZATION_REQUIRED from your environment to start.",
       );
    }
-   const authorizationRequired = process.env.AUTHORIZATION_REQUIRED === 'true';
 
-   if (!authorizationRequired) {
-      startMdnsAdvertising(PORT);
-   }
+   startMdnsAdvertising(PORT);
 
    app.use(express.json({ limit: '50mb' }));
    // Express 5 leaves req.body undefined when a request has no JSON body,

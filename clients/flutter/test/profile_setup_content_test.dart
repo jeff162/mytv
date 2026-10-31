@@ -17,7 +17,6 @@ void main() {
         home: Scaffold(
           body: ProfileSetupContent(
             session: const SessionBootstrapResult(
-              authorizationRequired: false,
               accountId: 'local',
               instanceId: '',
               mdnsName: null,
@@ -78,7 +77,6 @@ void main() {
         home: Scaffold(
           body: ProfileSetupContent(
             session: const SessionBootstrapResult(
-              authorizationRequired: false,
               accountId: 'local',
               instanceId: 'server-1',
               mdnsName: 'mytv',
@@ -139,7 +137,6 @@ void main() {
         home: Scaffold(
           body: ProfileSetupContent(
             session: const SessionBootstrapResult(
-              authorizationRequired: false,
               accountId: 'local',
               instanceId: 'server-1',
               mdnsName: 'mytv',
@@ -188,7 +185,6 @@ void main() {
         home: Scaffold(
           body: ProfileSetupContent(
             session: const SessionBootstrapResult(
-              authorizationRequired: false,
               accountId: 'local',
               instanceId: '',
               mdnsName: null,

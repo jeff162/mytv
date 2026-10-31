@@ -59,7 +59,6 @@ function getDbIdentity() {
 }
 
 function getIdentityClaims() {
-  const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
   const claims: Array<{ kind: string; key: string; label: string }> = [
     {
       kind: 'db',
@@ -71,15 +70,12 @@ function getIdentityClaims() {
       key: String(getPreferredPort()),
       label: `port ${getPreferredPort()}`,
     },
-  ];
-
-  if (noAuth) {
-    claims.push({
+    {
       kind: 'mdns',
       key: getMdnsHost().toLowerCase(),
       label: `mDNS name ${getMdnsHost()}`,
-    });
-  }
+    },
+  ];
 
   return claims;
 }
@@ -405,9 +401,6 @@ async function startApp() {
       console.log(`Loaded config from ${envPath}`);
     }
 
-    // Desktop builds default to no-auth (single-user household / personal use).
-    // Override AUTHORIZATION_REQUIRED in the env file for multi-tenant deployments.
-    process.env.AUTHORIZATION_REQUIRED = process.env.AUTHORIZATION_REQUIRED || 'false';
     process.env.DB_NAME = process.env.DB_NAME || path.join(userDataPath, 'mytv.db');
     process.env.CACHE_DIR = process.env.CACHE_DIR || path.join(userDataPath, 'cache');
 
@@ -430,14 +423,13 @@ async function startApp() {
       process.env.PORT = PORT.toString();
       console.log("Starting server on port:", PORT);
       await import('../server');
-      const browserUrl = `http://localhost:${PORT}`;
       const ipUrl = `http://${getLocalIp()}:${PORT}`;
-      const mdnsUrl = process.env.AUTHORIZATION_REQUIRED !== 'true' ? `http://${getMdnsHost()}:${PORT}` : null;
+      const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
     sendWindowState({
       heading: 'MyTV running',
       subtitle: `MyTV running in:<br/><span style="color: #fafafa;">${userDataPath}</span>`,
       detailLabel: 'Accessible from:',
-      detailUrl: mdnsUrl || browserUrl,
+      detailUrl: mdnsUrl,
     });
     } catch (err: any) {
       console.error(err);

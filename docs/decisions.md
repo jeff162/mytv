@@ -109,7 +109,7 @@ end-to-end expectations.
 An unset `MYTV_DEVICE_JOIN_PASSWORD` permits household-LAN device enrollment.
 When set, it supplies a simple shared password for new native devices. This is
 not intended as strong public-internet security or a per-device approval model.
-Firebase authorization is a separate optional mode for independent users.
+There is no separate login mode (ADR-013).
 
 ## ADR-012: Source availability is preferred over premature feature breadth
 
@@ -118,3 +118,25 @@ Firebase authorization is a separate optional mode for independent users.
 The project is source-available under PolyForm Noncommercial 1.0.0. The root
 `LICENSE` and README are authoritative. A packaged App Store or Google Play
 release remains possible, but is not assumed by current implementation plans.
+
+## ADR-013: No login mode; MyTV is household-only
+
+**Status:** Accepted, revisit if hosting for people outside one household
+
+The optional Firebase-authenticated mode (`AUTHORIZATION_REQUIRED=true`) was
+removed. Every request belongs to the single `local` account and the household
+network is the trust boundary.
+
+The mode did not provide the isolation it advertised: the web client checked
+its own Firebase login and sent the Google user id in a header, but the server
+never verified a token, so any client could claim any account. The Flutter
+client, the primary installed path (ADR-001), never supported it, and no
+deployment used it. Making it real would have meant server-side token
+verification tied to Google, for a use case the product does not have.
+
+The `accountId` column and the `local` value remain so the schema and backup
+format keep their shape. The server refuses to start with
+`AUTHORIZATION_REQUIRED=true`, because an operator who set it expects
+per-user protection that no longer exists. If MyTV is ever hosted for
+independent users, design server-verified authentication from scratch rather
+than restoring this mode.

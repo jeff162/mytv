@@ -105,8 +105,8 @@ configuration.
 
 `MYTV_DEVICE_JOIN_PASSWORD` is an optional, simple shared-password gate for
 new device enrollment. Unset means household-LAN open join. It is intentionally
-not a full device-approval or internet-facing security scheme. Firebase
-authorization remains a separate, optional server mode for independent users.
+not a full device-approval or internet-facing security scheme, and there is no
+login: the household network is the trust boundary (ADR-013).
 
 ### TMDB configuration
 
@@ -239,8 +239,7 @@ the device returning later.
 ### Implemented and actively usable
 
 - The React/server product: profiles, show tracking, Watch Now, Library,
-  recommendations, sources, settings, TMDB integration, backup/export, and
-  optional Firebase authorization.
+  recommendations, sources, settings, TMDB integration, and backup/export.
 - Server-side native-client support: profile/device registration, device join
   password, server config/bootstrap, DNS-SD/mDNS advertisement, sync push and
   pull, cursor acknowledgment, operation retention, inactive-device recovery,

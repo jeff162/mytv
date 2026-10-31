@@ -6,7 +6,7 @@
 
 - Node.js (v22.12+)
 - A TMDB key from [https://www.themoviedb.org/](https://www.themoviedb.org/) -or- a Google Cloud Project with the Gemini API enabled.
-- A machine to run the server. A Firebase project is optional and only needed if you want to require Google authentication on every request.
+- A machine to run the server.
 
 ## Local Setup
 
@@ -32,8 +32,6 @@
 
    When adding a new server environment variable, add it to `.env.example`
    too, because that file is how a new setup discovers which settings exist.
-
-4. **(Optional)** To require Firebase Google authentication on every request, set `AUTHORIZATION_REQUIRED=true` in `.env`, then copy `firebase-applet-config.json.example` to `firebase-applet-config.json` and replace the placeholder values with your project's config from the Firebase Console (Project Settings → Your apps → SDK setup and configuration). This is for hosting MyTV for independent users; household self-hosting can leave `AUTHORIZATION_REQUIRED` unset.
 
 ### Getting a TMDB API Key
 

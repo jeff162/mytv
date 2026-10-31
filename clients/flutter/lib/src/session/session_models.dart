@@ -46,27 +46,23 @@ class AccountSettingsSnapshot {
     required this.householdSources,
     required this.enableAI,
     required this.showRecommendations,
-    required this.householdAvailable,
   });
 
   static const defaults = AccountSettingsSnapshot(
     householdSources: false,
     enableAI: true,
     showRecommendations: true,
-    householdAvailable: true,
   );
 
   final bool householdSources;
   final bool enableAI;
   final bool showRecommendations;
-  final bool householdAvailable;
 
   factory AccountSettingsSnapshot.fromJson(Map<String, Object?> json) {
     return AccountSettingsSnapshot(
       householdSources: json['householdSources'] == true,
       enableAI: (json['enableAI'] as bool?) ?? true,
       showRecommendations: (json['showRecommendations'] as bool?) ?? true,
-      householdAvailable: (json['householdAvailable'] as bool?) ?? true,
     );
   }
 
@@ -75,14 +71,12 @@ class AccountSettingsSnapshot {
       'householdSources': householdSources,
       'enableAI': enableAI,
       'showRecommendations': showRecommendations,
-      'householdAvailable': householdAvailable,
     };
   }
 }
 
 class SessionBootstrapResult {
   const SessionBootstrapResult({
-    required this.authorizationRequired,
     required this.accountId,
     required this.instanceId,
     required this.mdnsName,
@@ -93,7 +87,6 @@ class SessionBootstrapResult {
     this.accountSettings = AccountSettingsSnapshot.defaults,
   });
 
-  final bool authorizationRequired;
   final String accountId;
   final String instanceId;
   final String? mdnsName;

@@ -222,7 +222,7 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
       let deleted = db
         .prepare("DELETE FROM sources WHERE id = ? AND profileId = ?")
         .run(id, scopeId);
-      if (deleted.changes === 0 && process.env.AUTHORIZATION_REQUIRED !== "true") {
+      if (deleted.changes === 0) {
         db.prepare(
           "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE aliasForSourceId = ?",
         ).run(id);

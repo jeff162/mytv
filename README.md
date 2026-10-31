@@ -24,8 +24,7 @@ current Flutter work, and remaining work, see
 
 MyTV is designed for **household-LAN deployment** and assumes physical-presence trust by default. Before deploying, know what that means for your data:
 
-- **No-auth mode (default)** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
-- **Firebase-authenticated mode** — Set `AUTHORIZATION_REQUIRED=true` to require a valid Firebase Google login on every request. Use this when hosting MyTV for independent users who must not share each other's data.
+- **No authentication** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
 - **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
 - **Friend-share bundles are encrypted** end-to-end with the per-friend shared secret negotiated when you exchange profile IDs, so paste-and-send via any channel (email, Signal, etc.) remains private as long as the secret stays private.
 
@@ -70,14 +69,13 @@ The Flutter-specific README covers the client's code layout and local setup in m
 - **Self-Hosted Database**: SQLite (`mytv.db`);
 - **Web Client (Current Path)**: Works as a browser app/PWA on iOS and Android.
 - **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
-- **Multiple users**: Anyone with local network access can pick their own profile.  Firebase authentication is available to host a MyTV server for independent users who must not share data. Firebase authentication is not sufficient by itself to run an internet facing server. For outside access to a household instance, Tailscale or a similar VPN should be used.
+- **Multiple users**: Anyone with local network access can pick their own profile. For outside access to a household instance, Tailscale or a similar VPN should be used.
 
 ## Tech Stack
 
 - **Frontend**: React 19, Tailwind CSS 4, Motion (Animations), Lucide Icons.
 - **Backend**: Node.js (Express), SQLite (`better-sqlite3`).
 - **AI**: (Optional) Google Gemini API for fallback show metadata lookup.
-- **Auth**: (Optional) Firebase Authentication (Google Login). Only needed when hosting for independent users.
 
 ## Local Network Access
 
@@ -221,11 +219,10 @@ This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not end
 
 - **Reverse Proxy**: If hosting publicly, use Nginx or similar as a reverse proxy for SSL and security.
 - **Permissions**: Ensure the process has write permissions for `mytv.db` and the `cache/` folder.
-- **Firebase Authorized Domains**: When Firebase authentication is enabled, accessing the app via a network IP (e.g., `192.168.1.50`) or a custom domain requires adding that address to the "Authorized domains" list in the Firebase Console under **Authentication > Settings**. Firebase does not support wildcards or IP ranges.
 
 ## Configuration
 
-By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, a VPN like [Tailscale](https://tailscale.com/) is simpler than enabling auth.
+By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, use a VPN like [Tailscale](https://tailscale.com/).
 
 MyTV reads server configuration from a `.env` file. Start by copying [.env.example](./.env.example) to `.env`, then fill in the values that apply to your install.
 
@@ -253,13 +250,6 @@ MYTV_DEVICE_JOIN_PASSWORD=
 ```
 
 `PROVIDE_TMDB_KEY_TO_CLIENTS=true` is intended for trusted household deployments. When enabled, a Flutter/native client that connects to this server and has no local TMDB key can copy the server's `TMDB_API_KEY` into its own local settings, so it can keep using TMDB even when the server is unavailable. Clients should not automatically overwrite an existing local TMDB key.
-
-If instead you're hosting MyTV for independent users (each with their own data), enable Firebase authentication:
-
-1. Set `AUTHORIZATION_REQUIRED=true` in `.env`.
-2. Drop a `firebase-applet-config.json` (generated from the Firebase Console) at the project root. The file is gitignored — keep it out of the repo.
-
-With `AUTHORIZATION_REQUIRED=true`, every API call must carry a valid Firebase Google login. Show data still lives in the same SQLite database (Firebase only supplies authentication and an optional `allowed_users` allowlist via Firestore).
 
 ## Sharing Recommendations
 

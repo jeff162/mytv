@@ -23,7 +23,7 @@ import DataManager from './components/DataManager';
 import { api } from './lib/api';
 import { useAccountSettings } from './lib/useAccountSettings';
 import type { AccountSettings } from './lib/types';
-import { Tv, LogIn, LogOut, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, ExternalLink, Home } from 'lucide-react';
+import { Tv, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, ExternalLink, Home } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 const subscribeToOnline = (callback: () => void) => {
@@ -225,27 +225,23 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
               <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.enableAI ? 'left-7' : 'left-1'}`} />
             </button>
           </div>
-          {settings.householdAvailable !== false && (
-            <div className="flex items-center justify-between p-4">
-              <div className="flex items-center gap-3">
-                <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-lg">
-                  <Home size={18} />
-                </div>
-                <span className="font-semibold text-zinc-700 dark:text-zinc-200">Household Sources</span>
+          <div className="flex items-center justify-between p-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 rounded-lg">
+                <Home size={18} />
               </div>
-              <button
-                onClick={requestHouseholdToggle}
-                className={`w-12 h-6 rounded-full transition-colors relative ${settings.householdSources ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
-              >
-                <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.householdSources ? 'left-7' : 'left-1'}`} />
-              </button>
+              <span className="font-semibold text-zinc-700 dark:text-zinc-200">Household Sources</span>
             </div>
-          )}
+            <button
+              onClick={requestHouseholdToggle}
+              className={`w-12 h-6 rounded-full transition-colors relative ${settings.householdSources ? 'bg-indigo-600' : 'bg-zinc-200 dark:bg-zinc-700'}`}
+            >
+              <div className={`absolute top-1 w-4 h-4 bg-white rounded-full transition-transform ${settings.householdSources ? 'left-7' : 'left-1'}`} />
+            </button>
+          </div>
         </div>
         <p className="text-[10px] text-zinc-400 mt-3 px-1 leading-relaxed">
-          {settings.householdAvailable !== false
-            ? "Disabling show search will use manual entry by default. Household Sources shares one source list across every profile in this account; each profile's own list is preserved while household mode is on and reappears when it's turned off."
-            : 'Disabling show search will use manual entry by default.'}
+          Disabling show search will use manual entry by default. Household Sources shares one source list across every profile in this account; each profile's own list is preserved while household mode is on and reappears when it's turned off.
         </p>
       </div>
 
@@ -405,7 +401,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
 // Re-mounting the layout component utilizing refreshKey supports the 
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
-  const { account, activeProfile, loading, login } = useAuth();
+  const { activeProfile, loading } = useAuth();
   const { refresh } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
   const { settings, update: updateSettings } = useAccountSettings();
@@ -466,43 +462,6 @@ function Main() {
           className="text-indigo-600"
         >
           <Tv size={48} />
-        </motion.div>
-      </div>
-    );
-  }
-
-  if (!account) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-6 bg-zinc-50 dark:bg-zinc-950">
-        <motion.div 
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          className="w-full max-w-sm text-center"
-        >
-          <div className="w-20 h-20 bg-indigo-600 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-indigo-200 dark:shadow-none">
-            <Tv size={40} className="text-white" />
-          </div>
-          <h1 className="text-4xl font-black tracking-tight mb-4 bg-clip-text text-transparent bg-gradient-to-br from-indigo-600 to-violet-600">
-            MyTV Tracker
-          </h1>
-          <p className="text-zinc-500 mb-12 font-medium">
-            Never lose track of your shows again. Manage your streaming life in one place.
-          </p>
-          
-          <button 
-            onClick={login}
-            className="w-full flex items-center justify-center gap-3 bg-zinc-900 dark:bg-white dark:text-zinc-900 text-white py-4 rounded-2xl font-bold text-lg shadow-xl hover:scale-[1.02] active:scale-95 transition-all"
-          >
-            <LogIn size={20} />
-            Continue with Google
-          </button>
-          
-          <div className="mt-12 flex items-center justify-center gap-6 opacity-30 grayscale grayscale-100">
-            <span className="font-bold text-xs">NETFLIX</span>
-            <span className="font-bold text-xs">DISNEY+</span>
-            <span className="font-bold text-xs">HULU</span>
-            <span className="font-bold text-xs">MAX</span>
-          </div>
         </motion.div>
       </div>
     );

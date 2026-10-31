@@ -61,9 +61,7 @@ class SettingsTab extends StatelessWidget {
     final session = data.session;
     final usingLocalProfiles = session.instanceId.isEmpty;
     final householdSourcesAvailable =
-        !usingLocalProfiles &&
-        session.accountSettings.householdAvailable &&
-        session.accountSettings.householdSources;
+        !usingLocalProfiles && session.accountSettings.householdSources;
 
     return ListView(
       padding: const EdgeInsets.only(bottom: 32),
@@ -415,9 +413,6 @@ class _NetworkConfigurationPage extends StatelessWidget {
                     style: TextStyle(fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  Text(
-                    'Auth required: ${session.authorizationRequired ? 'yes' : 'no'}',
-                  ),
                   Text('Account: ${session.accountId}'),
                   if (session.instanceId.isNotEmpty)
                     Text('Server: ${session.serverName}'),

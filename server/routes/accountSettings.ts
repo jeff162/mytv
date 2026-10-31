@@ -48,28 +48,13 @@ const router = Router();
 
 const KNOWN_KEYS: AccountSettingKey[] = ["householdSources", "enableAI", "showRecommendations"];
 
-// Household mode assumes everyone using the account is part of the
-// same group (same physical household, sharing one library instance).
-// When `AUTHORIZATION_REQUIRED=true` the deployment is multi-tenant
-// — distinct Google accounts each create their own profiles, so
-// "share sources across profiles" stops being a sensible default.
-// We hard-disable the toggle in that mode: GET masks it to false,
-// PUT rejects any attempt to enable it.
-function isHouseholdAvailable(): boolean {
-  return process.env.AUTHORIZATION_REQUIRED !== 'true';
-}
-
 router.get("/api/account-settings", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const accountId = req.accountId!;
-    const householdAvailable = isHouseholdAvailable();
     const out = {
-      householdSources: householdAvailable
-        ? getAccountSetting<boolean>(accountId, "householdSources", false)
-        : false,
+      householdSources: getAccountSetting<boolean>(accountId, "householdSources", false),
       enableAI: getAccountSetting<boolean>(accountId, "enableAI", true),
       showRecommendations: getAccountSetting<boolean>(accountId, "showRecommendations", true),
-      householdAvailable,
     };
     res.json(out);
   } catch (e) {
@@ -83,10 +68,6 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
   const body = (req.body ?? {}) as Partial<Record<AccountSettingKey, boolean>>;
 
   try {
-    if ('householdSources' in body && body.householdSources === true && !isHouseholdAvailable()) {
-      return res.status(400).json({ error: "Household sources are not available when authorization is required." });
-    }
-
     db.transaction(() => {
       for (const key of KNOWN_KEYS) {
         if (!(key in body)) continue;

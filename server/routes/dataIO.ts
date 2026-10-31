@@ -127,22 +127,13 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const type = req.query.type; // 'shows' | 'all' | 'full'
     const accountId = req.accountId!;
-    const noAuth = process.env.AUTHORIZATION_REQUIRED !== "true";
     const instanceId = getInstanceId();
 
     if (type === "full") {
       // "Full" is a server-wide snapshot: every profile, every
       // account-scoped row, every share cross-reference. Restoring
-      // it overwrites everything, so we restrict it to the no-auth
-      // model where one user owns the whole instance. Multi-tenant
-      // (Firebase) deployments would let one user dump or trample
-      // every other user's data, which is exactly the trust
-      // boundary AUTHORIZATION_REQUIRED exists to enforce.
-      if (!noAuth) {
-        return res.status(403).json({
-          error: "Full server backup is only available when AUTHORIZATION_REQUIRED is not set.",
-        });
-      }
+      // it overwrites everything. That is acceptable because the
+      // whole server belongs to one household.
       const snapshot = db.transaction(() => ({
         profiles: db.prepare("SELECT * FROM profiles").all(),
         shows: db.prepare("SELECT * FROM shows").all(),
@@ -203,12 +194,9 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       .prepare("SELECT * FROM network_preferences WHERE profileId = ?")
       .all(req.profileId);
 
-    let profile = null;
-    if (noAuth || accountId === "local") {
-      profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
-    }
+    const profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
 
-    const payloadId = accountId === "local" ? req.profileId : accountId;
+    const payloadId = req.profileId;
 
     const payload = {
       type: "mytv-backup-all",
@@ -301,20 +289,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   } = req.body;
   const incomingSettings: BackupSettings | undefined =
     settings && typeof settings === "object" ? settings : undefined;
-  const noAuth = process.env.AUTHORIZATION_REQUIRED !== "true";
   const accountId = req.accountId!;
 
   // Full server backup is its own beast — every table, every
-  // profile. Same gate as the export side: only available in the
-  // no-auth single-tenant model where one user owns the whole
-  // instance. Branches early so the per-profile pipeline below
+  // profile. Branches early so the per-profile pipeline below
   // doesn't have to special-case the multi-profile shape.
   if (type === "mytv-backup-full") {
-    if (!noAuth) {
-      return res.status(403).json({
-        error: "Full server backup is only available when AUTHORIZATION_REQUIRED is not set.",
-      });
-    }
     try {
       const result = importFullBackup(req.body, strategy);
       // GUID rule: if the user proceeded past the mismatch warning
@@ -594,8 +574,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         );
       }
 
-      // Update profile when running without auth (or for the local sentinel account)
-      if ((noAuth || accountId === "local") && profile && profile.id === req.profileId) {
+      if (profile && profile.id === req.profileId) {
         db.prepare("UPDATE profiles SET name = ?, avatar = ? WHERE id = ?").run(
           profile.name,
           profile.avatar,

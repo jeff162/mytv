@@ -49,7 +49,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -59,7 +59,7 @@ void main() {
               );
             case '/api/account-settings':
               return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -93,7 +93,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -103,7 +103,7 @@ void main() {
               );
             case '/api/account-settings':
               return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -132,7 +132,7 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                  '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                   200,
                 );
               case '/api/profiles':
@@ -142,7 +142,7 @@ void main() {
                 );
               case '/api/account-settings':
                 return http.Response(
-                  '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                  '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                   200,
                 );
             }
@@ -215,14 +215,14 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
               return http.Response('[]', 200);
             case '/api/account-settings':
               return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }
@@ -289,14 +289,14 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
+                  '{"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
                   200,
                 );
               case '/api/profiles':
                 return http.Response('[]', 200);
               case '/api/account-settings':
                 return http.Response(
-                  '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                  '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                   200,
                 );
             }
@@ -330,14 +330,14 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"authorizationRequired":false,"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
+                '{"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
               return http.Response('[]', 200);
             case '/api/account-settings':
               return http.Response(
-                '{"householdSources":false,"enableAI":true,"showRecommendations":true,"householdAvailable":true}',
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
                 200,
               );
           }

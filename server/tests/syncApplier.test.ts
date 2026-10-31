@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-process.env.AUTHORIZATION_REQUIRED = "false";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-sync-applier-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");

@@ -99,25 +99,17 @@ if (isFreshInstall) {
   // hit `applyMigrations` instead and so don't get this row written;
   // their absence of an explicit value means `isHouseholdMode` falls
   // back to `false`, preserving their per-profile source data.
-  //
-  // Skipped under AUTHORIZATION_REQUIRED=true because in that mode
-  // accounts are independent users and `isHouseholdMode` short-
-  // circuits to `false` anyway — the row would just be dead weight.
-  if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
-    db.prepare(`
-      INSERT INTO account_settings (accountId, key, value)
-      VALUES ('local', 'householdSources', 'true')
-    `).run();
-  }
+  db.prepare(`
+    INSERT INTO account_settings (accountId, key, value)
+    VALUES ('local', 'householdSources', 'true')
+  `).run();
 
   console.log(`[DB] Fresh install: schema initialized at v${LATEST_SCHEMA_VERSION}`);
 } else {
   applyMigrations(db);
 }
 
-if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
-  const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as CountRow;
-  if (profileCount.count === 0) {
-    console.log("No profiles found. Starting fresh.");
-  }
+const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as CountRow;
+if (profileCount.count === 0) {
+  console.log("No profiles found. Starting fresh.");
 }

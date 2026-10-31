@@ -439,7 +439,6 @@ void main() {
       );
       final snapshot = await snapshotService.load(
         sessionOverride: SessionBootstrapResult(
-          authorizationRequired: false,
           accountId: 'local',
           instanceId: 'server-1',
           mdnsName: 'mytv',

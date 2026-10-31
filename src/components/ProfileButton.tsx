@@ -8,13 +8,11 @@ import { useAuth } from '../lib/AuthContext';
 import Portal from './Portal';
 import LocalProfileManager from './LocalProfileManager';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, LogOut, User as UserIcon } from 'lucide-react';
+import { X, User as UserIcon } from 'lucide-react';
 
 export default function ProfileButton() {
-  const { activeProfile, account, logout } = useAuth();
+  const { activeProfile } = useAuth();
   const [isOpen, setIsOpen] = useState(false);
-
-  if (!activeProfile && !account) return null;
 
   return (
     <>
@@ -22,8 +20,8 @@ export default function ProfileButton() {
         onClick={() => setIsOpen(true)}
         className={`w-8 h-8 shrink-0 rounded-full overflow-hidden shadow-sm transition-transform bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 active:scale-95 cursor-pointer`}
       >
-        {activeProfile?.avatar || account?.photoURL ? (
-          <img src={activeProfile?.avatar || account?.photoURL || undefined} alt={activeProfile?.name || account?.displayName || ''} className="w-full h-full object-cover" />
+        {activeProfile?.avatar ? (
+          <img src={activeProfile.avatar} alt={activeProfile.name} className="w-full h-full object-cover" />
         ) : (
           <UserIcon size={16} />
         )}
@@ -51,21 +49,6 @@ export default function ProfileButton() {
                 </button>
                 <div>
                   <LocalProfileManager onProfileSelect={() => setIsOpen(false)} />
-                  {account && account.uid !== 'local' && (
-                    <div className="pt-6 mt-6 border-t border-zinc-200 dark:border-zinc-800">
-                      <p className="text-xs text-center text-zinc-500 mb-4 font-medium uppercase tracking-wider">Signed in as {account.email}</p>
-                      <button 
-                        onClick={() => {
-                          logout();
-                          setIsOpen(false);
-                        }} 
-                        className="w-full flex items-center justify-center gap-2 py-3 rounded-xl bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400 font-bold hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
-                      >
-                        <LogOut size={16} />
-                        Sign Out
-                      </button>
-                    </div>
-                  )}
                 </div>
               </div>
             </motion.div>

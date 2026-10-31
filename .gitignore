@@ -29,6 +29,7 @@ public/pwa/*.png
 .env.production
 .env.local
 .env.*.local
+.env-save
 
 # Generated TLS certificates for optional HTTPS support
 certs/
@@ -37,7 +38,6 @@ certs/
 .DS_Store
 Thumbs.db
 *.log
-firebase-applet-config.json
 .vscode
 
 # Project specific

@@ -38,7 +38,6 @@ void main() {
           householdSources: true,
           enableAI: true,
           showRecommendations: true,
-          householdAvailable: true,
         ),
       ),
     );
@@ -90,7 +89,6 @@ void main() {
           householdSources: true,
           enableAI: true,
           showRecommendations: true,
-          householdAvailable: true,
         ),
       ),
     );
@@ -375,7 +373,6 @@ void main() {
           householdSources: true,
           enableAI: true,
           showRecommendations: true,
-          householdAvailable: true,
         ),
         onUseHouseholdSourcesChanged: (value) {
           toggledValue = value;
@@ -463,7 +460,6 @@ Widget _settingsHarness({
           tmdbWatchRegion: 'US',
           deviceName: 'Kitchen tablet',
           session: SessionBootstrapResult(
-            authorizationRequired: false,
             accountId: 'local',
             instanceId: instanceId,
             mdnsName: null,

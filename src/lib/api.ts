@@ -2,7 +2,6 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
-import { firebaseConfig } from './firebaseConfig';
 import {
   clearOfflineQueue,
   createLocalEntityId,
@@ -44,10 +43,8 @@ import type {
 } from './types';
 
 // --- API Client Strategy ---
-// Default deployments don't require authentication and use a
-// synthetic `local` accountId. When the server reports
-// `authorizationRequired: true`, this function reads the Firebase
-// Auth state and uses the Firebase uid as the `x-account-id`.
+// There is no login: every request carries the fixed `local` account
+// and the active profile's id (see server/auth.ts).
 
 let isServerReachable = true;
 let pingInterval: any = null;
@@ -105,41 +102,15 @@ function serializeOfflineOptions(options: RequestInit, headers: Record<string, s
 }
 
 async function fetchWithAuth(url: string, options: RequestInit = {}) {
-  let accountId = '';
-  let profileId = '';
-
-  // 1. AuthContext seeds this from /api/config; deployments without
-  //    authentication treat every caller as the synthetic 'local' account.
-  const authorizationRequired = localStorage.getItem('mytv_authorization_required') === 'true';
-  const localId = localStorage.getItem('mytv_profile_id');
-
-  if (!authorizationRequired) {
-    accountId = 'local';
-    profileId = localId || '';
-  } else if (firebaseConfig.apiKey) {
-    try {
-      const { auth } = await import('./firebase');
-      const user = auth.currentUser;
-      if (user) {
-        accountId = user.uid;
-      }
-      profileId = localId || '';
-    } catch (e) {
-      console.warn("Firebase not ready for API call", e);
-    }
-  } 
-
-  if (!accountId && localId) {
-    accountId = 'local';
-    profileId = localId;
-  }
+  const accountId = 'local';
+  const profileId = localStorage.getItem('mytv_profile_id') || '';
 
   const headers: any = {
     ...options.headers,
     'Content-Type': 'application/json',
   };
 
-  if (accountId) headers['x-account-id'] = accountId;
+  headers['x-account-id'] = accountId;
   if (profileId) headers['x-profile-id'] = profileId;
 
   if (!navigator.onLine || !isServerReachable) {
