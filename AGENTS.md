@@ -2,6 +2,12 @@
 
 This file provides context for AI assistants working on the MyTV codebase.
 
+## Start Here
+
+MyTV has two clients: the original React web app served by a Node/Express household server, and a Flutter native client in `clients/flutter/` that is becoming the primary installed app. The Flutter app keeps its own local SQLite database, works without a server, and syncs a profile with the household server when one is connected. The web app is the behavioral reference: Flutter is a port of its show-management rules, not a reinterpretation.
+
+Before starting non-trivial work, read [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) and follow its "Suggested Reading Order". It explains the product direction, the sync design, current status, and the reasoning behind settled decisions, and it points to the more detailed documents listed under [General Information](#general-information).
+
 ## Development Philosophy
 
 ### 1. Comprehensive Solutions over One-Off Fixes
@@ -43,7 +49,7 @@ Calibrate care to blast radius. Reversible and user-visible changes can move qui
 
 ### 2. Keeping Documentation Updated
 
-- If a change introduces or alters a shared system, persistence rule, UI pattern, or invariant, **update the relevant markdown files** (`docs/architecture.md`, `docs/ui-patterns.md`, or this `AGENTS.md` file) so future agents understand the new architecture.
+- If a change introduces or alters a shared system, persistence rule, UI pattern, or invariant, **update the relevant markdown files** so future agents understand the new architecture. Typical homes: `docs/architecture.md` (detailed rules), `docs/decisions.md` (a new or reversed architectural decision), `docs/sync-scenarios.md` (sync behavior), `docs/flutter-home-library-parity.md` (parity rows), `docs/ui-patterns.md` (web UI conventions), `docs/PROJECT_OVERVIEW.md` (only when direction or status changes at a high level), or this `AGENTS.md` file.
 - **Context Over Dictates**: When updating documentation, capture the *why*, the thought process, and the intended behavior rather than just writing out rules (e.g. "Do this", "Don't do that"). Provide context so future agents can make the right decisions when maintaining or extending functionality.
 - When docs and implementation diverge, resolve the mismatch as part of the work or explicitly flag the discrepancy.
 
@@ -67,14 +73,30 @@ Calibrate care to blast radius. Reversible and user-visible changes can move qui
 
 ## General Information
 
-For details on the architecture, backend patterns, and notification systems, see `docs/architecture.md`.
-For details on UI rules, modal construction, and Tailwind usage, see `docs/ui-patterns.md`.
-For pending tasks, known issues, and future enhancements, see `docs/TODO.md`. Agents should check and update this file when deferring non-critical work.
+- `docs/PROJECT_OVERVIEW.md`: orientation, product model, current status, and design rationale. Start here.
+- `docs/architecture.md`: detailed architecture, backend patterns, sync rules, and notification systems.
+- `docs/decisions.md`: architecture decision log and why each decision was made.
+- `docs/sync-scenarios.md`: end-to-end sync scenarios for manual validation and test planning.
+- `docs/flutter-home-library-parity.md`: row-by-row parity checklist between the web and Flutter Home/Library screens. Close rows here rather than relying on broad "make it match" statements.
+- `docs/ui-patterns.md`: web UI rules, modal construction, and Tailwind usage.
+- `docs/DEVELOPMENT.md`: setup and verification commands for the server, web app, and Flutter client.
+- `docs/RELEASE.md`: release and distribution checklist.
+- `docs/TODO.md`: pending tasks, known issues, and future enhancements. Agents should check and update this file when deferring non-critical work.
 
 ## Developer Notes
+
+### Web client (`src/`)
 
 - When adding new components, use **Tailwind CSS 4** utility classes.
 - Use **Motion** (`motion/react`) for layout transitions.
 - All icons must come from **lucide-react**.
 - Ensure any new environment variables are added to `.env.example`.
 - Build-time constants sourced from `package.json` (e.g. `__APP_VERSION__`, `__APP_REPO_URL__`) are wired through `vite.config.ts`'s `define` block and declared in `src/vite-env.d.ts`. Never hardcode the version or repo URL in components — surface a new `__APP_*__` constant from there instead so `package.json` stays the single source of truth.
+
+### Flutter client (`clients/flutter/`)
+
+- For any change to Watch Now, Library, show dialogs, or show-state rules, read the matching web implementation first (see `docs/flutter-home-library-parity.md` for the reference files). `ShowPayloadHelper` mirrors the web rules in `src/lib/utils.ts`; its tests should come from web behavior cases, not from the current Flutter code.
+- `test/fixtures/show-parity.json` is a shared behavior contract read by both `server/tests/showParityFixtures.test.ts` and `clients/flutter/test/show_parity_fixtures_test.dart`. When show-classification behavior changes, add or update a fixture so both clients are held to the same expected result.
+- Shared workflows (for example update progress, archive, add show) should use one Flutter component from both Home and Library rather than page-specific variants.
+- Local mutations write to SQLite and queue a sync operation first; never make an ordinary user action depend on the server being reachable.
+- Before handing off, run `dart format lib test`, `flutter analyze`, and `flutter test` from `clients/flutter/` (details in `docs/DEVELOPMENT.md`).

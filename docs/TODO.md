@@ -4,13 +4,11 @@ This document tracks pending tasks, known issues, and future enhancements for th
 
 ## Pending Tasks
 
-- [ ] **Test framework**: There is no test setup. For an app this size — with crypto in the share bundle, a versioned migration system, and an offline replay queue — a Vitest setup with a handful of repository-level tests would catch a lot. Suggested first targets:
-  - `database-migrations.ts` — especially the v5 split-account/profile path and the v6 `contacts.profileId` rename, since those touch existing rows.
+- [ ] **Server test coverage gaps**: Server tests now exist under `server/tests/` using Node's built-in runner (`npm test`, also run in CI), covering route edits, the sync applier, show utilities (including `getWatchProgress`), and the shared show-parity fixture. The Flutter client has its own suite under `clients/flutter/test/`. Still untested from the May 2026 code-review list:
+  - `database-migrations.ts` — especially the v5 split-account/profile path and the v6 `contacts.profileId` rename, since those touch existing rows. Tests currently start from a fresh database, so upgrade paths from older schema versions are not exercised.
   - `server/services/share.ts` — `encryptBundle` / `parseEnvelope` / `decryptBundle` round-trip including the candidate-secret iteration.
-  - `src/lib/utils.ts` — `parseTmdbData` normalization and `getWatchProgress` against fixture TMDB blobs.
+  - `src/lib/utils.ts` — `parseTmdbData` normalization against fixture TMDB blobs.
   - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys console.warn path.
-
-  Outstanding from the May 2026 code-review pass; deferred while the electron branch was in flight.
 
 - [ ] **AuthContext profiles fallback narrower than before**: Pre-code-review, `AuthContext.fetchProfiles` fell back to a private `mytv_profiles_cache` localStorage entry on **any** failure (timeout, 5xx, parse error). Post-migration, `api.getProfiles()` only falls back via the shared `mytv_fallback_/api/profiles` cache, which kicks in only when `navigator.onLine === false` or the server returns a 504. On other server errors the call now throws and AuthContext sets `profiles = []`. Rare in practice — the household-LAN deployment basically never hits "server reachable but failing" — but worth knowing if it surfaces. Cleanest fix would be a `cacheOnError: true` option on `fetchWithAuth` so the broader fallback can be opted into per-call. Surfaced during item #5 of the May 2026 review; deferred as low-priority.
 

@@ -442,9 +442,7 @@ void main() {
           accountId: 'local',
           instanceId: 'server-1',
           mdnsName: 'mytv',
-          profiles: [
-            AppProfile(id: profileId, name: 'Rejected local edit'),
-          ],
+          profiles: [AppProfile(id: profileId, name: 'Rejected local edit')],
           activeProfileId: profileId,
         ),
       );

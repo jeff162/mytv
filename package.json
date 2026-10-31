@@ -18,6 +18,8 @@
     "preview": "vite preview",
     "clean": "rm -rf dist dist-electron",
     "lint": "tsc --noEmit",
+    "test": "node scripts/check-sqlite.js && node --import tsx --test server/tests/*.test.ts",
+    "test:flutter": "cd clients/flutter && flutter test",
     "format": "prettier --write .",
     "gen-icons": "node scripts/gen-icons.js",
     "gen:flutter-metadata": "node scripts/generate-flutter-metadata.js",

@@ -22,7 +22,7 @@ not that every distribution channel is already automated.
 ## Quality checks
 
 - [ ] Run `npm run lint`.
-- [ ] Run `node --import tsx --test server/tests/*.test.ts`.
+- [ ] Run `npm test` (also enforced by CI before release builds).
 - [ ] Run `npm run build`, then start the built server and check normal web
   navigation.
 - [ ] From `clients/flutter`, run `dart format lib test`, `flutter analyze`,

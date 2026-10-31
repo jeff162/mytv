@@ -18,14 +18,16 @@ void main() {
           .cast<String, Object?>();
       final sourceSuspended = fixtureCase['sourceSuspended'] == true;
       final suspendedSince = fixtureCase['suspendedSince'] as String?;
-      final isArchived = ShowPayloadHelper.asBoolValue(show['isArchived']) ??
-          false;
+      final isArchived =
+          ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
       final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
-      final availableNow = !isArchived &&
+      final availableNow =
+          !isArchived &&
           !sourceSuspended &&
           status == 'watching' &&
           ShowPayloadHelper.hasAvailableContent(show);
-      final newRelease = !availableNow &&
+      final newRelease =
+          !availableNow &&
           !(isArchived && status == 'archived') &&
           ShowPayloadHelper.hasNewContent(
             show,
@@ -36,13 +38,13 @@ void main() {
       expect(availableNow, expected['availableNow']);
       expect(newRelease, expected['newRelease']);
       expect(
-        _libraryBucket(isArchived: isArchived, sourceSuspended: sourceSuspended),
+        _libraryBucket(
+          isArchived: isArchived,
+          sourceSuspended: sourceSuspended,
+        ),
         expected['libraryBucket'],
       );
-      expect(
-        ShowPayloadHelper.nextEpisodeLabel(show),
-        expected['nextEpisode'],
-      );
+      expect(ShowPayloadHelper.nextEpisodeLabel(show), expected['nextEpisode']);
       expect(
         ShowPayloadHelper.lastWatchedEpisodeLabel(show),
         expected['lastWatched'],
@@ -59,34 +61,41 @@ void main() {
   }
 
   test('show parity fixture: available-now ordering', () {
-    final cases = (fixture['cases'] as List<dynamic>)
-        .whereType<Map<String, dynamic>>()
-        .map((fixtureCase) {
-          final show = (fixtureCase['show'] as Map<String, dynamic>)
-              .cast<String, Object?>();
-          final isArchived =
-              ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
-          final sourceSuspended = fixtureCase['sourceSuspended'] == true;
-          final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
-          final availableNow = !isArchived &&
-              !sourceSuspended &&
-              status == 'watching' &&
-              ShowPayloadHelper.hasAvailableContent(show);
-          return (id: fixtureCase['id'] as String, show: show, availableNow: availableNow);
-        })
-        .where((fixtureCase) => fixtureCase.availableNow)
-        .toList()
-      ..sort((a, b) {
-        final aDate = ShowPayloadHelper.sortDate(
-          a.show,
-          '1970-01-01T00:00:00.000Z',
-        );
-        final bDate = ShowPayloadHelper.sortDate(
-          b.show,
-          '1970-01-01T00:00:00.000Z',
-        );
-        return bDate.compareTo(aDate);
-      });
+    final cases =
+        (fixture['cases'] as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map((fixtureCase) {
+              final show = (fixtureCase['show'] as Map<String, dynamic>)
+                  .cast<String, Object?>();
+              final isArchived =
+                  ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
+              final sourceSuspended = fixtureCase['sourceSuspended'] == true;
+              final status =
+                  ShowPayloadHelper.asStringValue(show['status']) ?? '';
+              final availableNow =
+                  !isArchived &&
+                  !sourceSuspended &&
+                  status == 'watching' &&
+                  ShowPayloadHelper.hasAvailableContent(show);
+              return (
+                id: fixtureCase['id'] as String,
+                show: show,
+                availableNow: availableNow,
+              );
+            })
+            .where((fixtureCase) => fixtureCase.availableNow)
+            .toList()
+          ..sort((a, b) {
+            final aDate = ShowPayloadHelper.sortDate(
+              a.show,
+              '1970-01-01T00:00:00.000Z',
+            );
+            final bDate = ShowPayloadHelper.sortDate(
+              b.show,
+              '1970-01-01T00:00:00.000Z',
+            );
+            return bDate.compareTo(aDate);
+          });
 
     expect(
       cases.map((fixtureCase) => fixtureCase.id).toList(),

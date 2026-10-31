@@ -7,12 +7,10 @@ import '../scheduler/task_error_policy.dart';
 
 class OpportunisticSyncService {
   OpportunisticSyncService({
-    required Future<void> Function() synchronize,
-    Duration debounceDelay = const Duration(seconds: 2),
-    List<Duration> retryDelays = defaultRetryDelays,
-  }) : _synchronize = synchronize,
-       _debounceDelay = debounceDelay,
-       _retryDelays = retryDelays;
+    required this._synchronize,
+    this._debounceDelay = const Duration(seconds: 2),
+    this._retryDelays = defaultRetryDelays,
+  });
 
   static const defaultRetryDelays = <Duration>[
     Duration(seconds: 30),

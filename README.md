@@ -44,10 +44,10 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 
 ## Flutter Client (WIP)
 
-The initial Flutter-native scaffold lives in [clients/flutter](./clients/flutter).
+The Flutter native client lives in [clients/flutter](./clients/flutter).
 
-- Current status: SQLite-backed local storage, sync queue push/pull, auth/bootstrap wiring, an on-focus scheduler, and the first local show CRUD path are implemented.
-- More detail: [clients/flutter/README.md](./clients/flutter/README.md)
+- Current status: the local-first foundation and profile sync are working. The app runs standalone on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it. The Home, Library, Recommendations, and Settings tabs exist; matching the web app's polish is ongoing and tracked in the [parity checklist](./docs/flutter-home-library-parity.md).
+- More detail: [Project Overview](./docs/PROJECT_OVERVIEW.md) (status and design) and [clients/flutter/README.md](./clients/flutter/README.md) (client layout)
 
 Once Flutter SDK is installed locally:
 
@@ -57,7 +57,7 @@ Once Flutter SDK is installed locally:
 4. `flutter run -d windows` (Windows host)
 5. `flutter build linux --debug` or `flutter build linux --release` to produce a Linux bundle
 
-The Flutter-specific README also covers the current scope and local setup in more detail.
+The Flutter-specific README covers the client's code layout and local setup in more detail.
 
 ## Features
 

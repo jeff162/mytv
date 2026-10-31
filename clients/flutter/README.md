@@ -1,94 +1,44 @@
 # MyTV Flutter Client (WIP)
 
-This directory is the Flutter-native client track for MyTV.
+The Flutter native client for MyTV, targeting iOS, Android, Windows, and Linux.
+It is the strategic installed-app path; the React web app and Electron wrapper
+remain supported while this client reaches parity.
 
-Status:
+The app is local-first: each installation owns a SQLite database, works fully
+without a server, and queues changes as sync operations. When connected to a
+household server it syncs the selected profile with the server and any other
+devices using that profile.
 
-- Initial scaffold and sync contract types are in place.
-- Runtime build is available in WSL/Linux.
+For current status, the sync design, and the reasoning behind it, see
+[docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Detailed sync rules
+live in [docs/architecture.md](../../docs/architecture.md), and Home/Library
+parity with the web app is tracked in
+[docs/flutter-home-library-parity.md](../../docs/flutter-home-library-parity.md).
 
-## Target
+## Code Layout
 
-Build a shared native client for:
+`lib/main.dart` is the app shell (startup, session wiring, tab navigation).
+Feature code lives under `lib/src/`:
 
-- iOS
-- Android
-- Windows
-- Linux
+| Folder | Responsibility |
+| --- | --- |
+| `local/` | SQLite schema, local models, and the durable sync-operation queue |
+| `sync/` | Sync API client, push/pull and conflict apply (`local_sync_service.dart`), orchestration, and opportunistic debounced sync |
+| `session/` | Startup bootstrap, profile setup and selection, local profile dialogs |
+| `server/`, `discovery/` | Server connection, mDNS/DNS-SD discovery, online/offline banner |
+| `device/`, `auth/`, `security/` | Stable device identity, account/token persistence, secure storage |
+| `config/` | Client config and precedence (stored settings, then optional dev `.env`, then defaults) |
+| `home/` | Watch Now, Library, and Recommendations tab content |
+| `shows/` | Show dialogs, mutation service, and `ShowPayloadHelper` (the Flutter mirror of the web app's show rules in `src/lib/utils.ts`) |
+| `sources/`, `recommendations/`, `contacts/` | Dialogs and mutation services for each entity |
+| `settings/` | Settings tab and device-local settings |
+| `tmdb/` | Direct TMDB client and server key provisioning |
+| `scheduler/` | On-focus scheduled tasks (sync, day rollover, TMDB refresh); no background threads |
+| `legal/`, `generated/` | License/about content and build metadata |
 
-The Flutter client is the strategic installed-app path. The current React web app and Electron wrapper remain transition paths while this client is completed.
-
-## Operating Model (Source of Truth + Server Role)
-
-- The Flutter app is designed to be local-first and device-owned: the SQLite database on the device is the primary runtime state.
-- The app must remain usable when no household server is reachable (read/write local data, queue sync operations, continue normal app flows).
-- A household server is optional coordination infrastructure, mainly for:
-  - backup/export and restore workflows
-  - cross-device sync between household installs
-  - recommendation/contact sharing across household members
-- The original web app continues to exist and is served by the household server. Native Flutter clients and the web app are parallel clients of the same household ecosystem.
-
-## Current Scope
-
-Implemented in this scaffold:
-
-- Minimal app entrypoint in lib/main.dart
-- Typed sync DTOs in lib/src/sync/sync_types.dart
-- HTTP sync client stubs in lib/src/sync/sync_client.dart
-- Direct TMDB client support in lib/src/tmdb/tmdb_service.dart for standalone search/details/metadata refresh when a Flutter-side TMDB key is configured
-- SQLite local store in lib/src/local/local_database.dart with entity tables + sync queue
-- Local queue push service in lib/src/sync/local_sync_service.dart
-- Pull-side operation apply for core entity tables in lib/src/sync/local_sync_service.dart
-  - Incoming operations now use timestamp-based last-write-wins for updates and deletes
-- App-managed client config persistence (server URL + discovery preference) in local app settings
-- TMDB API key persistence uses platform secure storage on mobile platforms; Linux dev sessions use local app settings to avoid keyring dependency in WSL/headless environments
-- Session bootstrap against `/api/config` + `/api/profiles` with active-profile persistence in lib/src/session/session_bootstrap.dart
-  - Startup now includes offline fallback when server bootstrap endpoints are unavailable or time out
-- Auth service with account identity + token persistence in lib/src/auth/auth_service.dart
-- Stable per-installation device identity persisted in lib/src/device/device_identity_service.dart
-- Lightweight on-focus scheduler (SchedulerService) in lib/src/scheduler/scheduler_service.dart
-  - Tasks persist to app_settings with interval tracking (lastRunAt)
-  - Three default tasks: sync (30m), date-rollover (24h), tmdb-refresh (6h)
-  - Evaluated on startup and when app gains focus via AppLifecycleListener; no background threads
-  - Sync requests send the active account/profile headers and stable device ID
-  - TMDB refresh is handled directly in Flutter when a TMDB key is configured
-  - Scheduled network tasks run without blocking initial UI render
-- Home screen UI with manual sync button and task status
-- Settings screen supports removing the stored TMDB API key from the device
-- Add Show flow can search TMDB directly from Flutter and persist TMDB metadata into the local show payload
-- First local show CRUD slice on the home screen
-  - List locally stored shows for the active profile
-  - Create, edit, archive/restore, and delete shows locally
-  - Queue `show:create`, `show:update`, and `show:delete` sync operations
-- First local source CRUD slice on the home screen
-  - List locally stored sources for the active profile
-  - Create, edit, enable/disable, and delete sources locally
-  - Source editing includes network, alias source linkage, provider source linkage, and optional suspension timestamp metadata
-  - Queue `source:create`, `source:update`, and `source:delete` sync operations
-- First local recommendation CRUD slice on the home screen
-  - List locally stored recommendations for the active profile
-  - Create, edit, and delete recommendations locally
-  - Queue `recommendation:create`, `recommendation:update`, and `recommendation:delete` sync operations
-- First local contact CRUD slice on the home screen
-  - List locally stored contacts for the active profile
-  - Create, edit full contact details (name, friend profile ID, shared secret), and delete contacts locally
-  - Queue `contact:create`, `contact:update`, and `contact:delete` sync operations
-- Show editing includes status updates in addition to title/service/archive controls
-- Configuration precedence rules (app_settings > env fallback > defaults) in lib/src/config/config_precedence_service.dart
-
-**Home Screen UI includes:**
-
-- Entity counts (shows, sources, recommendations, contacts, queued operations)
-- Session info and active profile selector
-- Client config form (server URL, mDNS toggle, save)
-- Manual sync button (triggers push + pull immediately)
-- Task execution happens automatically when app is opened
-
-Next implementation steps:
-
-1. Expand conflict handling beyond generic timestamp-based last-write-wins into entity-specific rules.
-2. Refactor `lib/main.dart` into smaller feature-focused widgets/services for maintainability.
-3. Add targeted integration tests for source/recommendation/contact edit queue payload coverage.
+Tests are in `test/`. `test/show_parity_fixtures_test.dart` reads the shared
+fixture at the repository root (`test/fixtures/show-parity.json`), which the
+web side also tests against.
 
 ## Local Setup (WSL/Linux)
 
@@ -107,4 +57,10 @@ flutter build linux --debug
 flutter build linux --release
 ```
 
-For mobile and Windows targets, use normal Flutter platform setup on a compatible host.
+If a Linux build fails with a missing path under `/snap/flutter/...` after the
+Flutter SDK changed, run `flutter clean` and build again.
+
+For Android, iOS, and Windows targets, use normal Flutter platform setup on a
+compatible host. See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) for
+prerequisites, connecting to a local household server, verification commands,
+and how to reset local data.

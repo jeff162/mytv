@@ -141,8 +141,16 @@ flutter test test/opportunistic_sync_service_test.dart
 Server tests use Node's built-in test runner and temporary SQLite databases:
 
 ```bash
-node --import tsx --test server/tests/*.test.ts
+npm test
 ```
+
+`npm test` first rebuilds `better-sqlite3` for Node if it was last built for
+Electron, then runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
+Flutter suite from the repository root.
+
+The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every
+push and pull request: typecheck and server tests, plus Flutter formatting,
+analysis, and tests. The release workflow runs them before packaging.
 
 Static TypeScript checking is available through:
 

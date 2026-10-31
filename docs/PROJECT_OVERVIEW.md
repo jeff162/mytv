@@ -266,8 +266,10 @@ the device returning later.
 - **Home and Library parity:** Functional work is substantially advanced but
   not signed off. The matrix in `docs/flutter-home-library-parity.md` remains
   the completion contract. Visual card/header/modal fidelity, source-manager
-  flow, archive grouping/order edge cases, add-show duplicate handling, and
-  fixture-based comparison against the web app still need attention.
+  flow, archive grouping/order edge cases, and add-show duplicate handling
+  still need attention. A shared fixture (`test/fixtures/show-parity.json`)
+  now holds both clients to the same show-classification results; it should
+  grow as edge cases are found.
 - **Settings utilities:** Flutter's Manage Sources and Manage Data entries are
   temporary compared with the web app's full source-management and
   import/export workflows.
