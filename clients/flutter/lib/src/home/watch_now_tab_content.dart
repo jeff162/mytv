@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
+import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
@@ -518,7 +519,11 @@ class WatchNowTabContent extends StatelessWidget {
         ? '$episodesRemaining episode${episodesRemaining == 1 ? '' : 's'} remaining'
         : null;
 
-    final posterUrl = ShowPayloadHelper.posterUrl(raw, posterUrlForPath);
+    final posterUrl = ShowPayloadHelper.posterUrl(
+      raw,
+      posterUrlForPath,
+      tmdbSize: ShowPayloadHelper.cardPosterSize,
+    );
 
     return _ShowPresentation(
       upNextLabel: upNextLabel,
@@ -748,10 +753,12 @@ class _Poster extends StatelessWidget {
         height: height,
         child: url == null || url!.isEmpty
             ? placeholder
-            : Image.network(
-                url!,
-                fit: BoxFit.cover,
-                errorBuilder: (context, error, stackTrace) => placeholder,
+            : PosterImage(
+                url: url!,
+                width: width,
+                height: height,
+                placeholder: placeholder,
+                loading: ColoredBox(color: placeholderColor),
               ),
       ),
     );

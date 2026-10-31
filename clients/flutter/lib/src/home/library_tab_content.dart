@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
 import '../shows/library_ordering.dart';
+import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
 
@@ -400,21 +401,15 @@ class LibraryTabContent extends StatelessWidget {
           )
         : ClipRRect(
             borderRadius: BorderRadius.circular(10),
-            child: Image.network(
-              posterUrl,
+            child: PosterImage(
+              url: posterUrl,
               width: 64,
               height: 96,
-              fit: BoxFit.cover,
-              errorBuilder: (context, error, stackTrace) {
-                return SizedBox(
-                  width: 64,
-                  height: 96,
-                  child: ColoredBox(
-                    color: const Color(0xFFDCE7E3),
-                    child: Icon(Icons.broken_image_outlined),
-                  ),
-                );
-              },
+              loading: const ColoredBox(color: Color(0xFFE7E7EA)),
+              placeholder: const ColoredBox(
+                color: Color(0xFFDCE7E3),
+                child: Icon(Icons.broken_image_outlined),
+              ),
             ),
           );
 
@@ -674,7 +669,11 @@ class _LibraryShowPresentation {
         : upcoming.status == 'scheduled' && upcoming.airDate != null
         ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${upcoming.airDate}'
         : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
-    final posterUrl = ShowPayloadHelper.posterUrl(payload, posterUrlForPath);
+    final posterUrl = ShowPayloadHelper.posterUrl(
+      payload,
+      posterUrlForPath,
+      tmdbSize: ShowPayloadHelper.cardPosterSize,
+    );
     final serviceLabel = SourceHelper.displaySourceName(show.service, sources);
     final rating = (ShowPayloadHelper.asIntValue(payload['rating']) ?? 0)
         .clamp(0, 5)

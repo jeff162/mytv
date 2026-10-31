@@ -24,6 +24,38 @@ void main() {
         expect(url, 'https://image.tmdb.org/t/p/w500/fallback.jpg');
       });
 
+      test('rewrites TMDB addresses to the requested card size', () {
+        expect(
+          ShowPayloadHelper.posterUrl(
+            {
+              'posterUrl':
+                  '/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc.jpg',
+            },
+            tmdbUrl,
+            tmdbSize: 'w342',
+          ),
+          'https://image.tmdb.org/t/p/w342/abc.jpg',
+        );
+        expect(
+          ShowPayloadHelper.posterUrl(
+            {
+              'tmdbData': {'poster_path': '/fallback.jpg'},
+            },
+            tmdbUrl,
+            tmdbSize: 'w342',
+          ),
+          'https://image.tmdb.org/t/p/w342/fallback.jpg',
+        );
+        expect(
+          ShowPayloadHelper.posterUrl(
+            {'posterUrl': 'https://example.com/poster.jpg'},
+            tmdbUrl,
+            tmdbSize: 'w342',
+          ),
+          'https://example.com/poster.jpg',
+        );
+      });
+
       test('uses a full address as-is', () {
         final url = ShowPayloadHelper.posterUrl({
           'posterUrl': 'https://image.tmdb.org/t/p/w500/direct.jpg',

@@ -74,18 +74,44 @@ class ShowPayloadHelper {
   /// browser served from it. Flutter must work with no server, so it unwraps
   /// the TMDB address instead of prefixing the server's. Any other path with
   /// no host cannot be loaded and falls through to the TMDB `poster_path`.
+  ///
+  /// [tmdbSize] rewrites a TMDB address to that image width (for example
+  /// [cardPosterSize]), because stored addresses are usually `w500`, about
+  /// twice the data a card needs.
   static String? posterUrl(
     Map<String, Object?> payload,
-    String? Function(String? path) posterUrlForPath,
-  ) {
+    String? Function(String? path) posterUrlForPath, {
+    String? tmdbSize,
+  }) {
+    String? sized(String? url) => url == null || tmdbSize == null
+        ? url
+        : withTmdbImageSize(url, tmdbSize);
+
     for (final key in const ['posterUrl', 'poster', 'image', 'imageUrl']) {
       final resolved = _loadableImageUrl(asStringValue(payload[key]));
-      if (resolved != null) return resolved;
+      if (resolved != null) return sized(resolved);
     }
-    return posterUrlForPath(
-          asStringValue(extractTmdbData(payload)?['poster_path']),
-        ) ??
-        posterUrlForPath(asStringValue(payload['poster_path']));
+    return sized(
+      posterUrlForPath(
+            asStringValue(extractTmdbData(payload)?['poster_path']),
+          ) ??
+          posterUrlForPath(asStringValue(payload['poster_path'])),
+    );
+  }
+
+  /// TMDB width for 64x96pt card posters: about 192x288px on a 3x phone
+  /// screen. `w185` would be slightly soft there.
+  static const cardPosterSize = 'w342';
+
+  static final _tmdbImageSizeSegment = RegExp(
+    r'^(https?://image\.tmdb\.org/t/p/)[^/]+/',
+  );
+
+  static String withTmdbImageSize(String url, String size) {
+    return url.replaceFirstMapped(
+      _tmdbImageSizeSegment,
+      (match) => '${match[1]}$size/',
+    );
   }
 
   static String? _loadableImageUrl(String? value) {
