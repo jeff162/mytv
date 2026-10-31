@@ -6,7 +6,14 @@ import 'package:flutter/material.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
+import '../theme/mytv_theme.dart';
+import 'page_header.dart';
 
+/// Watch Now, styled after the web `WatchNow` page: an in-page header,
+/// pinned "New Releases" and "Available Now" section headers (the web's
+/// sticky headers), and the same card treatments. Colors and sizes come from
+/// the web Tailwind classes via [MyTvColors] so the two can be compared
+/// directly.
 class WatchNowTabContent extends StatelessWidget {
   const WatchNowTabContent({
     super.key,
@@ -18,6 +25,7 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onDismissNewRelease,
     required this.onMarkShowWatched,
     required this.onUpdateProgress,
+    this.profileButton,
   });
 
   final List<LocalShow> shows;
@@ -28,6 +36,7 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onDismissNewRelease;
   final ValueChanged<LocalShow> onMarkShowWatched;
   final ValueChanged<LocalShow> onUpdateProgress;
+  final Widget? profileButton;
 
   @override
   Widget build(BuildContext context) {
@@ -55,66 +64,83 @@ class WatchNowTabContent extends StatelessWidget {
             .toList()
           ..sort(_compareAvailableShows);
 
-    return ListView(
-      children: [
-        const Text(
-          'Find something to watch now',
-          style: TextStyle(color: Colors.black54),
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+          sliver: SliverToBoxAdapter(
+            child: PageHeader(
+              title: 'Watch Now',
+              subtitle: 'Find something to watch now',
+              leading: profileButton,
+              trailing: PageAddButton(
+                tooltip: 'Add show',
+                onPressed: onAddShow,
+              ),
+            ),
+          ),
         ),
-        const SizedBox(height: 16),
-        if (newReleases.isNotEmpty) ...[
-          Row(
-            children: [
-              Text(
-                'NEW RELEASES',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 1.2,
-                  color: Colors.black54,
+        if (newReleases.isNotEmpty)
+          SliverMainAxisGroup(
+            slivers: [
+              PinnedHeaderSliver(
+                child: _SectionHeader(
+                  label: 'NEW RELEASES',
+                  background: MyTvColors.indigo50.withValues(alpha: 0.9),
+                  border: MyTvColors.indigo100.withValues(alpha: 0.5),
+                  foreground: MyTvColors.indigo600,
+                  showDot: true,
+                  count: newReleases.length,
                 ),
               ),
-              const Spacer(),
-              Text(
-                '${newReleases.length}',
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: Colors.black45,
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+                sliver: SliverList.separated(
+                  itemCount: newReleases.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, index) =>
+                      _buildNewReleaseCard(context, newReleases[index]),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          ...newReleases.map((show) => _buildNewReleaseCard(context, show)),
-          const SizedBox(height: 20),
-        ],
-        Row(
-          children: [
-            Text(
-              'AVAILABLE NOW',
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w700,
-                letterSpacing: 1.2,
-                color: Colors.black54,
+        SliverMainAxisGroup(
+          slivers: [
+            PinnedHeaderSliver(
+              child: _SectionHeader(
+                label: 'AVAILABLE NOW',
+                background: MyTvColors.zinc50.withValues(alpha: 0.9),
+                border: MyTvColors.zinc100.withValues(alpha: 0.5),
+                foreground: MyTvColors.zinc400,
               ),
             ),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: onAddShow,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
+            if (activeShows.isEmpty)
+              const SliverPadding(
+                padding: EdgeInsets.symmetric(vertical: 32),
+                sliver: SliverToBoxAdapter(
+                  child: Text(
+                    'No shows marked as currently watching.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontStyle: FontStyle.italic,
+                      color: MyTvColors.zinc400,
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+                sliver: SliverList.separated(
+                  itemCount: activeShows.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 16),
+                  itemBuilder: (context, index) =>
+                      _buildWatchNowCard(activeShows[index]),
+                ),
+              ),
           ],
         ),
-        const SizedBox(height: 8),
-        if (activeShows.isEmpty)
-          const Card(
-            child: Padding(
-              padding: EdgeInsets.all(16),
-              child: Text('No shows marked as currently watching.'),
-            ),
-          )
-        else
-          ...activeShows.map((show) => _buildWatchNowCard(show)),
       ],
     );
   }
@@ -122,19 +148,27 @@ class WatchNowTabContent extends StatelessWidget {
   Widget _buildNewReleaseCard(BuildContext context, LocalShow show) {
     final presentation = _buildShowPresentation(show);
     final isSuspended = SourceHelper.isShowSuspended(show, sources);
-    final isArchived = show.isArchived;
-    final serviceName = show.service?.trim() ?? '';
     final badge = _newReleaseBadge(show);
 
-    return Card(
-      color: const Color(0xFFF4F1FF),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: MyTvColors.indigo50.withValues(alpha: 0.3),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: MyTvColors.indigo100),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(12),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _buildShowPoster(presentation.posterUrl),
-            const SizedBox(width: 12),
+            _Poster(
+              url: presentation.posterUrl,
+              width: 48,
+              height: 64,
+              radius: 8,
+              placeholderColor: MyTvColors.indigo100,
+            ),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -143,88 +177,117 @@ class WatchNowTabContent extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Text(
-                          show.title,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              show.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: MyTvColors.zinc900,
+                              ),
+                            ),
+                            if (badge != null)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Wrap(
+                                  spacing: 8,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    Text(
+                                      badge.label.toUpperCase(),
+                                      style: const TextStyle(
+                                        color: MyTvColors.indigo600,
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w900,
+                                      ),
+                                    ),
+                                    if (badge.isNewSeason)
+                                      const _SmallBadge(
+                                        label: 'NEW SEASON',
+                                        background: MyTvColors.red500,
+                                        foreground: Colors.white,
+                                        fontSize: 8,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                       ),
                       TextButton(
                         onPressed: () => onDismissNewRelease(show),
                         style: TextButton.styleFrom(
+                          foregroundColor: isSuspended
+                              ? MyTvColors.indigo600
+                              : MyTvColors.zinc400,
                           visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          minimumSize: const Size(0, 28),
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          minimumSize: const Size(0, 24),
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        child: Text(
-                          isSuspended ? 'Dismiss' : 'Dismiss',
-                          style: const TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
+                        child: const Text(
+                          'DISMISS',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.5,
                           ),
                         ),
                       ),
                     ],
                   ),
-                  if (badge != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 2),
-                      child: Wrap(
-                        spacing: 6,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Text(
-                            badge.label,
-                            style: const TextStyle(
-                              color: Color(0xFF4F46E5),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          if (badge.isNewSeason)
-                            const _SmallBadge(
-                              label: 'NEW SEASON',
-                              background: Color(0xFFE74C5B),
-                              foreground: Colors.white,
-                            ),
-                        ],
-                      ),
-                    ),
                   const SizedBox(height: 8),
                   Wrap(
-                    spacing: 6,
+                    spacing: 8,
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      if (serviceName.isNotEmpty)
-                        _SmallBadge(
-                          label: serviceName.toUpperCase(),
-                          background: const Color(0xFFE8E8F4),
-                          foreground: const Color(0xFF55506F),
+                      FilledButton(
+                        onPressed: isSuspended
+                            ? null
+                            : () => onStartWatchingNewRelease(show),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: MyTvColors.indigo600,
+                          foregroundColor: Colors.white,
+                          disabledBackgroundColor: MyTvColors.zinc200,
+                          disabledForegroundColor: MyTvColors.zinc400,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 24),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          textStyle: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
+                        child: const Text('Start Watching'),
+                      ),
                       if (isSuspended)
                         const _SmallBadge(
                           label: 'SOURCE SUSPENDED',
-                          background: Color(0xFFFFF3D7),
-                          foreground: Color(0xFF8A5B00),
+                          background: MyTvColors.amber50,
+                          foreground: MyTvColors.amber600,
+                          border: MyTvColors.amber100,
+                          fontSize: 8,
                         ),
-                      if (isArchived)
+                      if (show.isArchived)
                         const _SmallBadge(
                           label: 'ARCHIVED',
-                          background: Color(0xFFE7E7EA),
-                          foreground: Color(0xFF55555A),
+                          background: MyTvColors.zinc100,
+                          foreground: MyTvColors.zinc500,
+                          fontSize: 8,
                         ),
                     ],
-                  ),
-                  const SizedBox(height: 8),
-                  FilledButton.tonal(
-                    onPressed: isSuspended
-                        ? null
-                        : () {
-                            onStartWatchingNewRelease(show);
-                          },
-                    child: const Text('Start Watching'),
                   ),
                 ],
               ),
@@ -237,42 +300,50 @@ class WatchNowTabContent extends StatelessWidget {
 
   Widget _buildWatchNowCard(LocalShow show) {
     final presentation = _buildShowPresentation(show);
-    final serviceName = show.service?.trim() ?? '';
-    final matchingSource = serviceName.isEmpty
-        ? null
-        : sources
-              .where(
-                (source) =>
-                    source.name.toLowerCase() == serviceName.toLowerCase(),
-              )
-              .firstOrNull;
-    final sourceIsInactive = matchingSource != null && !matchingSource.isActive;
+    final serviceName = SourceHelper.displaySourceName(show.service, sources);
+    const statStyle = TextStyle(
+      color: MyTvColors.zinc400,
+      fontSize: 9,
+      fontWeight: FontWeight.w700,
+    );
 
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(12),
+    return SurfaceCard(
+      child: IntrinsicHeight(
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Stack(
               children: [
-                _buildShowPoster(presentation.posterUrl, large: true),
+                _Poster(
+                  url: presentation.posterUrl,
+                  width: 64,
+                  height: 96,
+                  radius: 12,
+                  placeholderColor: MyTvColors.zinc100,
+                  placeholderLabel: show.title,
+                ),
                 if (_isRecentlyAired(show))
                   const Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
-                    child: ColoredBox(
-                      color: Color(0xFF4F46E5),
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(vertical: 2),
-                        child: Text(
-                          'NEW',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 8,
-                            fontWeight: FontWeight.w900,
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(12),
+                      ),
+                      child: ColoredBox(
+                        color: MyTvColors.indigo600,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(vertical: 2),
+                          child: Text(
+                            'NEW',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 8,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 1.6,
+                            ),
                           ),
                         ),
                       ),
@@ -280,89 +351,114 @@ class WatchNowTabContent extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 16),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  if (serviceName.isNotEmpty)
-                    _SmallBadge(
-                      label: serviceName.toUpperCase(),
-                      background: const Color(0xFFE7E7EA),
-                      foreground: const Color(0xFF55555A),
-                    ),
-                  const SizedBox(height: 5),
-                  Row(
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Expanded(
-                        child: Text(
-                          show.title,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      if (serviceName.isNotEmpty)
+                        _SmallBadge(
+                          label: serviceName.toUpperCase(),
+                          background: MyTvColors.zinc100,
+                          foreground: MyTvColors.zinc500,
+                          fontSize: 8,
                         ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              show.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 15,
+                                height: 1.25,
+                                fontWeight: FontWeight.w700,
+                                color: MyTvColors.zinc900,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          IconButton(
+                            tooltip: 'Update show progress',
+                            onPressed: () => onUpdateProgress(show),
+                            icon: const Icon(Icons.edit_outlined, size: 14),
+                            color: MyTvColors.zinc300,
+                            hoverColor: MyTvColors.indigo50,
+                            padding: const EdgeInsets.all(4),
+                            constraints: const BoxConstraints(),
+                            style: IconButton.styleFrom(
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                          const SizedBox(width: 24),
+                        ],
                       ),
-                      IconButton(
-                        tooltip: 'Update show progress',
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => onUpdateProgress(show),
-                        icon: const Icon(Icons.edit_outlined, size: 16),
+                      const SizedBox(height: 2),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            presentation.upNextLabel ??
+                                'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
+                            style: const TextStyle(
+                              color: MyTvColors.indigo600,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
+                          // Seasons and remaining wrap together, like the
+                          // web's inner stats row.
+                          if (presentation.seasonsLabel != null ||
+                              presentation.remainingLabel != null)
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                if (presentation.seasonsLabel != null)
+                                  Text(
+                                    presentation.seasonsLabel!.toUpperCase(),
+                                    style: statStyle,
+                                  ),
+                                if (presentation.remainingLabel != null)
+                                  Text(
+                                    '• ${presentation.remainingLabel!.toUpperCase()}',
+                                    style: statStyle.copyWith(
+                                      color: MyTvColors.emerald600,
+                                    ),
+                                  ),
+                              ],
+                            ),
+                        ],
                       ),
-                    ],
-                  ),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      Text(
-                        presentation.upNextLabel ??
-                            'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
-                        style: const TextStyle(
-                          color: Color(0xFF4F46E5),
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                      if (presentation.seasonsLabel != null)
-                        Text(
-                          presentation.seasonsLabel!,
-                          style: const TextStyle(
-                            color: Colors.black45,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      if (presentation.remainingLabel != null)
-                        Text(
-                          '• ${presentation.remainingLabel!}',
-                          style: const TextStyle(
-                            color: Color(0xFF078657),
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      if (sourceIsInactive)
-                        const Text(
-                          '• source inactive',
-                          style: TextStyle(
-                            color: Colors.black45,
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: () {
-                        onMarkShowWatched(show);
-                      },
-                      icon: const Icon(Icons.check_circle_outline, size: 16),
+                      onPressed: () => onMarkShowWatched(show),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MyTvColors.zinc900,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 6),
+                        minimumSize: const Size(0, 30),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w900,
+                        ),
+                      ),
+                      icon: const Icon(Icons.check_circle_outline, size: 13),
                       label: const Text('Watched'),
                     ),
                   ),
@@ -371,41 +467,6 @@ class WatchNowTabContent extends StatelessWidget {
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildShowPoster(String? posterUrl, {bool large = false}) {
-    final width = large ? 64.0 : 48.0;
-    final height = large ? 96.0 : 64.0;
-    if (posterUrl == null || posterUrl.isEmpty) {
-      return SizedBox(
-        width: width,
-        height: height,
-        child: const DecoratedBox(
-          decoration: BoxDecoration(color: Color(0xFFE7E7EA)),
-          child: Icon(Icons.movie_outlined),
-        ),
-      );
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Image.network(
-        posterUrl,
-        width: width,
-        height: height,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return SizedBox(
-            width: width,
-            height: height,
-            child: ColoredBox(
-              color: const Color(0xFFDCE7E3),
-              child: Icon(Icons.broken_image_outlined),
-            ),
-          );
-        },
       ),
     );
   }
@@ -453,19 +514,11 @@ class WatchNowTabContent extends StatelessWidget {
     final seasonsLabel = totalSeasons != null
         ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
         : null;
-    final remainingLabel = episodesRemaining != null
+    final remainingLabel = episodesRemaining != null && episodesRemaining > 0
         ? '$episodesRemaining episode${episodesRemaining == 1 ? '' : 's'} remaining'
         : null;
 
-    final posterUrl =
-        ShowPayloadHelper.asStringValue(raw['posterUrl']) ??
-        ShowPayloadHelper.asStringValue(raw['poster']) ??
-        ShowPayloadHelper.asStringValue(raw['poster_path']) ??
-        ShowPayloadHelper.asStringValue(raw['image']) ??
-        ShowPayloadHelper.asStringValue(raw['imageUrl']) ??
-        posterUrlForPath(
-          ShowPayloadHelper.asStringValue(tmdbData?['poster_path']),
-        );
+    final posterUrl = ShowPayloadHelper.posterUrl(raw, posterUrlForPath);
 
     return _ShowPresentation(
       upNextLabel: upNextLabel,
@@ -537,29 +590,169 @@ class _SmallBadge extends StatelessWidget {
     required this.label,
     required this.background,
     required this.foreground,
+    this.border,
+    this.fontSize = 9,
   });
 
   final String label;
   final Color background;
   final Color foreground;
+  final Color? border;
+  final double fontSize;
 
   @override
   Widget build(BuildContext context) {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: background,
-        borderRadius: BorderRadius.circular(5),
+        borderRadius: BorderRadius.circular(4),
+        border: border == null ? null : Border.all(color: border!),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Text(
           label,
           style: TextStyle(
             color: foreground,
-            fontSize: 9,
-            fontWeight: FontWeight.w800,
+            fontSize: fontSize,
+            fontWeight: FontWeight.w900,
+            letterSpacing: fontSize * 0.05,
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _SectionHeader extends StatelessWidget {
+  const _SectionHeader({
+    required this.label,
+    required this.background,
+    required this.border,
+    required this.foreground,
+    this.showDot = false,
+    this.count,
+  });
+
+  final String label;
+  final Color background;
+  final Color border;
+  final Color foreground;
+  final bool showDot;
+  final int? count;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: background,
+        border: Border(bottom: BorderSide(color: border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+        child: Row(
+          children: [
+            if (showDot) ...[
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: foreground,
+                  shape: BoxShape.circle,
+                ),
+                child: const SizedBox(width: 8, height: 8),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              label,
+              style: TextStyle(
+                color: foreground,
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 2.4,
+              ),
+            ),
+            const Spacer(),
+            if (count != null)
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: foreground,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 2,
+                  ),
+                  child: Text(
+                    '$count',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Poster extends StatelessWidget {
+  const _Poster({
+    required this.url,
+    required this.width,
+    required this.height,
+    required this.radius,
+    required this.placeholderColor,
+    this.placeholderLabel,
+  });
+
+  final String? url;
+  final double width;
+  final double height;
+  final double radius;
+  final Color placeholderColor;
+  final String? placeholderLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = ColoredBox(
+      color: placeholderColor,
+      child: placeholderLabel == null
+          ? const SizedBox.expand()
+          : Center(
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(
+                  placeholderLabel!,
+                  textAlign: TextAlign.center,
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: MyTvColors.zinc400,
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+    );
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(radius),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: url == null || url!.isEmpty
+            ? placeholder
+            : Image.network(
+                url!,
+                fit: BoxFit.cover,
+                errorBuilder: (context, error, stackTrace) => placeholder,
+              ),
       ),
     );
   }

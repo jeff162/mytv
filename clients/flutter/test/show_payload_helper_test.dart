@@ -4,6 +4,35 @@ import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 
 void main() {
   group('ShowPayloadHelper', () {
+    group('posterUrl', () {
+      String? tmdbUrl(String? path) =>
+          path == null ? null : 'https://image.tmdb.org/t/p/w500$path';
+
+      test('unwraps a server image-proxy path to its TMDB address', () {
+        final url = ShowPayloadHelper.posterUrl({
+          'posterUrl':
+              '/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc.jpg',
+        }, tmdbUrl);
+        expect(url, 'https://image.tmdb.org/t/p/w500/abc.jpg');
+      });
+
+      test('falls back to the TMDB poster path for other hostless paths', () {
+        final url = ShowPayloadHelper.posterUrl({
+          'posterUrl': '/images/abc.jpg',
+          'tmdbData': {'poster_path': '/fallback.jpg'},
+        }, tmdbUrl);
+        expect(url, 'https://image.tmdb.org/t/p/w500/fallback.jpg');
+      });
+
+      test('uses a full address as-is', () {
+        final url = ShowPayloadHelper.posterUrl({
+          'posterUrl': 'https://image.tmdb.org/t/p/w500/direct.jpg',
+          'tmdbData': {'poster_path': '/fallback.jpg'},
+        }, tmdbUrl);
+        expect(url, 'https://image.tmdb.org/t/p/w500/direct.jpg');
+      });
+    });
+
     test('next episode label points one episode past stored progress', () {
       final payload = {
         'currentSeason': 2,

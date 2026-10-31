@@ -203,25 +203,23 @@ void main() {
 
     expect(find.text('NEW RELEASES'), findsOneWidget);
     expect(find.text('Fresh Season'), findsOneWidget);
-    expect(find.text('1 new episode'), findsNWidgets(2));
-    expect(find.text('NETFLIX'), findsOneWidget);
+    expect(find.text('1 NEW EPISODE'), findsNWidgets(2));
     expect(find.text('Paused Provider Show'), findsOneWidget);
-    expect(find.text('DORMANT PLUS'), findsOneWidget);
     expect(find.text('SOURCE SUSPENDED'), findsOneWidget);
     expect(find.text('Too Far Behind'), findsNothing);
     expect(find.text('Acknowledged Latest'), findsNothing);
     expect(find.text('AVAILABLE NOW'), findsOneWidget);
-    expect(find.text('Ready Show'), findsOneWidget);
+    expect(find.text('Ready Show'), findsWidgets);
     expect(find.text('Up Next: S2 E5'), findsOneWidget);
-    expect(find.text('3 seasons'), findsOneWidget);
-    expect(find.text('• 5 episodes remaining'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Add'));
+    expect(find.text('3 SEASONS'), findsOneWidget);
+    expect(find.text('• 5 EPISODES REMAINING'), findsOneWidget);
+    await tester.tap(find.byTooltip('Add show'));
     expect(addTapped, isTrue);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start Watching').first);
     expect(startedShow?.id, 'new-release');
 
-    await tester.tap(find.widgetWithText(TextButton, 'Dismiss').first);
+    await tester.tap(find.widgetWithText(TextButton, 'DISMISS').first);
     expect(dismissedShow?.id, 'new-release');
 
     await tester.tap(find.byTooltip('Update show progress').first);

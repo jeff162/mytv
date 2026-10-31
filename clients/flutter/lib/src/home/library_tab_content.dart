@@ -674,16 +674,7 @@ class _LibraryShowPresentation {
         : upcoming.status == 'scheduled' && upcoming.airDate != null
         ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${upcoming.airDate}'
         : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
-    final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
-    final posterUrl =
-        ShowPayloadHelper.asStringValue(payload['posterUrl']) ??
-        ShowPayloadHelper.asStringValue(payload['poster']) ??
-        ShowPayloadHelper.asStringValue(payload['poster_path']) ??
-        ShowPayloadHelper.asStringValue(payload['image']) ??
-        ShowPayloadHelper.asStringValue(payload['imageUrl']) ??
-        posterUrlForPath(
-          ShowPayloadHelper.asStringValue(tmdbData?['poster_path']),
-        );
+    final posterUrl = ShowPayloadHelper.posterUrl(payload, posterUrlForPath);
     final serviceLabel = SourceHelper.displaySourceName(show.service, sources);
     final rating = (ShowPayloadHelper.asIntValue(payload['rating']) ?? 0)
         .clamp(0, 5)

@@ -28,6 +28,7 @@ import 'src/security/secure_settings_service.dart';
 import 'src/server/server_connection_service.dart';
 import 'src/server/server_status_banner.dart';
 import 'src/shows/library_ordering.dart';
+import 'src/theme/mytv_theme.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
@@ -63,9 +64,7 @@ class MyTvApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MyTV',
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF0E8A6A)),
-      ),
+      theme: buildMyTvTheme(),
       home: const _HomeScreen(),
     );
   }
@@ -1573,30 +1572,43 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         }
 
         final hasServerBanner = data.config.serverBaseUrl.trim().isNotEmpty;
+        // Tabs that have been ported to the web look draw their own in-page
+        // header (profile, title, actions) and edge-to-edge section headers,
+        // so they get no app bar title row and no outer padding. The rest
+        // keep the app bar until their visual pass.
+        final usesPageHeader = _selectedTabIndex == 0;
+        final showAppBarRow = !usesPageHeader;
 
         return Scaffold(
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(
-              kToolbarHeight +
+              (showAppBarRow ? kToolbarHeight : 0) +
                   (hasServerBanner ? ServerStatusBanner.height : 0),
             ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ServerStatusBanner(
-                  serverBaseUrl: data.config.serverBaseUrl,
-                  online: data.session.instanceId.isNotEmpty,
-                ),
-                AppBar(
-                  leading: _buildProfileChooser(data.session),
-                  title: Text(tabTitles[_selectedTabIndex]),
-                ),
-              ],
+            child: SafeArea(
+              bottom: false,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ServerStatusBanner(
+                    serverBaseUrl: data.config.serverBaseUrl,
+                    online: data.session.instanceId.isNotEmpty,
+                  ),
+                  if (showAppBarRow)
+                    AppBar(
+                      primary: false,
+                      leading: _buildProfileChooser(data.session),
+                      title: Text(tabTitles[_selectedTabIndex]),
+                    ),
+                ],
+              ),
             ),
           ),
           body: Stack(
             children: [
-              Padding(padding: const EdgeInsets.all(16), child: body),
+              usesPageHeader
+                  ? body
+                  : Padding(padding: const EdgeInsets.all(16), child: body),
               _buildWatchedUndoToastStack(),
             ],
           ),
@@ -1645,25 +1657,46 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
       onUpdateProgress: _showUpdateProgressDialog,
+      profileButton: _buildProfileChooser(data.session, compact: true),
     );
   }
 
-  Widget _buildProfileChooser(SessionBootstrapResult session) {
+  Widget _buildProfileChooser(
+    SessionBootstrapResult session, {
+    bool compact = false,
+  }) {
     final activeProfile = _sessionProfileService.activeProfileFor(
       session,
       _activeProfileId ?? session.activeProfileId,
     );
     final label = activeProfile?.name ?? 'Profile';
 
+    final avatar = CircleAvatar(
+      radius: compact ? 16 : null,
+      backgroundColor: compact ? MyTvColors.zinc100 : null,
+      foregroundColor: compact ? MyTvColors.zinc500 : null,
+      child: Text(
+        _profileInitials(label),
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: compact ? 13 : null,
+        ),
+      ),
+    );
+    if (compact) {
+      return Tooltip(
+        message: 'Switch profile',
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: () => _showProfileChooser(session),
+          child: avatar,
+        ),
+      );
+    }
     return IconButton(
       tooltip: 'Switch profile',
       onPressed: () => _showProfileChooser(session),
-      icon: CircleAvatar(
-        child: Text(
-          _profileInitials(label),
-          style: const TextStyle(fontWeight: FontWeight.bold),
-        ),
-      ),
+      icon: avatar,
     );
   }
 

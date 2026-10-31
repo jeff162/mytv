@@ -67,6 +67,40 @@ class ShowPayloadHelper {
     return null;
   }
 
+  /// The poster address to load for a show, or null for the placeholder.
+  ///
+  /// Shows created by the web server store `posterUrl` as a path on that
+  /// server (`/api/image-proxy?url=<TMDB address>`), which only works in a
+  /// browser served from it. Flutter must work with no server, so it unwraps
+  /// the TMDB address instead of prefixing the server's. Any other path with
+  /// no host cannot be loaded and falls through to the TMDB `poster_path`.
+  static String? posterUrl(
+    Map<String, Object?> payload,
+    String? Function(String? path) posterUrlForPath,
+  ) {
+    for (final key in const ['posterUrl', 'poster', 'image', 'imageUrl']) {
+      final resolved = _loadableImageUrl(asStringValue(payload[key]));
+      if (resolved != null) return resolved;
+    }
+    return posterUrlForPath(
+          asStringValue(extractTmdbData(payload)?['poster_path']),
+        ) ??
+        posterUrlForPath(asStringValue(payload['poster_path']));
+  }
+
+  static String? _loadableImageUrl(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final uri = Uri.tryParse(value);
+    if (uri == null) return null;
+    if (uri.hasScheme && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      return value;
+    }
+    if (uri.path.endsWith('/api/image-proxy')) {
+      return _loadableImageUrl(uri.queryParameters['url']);
+    }
+    return null;
+  }
+
   static int? extractTmdbIdFromShow(LocalShow show) {
     final payload = decodeObjectMap(show.rawJson);
     return asIntValue(payload['tmdbId']) ??

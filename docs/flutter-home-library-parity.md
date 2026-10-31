@@ -56,18 +56,18 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Header | Profile circle, "Watch Now" title, subtitle, add button. | partial | Flutter has the pieces, but spacing and visual weight still need direct comparison. |
+| Header | Profile circle, "Watch Now" title, subtitle, add button. | partial | Ported to the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Needs a check in the running app. Library, Recs, and Settings still use the app bar until their own passes. |
 | Server/offline banner | Only appears when a server is configured; shows online/offline state above the page header. | partial | Implemented globally, but should be checked on Home, Library, Recs, and Settings. |
 | New Releases section | Shows eligible archived/caught-up/watching items with newly available episodes. | partial | Flutter has a New Releases section, but eligibility must be checked against the server helper rules, including future-dated episodes. |
 | Available Now section | Shows watchable active items, sorted like the server version. | partial | Recent sort work exists, but needs fixture-level comparison with the server list. |
-| Empty states | Uses server copy and placement for no available shows / no new releases. | partial | Available Now empty copy now matches the server; New Releases absence still needs visual/placement comparison. |
+| Empty states | Uses server copy and placement for no available shows / no new releases. | partial | Available Now empty copy and its centered italic treatment match the server. When there are no new releases, the section is hidden, as on the web. Needs a check in the running app. |
 | Add show action | Opens the same add/search flow semantics as the server. | partial | Search-as-type and manual behavior need a server-flow comparison. |
 
 ## Watch Now Cards
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Card visual treatment | Poster, title, service badge, progress text, remaining count, and card spacing match server tone. | partial | Flutter is close structurally but not yet a deliberate visual port. |
+| Card visual treatment | Poster, title, service badge, progress text, remaining count, and card spacing match server tone. | partial | Ported from the web Tailwind classes via `MyTvColors`/`SurfaceCard`, including pinned section headers, the carrier/alias service name, and the new-release card (which, like the web, shows no service badge). Needs a check in the running app. |
 | New badge | Newly available content displays the same badge/placement rules. | partial | Needs comparison with server card state. |
 | Watched button | Marks the next episode watched, updates the row without a full-screen flash, and queues sync. | partial | Flutter behavior was improved, but needs fixture comparison for episode progression and completed/caught-up transitions. |
 | Undo notifications | Multiple watched actions stack notifications; each has its own undo; restoration does not block older undo buttons. | partial | Flutter now stacks undo notifications, but the final overlay behavior needs re-checking on device-sized windows. |
