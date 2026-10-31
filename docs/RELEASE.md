@@ -14,6 +14,10 @@ not that every distribution channel is already automated.
   This updates Flutter's checked-in version constants and copies the root
   PolyForm license into `clients/flutter/assets/legal/LICENSE`.
 - [ ] Review the generated Flutter metadata and bundled license asset.
+- [ ] Commit the version bump, then tag that commit `v<version>` and push the
+  tag. Both About screens show a build stamp from `git describe`
+  (`scripts/build-stamp.js`), which counts commits since the newest tag, so
+  without the tag later builds can't show how far past the release they are.
 - [ ] Confirm the root README and in-app About information describe the release
   accurately.
 - [ ] Record notable migrations, compatibility requirements, and user-visible
@@ -53,13 +57,16 @@ not that every distribution channel is already automated.
 
 - [ ] Confirm the target Flutter SDK and platform toolchain are installed.
 - [ ] Confirm the Flutter app starts without a development `.env` file.
-- [ ] Confirm the About screen shows the generated product version, bundled
-  PolyForm license, and inherited Flutter licenses.
+- [ ] Confirm the About screen shows the generated product version, the build
+  stamp, the bundled PolyForm license, and inherited Flutter licenses.
 - [ ] Verify a fresh install can create a standalone profile and can instead
   discover or manually connect to a household server.
 - [ ] Verify an existing configured install resumes its active profile without
   returning to setup.
-- [ ] Build the intended target, for example `flutter build linux --release`.
+- [ ] Build the intended target through the npm wrapper, for example
+  `npm run build:flutter -- linux --release`. It passes the build stamp (see
+  `scripts/build-stamp.js`) as `--dart-define=MYTV_BUILD`; a plain
+  `flutter build` leaves the About screen without a Build line.
 - [ ] Test the resulting bundle outside the Flutter development runner, paying
   particular attention to SQLite persistence, network permissions, mDNS,
   secure storage, and server connection configuration.

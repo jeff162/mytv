@@ -12,6 +12,11 @@ const myTvLicenseUrl =
 const myTvRequiredNotice = 'Required Notice: Copyright 2026 Jeffrey Orlin';
 const myTvDisplayVersion = 'v$myTvProductVersion';
 
+/// `git describe` of the commit this build came from, passed in with
+/// `--dart-define=MYTV_BUILD` by `npm run build:flutter` (see
+/// scripts/build-stamp.js). Empty for a plain `flutter build` or `flutter run`.
+const myTvBuildStamp = String.fromEnvironment('MYTV_BUILD');
+
 const myTvApplicationLegalese =
     '$myTvRequiredNotice\n$myTvLicenseName\n$myTvLicenseUrl';
 

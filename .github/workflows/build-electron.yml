@@ -29,6 +29,10 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v5
+        with:
+          # Full history and tags, so the About screen's build stamp can say how many commits past
+          # the last release tag this build is (see scripts/build-stamp.js).
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6

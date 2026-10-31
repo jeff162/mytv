@@ -369,6 +369,11 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
                 <p className="text-xs font-bold text-zinc-400 mt-1 tracking-widest uppercase">
                   v{__APP_VERSION__}
                 </p>
+                {__APP_BUILD__ && (
+                  <p className="text-[11px] font-mono text-zinc-400 dark:text-zinc-500 mt-1 break-all px-2">
+                    Build {__APP_BUILD__}
+                  </p>
+                )}
                 <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
                   <p>© 2026 Jeffrey Orlin</p>
                   <p>Licensed under PolyForm Noncommercial 1.0.0</p>

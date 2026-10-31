@@ -20,6 +20,8 @@
     "format": "prettier --write .",
     "gen-icons": "node scripts/gen-icons.js",
     "gen:flutter-metadata": "node scripts/generate-flutter-metadata.js",
+    "build:flutter": "node scripts/flutter-stamped.js build",
+    "run:flutter": "node scripts/flutter-stamped.js run",
     "pack:mac": "vite build && electron-builder --mac",
     "pack:win": "vite build && electron-builder --win",
     "pack:linux": "vite build && electron-builder --linux"

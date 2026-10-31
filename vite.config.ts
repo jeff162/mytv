@@ -6,6 +6,7 @@ import {defineConfig, loadEnv} from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
 import electron from 'vite-plugin-electron/simple';
 import { createRequire } from 'module';
+import { describeBuild } from './scripts/build-stamp.js';
 
 const require = createRequire(import.meta.url);
 const pkg = require('./package.json');
@@ -62,6 +63,8 @@ export default defineConfig(({mode}) => {
       // src/vite-env.d.ts.
       __APP_VERSION__: JSON.stringify(pkg.version),
       __APP_REPO_URL__: JSON.stringify(pkg.homepage || ''),
+      // Read once when Vite starts, so `npm run dev` shows the commit it was started on.
+      __APP_BUILD__: JSON.stringify(describeBuild()),
     },
     resolve: {
       alias: {

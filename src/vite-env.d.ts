@@ -5,3 +5,5 @@
 // place.
 declare const __APP_VERSION__: string;
 declare const __APP_REPO_URL__: string;
+// `git describe` of the build's commit (scripts/build-stamp.js); empty when git can't answer.
+declare const __APP_BUILD__: string;
