@@ -16,6 +16,9 @@ release/
 *.db-wal
 *.db-shm
 
+# Backups exported from the app: unencrypted JSON holding profile data
+mytv-backup-*.json
+
 # Runtime
 *.pid
 
