@@ -109,6 +109,15 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
   default while fresh installs get the new one. Make insert paths state the column explicitly.
 - The Bash tool's working directory persists between calls and is shared by parallel calls, so use
   absolute paths, and run anything that must start in `clients/flutter/` as its own command.
+- For a runtime check, start a throwaway server with its own `DB_NAME`, `CACHE_DIR` and `PORT` so the
+  user's database and running dev server are untouched. Stop it through the pidfile written next to
+  the database (`test.db` → `test.pid`); a `pkill` by process name can hit the user's own servers.
+- VS Code sets `ELECTRON_RUN_AS_NODE=1` in its shells, which makes a packaged Electron app run as
+  plain Node ("bad option: --no-sandbox"). Launch it with `env -u ELECTRON_RUN_AS_NODE`, and set
+  `PORTABLE_EXECUTABLE_DIR` to a scratch folder so it keeps its data there.
+- WSL2 sits on its own NAT network, so mDNS can only be exercised between processes inside WSL.
+  Behavior on the household LAN (other devices resolving `.local` names) has to be checked on the
+  real machines.
 
 ### Writing a test
 

@@ -213,13 +213,24 @@ log, firewall, multicast support, and `.env` configuration.
 
 ## Occasional log noise
 
+### `[mdns] Another MyTV server already announces "<name>"`
+
+Two servers on the LAN share the same `MYTV_SERVER_NAME`. Before announcing,
+each server spends about two seconds listening for other MyTV servers; if its
+name is taken it announces as `<name> (2)` (then `(3)`, and so on) and logs
+this warning. Both servers keep working: their `.local` hostnames are answered
+separately ([server/mdns.ts](../server/mdns.ts)), and Flutter shows the
+configured `serverName` from the announcement's TXT data, so the suffix isn't
+visible. Two entries with the same label in Flutter's server list is the only
+symptom. Set a distinct `MYTV_SERVER_NAME` on each server to tell them apart.
+
+`MDNS_NAME` is different: it must be unique, because two hosts answering for
+the same `.local` hostname is a real conflict that no software can resolve.
+
 ### `Error: Service name is already in use on the network`
 
-This comes from `bonjour-service` (not MyTV) when its name-collision probe sees another responder on the LAN advertising the same `MyTV Tracker (XXXX)` service name. The XXXX suffix is 16 random bits picked at startup ([server/mdns.ts](../server/mdns.ts)), so two instances need to roll the same value at the same time for this to fire — roughly 1 in 65,536.
-
-When it does happen, the consequences are mild:
-
-- **mDNS hostname (`mytv.local`) is unaffected** — that's a separate channel from the Bonjour service name. The server stays reachable at its normal URL.
-- Only **Bonjour service-browser discovery** is degraded for the instance that lost the probe. Users almost always reach the server via the hostname or an IP rather than a Bonjour browser, so this rarely matters.
-
-The error is logged via `console.log(new Error(...))` inside the library — it isn't an event we can listen for and rewrite cleanly, so the stack trace appears in the log. Restarting the instance that printed it will reroll the suffix and almost certainly resolve the collision.
+This comes from `bonjour-service` itself. It appears only if two
+servers with the same name start within the same couple of seconds, so neither
+sees the other before announcing. The server that printed it isn't advertising
+its service (its `.local` hostname still resolves). Restart it, and it will
+see the other server and pick a free name.

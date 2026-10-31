@@ -720,6 +720,27 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
   }
 });
 
+test("contact creation requires a name", async () => {
+  const { server, baseUrl } = await startApp([contactsRoutes]);
+  try {
+    for (const body of [{ friendProfileId: "friend-1" }, { name: "   ", friendProfileId: "friend-1" }]) {
+      const response = await fetch(`${baseUrl}/api/contacts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 400);
+      assert.match(((await response.json()) as { error: string }).error, /name is required/i);
+    }
+    const count = db.prepare("SELECT COUNT(*) AS count FROM contacts").get() as { count: number };
+    assert.equal(count.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("contact patch preserves omitted fields and clears explicit nulls", async () => {
   const { server, baseUrl } = await startApp([contactsRoutes]);
   try {

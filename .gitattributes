@@ -1,0 +1,8 @@
+# Check out text files with LF on every machine, whatever core.autocrlf is set
+# to. Without this, Windows checkouts get CRLF while tools like Flutter
+# regenerate files with LF, so unchanged generated files show as modified.
+* text=auto eol=lf
+
+# cmd.exe can misread batch files with LF line endings.
+*.bat text eol=crlf
+*.cmd text eol=crlf
