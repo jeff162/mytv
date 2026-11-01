@@ -91,13 +91,24 @@ run independently while the Flutter client is developed.
 
 ### Run the client
 
-From the repository root:
+From the repository root, either of these works:
 
 ```bash
+# Through the npm wrapper, which stamps the build
+npm run run:flutter -- -d linux
+
+# Or directly with flutter
 cd clients/flutter
 flutter pub get
 flutter run -d linux
 ```
+
+The two run the same app. The wrapper (`scripts/flutter-stamped.js`) also passes
+the `git describe` build stamp as `--dart-define=MYTV_BUILD`, so the About
+screen shows which commit is running. A direct `flutter run`, including VS
+Code's Run/F5, has no stamp, and About shows `Build: unstamped (dev)` instead.
+The stamp is read once at launch, so hot reload and hot restart keep the old
+one after a commit until the app is relaunched.
 
 Use the normal Flutter device selector for another supported target. The
 Flutter `.env` file is optional and is only a development fallback. Deployed

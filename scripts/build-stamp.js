@@ -11,8 +11,9 @@
 //   `v0.6.0-14-ga1b2c3d-dirty` is 14 commits past the v0.6.0 tag, at commit a1b2c3d, with
 //   uncommitted changes. With no reachable tag (or a shallow CI clone without tags) `--always`
 //   falls back to the bare hash, which is why the Electron workflow checks out full history.
-// - Empty when git can't answer (no git, or a source archive). The About screens hide the line
-//   then, since refusing to build over an About line would be the wrong trade.
+// - Empty when git can't answer (no git, or a source archive), since refusing to build over an
+//   About line would be the wrong trade. The web About screen hides the line then; Flutter's shows
+//   "Build: unstamped (dev)", because a direct `flutter run` is a common way to get no stamp there.
 // - Kept separate from the version rather than suffixed onto it, so anything that reads or
 //   compares the version (electron-builder, pubspec) never has to parse past a build id.
 

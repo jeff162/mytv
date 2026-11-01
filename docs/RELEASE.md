@@ -66,7 +66,7 @@ not that every distribution channel is already automated.
 - [ ] Build the intended target through the npm wrapper, for example
   `npm run build:flutter -- linux --release`. It passes the build stamp (see
   `scripts/build-stamp.js`) as `--dart-define=MYTV_BUILD`; a plain
-  `flutter build` leaves the About screen without a Build line.
+  `flutter build` leaves About showing `Build: unstamped (dev)`.
 - [ ] Test the resulting bundle outside the Flutter development runner, paying
   particular attention to SQLite persistence, network permissions, mDNS,
   secure storage, and server connection configuration.

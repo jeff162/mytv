@@ -267,17 +267,19 @@ class _MyTvAboutDialog extends StatelessWidget {
                   letterSpacing: 1,
                 ),
               ),
-              if (myTvBuildStamp.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                SelectableText(
-                  'Build $myTvBuildStamp',
-                  style: theme.textTheme.labelSmall?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                    fontFamily: 'monospace',
-                  ),
-                  textAlign: TextAlign.center,
+              const SizedBox(height: 2),
+              // Shown even without a stamp, so a launch that skipped the npm
+              // wrapper reads as unstamped rather than as a missing line.
+              SelectableText(
+                myTvBuildStamp.isNotEmpty
+                    ? 'Build $myTvBuildStamp'
+                    : 'Build: unstamped (dev)',
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                  fontFamily: 'monospace',
                 ),
-              ],
+                textAlign: TextAlign.center,
+              ),
               const SizedBox(height: 22),
               Text(
                 '© 2026 Jeffrey Orlin',
