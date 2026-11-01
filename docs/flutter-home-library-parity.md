@@ -6,6 +6,12 @@ behavior and interaction shape. Flutter may differ internally for local storage,
 sync, platform controls, and layout constraints, but visible behavior should
 match the server version unless the difference is explicitly marked here.
 
+The first Flutter port missed the web's look and feel, which took real effort
+to get right, so these passes reset Flutter to the web as its starting point.
+After that reset, either client may diverge where it makes sense for that
+client (for example the native share sheet on phones); mark each such row
+`intentional` with the reason.
+
 The reason for keeping this as a matrix is practical: broad statements like
 "make Home and Library match" have already allowed missed workflows. Future
 passes should close rows in this file rather than relying on memory.
@@ -78,25 +84,25 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Header | Profile circle, "My Library" title with Manage Sources button, per-tab subtitle, add button; pinned while the list scrolls. Segmented Active / Suspended / Archive control below it, with Suspended hidden while no show is suspended. | partial | Uses the shared `PageHeader` (new `titleAction` slot holds Manage Sources) and a ported segmented control, including the emerald new-episode tint, count badge, and solid emerald new-only filter. Needs a check in the running app. |
+| Header | Profile circle, "My Library" title with Manage Sources button, per-tab subtitle, add button; pinned while the list scrolls. Segmented Active / Suspended / Archive control below it, with Suspended hidden while no show is suspended. | matched | Uses the shared `PageHeader` (new `titleAction` slot holds Manage Sources) and a ported segmented control, including the emerald new-episode tint, count badge, and solid emerald new-only filter. |
 | Tabs/sections | Active, Suspended, and Archive organization matches the web version. | matched | Both clients split sections through a shared-rule helper (`src/lib/libraryGroups.ts`, `lib/src/shows/library_ordering.dart`) held to the `library` section of the shared fixture, including archived-wins-over-suspended and carrier/alias suspension. The visual tab treatment belongs to the Header row. Group headers (Finished Early / Completed, suspended service names) use the web's ruled label and scroll with the list, as they do on screen in the web. |
 | Active list ordering | Alphabetical order by title, case-insensitive and accent-aware. | matched | Covered by the shared fixture. Flutter folds accents to approximate the web's `localeCompare`, because Dart has no built-in collation and a plain compare puts accented titles after Z. |
 | Archive list ordering | "Finished Early" by most recently watched, then "Completed" alphabetically. | matched | Covered by the shared fixture. Early-archived shows do not surface "new episodes" badges, matching the server helper. Ties in last-watched time have no defined order in either client, and an archived row whose status is neither `archived` nor `completed` appears in neither group (see TODO). |
 | Suspended grouping | Groups by the carrier or alias-root name shown on the card; groups alphabetical, watching first within a group. | matched | Covered by the shared fixture, including a carrier (provided-by) and an alias source. Group names sort case-insensitively in both clients. |
 | Source manager access | Server Library exposes source management in the Library context. | partial | Flutter now opens source CRUD from a Library utility control instead of rendering sources inline. The modal still needs visual comparison with the server source manager. |
-| Empty states | Copy and placement match server sections. | partial | Copy, icon tiles (Active and Archive; Suspended has none, like the web) and centered italic placement are ported. Needs a check in the running app. |
+| Empty states | Copy and placement match server sections. | matched | Copy, icon tiles (Active and Archive; Suspended has none, like the web) and centered italic placement are ported. |
 
 ## Library Cards
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | partial | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: archived shows read Completed when fully watched and Archived otherwise, never Caught Up. Needs a check in the running app. |
+| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: archived shows read Completed when fully watched and Archived otherwise, never Caught Up. |
 | Progress label | Shows server-equivalent "Up Next" or "Last watched" text. | partial | Flutter uses the same label shape; Jamie profile sync data now matches the server for 3 Body Problem/Foundation. Remaining risk is render-helper parity, not row divergence. |
 | Update progress action | Opens the same update-progress workflow used by Watch Now. | partial | Library is closer than Home, but it still lacks server-equivalent pickers. |
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter matches the server rule that caught-up returning shows archive early rather than becoming completed. The dialog itself is tracked under Archive and Review Workflow. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
-| Delete action | Confirmation and resulting sync behavior match server version. | partial | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. Needs a check in the running app. |
-| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | partial | Flutter Library cards now expose a Share action that sends household recommendations to selected server profiles through `/api/share/send-local`. External encrypted share bundles are not yet ported. |
+| Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
+| Share/recommend action | Server card supports sharing/recommendation affordances where applicable. | partial | Flutter's card Share sends household recommendations to selected server profiles through `/api/share/send-local`. The web's select-several share mode and external encrypted share codes are not ported yet; planned in TODO.md, "Flutter external share and native share sheet". |
 
 ## Update Progress Workflow
 
@@ -113,11 +119,11 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Modal shape | Dialog title, fields, actions, and visual treatment follow server `ArchiveModal`. | partial | Ported from the web modal: icon tile, italic title, star row, comment box, dark Save / Archive button, close X only (no Cancel, and a tap outside does not close it), and the copy-to-clipboard share button for reviews and archived shows. Sits low on phones like the web's mobile sheet. No message after saving, as on the web. Needs a check in the running app. |
+| Modal shape | Dialog title, fields, actions, and visual treatment follow server `ArchiveModal`. | matched | Ported from the web modal: icon tile, italic title, star row, comment box, dark Save / Archive button, close X only (no Cancel, and a tap outside does not close it), and the copy-to-clipboard share button for reviews and archived shows. Sits low on phones like the web's mobile sheet. No message after saving, as on the web. |
 | Rating | Required/optional behavior matches server mode. | matched | Required to save a review, optional when archiving, with a widget test for review mode. |
-| Comments | Review comments save and display like server version. | partial | Comments save from the dialog and show on archived cards as the web's one-line quote. Needs a check in the running app. |
+| Comments | Review comments save and display like server version. | matched | Comments save from the dialog and show on archived cards as the web's one-line quote. |
 | Completed vs archived early | Server semantics decide whether the show is completed or archived early. | partial | Covered for one-season completed shows and caught-up returning shows with announced future seasons. More fixture coverage is still useful for ended multi-season shows. |
-| Share review | Server can share/recommend review context where supported. | deferred | Household show sharing is available from Library cards. Review-text sharing and external encrypted bundles should be handled with the broader native share flow later. |
+| Share review | Server can share/recommend review context where supported. | partial | The review dialog's share button copies the review text to the clipboard in the web's wording. Opening the native share sheet instead is part of the TODO.md item "Flutter external share and native share sheet". |
 
 ## Add Show Workflow
 
@@ -161,9 +167,9 @@ These cases should drive tests and manual comparison:
 1. Continue adding server-derived tests for update-progress save payloads where
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
-2. The Library visual pass (header, section tabs, cards, group headers, empty
-   states, archive/review dialog) is ported and waits on a check in the
-   running app; see the `partial` rows that say so.
+2. External share and the native share sheet: see TODO.md, "Flutter external
+   share and native share sheet", for the scoped steps and the open decision
+   about where the profile's sharing secret lives.
 3. Recs and Settings visual passes follow the Watch Now and Library approach:
    build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
    `PageAddButton` in `lib/src/theme/` and `lib/src/home/`), drop the app bar
