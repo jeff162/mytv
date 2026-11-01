@@ -1,25 +1,28 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
+import '../theme/mytv_theme.dart';
 import '../shows/library_ordering.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
+import 'page_header.dart';
 
 class LibraryTabContent extends StatelessWidget {
   const LibraryTabContent({
     super.key,
-    required this.bucketLabels,
+    required this.hasSuspendedShows,
     required this.newCounts,
     required this.selectedBucketIndex,
     required this.filterNewOnly,
     required this.onBucketSelected,
     required this.onToggleNewFilter,
     required this.visibleShows,
-    required this.showsSectionTitle,
     required this.showsEmptyMessage,
     required this.sourcesSectionTitle,
     required this.sourcesEmptyMessage,
@@ -36,16 +39,19 @@ class LibraryTabContent extends StatelessWidget {
     required this.onEditSource,
     required this.onToggleSourceActive,
     required this.onDeleteSource,
+    this.profileButton,
   });
 
-  final List<String> bucketLabels;
+  /// The web hides the Suspended tab while no show is suspended.
+  final bool hasSuspendedShows;
+
+  /// New-episode counts for the Active, Suspended and Archive buckets.
   final List<int> newCounts;
   final int selectedBucketIndex;
   final bool filterNewOnly;
   final ValueChanged<int> onBucketSelected;
   final VoidCallback onToggleNewFilter;
   final List<LocalShow> visibleShows;
-  final String showsSectionTitle;
   final String showsEmptyMessage;
   final String sourcesSectionTitle;
   final String sourcesEmptyMessage;
@@ -62,85 +68,77 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalSource> onEditSource;
   final ValueChanged<LocalSource> onToggleSourceActive;
   final ValueChanged<LocalSource> onDeleteSource;
+  final Widget? profileButton;
+
+  static const _bucketLabels = ['Active', 'Suspended', 'Archive'];
+  static const _bucketSubtitles = [
+    'Currently tracking',
+    'Temporarily unavailable',
+    'Completed collection',
+  ];
 
   @override
   Widget build(BuildContext context) {
-    return ListView(
-      children: [
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: List.generate(bucketLabels.length, (index) {
-            return ChoiceChip(
-              label: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(bucketLabels[index]),
-                  if (newCounts[index] > 0) ...[
-                    const SizedBox(width: 6),
-                    _NewCountBadge(
-                      count: newCounts[index],
-                      inverted: selectedBucketIndex == index && filterNewOnly,
-                    ),
-                  ],
-                ],
+    return CustomScrollView(
+      slivers: [
+        // The web pins the Library header while the list scrolls under it.
+        PinnedHeaderSliver(
+          child: ColoredBox(
+            color: MyTvColors.zinc50.withValues(alpha: 0.9),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: PageHeader(
+                title: 'My Library',
+                subtitle: _bucketSubtitles[selectedBucketIndex],
+                leading: profileButton,
+                titleAction: _ManageSourcesButton(
+                  onPressed: () => _showSourceManager(context),
+                ),
+                trailing: PageAddButton(
+                  tooltip: 'Add show',
+                  onPressed: onAddShow,
+                ),
               ),
-              selected: selectedBucketIndex == index,
-              onSelected: (selected) {
-                if (!selected) return;
+            ),
+          ),
+        ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: _LibrarySectionTabs(
+              labels: _bucketLabels,
+              visible: [true, hasSuspendedShows, true],
+              newCounts: newCounts,
+              selectedIndex: selectedBucketIndex,
+              filterNewOnly: filterNewOnly,
+              onTap: (index) {
                 if (selectedBucketIndex == index && newCounts[index] > 0) {
                   onToggleNewFilter();
                 } else {
                   onBucketSelected(index);
                 }
               },
-            );
-          }),
-        ),
-        if (filterNewOnly) ...[
-          const SizedBox(height: 8),
-          Text(
-            'Showing only shows with new episodes.',
-            style: Theme.of(context).textTheme.bodySmall,
+            ),
           ),
-        ],
-        const SizedBox(height: 12),
-        _buildShowSection(context),
-      ],
-    );
-  }
-
-  Widget _buildShowSection(BuildContext context) {
-    return Column(
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                showsSectionTitle,
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-            IconButton(
-              tooltip: 'Manage Sources',
-              onPressed: () {
-                _showSourceManager(context);
-              },
-              icon: const Icon(Icons.settings_input_antenna),
-            ),
-            const SizedBox(width: 4),
-            FilledButton.icon(
-              onPressed: onAddShow,
-              icon: const Icon(Icons.add),
-              label: const Text('Add'),
-            ),
-          ],
         ),
-        const SizedBox(height: 8),
-        if (visibleShows.isEmpty)
-          Text(showsEmptyMessage)
-        else
-          ..._buildShowGroups(context),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
+          sliver: SliverList.list(
+            children: visibleShows.isEmpty
+                ? [
+                    _EmptyState(
+                      message: showsEmptyMessage,
+                      // The web shows no icon for an empty Suspended tab.
+                      icon: switch (selectedBucketIndex) {
+                        0 => Icons.format_list_bulleted,
+                        2 => Icons.archive_outlined,
+                        _ => null,
+                      },
+                    ),
+                  ]
+                : _buildShowGroups(context),
+          ),
+        ),
       ],
     );
   }
@@ -181,265 +179,58 @@ class LibraryTabContent extends StatelessWidget {
     String title,
     List<LocalShow> groupShows,
   ) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              children: [
-                const SizedBox(width: 16, child: Divider()),
-                const SizedBox(width: 8),
-                Text(
-                  title.toUpperCase(),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: 1.2,
-                    color: const Color(0xFF777A82),
-                  ),
+    // The web marks this header sticky, but its page header is sticky at
+    // the same offset and covers it, so on screen it scrolls with the list.
+    const rule = ColoredBox(color: MyTvColors.zinc200);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          child: Row(
+            children: [
+              const SizedBox(width: 16, height: 1, child: rule),
+              const SizedBox(width: 8),
+              Text(
+                title.toUpperCase(),
+                style: const TextStyle(
+                  fontSize: 10,
+                  height: 1.5,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: 1,
+                  color: MyTvColors.zinc500,
                 ),
-                const SizedBox(width: 8),
-                const Expanded(child: Divider()),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(child: SizedBox(height: 1, child: rule)),
+            ],
           ),
-          ...groupShows.map(_buildShowCard),
-        ],
-      ),
+        ),
+        const SizedBox(height: 12),
+        ...groupShows.map(_buildShowCard),
+      ],
     );
   }
 
   Widget _buildShowCard(LocalShow show) {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final presentation = _LibraryShowPresentation.from(
-      show,
-      payload,
-      sources,
-      posterUrlForPath,
-    );
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _buildShowPoster(presentation.posterUrl, show, presentation),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (presentation.serviceLabel.isNotEmpty) ...[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFE7EEF8),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        presentation.serviceLabel.toUpperCase(),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: Color(0xFF4B5D73),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                  ],
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          show.title,
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      _StatusBadge(
-                        presentation.statusLabel,
-                        presentation.statusTone,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: [
-                      TextButton(
-                        onPressed: () {
-                          onUpdateProgress(show);
-                        },
-                        style: TextButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: EdgeInsets.zero,
-                          minimumSize: const Size(0, 32),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(presentation.progressLabel),
-                      ),
-                      if (presentation.upcomingLabel != null)
-                        _StatusBadge(
-                          presentation.upcomingLabel!,
-                          _StatusTone.upcoming,
-                        ),
-                    ],
-                  ),
-                  if (presentation.lastWatchedLabel != null) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Last watched: ${presentation.lastWatchedLabel}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Color(0xFF8A8D99),
-                      ),
-                    ),
-                  ],
-                  if (presentation.commentsLabel != null) ...[
-                    const SizedBox(height: 8),
-                    DecoratedBox(
-                      decoration: const BoxDecoration(
-                        border: Border(
-                          left: BorderSide(color: Color(0xFFE0DDF7), width: 2),
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: Text(
-                          '"${presentation.commentsLabel}"',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF6F7280),
-                            fontStyle: FontStyle.italic,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton(
-                        onPressed: () {
-                          onReviewShow(show);
-                        },
-                        child: Text(
-                          presentation.hasReview ? 'Edit Review' : 'Review',
-                        ),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: () {
-                          onShareShow(show);
-                        },
-                        icon: const Icon(Icons.ios_share, size: 16),
-                        label: const Text('Share'),
-                      ),
-                      if (show.isArchived)
-                        OutlinedButton.icon(
-                          onPressed: () {
-                            onRestoreShow(show);
-                          },
-                          icon: const Icon(Icons.restore, size: 16),
-                          label: const Text('Unarchive'),
-                        )
-                      else
-                        OutlinedButton(
-                          onPressed: () {
-                            onArchiveShow(show);
-                          },
-                          child: Text(presentation.archiveActionLabel),
-                        ),
-                      FilledButton.tonal(
-                        onPressed: () {
-                          onDeleteShow(show);
-                        },
-                        child: const Text('Delete'),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-            ),
-          ],
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: _LibraryShowCard(
+        key: ValueKey(show.id),
+        show: show,
+        presentation: _LibraryShowPresentation.from(
+          show,
+          payload,
+          sources,
+          posterUrlForPath,
         ),
-      ),
-    );
-  }
-
-  Widget _buildShowPoster(
-    String? posterUrl,
-    LocalShow show,
-    _LibraryShowPresentation presentation,
-  ) {
-    final poster = posterUrl == null || posterUrl.isEmpty
-        ? SizedBox(
-            width: 64,
-            height: 96,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: const Color(0xFFE7E7EA),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.movie_outlined),
-            ),
-          )
-        : ClipRRect(
-            borderRadius: BorderRadius.circular(10),
-            child: PosterImage(
-              url: posterUrl,
-              width: 64,
-              height: 96,
-              loading: const ColoredBox(color: Color(0xFFE7E7EA)),
-              placeholder: const ColoredBox(
-                color: Color(0xFFDCE7E3),
-                child: Icon(Icons.broken_image_outlined),
-              ),
-            ),
-          );
-
-    if (!show.isArchived || presentation.rating <= 0) {
-      return poster;
-    }
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(10),
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          poster,
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(color: Colors.black.withAlpha(105)),
-            ),
-          ),
-          Wrap(
-            spacing: 1,
-            children: List.generate(
-              presentation.rating.clamp(0, 5).toInt(),
-              (_) => const Icon(
-                Icons.star_rounded,
-                color: Color(0xFFFACC15),
-                size: 12,
-              ),
-            ),
-          ),
-        ],
+        onUpdateProgress: () => onUpdateProgress(show),
+        onReview: () => onReviewShow(show),
+        onArchive: () => onArchiveShow(show),
+        onRestore: () => onRestoreShow(show),
+        onShare: () => onShareShow(show),
+        onDelete: () => onDeleteShow(show),
       ),
     );
   }
@@ -586,34 +377,616 @@ class LibraryTabContent extends StatelessWidget {
   }
 }
 
-class _NewCountBadge extends StatelessWidget {
-  const _NewCountBadge({required this.count, required this.inverted});
+/// The web's centered empty-list message, with an optional icon tile.
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.message, this.icon});
 
-  final int count;
-  final bool inverted;
+  final String message;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 18,
-      height: 18,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: inverted ? Colors.white : const Color(0xFF059669),
-        shape: BoxShape.circle,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+      child: Column(
+        children: [
+          if (icon != null) ...[
+            Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: MyTvColors.zinc50,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: MyTvColors.zinc100),
+              ),
+              child: Icon(icon, size: 32, color: MyTvColors.zinc300),
+            ),
+            const SizedBox(height: 16),
+          ],
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 14,
+              fontStyle: FontStyle.italic,
+              color: MyTvColors.zinc400,
+            ),
+          ),
+        ],
       ),
-      child: Text(
-        count.toString(),
-        style: TextStyle(
-          color: inverted ? const Color(0xFF059669) : Colors.white,
-          fontSize: 10,
-          fontWeight: FontWeight.w900,
+    );
+  }
+}
+
+/// The web's small white Manage Sources button beside the Library title.
+class _ManageSourcesButton extends StatelessWidget {
+  const _ManageSourcesButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: 'Manage Sources',
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: MyTvColors.zinc100),
+          boxShadow: myTvShadowSm,
+        ),
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(8),
+            child: const Padding(
+              padding: EdgeInsets.all(6),
+              child: Icon(Icons.sensors, size: 14, color: MyTvColors.zinc400),
+            ),
+          ),
         ),
       ),
     );
   }
 }
 
+/// The web's segmented Active / Suspended / Archive control. A bucket with
+/// new episodes is tinted emerald and shows a count; tapping the selected
+/// bucket again toggles the new-only filter, which turns it solid emerald.
+class _LibrarySectionTabs extends StatelessWidget {
+  const _LibrarySectionTabs({
+    required this.labels,
+    required this.visible,
+    required this.newCounts,
+    required this.selectedIndex,
+    required this.filterNewOnly,
+    required this.onTap,
+  });
+
+  final List<String> labels;
+  final List<bool> visible;
+  final List<int> newCounts;
+  final int selectedIndex;
+  final bool filterNewOnly;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: MyTvColors.zinc100,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (var index = 0; index < labels.length; index++)
+            if (visible[index]) Expanded(child: _buildTab(index)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTab(int index) {
+    final selected = index == selectedIndex;
+    final newCount = newCounts[index];
+    final filtering = selected && filterNewOnly;
+
+    final Color? background;
+    final Color foreground;
+    if (filtering) {
+      background = MyTvColors.emerald600;
+      foreground = Colors.white;
+    } else if (selected) {
+      background = Colors.white;
+      foreground = MyTvColors.zinc900;
+    } else if (newCount > 0) {
+      background = MyTvColors.emerald50;
+      foreground = MyTvColors.emerald600;
+    } else {
+      background = null;
+      foreground = MyTvColors.zinc500;
+    }
+
+    final (Color badgeBackground, Color badgeForeground) = filtering
+        ? (Colors.white, MyTvColors.emerald600)
+        : selected
+        ? (MyTvColors.indigo600, Colors.white)
+        : (MyTvColors.emerald600, Colors.white);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: () => onTap(index),
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            color: background,
+            borderRadius: BorderRadius.circular(8),
+            boxShadow: selected ? myTvShadowSm : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Flexible(
+                child: Text(
+                  labels[index],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 16 / 12,
+                    fontWeight: FontWeight.w700,
+                    color: foreground,
+                  ),
+                ),
+              ),
+              if (newCount > 0) ...[
+                const SizedBox(width: 8),
+                Container(
+                  width: 16,
+                  height: 16,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: badgeBackground,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '$newCount',
+                    style: TextStyle(
+                      fontSize: 8,
+                      fontWeight: FontWeight.w900,
+                      color: badgeForeground,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Port of the web `ShowCard` in `ShowList.tsx`: an edge-to-edge poster,
+/// a compact text column with inline text actions, and a delete rail on
+/// the right that needs a second tap within three seconds to confirm.
+class _LibraryShowCard extends StatefulWidget {
+  const _LibraryShowCard({
+    super.key,
+    required this.show,
+    required this.presentation,
+    required this.onUpdateProgress,
+    required this.onReview,
+    required this.onArchive,
+    required this.onRestore,
+    required this.onShare,
+    required this.onDelete,
+  });
+
+  final LocalShow show;
+  final _LibraryShowPresentation presentation;
+  final VoidCallback onUpdateProgress;
+  final VoidCallback onReview;
+  final VoidCallback onArchive;
+  final VoidCallback onRestore;
+  final VoidCallback onShare;
+  final VoidCallback onDelete;
+
+  @override
+  State<_LibraryShowCard> createState() => _LibraryShowCardState();
+}
+
+class _LibraryShowCardState extends State<_LibraryShowCard> {
+  static const _confirmWindow = Duration(seconds: 3);
+
+  bool _confirmingDelete = false;
+  Timer? _confirmTimer;
+
+  @override
+  void dispose() {
+    _confirmTimer?.cancel();
+    super.dispose();
+  }
+
+  void _onDeleteTap() {
+    _confirmTimer?.cancel();
+    if (_confirmingDelete) {
+      setState(() => _confirmingDelete = false);
+      widget.onDelete();
+      return;
+    }
+    setState(() => _confirmingDelete = true);
+    _confirmTimer = Timer(_confirmWindow, () {
+      if (mounted) setState(() => _confirmingDelete = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final show = widget.show;
+    final presentation = widget.presentation;
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: MyTvColors.zinc100),
+        boxShadow: myTvShadowSm,
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(23),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildPoster(),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _buildTitleRow(),
+                      if (presentation.lastWatchedLabel != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            'Last watched: ${presentation.lastWatchedLabel}',
+                            style: const TextStyle(
+                              fontSize: 8,
+                              fontWeight: FontWeight.w500,
+                              color: MyTvColors.zinc400,
+                            ),
+                          ),
+                        ),
+                      if (show.isArchived && presentation.commentsLabel != null)
+                        Container(
+                          margin: const EdgeInsets.only(top: 2),
+                          padding: const EdgeInsets.only(left: 8),
+                          decoration: const BoxDecoration(
+                            border: Border(
+                              left: BorderSide(
+                                color: MyTvColors.indigo100,
+                                width: 2,
+                              ),
+                            ),
+                          ),
+                          child: Text(
+                            '"${presentation.commentsLabel}"',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              fontStyle: FontStyle.italic,
+                              color: MyTvColors.zinc500,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 4),
+                      _buildActions(),
+                    ],
+                  ),
+                ),
+              ),
+              _buildDeleteRail(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPoster() {
+    final presentation = widget.presentation;
+    final url = presentation.posterUrl;
+    return SizedBox(
+      width: 80,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const ColoredBox(color: MyTvColors.zinc100, child: SizedBox.expand()),
+          // Positioned, so the card's height comes from the text column and
+          // the poster fills it, like the web's `h-full` image.
+          if (url != null && url.isNotEmpty)
+            Positioned.fill(
+              child: PosterImage(
+                url: url,
+                width: 80,
+                height: double.infinity,
+                loading: const SizedBox.shrink(),
+                placeholder: const SizedBox.shrink(),
+              ),
+            ),
+          // The web dims every archived poster and shows the rating on it.
+          if (widget.show.isArchived)
+            Positioned.fill(
+              child: ColoredBox(
+                color: MyTvColors.zinc900.withValues(alpha: 0.4),
+                child: Center(
+                  child: Wrap(
+                    spacing: 2,
+                    children: List.generate(
+                      presentation.rating,
+                      (_) => const Icon(
+                        Icons.star_rounded,
+                        size: 10,
+                        color: MyTvColors.yellow400,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTitleRow() {
+    final show = widget.show;
+    final presentation = widget.presentation;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  show.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    height: 20 / 14,
+                    fontWeight: FontWeight.w700,
+                    fontStyle: FontStyle.italic,
+                    letterSpacing: -0.35,
+                    color: MyTvColors.zinc900,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 2,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 100),
+                      child: Text(
+                        presentation.serviceLabel.toUpperCase(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 9,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 0.9,
+                          color: MyTvColors.zinc400,
+                        ),
+                      ),
+                    ),
+                    Container(
+                      width: 4,
+                      height: 4,
+                      decoration: const BoxDecoration(
+                        color: MyTvColors.zinc200,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    Tooltip(
+                      message: 'Update Progress',
+                      child: InkWell(
+                        onTap: widget.onUpdateProgress,
+                        hoverColor: MyTvColors.indigo50,
+                        borderRadius: BorderRadius.circular(4),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 4),
+                          child: Text(
+                            presentation.progressLabel,
+                            style: const TextStyle(
+                              fontSize: 10,
+                              height: 1.5,
+                              fontWeight: FontWeight.w900,
+                              color: MyTvColors.indigo600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            if (presentation.upcomingLabel != null) ...[
+              _StatusBadge(presentation.upcomingLabel!, _StatusTone.upcoming),
+              const SizedBox(height: 4),
+            ],
+            _StatusBadge(presentation.statusLabel, presentation.statusTone),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildActions() {
+    final show = widget.show;
+    final presentation = widget.presentation;
+    return Row(
+      children: [
+        _TextAction(
+          label: presentation.hasReview ? 'Edit Review' : 'Review',
+          color: MyTvColors.zinc400,
+          trailingChevron: true,
+          onTap: widget.onReview,
+        ),
+        const SizedBox(width: 12),
+        // Archive takes what it needs and wraps to two lines on a narrow
+        // card, as on the web; Share stays pinned to the right.
+        Expanded(
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Flexible(
+                child: show.isArchived
+                    ? _TextAction(
+                        label: 'Unarchive',
+                        color: MyTvColors.emerald600,
+                        leadingIcon: Icons.restore,
+                        onTap: widget.onRestore,
+                      )
+                    : _TextAction(
+                        label: presentation.archiveActionLabel,
+                        color: MyTvColors.indigo600,
+                        trailingChevron: true,
+                        onTap: widget.onArchive,
+                      ),
+              ),
+              const SizedBox(width: 12),
+              _TextAction(
+                label: 'Share',
+                color: MyTvColors.zinc400,
+                leadingIcon: Icons.share_outlined,
+                onTap: widget.onShare,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildDeleteRail() {
+    final confirming = _confirmingDelete;
+    return Tooltip(
+      message: confirming ? 'Tap again to delete' : 'Delete from history',
+      child: Material(
+        color: confirming ? MyTvColors.red600 : Colors.transparent,
+        child: InkWell(
+          onTap: _onDeleteTap,
+          hoverColor: confirming ? null : MyTvColors.red50,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 300),
+            width: confirming ? 80 : 48,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  Icons.delete_outline,
+                  size: confirming ? 20 : 18,
+                  color: confirming ? Colors.white : MyTvColors.zinc300,
+                ),
+                if (confirming)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text(
+                      'CONFIRM',
+                      style: TextStyle(
+                        fontSize: 8,
+                        fontWeight: FontWeight.w900,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The web card's small bold text links ("Review ›", "Share").
+class _TextAction extends StatelessWidget {
+  const _TextAction({
+    required this.label,
+    required this.color,
+    required this.onTap,
+    this.leadingIcon,
+    this.trailingChevron = false,
+  });
+
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+  final IconData? leadingIcon;
+  final bool trailingChevron;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = TextStyle(
+      fontSize: 10,
+      height: 1.5,
+      fontWeight: FontWeight.w700,
+      color: color,
+    );
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(4),
+      child: Padding(
+        // Vertical padding widens the tap target without moving the text.
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (leadingIcon != null) ...[
+              Icon(leadingIcon, size: 10, color: color),
+              const SizedBox(width: 4),
+            ],
+            Flexible(
+              child: Text(
+                label,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: style,
+              ),
+            ),
+            if (trailingChevron) ...[
+              const SizedBox(width: 4),
+              Icon(Icons.chevron_right, size: 10, color: color),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Badge colors; `archived` is also the web's neutral fallback for any
+/// other stored status.
 enum _StatusTone {
   watching,
   caughtUp,
@@ -656,7 +1029,12 @@ class _LibraryShowPresentation {
     List<LocalSource> sources,
     String? Function(String? path) posterUrlForPath,
   ) {
-    final hasNewContent = ShowPayloadHelper.hasNewContent(payload);
+    // A paused service only counts episodes that aired after the pause,
+    // matching the web card and this tab's new-episode counts.
+    final hasNewContent = ShowPayloadHelper.hasNewContent(
+      payload,
+      since: SourceHelper.suspendedAtForShow(show, sources),
+    );
     final isCaughtUp = ShowPayloadHelper.isCaughtUp(payload);
     final isFullyWatched = ShowPayloadHelper.isFullyWatched(payload);
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(payload);
@@ -667,7 +1045,7 @@ class _LibraryShowPresentation {
     final upcomingLabel = upcoming == null
         ? null
         : upcoming.status == 'scheduled' && upcoming.airDate != null
-        ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${upcoming.airDate}'
+        ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${_formatDate(upcoming.airDate)}'
         : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
     final posterUrl = ShowPayloadHelper.posterUrl(
       payload,
@@ -684,73 +1062,65 @@ class _LibraryShowPresentation {
     );
     final hasReview = rating > 0 || (commentsLabel ?? '').isNotEmpty;
 
-    _LibraryShowPresentation build({
-      required String statusLabel,
-      required _StatusTone statusTone,
-      required String archiveActionLabel,
-    }) {
-      return _LibraryShowPresentation(
-        statusLabel: statusLabel,
-        statusTone: statusTone,
-        progressLabel: progressLabel,
-        archiveActionLabel: archiveActionLabel,
-        serviceLabel: serviceLabel,
-        hasReview: hasReview,
-        rating: rating,
-        posterUrl: posterUrl,
-        upcomingLabel: upcomingLabel,
-        lastWatchedLabel: lastWatchedLabel,
-        commentsLabel: commentsLabel,
-      );
-    }
+    final badge = ShowPayloadHelper.libraryBadgeStatus(
+      payload,
+      isArchived: show.isArchived,
+      status: show.status,
+      hasNewContent: hasNewContent,
+    );
+    final statusLabel = switch (badge) {
+      'new' => 'New Episodes',
+      _ => badge.replaceFirst('-', ' '),
+    };
+    final statusTone = switch (badge) {
+      'new' => _StatusTone.newContent,
+      'watching' => _StatusTone.watching,
+      'caught-up' => _StatusTone.caughtUp,
+      'completed' => _StatusTone.completed,
+      _ => _StatusTone.archived,
+    };
 
-    if (hasNewContent) {
-      return build(
-        statusLabel: 'NEW EPISODES',
-        statusTone: _StatusTone.newContent,
-        archiveActionLabel: isCaughtUp || isFullyWatched
-            ? 'Archive Completed'
-            : 'Archive Early',
-      );
-    }
-    if (show.isArchived && show.status == 'completed') {
-      return build(
-        statusLabel: 'COMPLETED',
-        statusTone: _StatusTone.completed,
-        archiveActionLabel: 'Archive Completed',
-      );
-    }
-    if (show.isArchived) {
-      return build(
-        statusLabel: 'ARCHIVED',
-        statusTone: _StatusTone.archived,
-        archiveActionLabel: 'Archive Early',
-      );
-    }
-    if (isCaughtUp) {
-      return build(
-        statusLabel: 'CAUGHT UP',
-        statusTone: _StatusTone.caughtUp,
-        archiveActionLabel: isCaughtUp || isFullyWatched
-            ? 'Archive Completed'
-            : 'Archive Early',
-      );
-    }
-
-    return build(
-      statusLabel: show.status.replaceAll('-', ' ').toUpperCase(),
-      statusTone: _StatusTone.watching,
+    return _LibraryShowPresentation(
+      statusLabel: statusLabel,
+      statusTone: statusTone,
+      progressLabel: progressLabel,
       archiveActionLabel: isCaughtUp || isFullyWatched
           ? 'Archive Completed'
           : 'Archive Early',
+      serviceLabel: serviceLabel,
+      hasReview: hasReview,
+      rating: rating,
+      posterUrl: posterUrl,
+      upcomingLabel: upcomingLabel,
+      lastWatchedLabel: lastWatchedLabel,
+      commentsLabel: commentsLabel,
     );
   }
 
+  static const _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// Formats like the web `formatDate` ("May 2, 2026"). Timestamps are shown
+  /// in local time, so a late-evening watch keeps its local date; a bare
+  /// date such as a season air date is shown as written.
   static String? _formatDate(String? value) {
     if (value == null) return null;
     final parsed = DateTime.tryParse(value);
     if (parsed == null) return null;
-    return '${parsed.month}/${parsed.day}/${parsed.year}';
+    final date = parsed.isUtc ? parsed.toLocal() : parsed;
+    return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
   }
 }
 
@@ -762,45 +1132,41 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = switch (tone) {
+    final (Color background, Color foreground, Color? border) = switch (tone) {
       _StatusTone.newContent => (
-        background: const Color(0xFFFFF3D7),
-        foreground: const Color(0xFF8A5B00),
+        MyTvColors.amber100,
+        MyTvColors.amber700,
+        null,
       ),
-      _StatusTone.caughtUp => (
-        background: const Color(0xFFE7EEF8),
-        foreground: const Color(0xFF345F9F),
-      ),
-      _StatusTone.archived => (
-        background: const Color(0xFFF2E8E8),
-        foreground: const Color(0xFF7A4A4A),
-      ),
+      _StatusTone.watching => (MyTvColors.green100, MyTvColors.green700, null),
+      _StatusTone.caughtUp => (MyTvColors.blue100, MyTvColors.blue700, null),
       _StatusTone.completed => (
-        background: const Color(0xFFECE9FF),
-        foreground: const Color(0xFF4D3AA3),
+        MyTvColors.indigo100,
+        MyTvColors.indigo700,
+        null,
       ),
+      _StatusTone.archived => (MyTvColors.zinc100, MyTvColors.zinc700, null),
       _StatusTone.upcoming => (
-        background: const Color(0xFFF0ECFF),
-        foreground: const Color(0xFF5D45A6),
-      ),
-      _StatusTone.watching => (
-        background: const Color(0xFFE8F4EC),
-        foreground: const Color(0xFF2F6F46),
+        MyTvColors.indigo100.withValues(alpha: 0.5),
+        MyTvColors.indigo700,
+        MyTvColors.indigo200,
       ),
     };
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: colors.background,
+        color: background,
         borderRadius: BorderRadius.circular(999),
+        border: border == null ? null : Border.all(color: border),
       ),
       child: Text(
-        label,
+        label.toUpperCase(),
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 8,
           fontWeight: FontWeight.w700,
-          color: colors.foreground,
+          letterSpacing: -0.4,
+          color: foreground,
         ),
       ),
     );

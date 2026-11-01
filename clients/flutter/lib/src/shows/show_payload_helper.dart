@@ -283,6 +283,24 @@ class ShowPayloadHelper {
     return currentSeason >= totalSeasons;
   }
 
+  /// The Library card's status badge: `new`, `completed`, `archived`,
+  /// `caught-up`, or otherwise the stored status. Mirrors the web
+  /// `getLibraryBadgeStatus`: an archived show reads completed or archived by
+  /// whether it was fully watched, never caught up, because caught up means
+  /// waiting on new episodes. [hasNewContent] comes from the caller since
+  /// suspended shows only count content that arrived after the suspension.
+  static String libraryBadgeStatus(
+    Map<String, Object?> payload, {
+    required bool isArchived,
+    required String status,
+    required bool hasNewContent,
+  }) {
+    if (hasNewContent) return 'new';
+    if (isArchived) return isFullyWatched(payload) ? 'completed' : 'archived';
+    if (isCaughtUp(payload)) return 'caught-up';
+    return status;
+  }
+
   static bool hasNewContent(Map<String, Object?> payload, {String? since}) {
     final tmdbData = extractTmdbData(payload);
     final latest = latestAiredEpisode(tmdbData);

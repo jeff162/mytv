@@ -515,14 +515,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       isArchived: request.isArchived,
       payloadUpdates: request.payloadUpdates,
     );
-
-    if (mounted) {
-      _showMessage(
-        reviewOnly
-            ? 'Review saved locally and queued for sync.'
-            : 'Show archived locally and queued for sync.',
-      );
-    }
+    // No message afterwards: the web's ArchiveModal just closes.
   }
 
   Future<void> _restoreShow(LocalShow show) async {
@@ -566,18 +559,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       providedBySourceId: null,
       suspendedAt: null,
     );
-  }
-
-  Future<void> _confirmDeleteShow(LocalShow show) async {
-    final confirmed = await confirmDeleteShowDialog(
-      context: context,
-      show: show,
-    );
-
-    if (!confirmed) return;
-    await _deleteLocalShow(show);
-
-    _showMessage('Show deleted locally and queued for sync.');
   }
 
   Future<void> _createLocalShow({
@@ -1431,7 +1412,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         // header (profile, title, actions) and edge-to-edge section headers,
         // so they get no app bar title row and no outer padding. The rest
         // keep the app bar until their visual pass.
-        final usesPageHeader = _selectedTabIndex == 0;
+        final usesPageHeader = _selectedTabIndex <= 1;
         final showAppBarRow = !usesPageHeader;
 
         return Scaffold(
@@ -1650,12 +1631,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         )
         .toList();
 
-    final bucketLabels = <String>[
-      'Active (${activeShows.length})',
-      'Suspended (${suspendedShows.length})',
-      'Archived (${archivedShows.length})',
-    ];
-
     final selectedShows = bucketShows[_libraryBucketIndex];
     final visibleShows = _libraryFilterNewOnly
         ? selectedShows
@@ -1665,7 +1640,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final usingHouseholdSources = data.useHouseholdSources;
 
     return LibraryTabContent(
-      bucketLabels: bucketLabels,
+      hasSuspendedShows: suspendedShows.isNotEmpty,
       newCounts: newCounts,
       selectedBucketIndex: _libraryBucketIndex,
       filterNewOnly: _libraryFilterNewOnly,
@@ -1681,9 +1656,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         });
       },
       visibleShows: visibleShows,
-      showsSectionTitle: _libraryBucketIndex == 0
-          ? 'Active Shows'
-          : (_libraryBucketIndex == 1 ? 'Suspended Shows' : 'Archived Shows'),
       showsEmptyMessage: _libraryBucketIndex == 0
           ? 'Watchlist is empty.'
           : (_libraryBucketIndex == 1
@@ -1703,11 +1675,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onReviewShow: _showReviewShowDialog,
       onRestoreShow: _restoreShow,
       onShareShow: _shareShow,
-      onDeleteShow: _confirmDeleteShow,
+      // The card's delete rail is the confirmation, and the web shows no
+      // message afterwards.
+      onDeleteShow: _deleteLocalShow,
       onAddSource: _showCreateSourceDialog,
       onEditSource: _showEditSourceDialog,
       onToggleSourceActive: _toggleSourceActive,
       onDeleteSource: _confirmDeleteSource,
+      profileButton: _buildProfileChooser(data.session, compact: true),
     );
   }
 

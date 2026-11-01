@@ -11,6 +11,8 @@ class MyTvColors {
 
   static const indigo50 = Color(0xFFEEF2FF);
   static const indigo100 = Color(0xFFE0E7FF);
+  static const indigo200 = Color(0xFFC7D2FE);
+  static const indigo500 = Color(0xFF6366F1);
   static const indigo600 = Color(0xFF4F46E5);
   static const indigo700 = Color(0xFF4338CA);
 
@@ -20,16 +22,31 @@ class MyTvColors {
   static const zinc300 = Color(0xFFD4D4D8);
   static const zinc400 = Color(0xFFA1A1AA);
   static const zinc500 = Color(0xFF71717A);
+  static const zinc700 = Color(0xFF3F3F46);
   static const zinc800 = Color(0xFF27272A);
   static const zinc900 = Color(0xFF18181B);
 
+  static const emerald50 = Color(0xFFECFDF5);
   static const emerald600 = Color(0xFF059669);
 
   static const amber50 = Color(0xFFFFFBEB);
   static const amber100 = Color(0xFFFEF3C7);
   static const amber600 = Color(0xFFD97706);
+  static const amber700 = Color(0xFFB45309);
 
+  static const green100 = Color(0xFFDCFCE7);
+  static const green500 = Color(0xFF22C55E);
+  static const green700 = Color(0xFF15803D);
+
+  static const blue100 = Color(0xFFDBEAFE);
+  static const blue700 = Color(0xFF1D4ED8);
+
+  static const yellow400 = Color(0xFFFACC15);
+  static const yellow500 = Color(0xFFEAB308);
+
+  static const red50 = Color(0xFFFEF2F2);
   static const red500 = Color(0xFFEF4444);
+  static const red600 = Color(0xFFDC2626);
 }
 
 /// Tailwind `shadow-sm`. Material elevation shadows are much heavier than

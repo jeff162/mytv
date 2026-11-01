@@ -54,6 +54,18 @@ void main() {
       expect(ShowPayloadHelper.isCaughtUp(show), expected['caughtUp']);
       expect(ShowPayloadHelper.isFullyWatched(show), expected['fullyWatched']);
       expect(
+        ShowPayloadHelper.libraryBadgeStatus(
+          show,
+          isArchived: isArchived,
+          status: status,
+          hasNewContent: ShowPayloadHelper.hasNewContent(
+            show,
+            since: sourceSuspended ? suspendedSince : null,
+          ),
+        ),
+        expected['libraryBadge'],
+      );
+      expect(
         upcoming == null
             ? null
             : {'season': upcoming.seasonNumber, 'status': upcoming.status},

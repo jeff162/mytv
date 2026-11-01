@@ -11,11 +11,7 @@ void main() {
     List<LocalSource> sources = const [],
     int selectedBucketIndex = 0,
     bool filterNewOnly = false,
-    List<String> bucketLabels = const [
-      'Active (1)',
-      'Suspended (0)',
-      'Archived (0)',
-    ],
+    bool hasSuspendedShows = false,
     List<int> newCounts = const [0, 0, 0],
     ValueChanged<LocalShow>? onRestoreShow,
     ValueChanged<LocalShow>? onShareShow,
@@ -24,14 +20,13 @@ void main() {
     return MaterialApp(
       home: Scaffold(
         body: LibraryTabContent(
-          bucketLabels: bucketLabels,
+          hasSuspendedShows: hasSuspendedShows,
           newCounts: newCounts,
           selectedBucketIndex: selectedBucketIndex,
           filterNewOnly: filterNewOnly,
           onBucketSelected: (_) {},
           onToggleNewFilter: () {},
           visibleShows: shows,
-          showsSectionTitle: 'Shows',
           showsEmptyMessage: 'No shows',
           sourcesSectionTitle: 'Local Sources',
           sourcesEmptyMessage: 'No sources',
@@ -87,7 +82,7 @@ void main() {
       expect(find.text('Ginny & Georgia'), findsOneWidget);
       expect(find.text('CAUGHT UP'), findsOneWidget);
       expect(find.text('Last watched: S3 E10'), findsOneWidget);
-      expect(find.text('S4 Announced'), findsOneWidget);
+      expect(find.text('S4 ANNOUNCED'), findsOneWidget);
       expect(find.text('NEW EPISODES'), findsNothing);
     },
   );
@@ -180,13 +175,86 @@ void main() {
         shows: shows,
         sources: sources,
         selectedBucketIndex: 1,
-        bucketLabels: const ['Active (0)', 'Suspended (1)', 'Archived (0)'],
+        hasSuspendedShows: true,
       ),
     );
 
     expect(find.text('FUBOTV'), findsNWidgets(2));
     expect(find.text('Below Deck'), findsOneWidget);
     expect(find.text('BRAVO'), findsNothing);
+  });
+
+  testWidgets('suspended cards only badge episodes aired after the pause', (
+    tester,
+  ) async {
+    // Bravo is carried by the paused fubo, so the pause date comes from the
+    // carrier, not the show's own source.
+    final sources = [
+      LocalSource(
+        id: 'fubo',
+        profileId: 'profile-1',
+        name: 'FuboTV',
+        type: 'streaming',
+        isActive: false,
+        suspendedAt: '2020-06-01T00:00:00.000Z',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+      ),
+      LocalSource(
+        id: 'bravo',
+        profileId: 'profile-1',
+        name: 'Bravo',
+        type: 'network',
+        isActive: true,
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        providedBySourceId: 'fubo',
+      ),
+    ];
+    LocalShow belowDeck(String lastAiredDate) {
+      return LocalShow(
+        id: 'below-deck',
+        profileId: 'profile-1',
+        title: 'Below Deck',
+        status: 'caught-up',
+        service: 'Bravo',
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 1,
+          'status': 'caught-up',
+          'lastAiredDate': lastAiredDate,
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 2,
+                'air_date': '2020-01-01',
+              },
+            ],
+          },
+        }),
+      );
+    }
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [belowDeck('2020-01-08')],
+        sources: sources,
+        selectedBucketIndex: 1,
+        hasSuspendedShows: true,
+      ),
+    );
+    expect(find.text('NEW EPISODES'), findsNothing);
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [belowDeck('2020-07-01')],
+        sources: sources,
+        selectedBucketIndex: 1,
+        hasSuspendedShows: true,
+      ),
+    );
+    expect(find.text('NEW EPISODES'), findsOneWidget);
   });
 
   testWidgets('source management opens from the library utility control', (
@@ -230,14 +298,13 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: LibraryTabContent(
-            bucketLabels: const ['Active (1)', 'Suspended (0)', 'Archived (0)'],
+            hasSuspendedShows: false,
             newCounts: const [0, 0, 0],
             selectedBucketIndex: 0,
             filterNewOnly: false,
             onBucketSelected: (_) {},
             onToggleNewFilter: () {},
             visibleShows: shows,
-            showsSectionTitle: 'Shows',
             showsEmptyMessage: 'No shows',
             sourcesSectionTitle: 'Local Sources',
             sourcesEmptyMessage: 'No sources',
@@ -261,7 +328,7 @@ void main() {
       ),
     );
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Share'));
+    await tester.tap(find.text('Share'));
     await tester.pump();
 
     expect(sharedShow?.title, 'A Good Show');
@@ -288,10 +355,42 @@ void main() {
       ),
     );
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.tap(find.byTooltip('Delete from history'));
     await tester.pump();
+    expect(deletedShow, isNull);
 
+    await tester.tap(find.byTooltip('Tap again to delete'));
+    await tester.pump();
     expect(deletedShow?.title, 'Delete Candidate');
+  });
+
+  testWidgets('library delete confirmation expires after three seconds', (
+    tester,
+  ) async {
+    LocalShow? deletedShow;
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [
+          LocalShow(
+            id: 'show-1',
+            profileId: 'profile-1',
+            title: 'Delete Candidate',
+            status: 'watching',
+            updatedAt: '2026-07-01T00:00:00.000Z',
+          ),
+        ],
+        onDeleteShow: (show) {
+          deletedShow = show;
+        },
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Delete from history'));
+    await tester.pump(const Duration(seconds: 4));
+
+    await tester.tap(find.byTooltip('Delete from history'));
+    await tester.pump();
+    expect(deletedShow, isNull);
   });
 
   testWidgets('archived cards route unarchive action', (tester) async {
@@ -311,14 +410,13 @@ void main() {
       buildLibrary(
         shows: shows,
         selectedBucketIndex: 2,
-        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (1)'],
         onRestoreShow: (show) {
           restoredShow = show;
         },
       ),
     );
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Unarchive'));
+    await tester.tap(find.text('Unarchive'));
     await tester.pump();
 
     expect(restoredShow?.title, 'Restore Candidate');
@@ -347,18 +445,61 @@ void main() {
       ),
     ];
 
-    await tester.pumpWidget(
-      buildLibrary(
-        shows: shows,
-        selectedBucketIndex: 2,
-        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (2)'],
-      ),
-    );
+    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
 
     expect(find.text('FINISHED EARLY'), findsOneWidget);
     expect(find.text('COMPLETED'), findsWidgets);
     expect(find.text('Early Archive'), findsOneWidget);
     expect(find.text('Completed Show'), findsOneWidget);
+  });
+
+  testWidgets('archived shows read Completed only when fully watched', (
+    tester,
+  ) async {
+    LocalShow completedShow(String id, String title, int episode) {
+      // Ended one-season show, so episode 8 would be fully watched.
+      return LocalShow(
+        id: id,
+        profileId: 'profile-1',
+        title: title,
+        status: 'completed',
+        isArchived: true,
+        updatedAt: '2026-07-01T00:00:00.000Z',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': episode,
+          'tmdbData': {
+            'status': 'Ended',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 8,
+                'air_date': '2024-01-01',
+              },
+            ],
+          },
+        }),
+      );
+    }
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [completedShow('partial', 'Partly Watched', 5)],
+        selectedBucketIndex: 2,
+      ),
+    );
+    expect(find.text('ARCHIVED'), findsOneWidget);
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [completedShow('full', 'Fully Watched', 8)],
+        selectedBucketIndex: 2,
+      ),
+    );
+    expect(find.text('ARCHIVED'), findsNothing);
+    expect(find.text('CAUGHT UP'), findsNothing);
+    // One for the "Completed" group header, one for the badge.
+    expect(find.text('COMPLETED'), findsNWidgets(2));
   });
 
   testWidgets('archived early shows do not surface new episode badges', (
@@ -390,13 +531,7 @@ void main() {
       ),
     ];
 
-    await tester.pumpWidget(
-      buildLibrary(
-        shows: shows,
-        selectedBucketIndex: 2,
-        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (1)'],
-      ),
-    );
+    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
 
     expect(find.text('Archived Early'), findsOneWidget);
     expect(find.text('ARCHIVED'), findsOneWidget);
@@ -417,21 +552,15 @@ void main() {
         rawJson: jsonEncode({
           'rating': 4,
           'comments': 'A favorite finale.',
-          'lastWatchedAt': '2026-07-02T00:00:00.000Z',
+          'lastWatchedAt': '2026-07-02T12:00:00.000Z',
         }),
       ),
     ];
 
-    await tester.pumpWidget(
-      buildLibrary(
-        shows: shows,
-        selectedBucketIndex: 2,
-        bucketLabels: const ['Active (0)', 'Suspended (0)', 'Archived (1)'],
-      ),
-    );
+    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
 
     expect(find.text('Reviewed Show'), findsOneWidget);
-    expect(find.text('Last watched: 7/2/2026'), findsOneWidget);
+    expect(find.text('Last watched: Jul 2, 2026'), findsOneWidget);
     expect(find.text('"A favorite finale."'), findsOneWidget);
     expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
   });

@@ -14,12 +14,17 @@ class PageHeader extends StatelessWidget {
     required this.title,
     required this.subtitle,
     this.leading,
+    this.titleAction,
     this.trailing,
   });
 
   final String title;
   final String subtitle;
   final Widget? leading;
+
+  /// A small control placed right after the title, like the web Library's
+  /// Manage Sources button.
+  final Widget? titleAction;
   final Widget? trailing;
 
   @override
@@ -37,18 +42,28 @@ class PageHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 24,
-                    height: 1.33,
-                    fontWeight: FontWeight.w700,
-                    fontStyle: FontStyle.italic,
-                    letterSpacing: -0.6,
-                    color: MyTvColors.zinc900,
-                  ),
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          height: 1.33,
+                          fontWeight: FontWeight.w700,
+                          fontStyle: FontStyle.italic,
+                          letterSpacing: -0.6,
+                          color: MyTvColors.zinc900,
+                        ),
+                      ),
+                    ),
+                    if (titleAction != null) ...[
+                      const SizedBox(width: 8),
+                      titleAction!,
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(

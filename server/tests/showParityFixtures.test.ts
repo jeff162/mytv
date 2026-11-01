@@ -4,6 +4,7 @@ import test from 'node:test';
 
 import {
   getLastWatchedEpisodeString,
+  getLibraryBadgeStatus,
   getNextEpisodeString,
   getUpcomingSeason,
   getWatchProgress,
@@ -31,6 +32,7 @@ type Expected = {
   caughtUp: boolean;
   fullyWatched: boolean;
   upcomingSeason: { season: number; status: string } | null;
+  libraryBadge: string;
 };
 
 type FixtureCase = {
@@ -120,6 +122,10 @@ for (const fixtureCase of fixture.cases) {
     assert.equal(getLastWatchedEpisodeString(show), fixtureCase.expected.lastWatched);
     assert.equal(isCaughtUp(show), fixtureCase.expected.caughtUp);
     assert.equal(isFullyWatched(show), fixtureCase.expected.fullyWatched);
+    const hasNew = fixtureCase.sourceSuspended
+      ? !!hasNewContentSince(show, fixtureCase.suspendedSince)
+      : !!hasNewContent(show);
+    assert.equal(getLibraryBadgeStatus(show, hasNew), fixtureCase.expected.libraryBadge);
     assert.deepEqual(
       upcoming == null
         ? null

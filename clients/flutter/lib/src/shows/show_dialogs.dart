@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
@@ -1131,129 +1132,366 @@ bool _hasAiredByDate(String? airDate) {
   return !localAirDate.isAfter(DateTime.now());
 }
 
+/// Archive / Review dialog, ported from the web `ArchiveModal`. A rating is
+/// required to save a review but optional when archiving, because the point
+/// of archiving is to move the show off the active list. On a phone it sits
+/// near the bottom, above the navigation bar, like the web's mobile sheet.
 Future<ArchiveShowRequest?> showArchiveShowDialog({
   required BuildContext context,
   required LocalShow show,
   required bool reviewOnly,
-}) async {
-  final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-  var rating = ShowPayloadHelper.asIntValue(payload['rating']) ?? 0;
-  final commentsController = TextEditingController(
-    text: ShowPayloadHelper.asStringValue(payload['comments']) ?? '',
-  );
-
-  final request = await showDialog<ArchiveShowRequest>(
+}) {
+  return showDialog<ArchiveShowRequest>(
     context: context,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setDialogState) {
-          return Dialog(
-            insetPadding: const EdgeInsets.all(16),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 390),
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _CenteredDialogHeader(
-                        icon: reviewOnly
-                            ? Icons.star_rounded
-                            : Icons.archive_outlined,
-                        iconColor: reviewOnly
-                            ? Colors.amber
-                            : const Color(0xFF4F46E5),
-                        title:
-                            '${reviewOnly ? 'Review' : 'Archive'} "${show.title}"',
-                        subtitle: reviewOnly
-                            ? 'Share your thoughts on this show'
-                            : 'Review and move to your collection',
+    // The web modal only closes from its X, so a stray tap outside does not
+    // throw away a half-written review.
+    barrierDismissible: false,
+    barrierColor: MyTvColors.zinc900.withValues(alpha: 0.4),
+    builder: (context) =>
+        _ArchiveShowDialog(show: show, reviewOnly: reviewOnly),
+  );
+}
+
+class _ArchiveShowDialog extends StatefulWidget {
+  const _ArchiveShowDialog({required this.show, required this.reviewOnly});
+
+  final LocalShow show;
+  final bool reviewOnly;
+
+  @override
+  State<_ArchiveShowDialog> createState() => _ArchiveShowDialogState();
+}
+
+class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
+  late final Map<String, Object?> _payload;
+  late int _rating;
+  late final TextEditingController _comments;
+  bool _copied = false;
+  Timer? _copiedTimer;
+
+  @override
+  void initState() {
+    super.initState();
+    _payload = ShowPayloadHelper.decodeObjectMap(widget.show.rawJson);
+    _rating = ShowPayloadHelper.asIntValue(_payload['rating']) ?? 0;
+    _comments = TextEditingController(
+      text: ShowPayloadHelper.asStringValue(_payload['comments']) ?? '',
+    );
+  }
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    _comments.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final show = widget.show;
+    final reviewOnly = widget.reviewOnly;
+    final status = reviewOnly
+        ? show.status
+        : ShowPayloadHelper.isFullyWatched(_payload)
+        ? 'completed'
+        : 'archived';
+    Navigator.of(context).pop(
+      ArchiveShowRequest(
+        status: status,
+        isArchived: reviewOnly ? show.isArchived : true,
+        payloadUpdates: {'rating': _rating, 'comments': _comments.text.trim()},
+      ),
+    );
+  }
+
+  /// Copies a short review to the clipboard, using the web's wording.
+  Future<void> _share() async {
+    final finished = !widget.reviewOnly || widget.show.isArchived;
+    final text =
+        '📺 ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}\n'
+        'Rating: ${'⭐' * _rating}\n'
+        '"${_comments.text}"\n\n'
+        'Shared via MyTV';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    _copiedTimer?.cancel();
+    setState(() => _copied = true);
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final show = widget.show;
+    final reviewOnly = widget.reviewOnly;
+    // Tailwind `sm` breakpoint: below it the web pins the modal low.
+    final isPhone = MediaQuery.sizeOf(context).width < 640;
+    const labelStyle = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 1,
+      color: MyTvColors.zinc400,
+    );
+
+    return Dialog(
+      alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
+      insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 24,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 384),
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              padding: const EdgeInsets.all(32),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 80,
+                      height: 80,
+                      alignment: Alignment.center,
+                      margin: const EdgeInsets.only(bottom: 16),
+                      decoration: BoxDecoration(
+                        color: MyTvColors.indigo50,
+                        borderRadius: BorderRadius.circular(24),
+                        border: Border.all(color: MyTvColors.indigo100),
                       ),
-                      const SizedBox(height: 24),
-                      const _DialogSectionLabel('Final Rating'),
-                      const SizedBox(height: 8),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: List.generate(5, (index) {
-                          final value = index + 1;
-                          return IconButton(
-                            onPressed: () {
-                              setDialogState(() {
-                                rating = value;
-                              });
-                            },
-                            icon: Icon(
-                              value <= rating
-                                  ? Icons.star_rounded
-                                  : Icons.star_border_rounded,
-                              color: value <= rating
-                                  ? Colors.amber
-                                  : Theme.of(context).disabledColor,
+                      child: reviewOnly
+                          ? const Icon(
+                              Icons.star_rounded,
+                              size: 36,
+                              color: MyTvColors.yellow500,
+                            )
+                          : const Icon(
+                              Icons.archive_outlined,
                               size: 32,
+                              color: MyTvColors.indigo600,
                             ),
-                          );
-                        }),
-                      ),
-                      const SizedBox(height: 16),
+                    ),
+                  ),
+                  Text(
+                    '${reviewOnly ? 'Review' : 'Archive'} "${show.title}"',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      height: 1.33,
+                      fontWeight: FontWeight.w700,
+                      fontStyle: FontStyle.italic,
+                      letterSpacing: -0.6,
+                      color: MyTvColors.zinc900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    reviewOnly
+                        ? 'Share your thoughts on this show'
+                        : 'Review and move to your collection',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: MyTvColors.zinc500,
+                    ),
+                  ),
+                  const SizedBox(height: 32),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text('FINAL RATING', style: labelStyle),
+                  ),
+                  const SizedBox(height: 12),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (var value = 1; value <= 5; value++)
+                          _RatingStar(
+                            filled: value <= _rating,
+                            onTap: () => setState(() => _rating = value),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text('REVIEW / FINAL THOUGHTS', style: labelStyle),
+                  ),
+                  const SizedBox(height: 8),
+                  // The web pins the comment icon at the top left of the box,
+                  // which a Material prefix icon (vertically centered) cannot.
+                  Stack(
+                    children: [
                       TextField(
-                        controller: commentsController,
+                        controller: _comments,
                         minLines: 4,
-                        maxLines: 6,
-                        decoration: const InputDecoration(
-                          labelText: 'Review / Final Thoughts',
+                        maxLines: 4,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: MyTvColors.zinc900,
+                        ),
+                        decoration: InputDecoration(
                           hintText: 'What did you think of the show?',
-                          prefixIcon: Icon(Icons.chat_bubble_outline),
-                          border: OutlineInputBorder(),
+                          hintStyle: const TextStyle(color: MyTvColors.zinc400),
+                          filled: true,
+                          fillColor: MyTvColors.zinc50,
+                          contentPadding: const EdgeInsets.fromLTRB(
+                            48,
+                            12,
+                            16,
+                            12,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: const BorderSide(
+                              color: MyTvColors.zinc100,
+                              width: 2,
+                            ),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            borderSide: const BorderSide(
+                              color: MyTvColors.indigo500,
+                              width: 2,
+                            ),
+                          ),
                         ),
                       ),
-                      const SizedBox(height: 24),
-                      FilledButton(
-                        onPressed: reviewOnly && rating == 0
-                            ? null
-                            : () {
-                                final finalStatus = reviewOnly
-                                    ? show.status
-                                    : ShowPayloadHelper.isFullyWatched(payload)
-                                    ? 'completed'
-                                    : 'archived';
-                                Navigator.of(context).pop(
-                                  ArchiveShowRequest(
-                                    status: finalStatus,
-                                    isArchived: reviewOnly
-                                        ? show.isArchived
-                                        : true,
-                                    payloadUpdates: {
-                                      'rating': rating,
-                                      'comments': commentsController.text
-                                          .trim(),
-                                    },
-                                  ),
-                                );
-                              },
-                        child: Text(
-                          reviewOnly ? 'Save Review' : 'Archive Show',
+                      const Positioned(
+                        left: 16,
+                        top: 16,
+                        child: Icon(
+                          Icons.chat_bubble_outline,
+                          size: 18,
+                          color: MyTvColors.zinc300,
                         ),
-                      ),
-                      TextButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        child: const Text('Cancel'),
                       ),
                     ],
                   ),
-                ),
+                  const SizedBox(height: 24),
+                  // Intrinsic height so the share button matches Save.
+                  IntrinsicHeight(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: reviewOnly && _rating == 0
+                                ? null
+                                : _save,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: MyTvColors.zinc900,
+                              foregroundColor: Colors.white,
+                              disabledBackgroundColor: MyTvColors.zinc900
+                                  .withValues(alpha: 0.5),
+                              disabledForegroundColor: Colors.white.withValues(
+                                alpha: 0.5,
+                              ),
+                              padding: const EdgeInsets.symmetric(vertical: 16),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              // Extend the theme's button text so it keeps
+                              // the app font.
+                              textStyle: Theme.of(context).textTheme.labelLarge
+                                  ?.copyWith(
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                            child: Text(
+                              reviewOnly
+                                  ? 'Save Review'
+                                  : show.isArchived
+                                  ? 'Update Archive'
+                                  : 'Archive Show',
+                            ),
+                          ),
+                        ),
+                        if (show.isArchived || reviewOnly) ...[
+                          const SizedBox(width: 12),
+                          SizedBox(
+                            width: 64,
+                            child: Material(
+                              color: MyTvColors.zinc100,
+                              borderRadius: BorderRadius.circular(16),
+                              child: InkWell(
+                                onTap: _share,
+                                borderRadius: BorderRadius.circular(16),
+                                child: Tooltip(
+                                  message: 'Copy review to share',
+                                  child: Icon(
+                                    _copied
+                                        ? Icons.check
+                                        : Icons.share_outlined,
+                                    size: 20,
+                                    color: _copied
+                                        ? MyTvColors.green500
+                                        : MyTvColors.zinc900,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
-          );
-        },
-      );
-    },
-  );
+            Positioned(
+              top: 24,
+              right: 24,
+              child: IconButton(
+                tooltip: 'Close',
+                onPressed: () => Navigator.of(context).pop(),
+                icon: const Icon(Icons.close, size: 20),
+                color: MyTvColors.zinc400,
+                padding: const EdgeInsets.all(8),
+                constraints: const BoxConstraints(),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-  _disposeControllersAfterRouteTransition([commentsController]);
+/// A 32px rating star; filled stars carry the web's soft yellow glow.
+class _RatingStar extends StatelessWidget {
+  const _RatingStar({required this.filled, required this.onTap});
 
-  return request;
+  final bool filled;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Icon(
+        filled ? Icons.star_rounded : Icons.star_border_rounded,
+        size: 36,
+        color: filled ? MyTvColors.yellow400 : MyTvColors.zinc200,
+        shadows: filled
+            ? [
+                Shadow(
+                  color: MyTvColors.yellow400.withValues(alpha: 0.35),
+                  blurRadius: 12,
+                ),
+              ]
+            : null,
+      ),
+    );
+  }
 }
 
 class _DialogTitleRow extends StatelessWidget {
@@ -1312,51 +1550,6 @@ class _DialogTitleRow extends StatelessWidget {
   }
 }
 
-class _CenteredDialogHeader extends StatelessWidget {
-  const _CenteredDialogHeader({
-    required this.icon,
-    required this.iconColor,
-    required this.title,
-    required this.subtitle,
-  });
-
-  final IconData icon;
-  final Color iconColor;
-  final String title;
-  final String subtitle;
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        Container(
-          width: 72,
-          height: 72,
-          decoration: BoxDecoration(
-            color: iconColor.withValues(alpha: 0.12),
-            borderRadius: BorderRadius.circular(22),
-          ),
-          child: Icon(icon, color: iconColor, size: 34),
-        ),
-        const SizedBox(height: 14),
-        Text(
-          title,
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          subtitle,
-          textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-      ],
-    );
-  }
-}
-
 class _DialogSectionLabel extends StatelessWidget {
   const _DialogSectionLabel(this.label);
 
@@ -1373,35 +1566,6 @@ class _DialogSectionLabel extends StatelessWidget {
       ),
     );
   }
-}
-
-Future<bool> confirmDeleteShowDialog({
-  required BuildContext context,
-  required LocalShow show,
-}) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) {
-      return AlertDialog(
-        title: const Text('Delete Show'),
-        content: Text(
-          'Delete "${show.title}" locally and queue the delete for sync?',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
-          ),
-        ],
-      );
-    },
-  );
-
-  return confirmed == true;
 }
 
 class _TrackedBadge extends StatelessWidget {

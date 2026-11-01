@@ -213,50 +213,6 @@ void main() {
     expect(request!.status, 'caught-up');
   });
 
-  testWidgets('delete show dialog returns confirmation', (tester) async {
-    bool? confirmed;
-    const show = LocalShow(
-      id: 'show-1',
-      profileId: 'profile-1',
-      title: 'Delete Me',
-      status: 'watching',
-      updatedAt: '2026-07-01T00:00:00.000Z',
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              return FilledButton(
-                onPressed: () async {
-                  confirmed = await confirmDeleteShowDialog(
-                    context: context,
-                    show: show,
-                  );
-                },
-                child: const Text('Open'),
-              );
-            },
-          ),
-        ),
-      ),
-    );
-
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('Delete "Delete Me" locally and queue the delete for sync?'),
-      findsOneWidget,
-    );
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
-    await tester.pumpAndSettle();
-
-    expect(confirmed, isTrue);
-  });
-
   testWidgets('update progress dialog marks caught up at latest episode', (
     tester,
   ) async {
@@ -712,12 +668,71 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Archive Show'),
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
     await tester.pumpAndSettle();
 
     expect(request, isNotNull);
     expect(request!.status, 'completed');
     expect(request!.isArchived, isTrue);
+  });
+
+  testWidgets('review dialog needs a rating before it saves', (tester) async {
+    ArchiveShowRequest? request;
+    var closed = false;
+    final show = LocalShow(
+      id: 'review-me',
+      profileId: 'profile-1',
+      title: 'Review Me',
+      status: 'watching',
+      updatedAt: '2026-07-01T00:00:00.000Z',
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  request = await showArchiveShowDialog(
+                    context: context,
+                    show: show,
+                    reviewOnly: true,
+                  );
+                  closed = true;
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Save Review'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save Review'));
+    await tester.pumpAndSettle();
+    expect(closed, isFalse);
+
+    await tester.ensureVisible(find.byIcon(Icons.star_border_rounded).at(2));
+    await tester.tap(find.byIcon(Icons.star_border_rounded).at(2));
+    await tester.enterText(find.byType(TextField), 'Worth it.');
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Save Review'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Save Review'));
+    await tester.pumpAndSettle();
+
+    expect(request?.payloadUpdates, {'rating': 3, 'comments': 'Worth it.'});
+    expect(request?.status, 'watching');
+    expect(request?.isArchived, isFalse);
   });
 
   testWidgets('archive dialog does not complete caught-up returning shows', (
@@ -766,6 +781,9 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Archive Show'),
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
     await tester.pumpAndSettle();
 

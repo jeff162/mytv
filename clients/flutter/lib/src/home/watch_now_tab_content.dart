@@ -266,12 +266,16 @@ class WatchNowTabContent extends StatelessWidget {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(6),
                           ),
-                          textStyle: const TextStyle(
+                        ),
+                        // Styled on the label, not the button, so it keeps
+                        // the theme font.
+                        child: const Text(
+                          'Start Watching',
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
-                        child: const Text('Start Watching'),
                       ),
                       if (isSuspended)
                         const _SmallBadge(
@@ -454,13 +458,17 @@ class WatchNowTabContent extends StatelessWidget {
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8),
                         ),
-                        textStyle: const TextStyle(
+                      ),
+                      icon: const Icon(Icons.check_circle_outline, size: 13),
+                      // Styled on the label, not the button, so it keeps the
+                      // theme font.
+                      label: const Text(
+                        'Watched',
+                        style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
                         ),
                       ),
-                      icon: const Icon(Icons.check_circle_outline, size: 13),
-                      label: const Text('Watched'),
                     ),
                   ),
                 ],

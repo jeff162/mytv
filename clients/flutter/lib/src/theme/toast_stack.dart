@@ -213,14 +213,18 @@ class _ToastCard extends StatelessWidget {
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(6),
                       ),
-                      textStyle: const TextStyle(
+                    ),
+                    icon: const Icon(Icons.undo, size: 12),
+                    // Styled on the label, not the button, so it keeps the
+                    // theme font.
+                    label: const Text(
+                      'UNDO',
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w700,
                         letterSpacing: 1.2,
                       ),
                     ),
-                    icon: const Icon(Icons.undo, size: 12),
-                    label: const Text('UNDO'),
                   ),
                 ],
                 IconButton(

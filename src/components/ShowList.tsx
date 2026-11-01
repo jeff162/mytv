@@ -13,7 +13,7 @@
 import { useState, useEffect, useCallback, memo, useMemo } from 'react';
 import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import { Trash2, List, Archive, Star, MessageCircle, ChevronRight, Edit3, RotateCcw, Radio, Share2, Check, X, Plus } from 'lucide-react';
-import { cn, formatDate, hasNewContent, isFullyWatched, isCaughtUp, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
+import { cn, formatDate, hasNewContent, isFullyWatched, isCaughtUp, getLibraryBadgeStatus, getLastWatchedEpisodeString, getNextEpisodeString, getUpcomingSeason, hasUnacknowledgedContent, getSeasonLabel } from '../lib/utils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
 import { groupArchivedShows, groupSuspendedShows, libraryBuckets, sortByTitle } from '../lib/libraryGroups';
 import { AnimatePresence, motion } from 'motion/react';
@@ -98,18 +98,7 @@ const ShowCard = memo(({
               );
             })()}
             {(() => {
-              // Status badge: the stored `status` column and the
-              // derived "are you actually caught up?" state can
-              // disagree when the user manually advances position
-              // without flipping status. We treat effectively-caught-
-              // up as if it were the explicit 'caught-up' value here
-              // so the badge matches reality.
-              const newContent = hasUnacknowledgedContent(show);
-              const effectiveStatus =
-                newContent ? 'new' :
-                show.isArchived && !isFullyWatched(show) ? 'archived' :
-                isCaughtUp(show) ? 'caught-up' :
-                show.status;
+              const effectiveStatus = getLibraryBadgeStatus(show, hasUnacknowledgedContent(show));
               const color =
                 effectiveStatus === 'new' ? "bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400" :
                 effectiveStatus === 'watching' ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400" :
