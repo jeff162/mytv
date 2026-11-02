@@ -75,10 +75,8 @@ export const ShareModal = ({
   const generateExternalBundle = async (contactIds: string[]) => {
     setLoading(true);
     try {
-      const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || "";
       const { payload } = await api.generateShareBundle(
         selectedShows,
-        mySecret,
         activeProfile?.name || "A Friend",
         contactIds.length > 0 ? contactIds : undefined,
       );

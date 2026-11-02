@@ -10,8 +10,16 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import { cleanupCachedImage } from "../imageCache";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
+import { newShareSecret } from "../shareSecret";
 
 const router = Router();
+
+// Profile fields any client may see. The profile list feeds the
+// profile picker, so the share secret is left out and served only to
+// its own profile by `/api/profiles/:id/share-secret`. Columns are
+// named, not `*`, so a new column stays private until added here.
+const PUBLIC_PROFILE_COLUMNS =
+  "id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt";
 
 // Generate up to 2 uppercase initials from a name. Used as the seed
 // for DiceBear SVG avatars when creating or updating local profiles.
@@ -27,7 +35,7 @@ function getInitials(name: string): string {
 router.get("/api/profiles", (req, res) => {
   const accountId = req.headers["x-account-id"] || "local";
   const profiles = db
-    .prepare("SELECT * FROM profiles WHERE accountId = ? ORDER BY name ASC")
+    .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE accountId = ? ORDER BY name ASC`)
     .all(accountId);
   res.json(profiles);
 });
@@ -64,8 +72,8 @@ router.post("/api/profiles", (req, res) => {
     : `/api/image-proxy?url=${encodeURIComponent(avatarUrl)}`;
   db.prepare(
     `
-    INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, shareSecret)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
@@ -75,6 +83,7 @@ router.post("/api/profiles", (req, res) => {
     normalizedOriginKind,
     normalizedOriginDeviceId,
     normalizedOriginDeviceName,
+    newShareSecret(),
   );
   res.json({
     id,
@@ -151,8 +160,26 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
     cleanupCachedImage(profile.avatar);
   }
 
-  const updated = db.prepare("SELECT * FROM profiles WHERE id = ?").get(id);
+  const updated = db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id);
   res.json(updated);
+});
+
+// Serves a profile's share secret only to a request acting as that
+// profile. The server has no login, so this keeps each secret inside
+// its own profile rather than truly private. The header is checked
+// directly because `authMiddleware` falls back to the first profile
+// when it is missing.
+router.get("/api/profiles/:id/share-secret", authMiddleware, (req: AuthedRequest, res) => {
+  if (req.headers["x-profile-id"] !== req.params.id) {
+    return res.status(403).json({ error: "Forbidden" });
+  }
+  const row = db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(req.params.id) as
+    | Pick<ProfileRow, "shareSecret">
+    | undefined;
+  if (!row?.shareSecret) {
+    return res.status(404).json({ error: "Profile not found" });
+  }
+  res.json({ shareSecret: row.shareSecret });
 });
 
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {

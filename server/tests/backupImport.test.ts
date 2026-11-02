@@ -41,6 +41,9 @@ test("an exported backup imports when sent as the web app sends it", async () =>
 test("a full server backup round-trips through replace", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
+    const shareSecret = () =>
+      (db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as { shareSecret: string }).shareSecret;
+    const secretBefore = shareSecret();
     const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
       headers: { "x-profile-id": profileId },
     });
@@ -52,6 +55,8 @@ test("a full server backup round-trips through replace", async () => {
     assert.equal(response.status, 200, await response.clone().text());
     const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as { title: string } | undefined;
     assert.equal(show?.title, "Severance");
+    // Friends hold this secret, so a restore must keep it.
+    assert.equal(shareSecret(), secretBefore);
   });
 });
 

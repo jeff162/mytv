@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/session/profile_share_secret_store.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 
 import 'support/test_database.dart';
@@ -196,6 +197,23 @@ void main() {
       expect(session.profiles, hasLength(1));
       expect(session.profiles.single.name, 'Jamie');
       expect(await database.getSetting('session.activeProfileId'), profile.id);
+    });
+
+    test('a profile created on the device gets its own share secret', () async {
+      // Share codes are built offline, so a device profile needs a
+      // secret before it ever reaches a server.
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        discoveryService: const _NoServersDiscoveryService(),
+      );
+      final first = await service.createLocalProfile(name: 'Jamie');
+      final second = await service.createLocalProfile(name: 'Sid');
+
+      final store = ProfileShareSecretStore(database);
+      final firstSecret = await store.read(first.id);
+      expect(firstSecret, matches(RegExp(r'^[A-Z0-9]{8}$')));
+      expect(await store.read(second.id), isNot(firstSecret));
     });
 
     test('explicit server connect can use a transient resolved address', () async {

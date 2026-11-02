@@ -281,7 +281,7 @@ test("migration 20 converts every timestamp to epoch milliseconds", () => {
   const db = buildVersion19Database();
   const countsBefore = rowCounts(db);
   const startedAt = Date.now();
-  applyMigrations(db);
+  applyMigrations(db, 20);
   const finishedAt = Date.now();
 
   assert.equal(db.pragma("user_version", { simple: true }), 20);

@@ -168,8 +168,7 @@ These cases should drive tests and manual comparison:
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
 2. External share and the native share sheet: see TODO.md, "Flutter external
-   share and native share sheet", for the scoped steps and the open decision
-   about where the profile's sharing secret lives.
+   share and native share sheet", for the scoped steps.
 3. Recs and Settings visual passes follow the Watch Now and Library approach:
    build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
    `PageAddButton` in `lib/src/theme/` and `lib/src/home/`), drop the app bar

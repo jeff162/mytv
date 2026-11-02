@@ -165,8 +165,6 @@ class RecsTabContent extends StatelessWidget {
             if (contact.friendProfileId != null &&
                 contact.friendProfileId!.isNotEmpty)
               'profile ${contact.friendProfileId!}',
-            if (contact.secret != null && contact.secret!.isNotEmpty)
-              'has secret',
           ].join(' • '),
         ),
         trailing: PopupMenuButton<String>(

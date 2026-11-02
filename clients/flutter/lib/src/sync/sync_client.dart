@@ -67,6 +67,21 @@ class SyncClient {
         .toList();
   }
 
+  /// The profile's share secret. The server serves it only to a request
+  /// acting as that profile.
+  Future<String> getShareSecret({required String profileId}) async {
+    final response = await _httpClient.get(
+      _uri('/api/profiles/${Uri.encodeComponent(profileId)}/share-secret'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    final secret = payload['shareSecret'];
+    if (secret is! String || secret.isEmpty) {
+      throw SyncClientException('Missing share secret', response.statusCode);
+    }
+    return secret;
+  }
+
   Future<void> updateCursor({required int cursor}) async {
     final response = await _httpClient.patch(
       _uri('/api/sync/devices/$deviceId/cursor'),

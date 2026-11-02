@@ -15,6 +15,7 @@ const contactsRoutes = (await import("../routes/contacts")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
+const shareRoutes = (await import("../routes/share")).default;
 
 test.after(() => {
   db.close();
@@ -986,6 +987,100 @@ test("web progress edits follow the same stale-version rule as sync push", async
     // An edit without a base version (an older page) is not checked.
     assert.equal((await patch(id, { currentEpisode: 2 })).status, 200);
     assert.deepEqual(progress(id), { currentEpisode: 2, progressVersion: 4 });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile's share secret is served only to that profile", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Alice" }),
+    });
+    const created = (await createResponse.json()) as Record<string, unknown>;
+    assert.equal("shareSecret" in created, false);
+    const aliceId = created.id as string;
+
+    const listResponse = await fetch(`${baseUrl}/api/profiles`);
+    const listed = (await listResponse.json()) as Array<Record<string, unknown>>;
+    assert.equal(listed.length, 1);
+    assert.equal("shareSecret" in listed[0], false);
+
+    const secretUrl = `${baseUrl}/api/profiles/${aliceId}/share-secret`;
+    const ownResponse = await fetch(secretUrl, { headers: { "x-profile-id": aliceId } });
+    assert.equal(ownResponse.status, 200);
+    const { shareSecret } = (await ownResponse.json()) as { shareSecret: string };
+    assert.match(shareSecret, /^[A-Z0-9]{8}$/);
+
+    const otherResponse = await fetch(secretUrl, { headers: { "x-profile-id": "someone-else" } });
+    assert.equal(otherResponse.status, 403);
+    // Without the header the server would act as the first profile, which
+    // here is Alice herself, so a missing header must be refused too.
+    const headerlessResponse = await fetch(secretUrl);
+    assert.equal(headerlessResponse.status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("share codes are encrypted with the sender's stored secret", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
+  try {
+    const createProfile = async (name: string) => {
+      const response = await fetch(`${baseUrl}/api/profiles`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      return ((await response.json()) as { id: string }).id;
+    };
+    const aliceId = await createProfile("Alice");
+    const bobId = await createProfile("Bob");
+    const carolId = await createProfile("Carol");
+    const secretResponse = await fetch(`${baseUrl}/api/profiles/${aliceId}/share-secret`, {
+      headers: { "x-profile-id": aliceId },
+    });
+    const { shareSecret } = (await secretResponse.json()) as { shareSecret: string };
+
+    db.prepare("INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)")
+      .run(aliceId);
+
+    // Bob has Alice's invite; Carol holds a secret that is not Alice's.
+    const addContact = (profileId: string, secret: string) =>
+      fetch(`${baseUrl}/api/contacts`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": profileId },
+        body: JSON.stringify({ name: "Alice", friendProfileId: aliceId, secret }),
+      });
+    assert.equal((await addContact(bobId, shareSecret)).status, 200);
+    assert.equal((await addContact(carolId, "WRONGKEY")).status, 200);
+
+    // The client sends no secret: the server uses Alice's stored one.
+    const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": aliceId },
+      body: JSON.stringify({ showIds: ["show-1"] }),
+    });
+    assert.equal(bundleResponse.status, 200);
+    const { payload } = (await bundleResponse.json()) as { payload: string };
+
+    const importAs = (profileId: string) =>
+      fetch(`${baseUrl}/api/share/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": profileId },
+        body: JSON.stringify({ payload, dryRun: false }),
+      });
+    const bobImport = await importAs(bobId);
+    assert.equal(bobImport.status, 200);
+    assert.equal(((await bobImport.json()) as { count: number }).count, 1);
+    assert.equal((await importAs(carolId)).status, 401);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

@@ -12,6 +12,7 @@ import '../device/device_identity_service.dart';
 import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
+import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
 class SessionBootstrapService {
@@ -337,6 +338,9 @@ class SessionBootstrapService {
     );
     profiles.add(profile);
     await _saveLocalProfiles(profiles);
+    await ProfileShareSecretStore(
+      database,
+    ).save(profile.id, ProfileShareSecretStore.newSecret());
     return profile;
   }
 

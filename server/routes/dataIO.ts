@@ -48,6 +48,7 @@ import { convertLegacyTimestampFields, LATEST_SCHEMA_VERSION } from "../../datab
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
+import { getProfileShareSecret, newShareSecret } from "../shareSecret";
 import {
   getAccountSetting,
   getSourceScopeId,
@@ -259,8 +260,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const { mySecret } = req.body;
-    if (!mySecret) return res.status(400).json({ error: "No shared secret available." });
+    const mySecret = getProfileShareSecret(req.profileId);
+    if (!mySecret) return res.status(404).json({ error: "Profile not found." });
 
     const shows = db
       .prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?")
@@ -623,9 +624,11 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }
 
       if (profile && profile.id === req.profileId) {
-        db.prepare("UPDATE profiles SET name = ?, avatar = ? WHERE id = ?").run(
+        // A backup without a secret leaves the profile's own in place.
+        db.prepare("UPDATE profiles SET name = ?, avatar = ?, shareSecret = ? WHERE id = ?").run(
           profile.name,
           profile.avatar,
+          backupShareSecret(profile) ?? getProfileShareSecret(req.profileId),
           req.profileId,
         );
       }
@@ -763,8 +766,8 @@ function importFullBackup(
       for (const p of profiles) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
@@ -775,6 +778,7 @@ function importFullBackup(
           p.originDeviceId || null,
           p.originDeviceName || null,
           p.createdAt ?? Date.now(),
+          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       for (const s of shows) insertShowRaw(s);
@@ -839,8 +843,8 @@ function importFullBackup(
       if (!existingProfileIds.has(p.id)) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
@@ -851,6 +855,7 @@ function importFullBackup(
           p.originDeviceId || null,
           p.originDeviceName || null,
           p.createdAt ?? Date.now(),
+          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       // existing profile rows are not modified — target wins on
@@ -1120,3 +1125,11 @@ function insertNetworkPrefRaw(n: any): void {
 }
 
 export default router;
+
+// A profile's share secret from a backup, or null for backups from
+// before schema 21, which carry none.
+function backupShareSecret(profile: { shareSecret?: unknown }): string | null {
+  return typeof profile.shareSecret === "string" && profile.shareSecret.trim()
+    ? profile.shareSecret.trim()
+    : null;
+}

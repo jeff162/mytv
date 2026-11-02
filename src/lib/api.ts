@@ -418,20 +418,19 @@ export const api = {
       method: 'DELETE'
     });
   },
-  async generateShareBundle(showIds: string[], mySecret: string, senderName: string, contactIds?: string[]): Promise<ShareBundleResponse> {
+  async generateShareBundle(showIds: string[], senderName: string, contactIds?: string[]): Promise<ShareBundleResponse> {
     return fetchWithAuth('/api/share/bundle', {
       method: 'POST',
-      body: JSON.stringify({ showIds, mySecret, senderName, contactIds })
+      body: JSON.stringify({ showIds, senderName, contactIds })
     });
   },
   async importShareBundle(
     payload: string | object,
-    mySecret?: string,
     dryRun?: boolean,
   ): Promise<ShareImportResponse> {
     return fetchWithAuth('/api/share/import', {
       method: 'POST',
-      body: JSON.stringify({ payload, mySecret, dryRun })
+      body: JSON.stringify({ payload, dryRun })
     });
   },
 
@@ -439,10 +438,9 @@ export const api = {
     return fetchWithAuth(`/api/export?type=${type}`);
   },
 
-  async exportRecommendations(mySecret: string): Promise<ShareBundleResponse> {
+  async exportRecommendations(): Promise<ShareBundleResponse> {
     return fetchWithAuth('/api/export/recommendations', {
       method: 'POST',
-      body: JSON.stringify({ mySecret })
     });
   },
 
@@ -486,6 +484,10 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(updates),
     });
+  },
+  // The active profile's share secret; the server refuses any other.
+  async getShareSecret(profileId: string): Promise<{ shareSecret: string }> {
+    return fetchWithAuth(`/api/profiles/${profileId}/share-secret`);
   },
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {

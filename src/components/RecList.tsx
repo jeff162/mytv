@@ -246,11 +246,10 @@ export default function RecList() {
       }
 
       // Assume recommendation bundle
-      const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
       const payloadToImport = parsedData.v === 1 ? parsedData : payload;
 
       try {
-         const res = await api.importShareBundle(payloadToImport, mySecret, true);
+         const res = await api.importShareBundle(payloadToImport, true);
          if (res.offline) {
              setImportError("Network is slow or offline. Could not analyze bundle.");
              return;
@@ -264,7 +263,7 @@ export default function RecList() {
              const msg = `${typeStr} from ${res.from || 'a friend'}.\n\nImport now?`;
 
              if (window.confirm(msg)) {
-               const finalRes = await api.importShareBundle(payloadToImport, mySecret, false);
+               const finalRes = await api.importShareBundle(payloadToImport, false);
                setImportSuccess(`Imported ${finalRes.count || 0} show${finalRes.count === 1 ? '' : 's'} from ${finalRes.from || 'friend'}!`);
                setImportPayload('');
                setTimeout(() => { setIsImporting(false); setImportSuccess(null); }, 2000);

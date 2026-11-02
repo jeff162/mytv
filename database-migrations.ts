@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import crypto from "crypto";
 import Database from "better-sqlite3";
 
 /**
@@ -38,7 +39,7 @@ import Database from "better-sqlite3";
  *   exception so far: backup import converts older backups with
  *   `convertLegacyTimestampFields`, the same rules the migration uses.
  */
-export const LATEST_SCHEMA_VERSION = 20;
+export const LATEST_SCHEMA_VERSION = 21;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -137,7 +138,8 @@ export function buildBaseSchema(db: Database.Database): void {
       originKind TEXT NOT NULL DEFAULT 'server',
       originDeviceId TEXT,
       originDeviceName TEXT,
-      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      shareSecret TEXT
     );
 
     CREATE TABLE IF NOT EXISTS shows (
@@ -1096,6 +1098,47 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       }
 
       for (const createIndex of v20Indexes) db.prepare(createIndex).run();
+    },
+    21: (db) => {
+      // Each profile's share secret moves from browser storage to the
+      // profile row, so every client of the profile encrypts share
+      // codes with the same key. Browser copies are not imported: every
+      // profile gets a new secret, and contacts holding a friend's old
+      // secret are deleted because they can no longer open that
+      // friend's codes. Contacts without a secret (named recommenders)
+      // stay. Each delete is logged for sync, with a tombstone, so
+      // devices drop the contact too and cannot push it back.
+      console.log("[DB] Migration v21: Adding profile share secrets");
+      addColumnIfMissing(db, "profiles", "shareSecret", "TEXT");
+
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      const newSecret = () =>
+        Array.from({ length: 8 }, () => alphabet[crypto.randomInt(alphabet.length)]).join("");
+      const setSecret = db.prepare("UPDATE profiles SET shareSecret = ? WHERE id = ?");
+      const profileIds = db.prepare("SELECT id FROM profiles").all() as Array<{ id: string }>;
+      for (const { id } of profileIds) setSecret.run(newSecret(), id);
+
+      const contacts = db
+        .prepare("SELECT id, userId, profileId FROM contacts WHERE secret IS NOT NULL AND TRIM(secret) != ''")
+        .all() as Array<{ id: string; userId: string; profileId: string | null }>;
+      const now = Date.now();
+      const insertOperation = db.prepare(`
+        INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt, appliedAt)
+        VALUES (?, ?, ?, '__server__', 'contact', ?, 'delete', ?, ?, ?)
+      `);
+      const insertTombstone = db.prepare(`
+        INSERT OR REPLACE INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt, operationId)
+        VALUES (?, ?, 'contact', ?, ?, ?)
+      `);
+      const deleteContact = db.prepare("DELETE FROM contacts WHERE id = ?");
+      for (const contact of contacts) {
+        deleteContact.run(contact.id);
+        if (!contact.profileId) continue;
+        const operationId = crypto.randomUUID();
+        const payload = JSON.stringify({ id: contact.id, profileId: contact.profileId, updatedAt: now });
+        insertOperation.run(operationId, contact.userId, contact.profileId, contact.id, payload, now, now);
+        insertTombstone.run(contact.userId, contact.profileId, contact.id, now, operationId);
+      }
     },
   };
 

@@ -75,14 +75,18 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     }
   }, [isAdding, isImporting]);
 
-  // Your unique secret (deterministic from ID for now, or stored in localstorage if we want to be fancier)
-  // For simplicity, we just use a sub-slice of the user ID or a fixed key.
-  const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || 
-    (() => {
-      const s = Math.random().toString(36).substring(2, 10).toUpperCase();
-      localStorage.setItem(`mytv_secret_${activeProfile?.id}`, s);
-      return s;
-    })();
+  // The profile's share secret, kept on the server with the profile.
+  // Empty until loaded, which keeps the invite buttons disabled.
+  const [mySecret, setMySecret] = useState('');
+  useEffect(() => {
+    setMySecret('');
+    if (!isOpen || !activeProfile?.id) return;
+    let cancelled = false;
+    api.getShareSecret(activeProfile.id)
+      .then(({ shareSecret }) => { if (!cancelled) setMySecret(shareSecret); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [isOpen, activeProfile?.id]);
 
   useEffect(() => {
     if (isOpen) {
@@ -239,7 +243,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
         setLoading(true);
         try {
           // Dry run first to show preview
-          const res = await api.importShareBundle(parsedData, mySecret, true);
+          const res = await api.importShareBundle(parsedData, true);
           if (res.offline) {
              setError("Network is slow or offline. Could not analyze bundle right now.");
           } else if (res.preview) {
@@ -285,7 +289,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     if (!previewData?.parsedData) return;
     setLoading(true);
     try {
-      const res = await api.importShareBundle(previewData.parsedData, mySecret, false);
+      const res = await api.importShareBundle(previewData.parsedData, false);
       setIsImporting(false);
       setImportPayload('');
       setPreviewData(null);
@@ -357,7 +361,8 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
               <div className="space-y-4">
                 <button 
                   onClick={copyInvite}
-                  className="w-full py-3 px-4 bg-white dark:bg-zinc-800 border-2 border-indigo-200 dark:border-indigo-900/50 rounded-xl flex items-center justify-between group hover:border-indigo-500 transition-all shadow-sm"
+                  disabled={!mySecret}
+                  className="w-full py-3 px-4 bg-white dark:bg-zinc-800 border-2 border-indigo-200 dark:border-indigo-900/50 rounded-xl flex items-center justify-between group hover:border-indigo-500 transition-all shadow-sm disabled:opacity-50 disabled:pointer-events-none"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
@@ -401,7 +406,8 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     </code>
                     <button 
                       onClick={() => copyToClipboard(mySecret, 'secret')}
-                      className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+                      disabled={!mySecret}
+                      className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
                     >
                       {copied === 'secret' ? <Check size={14} /> : <Copy size={14} />}
                     </button>

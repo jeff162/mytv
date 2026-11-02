@@ -56,8 +56,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       let filename;
 
       if (exportStrategy === 'recommendations') {
-        const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
-        data = await api.exportRecommendations(mySecret);
+        data = await api.exportRecommendations();
         filename = `mytv-recommendations-${todayCalendarDate()}.json`;
       } else {
         data = await api.exportData(exportStrategy);

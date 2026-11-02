@@ -8,6 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { encryptBundle, parseEnvelope, decryptBundle, type ShareBundleData } from "../services/share";
+import { getProfileShareSecret } from "../shareSecret";
 import type {
   ContactRow,
   PendingRecommendationRow,
@@ -169,11 +170,12 @@ router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest,
 });
 
 router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
-  const { showIds, mySecret, contactIds } = req.body;
+  const { showIds, contactIds } = req.body;
 
   try {
+    const mySecret = getProfileShareSecret(req.profileId);
     if (!mySecret) {
-      return res.status(400).json({ error: "No shared secret available to generate bundle." });
+      return res.status(404).json({ error: "Profile not found." });
     }
 
     const placeholders = showIds.map(() => '?').join(',');
@@ -245,18 +247,11 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       });
     }
 
-    // Gather candidate keys: the secret the user claims, plus every
-    // secret stored against any contact in this profile. Slightly
-    // tighter than before — pre-v12 we'd try every secret in the
-    // account; now Bob's secrets won't accidentally decrypt a
-    // bundle that happened to land on Alice's profile.
+    // Gather candidate keys: every secret stored against a contact in
+    // this profile. Contacts are profile-scoped (v12), so Bob's
+    // friends' secrets won't decrypt a bundle that landed on Alice's
+    // profile.
     const candidateSecrets = new Set<string>();
-    const mySecret = req.body.mySecret;
-    if (mySecret) {
-      candidateSecrets.add(mySecret);
-      candidateSecrets.add(mySecret.trim());
-    }
-
     const contacts = db.prepare("SELECT secret FROM contacts WHERE profileId = ? AND secret IS NOT NULL AND secret != ''").all(req.profileId) as Pick<ContactRow, 'secret'>[];
     for (const c of contacts) {
       if (!c.secret) continue;

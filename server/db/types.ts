@@ -28,6 +28,7 @@ export interface ProfileRow {
   originDeviceId: string | null;
   originDeviceName: string | null;
   createdAt: number;
+  shareSecret: string | null;
 }
 
 export interface ShowRow {

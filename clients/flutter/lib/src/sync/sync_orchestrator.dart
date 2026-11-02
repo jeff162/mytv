@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../auth/auth_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
+import '../session/profile_share_secret_store.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
 import 'local_sync_service.dart';
@@ -41,6 +42,7 @@ class SyncOrchestrator {
     );
     await database.setSetting(key: cursorKey, value: result.cursor.toString());
     await syncService.acknowledgePulledCursor(cursor: result.cursor);
+    await _fetchShareSecretIfMissing(activeProfileId);
   }
 
   Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
@@ -59,6 +61,7 @@ class SyncOrchestrator {
       value: pullResult.cursor.toString(),
     );
     await syncService.acknowledgePulledCursor(cursor: pullResult.cursor);
+    await _fetchShareSecretIfMissing(activeProfileId);
 
     return seedResult;
   }
@@ -81,6 +84,24 @@ class SyncOrchestrator {
       profileId: activeProfileId,
       syncSources: syncSources ?? await _shouldSyncSources(),
     );
+  }
+
+  /// Fetches the profile's share secret once and keeps it, so share
+  /// codes can be built offline. A failure leaves it missing for the
+  /// next sync to retry, rather than failing a sync that has already
+  /// succeeded.
+  Future<void> _fetchShareSecretIfMissing(String profileId) async {
+    final store = ProfileShareSecretStore(database);
+    if (await store.read(profileId) != null) return;
+    try {
+      final syncClient = await _buildSyncClient();
+      await store.save(
+        profileId,
+        await syncClient.getShareSecret(profileId: profileId),
+      );
+    } on Exception {
+      return;
+    }
   }
 
   Future<String> _activeProfileId() async {
