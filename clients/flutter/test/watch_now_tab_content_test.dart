@@ -228,4 +228,75 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Watched').first);
     expect(watchedShow?.id, 'watching-show');
   });
+
+  testWidgets(
+    'new releases use the carrier pause date for a show on a carried network',
+    (tester) async {
+      // Bravo is carried by fubo, and fubo was paused on 2026-08-01.
+      final pausedAt = DateTime(2026, 8, 1).millisecondsSinceEpoch;
+
+      LocalShow bravoShow(String id, String title, String airDate) => LocalShow(
+        id: id,
+        profileId: 'profile-1',
+        title: title,
+        status: 'completed',
+        updatedAt: 1782864000000,
+        service: 'Bravo',
+        rawJson: jsonEncode({
+          'currentSeason': 1,
+          'currentEpisode': 1,
+          'lastAiredDate': airDate,
+          'tmdbData': {
+            'seasons': [
+              {'season_number': 1, 'episode_count': 2, 'air_date': airDate},
+            ],
+          },
+        }),
+      );
+
+      final sources = [
+        LocalSource(
+          id: 'fubo',
+          profileId: 'profile-1',
+          name: 'fubo',
+          type: 'streaming',
+          isActive: false,
+          suspendedAt: pausedAt,
+          updatedAt: 1782864000000,
+        ),
+        const LocalSource(
+          id: 'bravo',
+          profileId: 'profile-1',
+          name: 'Bravo',
+          type: 'network',
+          isActive: true,
+          providedBySourceId: 'fubo',
+          updatedAt: 1782864000000,
+        ),
+      ];
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: WatchNowTabContent(
+              shows: [
+                bravoShow('before-pause', 'Aired Before Pause', '2026-07-01'),
+                bravoShow('after-pause', 'Aired After Pause', '2026-09-01'),
+              ],
+              sources: sources,
+              posterUrlForPath: (path) => null,
+              onAddShow: () {},
+              onStartWatchingNewRelease: (show) {},
+              onDismissNewRelease: (show) {},
+              onMarkShowWatched: (show) {},
+              onUpdateProgress: (show) {},
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Aired After Pause'), findsOneWidget);
+      expect(find.text('Aired Before Pause'), findsNothing);
+    },
+  );
 }

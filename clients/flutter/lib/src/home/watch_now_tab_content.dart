@@ -52,7 +52,7 @@ class WatchNowTabContent extends StatelessWidget {
       }
 
       final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-      final suspendedAt = _suspendedAtForShow(show);
+      final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
       return ShowPayloadHelper.hasNewContent(raw, since: suspendedAt);
     }).toList();
 
@@ -478,17 +478,6 @@ class WatchNowTabContent extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  int? _suspendedAtForShow(LocalShow show) {
-    final serviceName = show.service?.trim();
-    if (serviceName == null || serviceName.isEmpty) return null;
-    final source = sources
-        .where(
-          (source) => source.name.toLowerCase() == serviceName.toLowerCase(),
-        )
-        .firstOrNull;
-    return source?.suspendedAt;
   }
 
   _ShowPresentation _buildShowPresentation(LocalShow show) {
