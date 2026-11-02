@@ -451,6 +451,8 @@ export interface DeleteSourceResponse {
 
 export interface ExportPayload {
   type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
+  // Version of the backup document itself (server/backupFormat.ts).
+  backupFormat?: number;
   userId?: string;
   accountId?: AccountId;
   profileId?: ProfileId;
@@ -510,12 +512,17 @@ export interface ExportPayload {
 // 'mytv' in `mytv.local`). Used as a filename hint
 // when generating backup downloads. `serverName` is human display
 // text and is deliberately separate from the network hostname.
+// `backupFormat` is the newest backup format this server can import
+// (see server/backupFormat.ts), so the DataManager can refuse a backup
+// before asking how to import it. Absent from older servers and stale
+// cached configs; the server's own check still applies.
 export interface AppConfig {
   hasTmdb: boolean;
   canProvideTmdbKey?: boolean;
   instanceId?: string;
   mdnsName?: string | null;
   serverName?: string;
+  backupFormat?: number;
 }
 
 // --- Account-level settings ---

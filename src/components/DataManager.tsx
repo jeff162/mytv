@@ -144,6 +144,20 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       return;
     }
     if (isBackupType(data.type) || (!data.type && Array.isArray(data.shows))) {
+      // Refuse a backup the server will refuse, before asking how to
+      // import it. The server checks again, including the oldest format
+      // it accepts, so this only covers what the config tells us.
+      const newestFormat = serverConfig?.backupFormat;
+      if (typeof newestFormat === 'number') {
+        if (data.backupFormat === undefined) {
+          toast.error("This backup is from an older version of MyTV and can't be restored.");
+          return;
+        }
+        if (typeof data.backupFormat === 'number' && data.backupFormat > newestFormat) {
+          toast.error("This backup was made by a newer version of MyTV. Update MyTV to restore it.");
+          return;
+        }
+      }
       // Mismatched instanceId means the backup almost certainly
       // came from a different MyTV install. Confirm before
       // proceeding — particularly important for replace mode.

@@ -12,6 +12,7 @@ const { db } = await import("../db");
 const dataIORoutes = (await import("../routes/dataIO")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
+const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
 
 test.after(() => {
   db.close();
@@ -49,6 +50,7 @@ test("a full server backup round-trips through replace", async () => {
     });
     const backup = await exportResponse.json();
     assert.equal(backup.type, "mytv-backup-full");
+    assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
 
     const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
 
@@ -86,6 +88,21 @@ test("the integrity hash does not depend on field order", async () => {
   });
 });
 
+test("a backup without an integrity hash is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    delete backup.integrityHash;
+    backup.shows[0].title = "Edited By Hand";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /missing its integrity hash/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
 test("a request without the backup wrapper is refused", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
@@ -98,80 +115,57 @@ test("a request without the backup wrapper is refused", async () => {
   });
 });
 
-test("a backup from before schema 20 imports with its text timestamps converted", async () => {
+test("a backup without a format version is refused as too old", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
-    // Schema-19 backups wrote timestamps as ISO or SQLite-format text.
+    // Backups from before format versioning carried only schemaVersion.
     const backup = {
       type: "mytv-backup-all",
-      schemaVersion: 19,
-      shows: [
-        {
-          id: "old-show",
-          title: "Below Deck",
-          tmdbId: 50042,
-          status: "watching",
-          lastAiredDate: "2026-10-26",
-          lastWatchedAt: "2026-10-31T23:48:13.198Z",
-          createdAt: "2026-04-30 17:34:15",
-          updatedAt: "2026-11-01 00:01:12",
-        },
-      ],
-      sources: [
-        { id: "old-source", name: "fubo", type: "streaming", isActive: 0, suspendedAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-05-02 16:16:14" },
-      ],
-      recommendations: [{ id: "old-rec", title: "Slow Horses", createdAt: "2026-05-03 02:08:27" }],
-      contacts: [],
-      networkPrefs: [{ networkName: "Bravo", serviceName: "fubo", updatedAt: "2026-05-02 16:16:14" }],
-    };
-
-    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
-
-    assert.equal(response.status, 200, await response.clone().text());
-    const show = db.prepare("SELECT lastWatchedAt, createdAt, updatedAt, lastAiredDate FROM shows WHERE profileId = ? AND tmdbId = 50042").get(profileId);
-    assert.deepEqual(show, {
-      lastWatchedAt: Date.UTC(2026, 9, 31, 23, 48, 13, 198),
-      createdAt: Date.UTC(2026, 3, 30, 17, 34, 15),
-      updatedAt: Date.UTC(2026, 10, 1, 0, 1, 12),
-      lastAiredDate: "2026-10-26",
-    });
-    const source = db.prepare("SELECT suspendedAt, updatedAt FROM sources WHERE name = 'fubo'").get();
-    assert.deepEqual(source, { suspendedAt: Date.UTC(2026, 5, 1), updatedAt: Date.UTC(2026, 4, 2, 16, 16, 14) });
-
-    // No text timestamp is left anywhere the import wrote.
-    const columns = db
-      .prepare(
-        `SELECT m.name AS tableName, p.name AS columnName
-         FROM sqlite_master m, pragma_table_info(m.name) p
-         WHERE m.type = 'table' AND p.name LIKE '%At'`,
-      )
-      .all() as Array<{ tableName: string; columnName: string }>;
-    for (const { tableName, columnName } of columns) {
-      const text = db
-        .prepare(`SELECT COUNT(*) AS n FROM ${tableName} WHERE typeof(${columnName}) = 'text'`)
-        .get() as { n: number };
-      assert.equal(text.n, 0, `${tableName}.${columnName}`);
-    }
-  });
-});
-
-test("a pre-schema-20 backup with an unreadable timestamp is refused", async () => {
-  await withApp(async (baseUrl) => {
-    const profileId = await createProfileWithShow(baseUrl);
-    const backup = {
-      type: "mytv-backup-all",
-      schemaVersion: 19,
-      shows: [{ id: "bad", title: "Bad", tmdbId: 1, updatedAt: "last tuesday" }],
+      schemaVersion: 21,
+      shows: [{ id: "old-show", title: "Below Deck", tmdbId: 50042, status: "watching" }],
     };
 
     const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
 
     assert.equal(response.status, 400);
-    assert.match((await response.json()).error, /Unrecognized timestamp/);
-    const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
-    assert.deepEqual(shows, [{ title: "Severance" }]);
+    assert.match((await response.json()).error, /older version of MyTV/);
+    assertLibraryUnchanged(profileId);
   });
 });
+
+test("a backup from a newer format is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = BACKUP_FORMAT_VERSION + 1;
+    backup.shows[0].title = "From The Future";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /newer version of MyTV/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+test("a backup whose format version is not a number is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = "1";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /format isn't recognized/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+function assertLibraryUnchanged(profileId: string) {
+  const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
+  assert.deepEqual(shows, [{ title: "Severance" }]);
+}
 
 async function createProfileWithShow(baseUrl: string): Promise<string> {
   const profileResponse = await fetch(`${baseUrl}/api/profiles`, {
@@ -198,6 +192,7 @@ async function exportBackup(baseUrl: string, profileId: string) {
   assert.equal(response.status, 200);
   const backup = await response.json();
   assert.equal(typeof backup.integrityHash, "string");
+  assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
   assert.equal(backup.shows.length, 1);
   return backup;
 }

@@ -18,26 +18,12 @@ import Database from "better-sqlite3";
  * `PRAGMA user_version` to this value directly and `applyMigrations`
  * becomes a no-op.
  *
- * BACKUP-COMPATIBILITY NOTE FOR FUTURE MIGRATIONS: backups carry a
- * `schemaVersion` field as of this writing. When you add a new
- * migration, consider whether a backup made under the previous
- * schema can be restored verbatim under the new one. Two common
- * shapes:
- *
- *   - Pure additive (ALTER TABLE ADD COLUMN with a sensible default
- *     or NULL): old backups still import cleanly. No action needed.
- *   - Rename / split / fan-out / semantic shift: an old backup
- *     can't be restored into the new schema without data
- *     transformation. When you ship such a migration, also enable
- *     the scratch-DB restore path described in `docs/TODO.md`
- *     ("Backup migration via scratch database"). Until that path
- *     exists, refuse to import backups whose `schemaVersion` is
- *     older than the migration that introduced the break — better
- *     a clear error than silent data corruption.
- *
- *   Migration 20 (text timestamps to epoch milliseconds) is the one
- *   exception so far: backup import converts older backups with
- *   `convertLegacyTimestampFields`, the same rules the migration uses.
+ * BACKUPS: backups have their own format version
+ * (`BACKUP_FORMAT_VERSION` in `server/backupFormat.ts`), so a new
+ * migration doesn't change them by itself. If the migration changes
+ * what an export writes in a way import can't read as-is (a rename,
+ * a split, a change of meaning or units), bump that version and add
+ * an upgrade step there. Adding a column usually needs neither.
  */
 export const LATEST_SCHEMA_VERSION = 21;
 
@@ -62,8 +48,8 @@ const ZONELESS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
  * CURRENT_TIMESTAMP ("2026-11-01 00:01:12") and ISO-8601 with a zone.
  * Both were UTC; zone-less values are read as UTC too, because JS
  * would otherwise read them as server-local time. Throws on anything
- * unrecognizable so a migration or import stops instead of storing a
- * wrong time.
+ * unrecognizable so the migration stops instead of storing a wrong
+ * time.
  */
 export function legacyTimestampToEpochMs(value: unknown): number | null {
   if (value === null || value === undefined || value === "") return null;
@@ -79,7 +65,7 @@ export function legacyTimestampToEpochMs(value: unknown): number | null {
   return ms;
 }
 
-// Field names that held timestamps in schema-19 rows, backups and sync
+// Field names that held timestamps in schema-19 rows and sync
 // payloads. Frozen with migration 20: later timestamp fields are
 // numeric from the start and never need converting.
 const V19_TIMESTAMP_FIELDS = [
@@ -109,23 +95,13 @@ export function convertLegacyTimestampFields<T extends Record<string, unknown>>(
 }
 
 /**
- * Constructs the current baseline schema in an empty database.
+ * Constructs the latest schema in an empty database. `server/db.ts`
+ * uses it on fresh installs, then stamps `user_version = LATEST` so
+ * `applyMigrations` is a no-op. Keep it in step with the migrations:
+ * a fresh install and an upgraded install must end with the same
+ * schema.
  *
- * The baseline today happens to be v12 — that's an accident of
- * timing, not a permanent contract. As old migrations get retired
- * (once no databases need them, they become dead code) this
- * function evolves forward to the new baseline. The migration
- * ladder layered on top continues from wherever the baseline lands.
- *
- * Used in two places:
- *   - `server/db.ts` on fresh installs to construct the latest
- *     schema directly, then stamp `user_version = LATEST` so
- *     `applyMigrations` is a no-op.
- *   - The planned scratch-DB backup-restore path (`docs/TODO.md`):
- *     seed an empty scratch DB at the baseline, then apply
- *     migrations forward to reach the backup's schema version.
- *
- * Idempotent on a baseline-or-newer database (every CREATE uses
+ * Idempotent on an existing database (every CREATE uses
  * IF NOT EXISTS), so it's safe to call as a safety-net bootstrap.
  */
 export function buildBaseSchema(db: Database.Database): void {
@@ -339,19 +315,17 @@ function addColumnIfMissing(
  * Uses PRAGMA user_version to track schema version.
  *
  * `targetVersion` (optional) lets the caller stop the ladder at a
- * specific version rather than running all the way to LATEST. Used
- * by the planned scratch-DB backup-restore path: build at the
- * backup's schema version, insert verbatim, then run the rest.
- * Defaults to LATEST when omitted (the normal live-DB case).
+ * specific version rather than running all the way to LATEST, so a
+ * test can check one migration against a database built at the
+ * version before it. Defaults to LATEST when omitted (the normal
+ * live-DB case).
  *
  * MIGRATION-AUTHORING CONVENTION: each entry in `migrations` below
  * evolves a database from version N-1 to version N. It may assume
- * the v_(N-1) schema is already in place — either from `buildBaseSchema`
- * (on fresh installs and scratch DBs) or from the prior entries in
- * this ladder (on real upgrades). Migrations should NOT try to
- * construct missing tables from scratch; that's `buildBaseSchema`'s
- * job, and conflating the two breaks the assumption that lets us
- * run a partial ladder against a scratch DB during backup restore.
+ * the v_(N-1) schema is already in place from the prior entries in
+ * this ladder. Migrations should NOT try to construct missing tables
+ * from scratch; that's `buildBaseSchema`'s job, and a migration that
+ * quietly creates what it expected to find hides a broken upgrade.
  * Use `CREATE TABLE IF NOT EXISTS` only for *new* tables the
  * migration is itself introducing.
  */

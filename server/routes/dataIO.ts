@@ -44,7 +44,8 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
-import { convertLegacyTimestampFields, LATEST_SCHEMA_VERSION } from "../../database-migrations";
+import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
+import { BACKUP_FORMAT_VERSION, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
@@ -96,25 +97,6 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
 }
 
-// Backups older than schema 20 store timestamps as text. Convert them
-// with the same rules migration 20 applied to the live database, after
-// the integrity check (which covers the file as written). Remove at
-// 1.0, when pre-v20 backups stop being supported.
-function upgradeBackupTimestamps(backup: Record<string, any>): Record<string, any> {
-  const version = typeof backup.schemaVersion === "number" ? backup.schemaVersion : 0;
-  if (version >= 20) return backup;
-  const isRow = (value: unknown): value is Record<string, unknown> =>
-    !!value && typeof value === "object" && !Array.isArray(value);
-  const upgraded: Record<string, any> = { ...backup };
-  for (const [key, value] of Object.entries(backup)) {
-    if (Array.isArray(value)) {
-      upgraded[key] = value.map((row) => (isRow(row) ? convertLegacyTimestampFields(row) : row));
-    }
-  }
-  if (isRow(backup.profile)) upgraded.profile = convertLegacyTimestampFields(backup.profile);
-  return upgraded;
-}
-
 function computeIntegrityHash(payloadWithoutHash: object): string {
   return crypto.createHash("sha256").update(canonicalJson(payloadWithoutHash)).digest("hex");
 }
@@ -127,9 +109,9 @@ interface IntegrityCheckResult {
 // Verify a backup's `integrityHash` against a fresh hash of its
 // other fields. The caller passes the backup file exactly as exported,
 // never the import request around it, so import options can't leak
-// into the hash. Backups predating this field (no `integrityHash`
-// key) skip verification and return ok — we don't want to lock
-// existing users out of their own data. Mismatch is a hard failure
+// into the hash. A missing hash is refused too: every backup that
+// passes the format check was written by a version that adds one, so
+// a missing hash means the file was edited. Mismatch is a hard failure
 // because the alternative is silently importing a corrupted file.
 function verifyBackupIntegrity(
   body: { integrityHash?: unknown } & Record<string, unknown>,
@@ -138,7 +120,9 @@ function verifyBackupIntegrity(
     return { ok: false, reason: "Backup payload is not an object." };
   }
   const claimed = body.integrityHash;
-  if (claimed === undefined || claimed === null) return { ok: true };
+  if (claimed === undefined || claimed === null) {
+    return { ok: false, reason: "Backup is missing its integrity hash — the file may have been modified." };
+  }
   if (typeof claimed !== "string") {
     return { ok: false, reason: "integrityHash is present but not a string." };
   }
@@ -182,6 +166,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
       const payload = {
         type: "mytv-backup-full",
+        backupFormat: BACKUP_FORMAT_VERSION,
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: Date.now(),
         instanceId,
@@ -199,6 +184,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       const payloadId = accountId === "local" ? req.profileId : accountId;
       const payload = {
         type: "mytv-backup-shows",
+        backupFormat: BACKUP_FORMAT_VERSION,
         schemaVersion: LATEST_SCHEMA_VERSION,
         exportedAt: Date.now(),
         instanceId,
@@ -235,6 +221,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     const payload = {
       type: "mytv-backup-all",
+      backupFormat: BACKUP_FORMAT_VERSION,
       schemaVersion: LATEST_SCHEMA_VERSION,
       exportedAt: Date.now(),
       instanceId,
@@ -308,22 +295,22 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "Request must include the backup file as `backup`." });
   }
 
-  // Integrity check before any side effects. Older backups without
-  // an integrityHash skip the check and proceed. Anything with a
-  // mismatched hash is refused with a 400 — silent partial imports
-  // of corrupted data are the worst-case outcome we're protecting
-  // against here.
+  // The format check comes first: a newer format may not hash the same
+  // way, and an older one would be refused anyway.
+  const format = upgradeBackupFormat(rawBackup);
+  if (!format.ok) {
+    return res.status(400).json({ error: format.error });
+  }
+
+  // Integrity check before any side effects. A missing or mismatched
+  // hash is refused with a 400 — silent partial imports of corrupted
+  // data are the worst-case outcome we're protecting against here.
   const integrity = verifyBackupIntegrity(rawBackup);
   if (!integrity.ok) {
     return res.status(400).json({ error: integrity.reason });
   }
 
-  let backup: Record<string, any>;
-  try {
-    backup = upgradeBackupTimestamps(rawBackup);
-  } catch (e) {
-    return res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
-  }
+  const backup: Record<string, any> = format.backup;
 
   const {
     type,

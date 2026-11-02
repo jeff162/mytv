@@ -4,6 +4,7 @@
  */
 
 import { Router } from "express";
+import { BACKUP_FORMAT_VERSION } from "../backupFormat";
 import { getInstanceId, getMdnsName, getServerName } from "../instance";
 
 const router = Router();
@@ -21,6 +22,7 @@ router.get("/api/config", (_req, res) => {
     instanceId: getInstanceId(),
     mdnsName,
     serverName,
+    backupFormat: BACKUP_FORMAT_VERSION,
   });
 });
 

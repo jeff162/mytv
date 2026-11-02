@@ -81,9 +81,7 @@ const isFreshInstall = (db
 // Two paths from here:
 //   - Fresh install: `buildBaseSchema(db)` creates every table and
 //     index in their latest shape, we stamp `user_version` at LATEST
-//     directly, and `applyMigrations` is skipped. The base-schema
-//     constructor is also reusable for seeding scratch databases
-//     during cross-version backup restore (see docs/TODO.md).
+//     directly, and `applyMigrations` is skipped.
 //   - Existing install (any version): `applyMigrations` brings it
 //     up to LATEST. No schema bootstrap here — every migration that
 //     creates a new table or column already uses IF NOT EXISTS, so
