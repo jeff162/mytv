@@ -46,6 +46,7 @@ import type {
 let isServerReachable = true;
 let pingInterval: any = null;
 const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
+const OFFLINE_NOT_QUEUED = "Can't reach the MyTV server. Check your connection and try again.";
 
 async function checkServerPing() {
   if (!navigator.onLine) return;
@@ -98,7 +99,14 @@ function serializeOfflineOptions(options: RequestInit, headers: Record<string, s
   };
 }
 
-async function fetchWithAuth(url: string, options: RequestInit = {}) {
+// `queueOffline: false` is for writes that only make sense with an answer
+// right now, such as making a share code: replaying one later would give
+// nobody the code. Those throw when offline instead of being queued.
+async function fetchWithAuth(
+  url: string,
+  options: RequestInit = {},
+  { queueOffline = true }: { queueOffline?: boolean } = {},
+) {
   const accountId = 'local';
   const profileId = localStorage.getItem('mytv_profile_id') || '';
 
@@ -112,6 +120,7 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
 
   if (!navigator.onLine || !isServerReachable) {
     if (isMutatingRequest(options.method)) {
+      if (!queueOffline) throw new Error(OFFLINE_NOT_QUEUED);
       console.log("Queueing offline request:", url);
       const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
       
@@ -146,6 +155,7 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
       setServerReachable(false);
 
       if (isMutatingRequest(options.method)) {
+        if (!queueOffline) throw new Error(OFFLINE_NOT_QUEUED);
         console.log("Queueing offline request:", url);
         const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
         
@@ -422,7 +432,7 @@ export const api = {
     return fetchWithAuth('/api/share/bundle', {
       method: 'POST',
       body: JSON.stringify({ showIds, senderName, contactIds })
-    });
+    }, { queueOffline: false });
   },
   async importShareBundle(
     payload: string | object,

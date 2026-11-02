@@ -16,6 +16,7 @@ const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
+const { decryptBundle, parseEnvelope } = await import("../services/share");
 
 test.after(() => {
   db.close();
@@ -1102,7 +1103,15 @@ test("share codes are encrypted with the sender's stored secret", async () => {
       body: JSON.stringify({ showIds: ["show-1"] }),
     });
     assert.equal(bundleResponse.status, 200);
-    const { payload } = (await bundleResponse.json()) as { payload: string };
+    const { payload, bundle } = (await bundleResponse.json()) as { payload: string; bundle: unknown };
+
+    // The readable bundle the client previews is exactly what the code holds.
+    const envelope = parseEnvelope(payload);
+    assert.ok(envelope);
+    const decrypted = decryptBundle(envelope, [shareSecret]);
+    assert.ok("bundle" in decrypted);
+    assert.deepEqual(bundle, decrypted.bundle);
+    assert.equal(decrypted.bundle.shows[0].title, "Severance");
 
     const importAs = (profileId: string) =>
       fetch(`${baseUrl}/api/share/import`, {

@@ -128,6 +128,8 @@ server and select a profile.
 - `test/fixtures/show-parity.json` at the repository root is read by both the
   server and Flutter test suites. When show-classification behavior changes,
   add or update a fixture so both clients are held to the same result.
+  `test/fixtures/share-bundle.json` does the same for the encrypted share-code
+  format (`server/services/share.ts` and Flutter's `share_bundle.dart`).
 - A workflow used from both Home and Library (update progress, archive, add
   show) is one shared component, because page-specific copies drift.
 - Local actions write to SQLite and queue a sync operation first. An ordinary

@@ -1,0 +1,204 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+import 'package:mytv_flutter/src/recommendations/share_sheet.dart';
+
+void main() {
+  final shows = [
+    for (final (id, title) in [('show-1', 'Alpha'), ('show-2', 'Beta')])
+      LocalShow(
+        id: id,
+        profileId: 'profile-1',
+        title: title,
+        status: 'watching',
+        updatedAt: 1782864000000,
+        service: 'Netflix',
+      ),
+  ];
+
+  Future<void> openSheet(
+    WidgetTester tester, {
+    List<ShareRecipient> householdRecipients = const [],
+    String? householdUnavailableMessage,
+    Future<ShareCode> Function(List<LocalShow> shows)? onCreateCode,
+    Future<void> Function(List<LocalShow> shows, List<String> ids)?
+    onSendHousehold,
+  }) async {
+    tester.view.physicalSize = const Size(800, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showShareSheet(
+              context: context,
+              shows: shows,
+              sources: const [],
+              posterUrlForPath: (_) => null,
+              householdRecipients: householdRecipients,
+              householdUnavailableMessage: householdUnavailableMessage,
+              onCreateCode:
+                  onCreateCode ?? (_) async => throw UnimplementedError(),
+              onSendHousehold:
+                  onSendHousehold ?? (_, _) async => throw UnimplementedError(),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Friends lists what is in the code and copies the message', (
+    tester,
+  ) async {
+    String? copied;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      },
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+    List<LocalShow>? sharedShows;
+
+    await openSheet(
+      tester,
+      onCreateCode: (picked) async {
+        sharedShows = picked;
+        final bundle = ShareBundle(
+          senderName: 'Zoë',
+          shows: [
+            for (final show in picked) ShareBundleShow.fromLocalShow(show),
+          ],
+          timestamp: 1793577600000,
+        );
+        final code = await encryptShareBundle(
+          bundle,
+          secret: 'K7Q2M9XA',
+          senderId: 'profile-1',
+        );
+        return (code: code, bundle: bundle);
+      },
+    );
+
+    // Deselect Beta, then send.
+    await tester.tap(find.text('Beta'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+
+    expect(sharedShows?.map((show) => show.id), ['show-1']);
+    expect(find.text('BUNDLE READY'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
+    expect(find.text('Beta'), findsNothing);
+    expect(find.textContaining('BEGIN MYTV BUNDLE'), findsNothing);
+
+    await tester.tap(find.text('COPY FULL MESSAGE'));
+    await tester.pump();
+    expect(parseShareEnvelope(copied!)?.senderId, 'profile-1');
+
+    await tester.tap(find.text('DONE'));
+    await tester.pumpAndSettle();
+    expect(find.text('BUNDLE READY'), findsNothing);
+  });
+
+  testWidgets('sending does nothing with no shows selected', (tester) async {
+    var called = false;
+    await openSheet(
+      tester,
+      onCreateCode: (_) async {
+        called = true;
+        throw UnimplementedError();
+      },
+    );
+
+    await tester.tap(find.text('Alpha'));
+    await tester.tap(find.text('Beta'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.pumpAndSettle();
+
+    expect(called, isFalse);
+  });
+
+  testWidgets('a failure is shown inside the sheet', (tester) async {
+    await openSheet(
+      tester,
+      onCreateCode: (_) async => throw const ShareSheetError('No secret here'),
+    );
+
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('No secret here'), findsOneWidget);
+    expect(find.text('BUNDLE READY'), findsNothing);
+  });
+
+  testWidgets('Household explains why it is unavailable and does not send', (
+    tester,
+  ) async {
+    var called = false;
+    await openSheet(
+      tester,
+      householdUnavailableMessage: 'Connect to a server first.',
+      onSendHousehold: (_, _) async => called = true,
+    );
+
+    await tester.tap(find.text('Household'));
+    await tester.pump();
+    expect(find.text('Connect to a server first.'), findsOneWidget);
+
+    await tester.tap(find.textContaining('SHARE LOCALLY'));
+    await tester.pumpAndSettle();
+    expect(called, isFalse);
+  });
+
+  testWidgets('Household sends to the chosen profiles and closes', (
+    tester,
+  ) async {
+    List<String>? sentTo;
+    List<LocalShow>? sentShows;
+    await openSheet(
+      tester,
+      householdRecipients: const [
+        ShareRecipient(id: 'ana', label: 'Ana'),
+        ShareRecipient(id: 'ben', label: 'Ben'),
+      ],
+      onSendHousehold: (picked, ids) async {
+        sentShows = picked;
+        sentTo = ids;
+      },
+    );
+
+    await tester.tap(find.text('Household'));
+    await tester.pump();
+    // No profile chosen yet: nothing is sent.
+    await tester.tap(find.textContaining('SHARE LOCALLY'));
+    await tester.pump();
+    expect(sentTo, isNull);
+
+    await tester.tap(find.text('Ben'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SHARE LOCALLY'));
+    await tester.pumpAndSettle();
+
+    expect(sentTo, ['ben']);
+    expect(sentShows?.map((show) => show.id), ['show-1', 'show-2']);
+    expect(find.text('SHARE SHOWS'), findsNothing);
+  });
+}

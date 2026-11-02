@@ -385,6 +385,19 @@ export interface SearchResult {
 
 export interface ShareBundleResponse {
   payload: string;
+  // The readable contents of `payload`, as encrypted.
+  bundle: ShareBundle;
+}
+
+export interface ShareBundle {
+  senderName: string;
+  shows: Array<{
+    title: string;
+    service?: string | null;
+    tmdbId?: number | null;
+    posterUrl?: string | null;
+  }>;
+  timestamp: number;
 }
 
 // `importShareBundle` returns either a dry-run preview, a committed

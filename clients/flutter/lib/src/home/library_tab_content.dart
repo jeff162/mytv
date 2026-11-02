@@ -39,6 +39,9 @@ class LibraryTabContent extends StatelessWidget {
     required this.onEditSource,
     required this.onToggleSourceActive,
     required this.onDeleteSource,
+    required this.shareSelection,
+    required this.onCancelShare,
+    required this.onShareSelected,
     this.profileButton,
   });
 
@@ -68,6 +71,14 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalSource> onEditSource;
   final ValueChanged<LocalSource> onToggleSourceActive;
   final ValueChanged<LocalSource> onDeleteSource;
+
+  /// Share mode, as on the web: null when off; otherwise the ids of the
+  /// shows picked so far. In share mode a card's Share link selects or
+  /// deselects it ([onShareShow]) and the header offers Next
+  /// ([onShareSelected]).
+  final Set<String>? shareSelection;
+  final VoidCallback onCancelShare;
+  final VoidCallback onShareSelected;
   final Widget? profileButton;
 
   static const _bucketLabels = ['Active', 'Suspended', 'Archive'];
@@ -79,50 +90,64 @@ class LibraryTabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final shareSelection = this.shareSelection;
     return CustomScrollView(
       slivers: [
         // The web pins the Library header while the list scrolls under it.
         PinnedHeaderSliver(
           child: ColoredBox(
             color: MyTvColors.zinc50.withValues(alpha: 0.9),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: PageHeader(
-                title: 'My Library',
-                subtitle: _bucketSubtitles[selectedBucketIndex],
-                leading: profileButton,
-                titleAction: _ManageSourcesButton(
-                  onPressed: () => _showSourceManager(context),
-                ),
-                trailing: PageAddButton(
-                  tooltip: 'Add show',
-                  onPressed: onAddShow,
-                ),
+            child: shareSelection != null
+                ? _ShareModeHeader(
+                    selectedCount: shareSelection.length,
+                    onCancel: onCancelShare,
+                    onNext: onShareSelected,
+                  )
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: PageHeader(
+                      title: 'My Library',
+                      subtitle: _bucketSubtitles[selectedBucketIndex],
+                      leading: profileButton,
+                      titleAction: _ManageSourcesButton(
+                        onPressed: () => _showSourceManager(context),
+                      ),
+                      trailing: PageAddButton(
+                        tooltip: 'Add show',
+                        onPressed: onAddShow,
+                      ),
+                    ),
+                  ),
+          ),
+        ),
+        // The web hides the section tabs in share mode.
+        if (shareSelection == null)
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+            sliver: SliverToBoxAdapter(
+              child: _LibrarySectionTabs(
+                labels: _bucketLabels,
+                visible: [true, hasSuspendedShows, true],
+                newCounts: newCounts,
+                selectedIndex: selectedBucketIndex,
+                filterNewOnly: filterNewOnly,
+                onTap: (index) {
+                  if (selectedBucketIndex == index && newCounts[index] > 0) {
+                    onToggleNewFilter();
+                  } else {
+                    onBucketSelected(index);
+                  }
+                },
               ),
             ),
           ),
-        ),
         SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-          sliver: SliverToBoxAdapter(
-            child: _LibrarySectionTabs(
-              labels: _bucketLabels,
-              visible: [true, hasSuspendedShows, true],
-              newCounts: newCounts,
-              selectedIndex: selectedBucketIndex,
-              filterNewOnly: filterNewOnly,
-              onTap: (index) {
-                if (selectedBucketIndex == index && newCounts[index] > 0) {
-                  onToggleNewFilter();
-                } else {
-                  onBucketSelected(index);
-                }
-              },
-            ),
+          padding: EdgeInsets.fromLTRB(
+            16,
+            shareSelection == null ? 0 : 24,
+            16,
+            96,
           ),
-        ),
-        SliverPadding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 96),
           sliver: SliverList.list(
             children: visibleShows.isEmpty
                 ? [
@@ -231,6 +256,12 @@ class LibraryTabContent extends StatelessWidget {
         onRestore: () => onRestoreShow(show),
         onShare: () => onShareShow(show),
         onDelete: () => onDeleteShow(show),
+        shareState: switch (shareSelection) {
+          null => _CardShareState.off,
+          final selection when selection.contains(show.id) =>
+            _CardShareState.selected,
+          _ => _CardShareState.selectable,
+        },
       ),
     );
   }
@@ -585,10 +616,12 @@ class _LibraryShowCard extends StatefulWidget {
     required this.onRestore,
     required this.onShare,
     required this.onDelete,
+    required this.shareState,
   });
 
   final LocalShow show;
   final _LibraryShowPresentation presentation;
+  final _CardShareState shareState;
   final VoidCallback onUpdateProgress;
   final VoidCallback onReview;
   final VoidCallback onArchive;
@@ -630,12 +663,25 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     final show = widget.show;
     final presentation = widget.presentation;
 
-    return DecoratedBox(
+    final selected = widget.shareState == _CardShareState.selected;
+    return Container(
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: MyTvColors.zinc100),
-        boxShadow: myTvShadowSm,
+        // A selected card gets the web's two-pixel indigo ring.
+        boxShadow: [
+          if (selected)
+            const BoxShadow(color: MyTvColors.indigo100, spreadRadius: 2),
+          ...myTvShadowSm,
+        ],
+      ),
+      // Drawn over the content so the poster does not cover it, as the
+      // web's border surrounds the poster.
+      foregroundDecoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(
+          color: selected ? MyTvColors.indigo400 : MyTvColors.zinc100,
+        ),
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(23),
@@ -875,9 +921,17 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
               ),
               const SizedBox(width: 12),
               _TextAction(
-                label: 'Share',
-                color: MyTvColors.zinc400,
-                leadingIcon: Icons.share_outlined,
+                label: switch (widget.shareState) {
+                  _CardShareState.off => 'Share',
+                  _CardShareState.selectable => 'Select',
+                  _CardShareState.selected => 'Selected',
+                },
+                color: widget.shareState == _CardShareState.selected
+                    ? MyTvColors.indigo600
+                    : MyTvColors.zinc400,
+                leadingIcon: widget.shareState == _CardShareState.selected
+                    ? Icons.check
+                    : Icons.share_outlined,
                 onTap: widget.onShare,
               ),
             ],
@@ -922,6 +976,121 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
               ],
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+enum _CardShareState { off, selectable, selected }
+
+/// The header that replaces the page header in share mode, as on the web:
+/// cancel, the selection count, and Next to open the Share sheet.
+class _ShareModeHeader extends StatelessWidget {
+  const _ShareModeHeader({
+    required this.selectedCount,
+    required this.onCancel,
+    required this.onNext,
+  });
+
+  final int selectedCount;
+  final VoidCallback onCancel;
+  final VoidCallback onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = selectedCount > 0;
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: MyTvColors.zinc200)),
+        boxShadow: myTvShadowSm,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          children: [
+            Tooltip(
+              message: 'Cancel sharing',
+              child: Material(
+                color: MyTvColors.zinc200,
+                shape: const CircleBorder(),
+                child: InkWell(
+                  customBorder: const CircleBorder(),
+                  onTap: onCancel,
+                  child: const SizedBox(
+                    width: 40,
+                    height: 40,
+                    child: Icon(
+                      Icons.close,
+                      size: 18,
+                      color: MyTvColors.zinc500,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '$selectedCount Selected',
+                    style: const TextStyle(
+                      fontSize: 18,
+                      height: 1,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.45,
+                      color: MyTvColors.zinc900,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'SHARE MODE',
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 1,
+                      color: MyTvColors.zinc500,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Opacity(
+              opacity: enabled ? 1 : .5,
+              child: Material(
+                color: MyTvColors.indigo600,
+                borderRadius: BorderRadius.circular(16),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(16),
+                  onTap: enabled ? onNext : null,
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.share_outlined,
+                          size: 16,
+                          color: Colors.white,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Next',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
         ),
       ),
     );

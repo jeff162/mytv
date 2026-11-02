@@ -23,6 +23,8 @@ import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
 import 'src/recommendations/recommendation_dialogs.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
+import 'src/recommendations/share_bundle.dart';
+import 'src/recommendations/share_sheet.dart';
 import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
@@ -42,6 +44,7 @@ import 'src/settings/device_settings_service.dart';
 import 'src/settings/settings_tab.dart';
 import 'src/session/local_profile_dialogs.dart';
 import 'src/session/profile_setup_content.dart';
+import 'src/session/profile_share_secret_store.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
@@ -122,6 +125,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   int _selectedTabIndex = 0;
   int _libraryBucketIndex = 0;
   bool _libraryFilterNewOnly = false;
+  Set<String>? _libraryShareSelection;
   bool _hasHydratedUiFromSnapshot = false;
   List<DiscoveredServer> _discoveredServers = const [];
   final ToastController _toasts = ToastController();
@@ -1580,6 +1584,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             onDestinationSelected: (index) {
               setState(() {
                 _selectedTabIndex = index;
+                // Share mode belongs to the Library page, as on the web.
+                _libraryShareSelection = null;
               });
             },
             destinations: const [
@@ -1795,7 +1801,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onArchiveShow: _showArchiveShowDialog,
       onReviewShow: _showReviewShowDialog,
       onRestoreShow: _restoreShow,
-      onShareShow: _shareShow,
+      onShareShow: _toggleShareSelection,
+      shareSelection: _libraryShareSelection,
+      onCancelShare: () => setState(() => _libraryShareSelection = null),
+      onShareSelected: _shareSelectedShows,
       // The card's delete rail is the confirmation, and the web shows no
       // message afterwards.
       onDeleteShow: _deleteLocalShow,
@@ -1813,62 +1822,126 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
   }
 
-  Future<void> _shareShow(LocalShow show) async {
+  void _toggleShareSelection(LocalShow show) {
+    setState(() {
+      final selection = _libraryShareSelection;
+      if (selection == null) {
+        _libraryShareSelection = {show.id};
+        return;
+      }
+      final next = {...selection};
+      if (!next.remove(show.id)) next.add(show.id);
+      // Deselecting the last show leaves share mode, as on the web.
+      _libraryShareSelection = next.isEmpty ? null : next;
+    });
+  }
+
+  Future<void> _shareSelectedShows() async {
+    final selection = _libraryShareSelection;
+    if (selection == null || selection.isEmpty) return;
     final data = await _snapshotFuture;
     if (!mounted) return;
 
-    final activeProfileId = data.session.activeProfileId;
-    final deviceOnlyIds = data.session.deviceOnlyProfileIds;
-    final recipientProfiles =
-        data.session.profiles
+    final session = data.session;
+    final activeProfileId = session.activeProfileId;
+    final deviceOnlyIds = session.deviceOnlyProfileIds;
+    final shows = data.shows
+        .where((show) => selection.contains(show.id))
+        .toList();
+    final recipients =
+        session.profiles
             .where((profile) => profile.id != activeProfileId)
             .where((profile) => !deviceOnlyIds.contains(profile.id))
+            .map(
+              (profile) => ShareRecipient(
+                id: profile.id,
+                label: _profileShareLabel(profile),
+              ),
+            )
             .toList()
           ..sort(
-            (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
+            (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
           );
+    final householdUnavailableMessage =
+        data.config.serverBaseUrl.trim().isEmpty || session.instanceId.isEmpty
+        ? 'Connect to a household server to share with household profiles.'
+        : deviceOnlyIds.contains(activeProfileId)
+        ? 'This profile is only on this device. Add it to '
+              '${session.serverName} to share with household profiles.'
+        : null;
 
-    if (data.config.serverBaseUrl.trim().isEmpty ||
-        data.session.instanceId.isEmpty) {
-      _showMessage('Connect to a household server before sharing shows.');
-      return;
-    }
-    if (deviceOnlyIds.contains(activeProfileId)) {
-      _showMessage(
-        'This profile is only on this device. Add it to '
-        '${data.session.serverName} before sharing.',
-      );
-      return;
-    }
-    if (recipientProfiles.isEmpty) {
-      _showMessage('No other household profiles are available to share with.');
-      return;
-    }
-
-    final recipientIds = await _showShareShowDialog(
-      show: show,
-      profiles: recipientProfiles,
+    await showShareSheet(
+      context: context,
+      shows: shows,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      householdRecipients: recipients,
+      householdUnavailableMessage: householdUnavailableMessage,
+      onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
+      onSendHousehold: _sendHouseholdShare,
     );
-    if (recipientIds == null || recipientIds.isEmpty) return;
+    if (!mounted) return;
+    setState(() => _libraryShareSelection = null);
+  }
 
+  /// Builds the share code on this device with the profile's share secret,
+  /// so sharing with friends works without a server.
+  Future<ShareCode> _createShareCode({
+    required SessionBootstrapResult session,
+    required List<LocalShow> shows,
+  }) async {
+    final profileId = session.activeProfileId;
+    final secret = profileId == null
+        ? null
+        : await ProfileShareSecretStore(LocalDatabase.instance).read(profileId);
+    if (profileId == null || secret == null) {
+      throw const ShareSheetError(
+        'This profile has no share secret yet, so it cannot create share '
+        'codes. Sync with your household server and try again.',
+      );
+    }
+    final senderName = session.profiles
+        .where((profile) => profile.id == profileId)
+        .map((profile) => profile.name.trim())
+        .firstOrNull;
+    final bundle = ShareBundle(
+      senderName: senderName == null || senderName.isEmpty
+          ? 'A Friend'
+          : senderName,
+      shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+    );
+    final code = await encryptShareBundle(
+      bundle,
+      secret: secret,
+      senderId: profileId,
+    );
+    return (code: code, bundle: bundle);
+  }
+
+  Future<void> _sendHouseholdShare(
+    List<LocalShow> shows,
+    List<String> recipientIds,
+  ) async {
     SyncClient? client;
     try {
+      // The server reads the shows from its own copy, so send local
+      // changes first.
       await _synchronizeNow();
       client = await _buildSyncClient();
-      final sentTo = await client.sendLocalRecommendations(
-        showIds: [show.id],
+      await client.sendLocalRecommendations(
+        showIds: [for (final show in shows) show.id],
         recipientProfileIds: recipientIds,
       );
-      if (!mounted) return;
-      _showMessage(
-        'Shared "${show.title}" with $sentTo household profile${sentTo == 1 ? '' : 's'}.',
-      );
-    } catch (error) {
-      if (!mounted) return;
-      _showMessage('Unable to share "${show.title}": $error');
     } finally {
       client?.dispose();
     }
+    final count = shows.length;
+    final people = recipientIds.length;
+    _showMessage(
+      'Sent $count recommendation${count == 1 ? '' : 's'} to '
+      '$people profile${people == 1 ? '' : 's'}!',
+    );
   }
 
   Future<SyncClient> _buildSyncClient() async {
@@ -1880,80 +1953,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       authTokenProvider: () async => _authService.currentState.token,
       accountIdProvider: () async => _authService.currentState.accountId,
       profileIdProvider: _getStoredActiveProfileId,
-    );
-  }
-
-  Future<List<String>?> _showShareShowDialog({
-    required LocalShow show,
-    required List<AppProfile> profiles,
-  }) {
-    final selected = <String>{};
-    return showDialog<List<String>>(
-      context: context,
-      builder: (context) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              title: const Text('Share Show'),
-              content: ConstrainedBox(
-                constraints: const BoxConstraints(maxHeight: 420),
-                child: SizedBox(
-                  width: double.maxFinite,
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Send "${show.title}" to household profiles.'),
-                        const SizedBox(height: 12),
-                        ...profiles.map((profile) {
-                          final checked = selected.contains(profile.id);
-                          return CheckboxListTile(
-                            contentPadding: EdgeInsets.zero,
-                            value: checked,
-                            title: Text(_profileShareLabel(profile)),
-                            subtitle: Text(
-                              profile.originKind == 'device'
-                                  ? 'Device profile'
-                                  : 'Server profile',
-                            ),
-                            onChanged: (value) {
-                              setDialogState(() {
-                                if (value == true) {
-                                  selected.add(profile.id);
-                                } else {
-                                  selected.remove(profile.id);
-                                }
-                              });
-                            },
-                          );
-                        }),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () {
-                    Navigator.of(context).pop();
-                  },
-                  child: const Text('Cancel'),
-                ),
-                FilledButton.icon(
-                  onPressed: selected.isEmpty
-                      ? null
-                      : () {
-                          Navigator.of(context).pop(selected.toList());
-                        },
-                  icon: const Icon(Icons.ios_share),
-                  label: const Text('Share'),
-                ),
-              ],
-            );
-          },
-        );
-      },
     );
   }
 

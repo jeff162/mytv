@@ -13,6 +13,7 @@ import { useToast } from "../lib/ToastContext";
 import { cn } from "../lib/utils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import { profileDisplayLabel } from "../lib/profileLabels";
+import type { ShareBundle } from "../lib/types";
 
 export const ShareModal = ({
   isOpen,
@@ -35,6 +36,7 @@ export const ShareModal = ({
   const [shareMode, setShareMode] = useState<"external" | "local">("external");
   const [step, setStep] = useState<"pick" | "friends" | "result">("pick");
   const [payload, setPayload] = useState("");
+  const [bundle, setBundle] = useState<ShareBundle | null>(null);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -43,6 +45,7 @@ export const ShareModal = ({
       setSelectedContacts([]);
       setStep("pick");
       setPayload("");
+      setBundle(null);
       setShareMode("external");
       // Contacts come from RecsContext (already loaded at app boot).
       // We only need to fetch profiles here for the "share with another
@@ -75,12 +78,13 @@ export const ShareModal = ({
   const generateExternalBundle = async (contactIds: string[]) => {
     setLoading(true);
     try {
-      const { payload } = await api.generateShareBundle(
+      const { payload, bundle } = await api.generateShareBundle(
         selectedShows,
         activeProfile?.name || "A Friend",
         contactIds.length > 0 ? contactIds : undefined,
       );
       setPayload(payload);
+      setBundle(bundle);
       setStep("result");
     } catch (e: any) {
       toast.error("Failed to share: " + e.message);
@@ -392,14 +396,48 @@ export const ShareModal = ({
                   </h3>
                 </div>
                 <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-6 max-w-xs">
-                  Your friend needs this secret code to unlock the recommendations. Copy and send it
-                  via your favorite messaging app.
+                  Copy the message and send it with your favorite messaging app. Your friend opens
+                  it with Import in MyTV.
                 </p>
 
-                <div className="w-full bg-zinc-50 dark:bg-zinc-800 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 mb-6">
-                  <code className="block text-[10px] text-zinc-400 break-all text-left font-mono line-clamp-3 mb-4">
-                    {payload}
-                  </code>
+                {/* The readable contents of the code, from the bundle the server encrypted,
+                    because the code itself means nothing to the person sending it. */}
+                <div className="w-full bg-zinc-50 dark:bg-zinc-800 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 mb-6 text-left">
+                  {bundle && (
+                    <>
+                      <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
+                        <Share2 size={12} />
+                        From {bundle.senderName} · {bundle.shows.length}{" "}
+                        {bundle.shows.length === 1 ? "Show" : "Shows"}
+                      </p>
+                      <ul className="space-y-2 mb-4">
+                        {bundle.shows.map((show, index) => (
+                          <li key={`${show.tmdbId ?? show.title}-${index}`} className="flex items-center gap-3">
+                            <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0">
+                              {show.posterUrl && (
+                                <img
+                                  src={show.posterUrl}
+                                  alt=""
+                                  className="w-full h-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                />
+                              )}
+                            </div>
+                            <div className="flex-1 min-w-0">
+                              <p className="font-bold text-sm truncate text-zinc-900 dark:text-zinc-100">
+                                {show.title}
+                              </p>
+                              {show.service && (
+                                <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
+                                  {show.service}
+                                </p>
+                              )}
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
                   <button
                     onClick={copyToClipboard}
                     className="w-full py-3 bg-white dark:bg-zinc-700 rounded-xl border border-zinc-200 dark:border-zinc-600 text-xs font-black uppercase tracking-widest flex items-center justify-center gap-2 hover:bg-zinc-100 transition-colors"

@@ -218,7 +218,9 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
       insertMany();
     }
 
-    res.json({ payload });
+    // `bundle` is the readable contents of `payload`, so the client can show
+    // what the friend will receive without the client building its own copy.
+    res.json({ payload, bundle });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }

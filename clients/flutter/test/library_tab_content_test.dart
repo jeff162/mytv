@@ -16,6 +16,9 @@ void main() {
     ValueChanged<LocalShow>? onRestoreShow,
     ValueChanged<LocalShow>? onShareShow,
     ValueChanged<LocalShow>? onDeleteShow,
+    Set<String>? shareSelection,
+    VoidCallback? onCancelShare,
+    VoidCallback? onShareSelected,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -43,6 +46,9 @@ void main() {
           onEditSource: (_) {},
           onToggleSourceActive: (_) {},
           onDeleteSource: (_) {},
+          shareSelection: shareSelection,
+          onCancelShare: onCancelShare ?? () {},
+          onShareSelected: onShareSelected ?? () {},
         ),
       ),
     );
@@ -295,43 +301,70 @@ void main() {
     ];
 
     await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: LibraryTabContent(
-            hasSuspendedShows: false,
-            newCounts: const [0, 0, 0],
-            selectedBucketIndex: 0,
-            filterNewOnly: false,
-            onBucketSelected: (_) {},
-            onToggleNewFilter: () {},
-            visibleShows: shows,
-            showsEmptyMessage: 'No shows',
-            sourcesSectionTitle: 'Local Sources',
-            sourcesEmptyMessage: 'No sources',
-            sources: const [],
-            posterUrlForPath: (_) => null,
-            onAddShow: () {},
-            onUpdateProgress: (_) {},
-            onArchiveShow: (_) {},
-            onReviewShow: (_) {},
-            onRestoreShow: (_) {},
-            onShareShow: (show) {
-              sharedShow = show;
-            },
-            onDeleteShow: (_) {},
-            onAddSource: () {},
-            onEditSource: (_) {},
-            onToggleSourceActive: (_) {},
-            onDeleteSource: (_) {},
-          ),
-        ),
-      ),
+      buildLibrary(shows: shows, onShareShow: (show) => sharedShow = show),
     );
 
     await tester.tap(find.text('Share'));
     await tester.pump();
 
     expect(sharedShow?.title, 'A Good Show');
+  });
+
+  testWidgets('share mode swaps the header and marks selected cards', (
+    tester,
+  ) async {
+    LocalShow? toggledShow;
+    var cancelled = false;
+    var nextTapped = false;
+    final shows = [
+      for (final (id, title) in [('show-1', 'Alpha'), ('show-2', 'Beta')])
+        LocalShow(
+          id: id,
+          profileId: 'profile-1',
+          title: title,
+          status: 'watching',
+          updatedAt: 1782864000000,
+        ),
+    ];
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: shows,
+        shareSelection: {'show-1'},
+        onShareShow: (show) => toggledShow = show,
+        onCancelShare: () => cancelled = true,
+        onShareSelected: () => nextTapped = true,
+      ),
+    );
+
+    expect(find.text('1 Selected'), findsOneWidget);
+    expect(find.text('My Library'), findsNothing);
+    expect(find.text('Active'), findsNothing);
+    expect(find.text('Share'), findsNothing);
+    expect(find.text('Selected'), findsOneWidget);
+
+    await tester.tap(find.text('Select'));
+    expect(toggledShow?.id, 'show-2');
+    await tester.tap(find.text('Next'));
+    expect(nextTapped, isTrue);
+    await tester.tap(find.byTooltip('Cancel sharing'));
+    expect(cancelled, isTrue);
+  });
+
+  testWidgets('share mode Next does nothing with no shows selected', (
+    tester,
+  ) async {
+    var nextTapped = false;
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: const [],
+        shareSelection: const {},
+        onShareSelected: () => nextTapped = true,
+      ),
+    );
+
+    await tester.tap(find.text('Next'));
+    expect(nextTapped, isFalse);
   });
 
   testWidgets('library cards route delete action', (tester) async {
