@@ -1,6 +1,8 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/show_dialogs.dart';
@@ -790,5 +792,100 @@ void main() {
     expect(request, isNotNull);
     expect(request!.status, 'archived');
     expect(request!.isArchived, isTrue);
+  });
+
+  Future<void> openReview(WidgetTester tester) async {
+    final show = LocalShow(
+      id: 'review-me',
+      profileId: 'profile-1',
+      title: 'Review Me',
+      status: 'watching',
+      updatedAt: 1782864000000,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () => showArchiveShowDialog(
+                context: context,
+                show: show,
+                reviewOnly: true,
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byIcon(Icons.star_border_rounded).at(1));
+    await tester.tap(find.byIcon(Icons.star_border_rounded).at(1));
+    await tester.enterText(find.byType(TextField), 'Worth it.');
+    await tester.ensureVisible(find.byIcon(Icons.share_outlined));
+  }
+
+  List<MethodCall> recordCalls(WidgetTester tester, MethodChannel channel) {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return null;
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    return calls;
+  }
+
+  const reviewText =
+      '📺 Reviewing: Review Me\nRating: ⭐⭐\n"Worth it."\n\nShared via MyTV';
+
+  testWidgets('review share opens the share sheet on phones', (tester) async {
+    final shares = recordCalls(
+      tester,
+      const MethodChannel('dev.fluttercommunity.plus/share'),
+    );
+    final platform = recordCalls(tester, SystemChannels.platform);
+    await openReview(tester);
+
+    await tester.tap(find.byIcon(Icons.share_outlined));
+    await tester.pumpAndSettle();
+
+    expect(shares.single.arguments['text'], reviewText);
+    expect(
+      platform.where((call) => call.method == 'Clipboard.setData'),
+      isEmpty,
+    );
+  });
+
+  testWidgets('review share copies on Linux', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      final shares = recordCalls(
+        tester,
+        const MethodChannel('dev.fluttercommunity.plus/share'),
+      );
+      final platform = recordCalls(tester, SystemChannels.platform);
+      await openReview(tester);
+
+      await tester.tap(find.byIcon(Icons.share_outlined));
+      await tester.pump();
+
+      expect(shares, isEmpty);
+      final copy = platform.singleWhere(
+        (call) => call.method == 'Clipboard.setData',
+      );
+      expect(copy.arguments['text'], reviewText);
+      expect(find.byIcon(Icons.check), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

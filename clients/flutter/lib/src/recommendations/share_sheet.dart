@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../device/native_share.dart';
 import '../local/local_models.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
@@ -166,6 +167,19 @@ class _ShareSheetState extends State<_ShareSheet> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// Opens the device's share sheet with the full message. Where the
+  /// sheet cannot open, copies instead.
+  Future<void> _shareNatively(BuildContext anchor) async {
+    final result = _result;
+    if (result == null) return;
+    final opened = await shareTextNatively(
+      shareCodeMessage(result.code),
+      anchor: anchor,
+      subject: 'TV recommendations from ${result.bundle.senderName}',
+    );
+    if (!opened) await _copy();
   }
 
   Future<void> _copy() async {
@@ -468,11 +482,14 @@ class _ShareSheetState extends State<_ShareSheet> {
           const SizedBox(height: 8),
           ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 320),
-            child: const Text(
-              'Copy the message and send it with your favorite messaging app. '
-              'Your friend opens it with Import in MyTV.',
+            child: Text(
+              nativeShareAvailable
+                  ? 'Share or copy the message and send it with your favorite '
+                        'messaging app. Your friend opens it with Import in MyTV.'
+                  : 'Copy the message and send it with your favorite messaging '
+                        'app. Your friend opens it with Import in MyTV.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+              style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
             ),
           ),
           const SizedBox(height: 24),
@@ -504,6 +521,29 @@ class _ShareSheetState extends State<_ShareSheet> {
                     ),
                   ),
                 const SizedBox(height: 8),
+                if (nativeShareAvailable) ...[
+                  Builder(
+                    builder: (anchor) => FilledButton.icon(
+                      onPressed: () => _shareNatively(anchor),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: MyTvColors.zinc900,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size.fromHeight(44),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w900,
+                          letterSpacing: 1.5,
+                        ),
+                      ),
+                      icon: const Icon(Icons.share_outlined, size: 14),
+                      label: const Text('SHARE MESSAGE'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 Material(
                   color: Colors.white,
                   shape: RoundedRectangleBorder(

@@ -102,7 +102,7 @@ Primary Flutter surfaces:
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter matches the server rule that caught-up returning shows archive early rather than becoming completed. The dialog itself is tracked under Archive and Review Workflow. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
 | Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
-| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet: Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents; Household sends to other profiles on the server. | partial | Ported as one shared sheet (`share_sheet.dart`). Flutter builds Friends codes on the device, so they work offline. Both clients list what is in the code instead of showing it. The web's optional Tag Friends step is `deferred` until "Sent history" in TODO.md is designed. Still to do: the native share sheet (TODO.md, "Flutter external share and native share sheet", step 3). |
+| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet: Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents; Household sends to other profiles on the server. | intentional | Ported as one shared sheet (`share_sheet.dart`). Flutter builds Friends codes on the device, so they work offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. The web's optional Tag Friends step is `deferred` until "Sent history" in TODO.md is designed. Importing codes is left for the Recs pass. |
 
 ## Update Progress Workflow
 
@@ -123,7 +123,7 @@ Primary Flutter surfaces:
 | Rating | Required/optional behavior matches server mode. | matched | Required to save a review, optional when archiving, with a widget test for review mode. |
 | Comments | Review comments save and display like server version. | matched | Comments save from the dialog and show on archived cards as the web's one-line quote. |
 | Completed vs archived early | Server semantics decide whether the show is completed or archived early. | partial | Covered for one-season completed shows and caught-up returning shows with announced future seasons. More fixture coverage is still useful for ended multi-season shows. |
-| Share review | Server can share/recommend review context where supported. | partial | The review dialog's share button copies the review text to the clipboard in the web's wording. Opening the native share sheet instead is part of the TODO.md item "Flutter external share and native share sheet". |
+| Share review | Server can share/recommend review context where supported. | intentional | The review dialog's share button sends the review text in the web's wording. Intentional difference: where the device has a share sheet (Android, iOS, macOS, Windows) it opens that instead of copying; Linux copies, as the web does. |
 
 ## Add Show Workflow
 
@@ -167,8 +167,8 @@ These cases should drive tests and manual comparison:
 1. Continue adding server-derived tests for update-progress save payloads where
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
-2. External share and the native share sheet: see TODO.md, "Flutter external
-   share and native share sheet", for the scoped steps.
+2. External share and the native share sheet: done (TODO.md, "Flutter external
+   share and native share sheet"). Importing codes waits for the Recs pass.
 3. Recs and Settings visual passes follow the Watch Now and Library approach:
    build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
    `PageAddButton` in `lib/src/theme/` and `lib/src/home/`), drop the app bar

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -200,5 +201,109 @@ void main() {
     expect(sentTo, ['ben']);
     expect(sentShows?.map((show) => show.id), ['show-1', 'show-2']);
     expect(find.text('SHARE SHOWS'), findsNothing);
+  });
+
+  // Records calls on a platform channel and answers with [reply].
+  List<MethodCall> mockChannel(
+    WidgetTester tester,
+    MethodChannel channel, [
+    Object? Function(MethodCall call)? reply,
+  ]) {
+    final calls = <MethodCall>[];
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
+      call,
+    ) async {
+      calls.add(call);
+      return reply?.call(call);
+    });
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
+    return calls;
+  }
+
+  Future<ShareCode> makeCode(List<LocalShow> picked) async {
+    final bundle = ShareBundle(
+      senderName: 'Zoë',
+      shows: [for (final show in picked) ShareBundleShow.fromLocalShow(show)],
+      timestamp: 1793577600000,
+    );
+    final code = await encryptShareBundle(
+      bundle,
+      secret: 'K7Q2M9XA',
+      senderId: 'profile-1',
+    );
+    return (code: code, bundle: bundle);
+  }
+
+  Future<void> reachBundleReady(WidgetTester tester) async {
+    await openSheet(tester, onCreateCode: makeCode);
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.text('BUNDLE READY'), findsOneWidget);
+  }
+
+  const shareChannel = MethodChannel('dev.fluttercommunity.plus/share');
+
+  testWidgets('Share Message opens the share sheet with the full message', (
+    tester,
+  ) async {
+    final shares = mockChannel(
+      tester,
+      shareChannel,
+      (_) => 'dev.fluttercommunity.plus/share/unavailable',
+    );
+    final platform = mockChannel(tester, SystemChannels.platform);
+    await reachBundleReady(tester);
+
+    await tester.tap(find.text('SHARE MESSAGE'));
+    await tester.pumpAndSettle();
+
+    expect(shares, hasLength(1));
+    final args = shares.single.arguments as Map;
+    expect(parseShareEnvelope(args['text'] as String)?.senderId, 'profile-1');
+    expect(args['text'], startsWith('Hey! Here are some TV recommendations'));
+    expect(args['subject'], 'TV recommendations from Zoë');
+    expect(args['originWidth'], greaterThan(0));
+    expect(
+      platform.where((call) => call.method == 'Clipboard.setData'),
+      isEmpty,
+    );
+    expect(find.text('COPY FULL MESSAGE'), findsOneWidget);
+  });
+
+  testWidgets('Share Message copies when the share sheet fails', (
+    tester,
+  ) async {
+    mockChannel(
+      tester,
+      shareChannel,
+      (_) => throw PlatformException(code: 'no-sheet'),
+    );
+    final platform = mockChannel(tester, SystemChannels.platform);
+    await reachBundleReady(tester);
+
+    await tester.tap(find.text('SHARE MESSAGE'));
+    await tester.pumpAndSettle();
+
+    final copies = platform.where((call) => call.method == 'Clipboard.setData');
+    expect(copies, hasLength(1));
+    expect(find.text('COPIED'), findsOneWidget);
+  });
+
+  testWidgets('Linux offers Copy alone', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    try {
+      await reachBundleReady(tester);
+      expect(find.text('SHARE MESSAGE'), findsNothing);
+      expect(find.text('COPY FULL MESSAGE'), findsOneWidget);
+      expect(find.textContaining('Share or copy'), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 }

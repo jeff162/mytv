@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../device/native_share.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
@@ -1203,14 +1204,18 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     );
   }
 
-  /// Copies a short review to the clipboard, using the web's wording.
-  Future<void> _share() async {
+  /// Shares a short review in the web's wording: through the device's
+  /// share sheet where there is one, otherwise by copying it.
+  Future<void> _share(BuildContext anchor) async {
     final finished = !widget.reviewOnly || widget.show.isArchived;
     final text =
         '📺 ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}\n'
         'Rating: ${'⭐' * _rating}\n'
         '"${_comments.text}"\n\n'
         'Shared via MyTV';
+    if (nativeShareAvailable && await shareTextNatively(text, anchor: anchor)) {
+      return;
+    }
     await Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     _copiedTimer?.cancel();
@@ -1421,19 +1426,23 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                             child: Material(
                               color: MyTvColors.zinc100,
                               borderRadius: BorderRadius.circular(16),
-                              child: InkWell(
-                                onTap: _share,
-                                borderRadius: BorderRadius.circular(16),
-                                child: Tooltip(
-                                  message: 'Copy review to share',
-                                  child: Icon(
-                                    _copied
-                                        ? Icons.check
-                                        : Icons.share_outlined,
-                                    size: 20,
-                                    color: _copied
-                                        ? MyTvColors.green500
-                                        : MyTvColors.zinc900,
+                              child: Builder(
+                                builder: (anchor) => InkWell(
+                                  onTap: () => _share(anchor),
+                                  borderRadius: BorderRadius.circular(16),
+                                  child: Tooltip(
+                                    message: nativeShareAvailable
+                                        ? 'Share review'
+                                        : 'Copy review to share',
+                                    child: Icon(
+                                      _copied
+                                          ? Icons.check
+                                          : Icons.share_outlined,
+                                      size: 20,
+                                      color: _copied
+                                          ? MyTvColors.green500
+                                          : MyTvColors.zinc900,
+                                    ),
                                   ),
                                 ),
                               ),

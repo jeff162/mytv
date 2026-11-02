@@ -73,7 +73,7 @@ This document tracks pending tasks, known issues, and future enhancements for th
   **Steps**, in this order:
   1. ~~Port `encryptBundle` / `parseEnvelope` to Dart with a shared test vector.~~ Done: `lib/src/recommendations/share_bundle.dart`, held with the server to `test/fixtures/share-bundle.json`. Decrypting stays with import, in the Recs pass.
   2. ~~Port the web `ShareModal` flow.~~ Done: Library share mode and `lib/src/recommendations/share_sheet.dart` (Friends, the default, and Household). Bundle Ready lists the code's readable contents in both clients rather than the code itself; the web draws it from the `bundle` that `/api/share/bundle` returns with the code.
-  3. Add `share_plus`: the Bundle Ready screen and the review dialog's share button open the native share sheet, keeping Copy alongside; desktops with thin `share_plus` support fall back to Copy. Mark the parity row `intentional`.
+  3. ~~Add `share_plus`.~~ Done: `lib/src/device/native_share.dart`. Bundle Ready gains Share Message above Copy, and the review dialog's share button opens the share sheet instead of copying. Android, iOS, macOS and Windows get the sheet; Linux (where `share_plus` only offers a mailto link) and a sheet that fails to open fall back to Copy.
 
   **Left for the Recs pass**: importing share codes in Flutter, and sending friend invites from Flutter (secrets are exchanged on the web only today). The web's optional "Tag Friends" step is left out of Flutter until "Sent history" below is designed, because it exists to feed that.
 - [ ] **Sent history ("already sent to whom")**: Sharing is meant to remember which shows went to which person, so the same recommendation is not sent to someone twice. Neither share path does this today.
