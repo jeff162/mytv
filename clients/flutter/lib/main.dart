@@ -1581,26 +1581,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
-    final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
-      ShowPayloadHelper.decodeObjectMap(show.rawJson),
-      watchedAt: now,
-    );
-    final nextStatus =
-        ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
-        'watching';
-    await _updateLocalShow(
+    final previousShow = await _showMutationService.markWatched(
       show,
-      title: show.title,
-      service: show.service,
-      status: nextStatus,
-      isArchived: false,
-      payloadUpdates: progressUpdates,
-      syncDebounceDelay: _watchedSyncDebounceDelay,
+      watchedAt: DateTime.now().millisecondsSinceEpoch,
     );
+    _refreshSnapshot();
+    _requestOpportunisticSync(initialDebounceDelay: _watchedSyncDebounceDelay);
 
     if (!mounted) return;
-    _showWatchedUndoToast(show);
+    _showWatchedUndoToast(previousShow);
   }
 
   Future<void> _undoMarkShowWatched(LocalShow previousShow) async {

@@ -167,6 +167,107 @@ void main() {
     );
 
     test(
+      'two quick Watched taps on the same on-screen copy advance two episodes',
+      () async {
+        // The second tap arrives before the list redraws, so both taps pass
+        // the pre-click copy. Each must still build on the stored row, or the
+        // second repeats the first and the server rejects it as stale.
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        final onScreen = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Double Tap Show',
+          status: 'watching',
+          updatedAt: 1782043200000,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Double Tap Show',
+            'currentSeason': 13,
+            'currentEpisode': 0,
+            'progressVersion': 31,
+          }),
+        );
+        await database.upsertShow(onScreen);
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        final taps = await Future.wait([
+          service.markWatched(onScreen, watchedAt: 1782043300000),
+          service.markWatched(onScreen, watchedAt: 1782043300100),
+        ]);
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final payloads = queued
+            .map((item) => jsonDecode(item.payloadJson!) as Map)
+            .toList();
+        expect(payloads.map((p) => p['currentEpisode']), [1, 2]);
+        expect(payloads.map((p) => p['baseVersions']), [
+          {'progress': 31},
+          {'progress': 32},
+        ]);
+        // Each tap's undo restores the row from just before that tap.
+        expect(
+          taps.map(
+            (show) => ShowPayloadHelper.decodeObjectMap(
+              show.rawJson,
+            )['currentEpisode'],
+          ),
+          [0, 1],
+        );
+      },
+    );
+
+    test('an edit from a stale copy keeps newer local progress', () async {
+      final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+      final profileId = 'profile-$suffix';
+      final showId = 'show-$suffix';
+      final onScreen = LocalShow(
+        id: showId,
+        profileId: profileId,
+        title: 'Stale Copy Show',
+        status: 'watching',
+        updatedAt: 1782043200000,
+        rawJson: jsonEncode({
+          'id': showId,
+          'profileId': profileId,
+          'title': 'Stale Copy Show',
+          'currentSeason': 2,
+          'currentEpisode': 4,
+          'progressVersion': 7,
+        }),
+      );
+      await database.upsertShow(onScreen);
+      final service = ShowMutationService(
+        database: database,
+        tmdbService: TmdbService(database: database),
+        profileIdProvider: () async => profileId,
+      );
+
+      await service.markWatched(onScreen, watchedAt: 1782043300000);
+      await service.updateShow(
+        onScreen,
+        title: onScreen.title,
+        service: onScreen.service,
+        status: 'watching',
+        isArchived: false,
+        payloadUpdates: const {'lastAcknowledgedEpisode': 'S2E5'},
+      );
+
+      final stored = ShowPayloadHelper.decodeObjectMap(
+        (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+      );
+      expect(stored['currentEpisode'], 5);
+      expect(stored['progressVersion'], 8);
+      expect(stored['lastAcknowledgedEpisode'], 'S2E5');
+    });
+
+    test(
       'restore-style updates clear archive state and resume watching',
       () async {
         final suffix = DateTime.now().microsecondsSinceEpoch.toString();

@@ -24,6 +24,25 @@ class ShowMutationService {
   final Future<String?> Function() profileIdProvider;
   final Uuid _uuid;
 
+  // Show edits run one at a time and each starts from the stored row, never
+  // from the caller's copy. The caller's copy is whatever the list last drew:
+  // a second Watched tap that lands before the list redraws would otherwise
+  // repeat the first tap's edit, with the same position and base progress
+  // version, and the server rejects it as stale. Reading inside the queue
+  // also stops two taps from both reading the row before either writes it.
+  Future<void> _pendingShowEdit = Future<void>.value();
+
+  Future<T> _serializeShowEdit<T>(Future<T> Function() edit) {
+    final result = _pendingShowEdit.then((_) => edit());
+    _pendingShowEdit = result.then<void>((_) {}, onError: (_) {});
+    return result;
+  }
+
+  Future<LocalShow> _storedShow(LocalShow show) async {
+    return await database.getShow(profileId: show.profileId, id: show.id) ??
+        show;
+  }
+
   Future<int> refreshTmdbMetadataForActiveProfile() async {
     if (!await tmdbService.isConfigured()) {
       return 0;
@@ -137,35 +156,77 @@ class ShowMutationService {
   /// backwards move with a stale base version and reject it, and the next
   /// sync would quietly put the watched progress back. Building on the
   /// current row bases the undo on the version the server now holds.
-  Future<void> undoWatchedProgress(LocalShow previousShow) async {
-    final current =
-        await database.getShow(
-          profileId: previousShow.profileId,
-          id: previousShow.id,
-        ) ??
-        previousShow;
-    final previous = ShowPayloadHelper.decodeObjectMap(previousShow.rawJson);
-    await updateShow(
-      current,
-      title: current.title,
-      service: current.service,
-      status: previousShow.status,
-      isArchived: previousShow.isArchived,
-      payloadUpdates: {
-        'currentSeason': ShowPayloadHelper.asIntValue(
-          previous['currentSeason'],
-        ),
-        'currentEpisode': ShowPayloadHelper.asIntValue(
-          previous['currentEpisode'],
-        ),
-        'lastWatchedAt': ShowPayloadHelper.asIntValue(
-          previous['lastWatchedAt'],
-        ),
-      },
-    );
+  Future<void> undoWatchedProgress(LocalShow previousShow) {
+    return _serializeShowEdit(() async {
+      final current = await _storedShow(previousShow);
+      final previous = ShowPayloadHelper.decodeObjectMap(previousShow.rawJson);
+      await _writeShowUpdate(
+        current,
+        title: current.title,
+        service: current.service,
+        status: previousShow.status,
+        isArchived: previousShow.isArchived,
+        payloadUpdates: {
+          'currentSeason': ShowPayloadHelper.asIntValue(
+            previous['currentSeason'],
+          ),
+          'currentEpisode': ShowPayloadHelper.asIntValue(
+            previous['currentEpisode'],
+          ),
+          'lastWatchedAt': ShowPayloadHelper.asIntValue(
+            previous['lastWatchedAt'],
+          ),
+        },
+      );
+    });
   }
 
+  /// Advances the show one episode from its stored progress and returns the
+  /// row as it was before, which is what an undo restores.
+  Future<LocalShow> markWatched(LocalShow show, {required int watchedAt}) {
+    return _serializeShowEdit(() async {
+      final current = await _storedShow(show);
+      final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
+        ShowPayloadHelper.decodeObjectMap(current.rawJson),
+        watchedAt: watchedAt,
+      );
+      await _writeShowUpdate(
+        current,
+        title: current.title,
+        service: current.service,
+        status:
+            ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
+            'watching',
+        isArchived: false,
+        payloadUpdates: progressUpdates,
+      );
+      return current;
+    });
+  }
+
+  /// Fields not in [payloadUpdates] come from the stored row, so a stale
+  /// [show] cannot write old values back over a newer local edit.
   Future<void> updateShow(
+    LocalShow show, {
+    required String title,
+    required String? service,
+    required String status,
+    required bool isArchived,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
+  }) {
+    return _serializeShowEdit(() async {
+      await _writeShowUpdate(
+        await _storedShow(show),
+        title: title,
+        service: service,
+        status: status,
+        isArchived: isArchived,
+        payloadUpdates: payloadUpdates,
+      );
+    });
+  }
+
+  Future<void> _writeShowUpdate(
     LocalShow show, {
     required String title,
     required String? service,
