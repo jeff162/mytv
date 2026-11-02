@@ -5,13 +5,10 @@
 import {
   clearOfflineQueue,
   createLocalEntityId,
-  getDefaultDeviceName,
-  getDeviceId,
   queueOfflineRequest,
   readOfflineQueue,
   writeOfflineQueue,
   type OfflineRequestOptions,
-  type SyncOperation,
 } from './syncOperations';
 import type {
   AccountSettings,
@@ -506,74 +503,9 @@ export const api = {
     });
   },
 
-  async pushSyncOperations(operations: SyncOperation[]): Promise<{
-    success: true;
-    accepted: number;
-    applied: number;
-    storedOnly: number;
-    skipped: number;
-    errors: Array<{ operationId: string | null; error: string }>;
-    cursor: number;
-  }> {
-    return fetchWithAuth('/api/sync/push', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: getDeviceId(), deviceName: getDefaultDeviceName(), operations }),
-    });
-  },
-
-  async registerSyncDevice(name = getDefaultDeviceName()): Promise<{
-    success: true;
-    device: SyncDevice | null;
-  }> {
-    return fetchWithAuth('/api/sync/devices', {
-      method: 'POST',
-      body: JSON.stringify({ deviceId: getDeviceId(), name }),
-    });
-  },
-
-  async getSyncDevices(): Promise<{ success: true; devices: SyncDevice[] }> {
-    return fetchWithAuth('/api/sync/devices');
-  },
-
-  async updateSyncCursor(cursor: number): Promise<{
-    success: true;
-    device: SyncDevice | null;
-  }> {
-    return fetchWithAuth(`/api/sync/devices/${encodeURIComponent(getDeviceId())}/cursor`, {
-      method: 'PATCH',
-      body: JSON.stringify({ cursor }),
-    });
-  },
-
-  async pullSyncOperations(options: { since?: number; excludeDeviceId?: string; limit?: number; useDeviceCursor?: boolean } = {}): Promise<{
-    success: true;
-    cursor: number;
-    latestSequence: number;
-    hasMore: boolean;
-    operations: Array<SyncOperation & { sequence: number; receivedAt: number }>;
-  }> {
-    const params = new URLSearchParams();
-    params.set('since', String(options.since ?? 0));
-    if (options.useDeviceCursor !== false) params.set('deviceId', getDeviceId());
-    if (options.excludeDeviceId) params.set('excludeDeviceId', options.excludeDeviceId);
-    if (options.limit !== undefined) params.set('limit', String(options.limit));
-    return fetchWithAuth(`/api/sync/pull?${params.toString()}`);
-  },
-
   isServerReachable(): boolean {
     return isServerReachable;
   }
 };
 
 export type { AppConfig };
-
-export interface SyncDevice {
-  deviceId: string;
-  accountId: string;
-  profileId: string;
-  name: string | null;
-  lastPulledSequence: number;
-  createdAt: number;
-  updatedAt: number;
-  lastSeenAt: number;
-}

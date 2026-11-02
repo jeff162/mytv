@@ -28,17 +28,6 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { api } from './api';
-import {
-  addLocalShow,
-  addLocalSource,
-  deleteLocalShow,
-  deleteLocalSource,
-  ensureLocalLibrarySeeded,
-  getLocalLibrarySnapshot,
-  syncLocalLibrary,
-  updateLocalShow,
-  updateLocalSource,
-} from './localLibrarySync';
 import { getWatchedProgressUpdate } from './utils';
 import { getEffectiveActive } from './sourceGraph';
 import { annotateShows, type AnnotatedShow } from './libraryGroups';
@@ -106,10 +95,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
-  const shouldUseLocalLibrary = useMemo(() => {
-    return localStorage.getItem('mytv_local_first_library') === '1';
-  }, []);
-
   // Annotated view derived from raw state — auto-recomputes when
   // either shows or sources change, so toggling a source's
   // `isActive` instantly re-derives `isSuspended` for every show.
@@ -124,23 +109,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setError(null);
-
-      if (shouldUseLocalLibrary) {
-        await ensureLocalLibrarySeeded(activeProfile.id, async () => {
-          const [serverShows, serverSources] = await Promise.all([api.getShows(), api.getSources()]);
-          return {
-            shows: Array.isArray(serverShows) ? serverShows : [],
-            sources: Array.isArray(serverSources) ? serverSources : [],
-          };
-        });
-
-        await syncLocalLibrary(activeProfile.id);
-        const snapshot = getLocalLibrarySnapshot(activeProfile.id);
-        setRawShows(Array.isArray(snapshot.shows) ? snapshot.shows : []);
-        setSources(Array.isArray(snapshot.sources) ? snapshot.sources : []);
-        return;
-      }
-
       const [showsData, sourcesData] = await Promise.all([api.getShows(), api.getSources()]);
       setRawShows(Array.isArray(showsData) ? showsData : []);
       setSources(Array.isArray(sourcesData) ? sourcesData : []);
@@ -150,7 +118,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [activeProfile, shouldUseLocalLibrary]);
+  }, [activeProfile]);
 
   // Refetch when the active profile changes.
   useEffect(() => {
@@ -196,11 +164,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
       const save = showSaves.current.then(async () => {
         try {
-          if (shouldUseLocalLibrary && activeProfile) {
-            updateLocalShow(activeProfile.id, id, enriched);
-            await syncLocalLibrary(activeProfile.id);
-            return true;
-          }
           await api.updateShow(id, enriched, baseProgressVersion);
           return true;
         } catch (e) {
@@ -218,7 +181,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       showSaves.current = save.then(() => undefined);
       return save;
     },
-    [activeProfile, refetch, setRawShows, shouldUseLocalLibrary, toast],
+    [refetch, setRawShows, toast],
   );
 
   const deleteShow = useCallback(
@@ -226,11 +189,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       const previous = rawShows;
       setRawShows((prev) => prev.filter((s) => s.id !== id));
       try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          deleteLocalShow(activeProfile.id, id);
-          await syncLocalLibrary(activeProfile.id);
-          return;
-        }
         await api.deleteShow(id);
       } catch (e) {
         console.error('deleteShow failed, refetching', e);
@@ -238,7 +196,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         await refetch();
       }
     },
-    [activeProfile, rawShows, refetch, shouldUseLocalLibrary],
+    [rawShows, refetch],
   );
 
   // Adds aren't optimistic — the server assigns the id, and
@@ -247,13 +205,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const addShow = useCallback(
     async (input: ShowInput): Promise<Show | null> => {
       try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          const created = addLocalShow(activeProfile.id, input);
-          await syncLocalLibrary(activeProfile.id);
-          const snapshot = getLocalLibrarySnapshot(activeProfile.id);
-          setRawShows(Array.isArray(snapshot.shows) ? snapshot.shows : []);
-          return created;
-        }
         const created = await api.addShow(input);
         await refetch();
         return created as Show;
@@ -262,7 +213,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
     },
-    [activeProfile, refetch, shouldUseLocalLibrary],
+    [refetch],
   );
 
   const markWatched = useCallback(
@@ -317,13 +268,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const addSource = useCallback(
     async (input: SourceInput): Promise<Source | null> => {
       try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          const created = addLocalSource(activeProfile.id, input);
-          await syncLocalLibrary(activeProfile.id);
-          const snapshot = getLocalLibrarySnapshot(activeProfile.id);
-          setSources(Array.isArray(snapshot.sources) ? snapshot.sources : []);
-          return created;
-        }
         const created = await api.addSource(input);
         await refetch();
         return created as Source;
@@ -332,7 +276,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         return null;
       }
     },
-    [activeProfile, refetch, shouldUseLocalLibrary],
+    [refetch],
   );
 
   const updateSource = useCallback(
@@ -340,11 +284,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       const previous = sources;
       setSources((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
       try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          updateLocalSource(activeProfile.id, id, updates);
-          await syncLocalLibrary(activeProfile.id);
-          return;
-        }
         await api.updateSource(id, updates);
       } catch (e) {
         console.error('updateSource failed, refetching', e);
@@ -352,7 +291,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         await refetch();
       }
     },
-    [activeProfile, refetch, shouldUseLocalLibrary, sources],
+    [refetch, sources],
   );
 
   const deleteSource = useCallback(
@@ -360,11 +299,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       const previous = sources;
       setSources((prev) => prev.filter((s) => s.id !== id));
       try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          deleteLocalSource(activeProfile.id, id);
-          await syncLocalLibrary(activeProfile.id);
-          return;
-        }
         await api.deleteSource(id);
       } catch (e) {
         console.error('deleteSource failed, refetching', e);
@@ -372,7 +306,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         await refetch();
       }
     },
-    [activeProfile, refetch, shouldUseLocalLibrary, sources],
+    [refetch, sources],
   );
 
   const refresh = useCallback(async () => {

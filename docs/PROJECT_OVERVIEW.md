@@ -131,10 +131,6 @@ per-request use of the server key.
 - **Network discovery:** `server/mdns.ts` publishes the household service and
   `server/routes/config.ts` exposes connection metadata to clients.
 
-The browser app has a transitional local-first harness in
-`src/lib/localLibrarySync.ts`. It is valuable for exercising sync semantics,
-but browser storage is not the long-term native data layer.
-
 ### Flutter application
 
 The Flutter client is under `clients/flutter/`. It is a local-first application

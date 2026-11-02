@@ -68,12 +68,6 @@ export function getDeviceId(): string {
   return deviceId;
 }
 
-export function getDefaultDeviceName(): string {
-  const nav = navigator as Navigator & { userAgentData?: { platform?: string } };
-  const platform = nav.userAgentData?.platform || navigator.platform || 'Device';
-  return `${platform} browser`;
-}
-
 export function createLocalEntityId(entityType: SyncEntityType): string {
   return createId(entityType);
 }

@@ -31,17 +31,6 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { useAuth } from './AuthContext';
 import { useLibrary } from './LibraryContext';
 import { api } from './api';
-import {
-  acceptLocalRecommendation,
-  addLocalContact,
-  addLocalRecommendation,
-  deleteLocalContact,
-  deleteLocalRecommendation,
-  ensureLocalSocialSeeded,
-  getLocalSocialSnapshot,
-  syncLocalLibrary,
-  updateLocalContact,
-} from './localLibrarySync';
 import type { Contact, ContactInput, Recommendation, RecommendationInput } from './types';
 
 // Pending-inbox row from /api/share/inbox. The route joins
@@ -127,10 +116,6 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
-  const shouldUseLocalLibrary = useMemo(() => {
-    return localStorage.getItem('mytv_local_first_library') === '1';
-  }, []);
-
   const pendingDotCount = useMemo(() => {
     return pendingRecommendations.filter((p) => p.sentAt > pendingSeenThreshold).length;
   }, [pendingRecommendations, pendingSeenThreshold]);
@@ -145,33 +130,6 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setError(null);
-
-      if (shouldUseLocalLibrary) {
-        await ensureLocalSocialSeeded(activeProfile.id, async () => {
-          const [recommendations, contacts] = await Promise.all([
-            api.getRecommendations(),
-            api.getContacts(),
-          ]);
-          return {
-            recommendations: Array.isArray(recommendations) ? recommendations : [],
-            contacts: Array.isArray(contacts) ? contacts : [],
-          };
-        });
-
-        await syncLocalLibrary(activeProfile.id);
-        const snapshot = getLocalSocialSnapshot(activeProfile.id);
-        setRecs(Array.isArray(snapshot.recommendations) ? snapshot.recommendations : []);
-        setContacts(Array.isArray(snapshot.contacts) ? snapshot.contacts : []);
-
-        try {
-          const pendingData = await api.getPendingRecommendations();
-          setPendingRecommendations(Array.isArray(pendingData) ? pendingData : []);
-        } catch {
-          setPendingRecommendations([]);
-        }
-        return;
-      }
-
       const [recsData, contactsData, pendingData] = await Promise.all([
         api.getRecommendations(),
         api.getContacts(),
@@ -186,7 +144,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     } finally {
       setLoading(false);
     }
-  }, [activeProfile, shouldUseLocalLibrary]);
+  }, [activeProfile]);
 
   // Refetch when the active profile changes; also rehydrate the
   // per-profile last-seen threshold from localStorage.
@@ -214,13 +172,6 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
 
   const addRecommendation = useCallback(async (input: RecommendationInput): Promise<Recommendation | null> => {
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        const created = addLocalRecommendation(activeProfile.id, input);
-        await syncLocalLibrary(activeProfile.id);
-        const snapshot = getLocalSocialSnapshot(activeProfile.id);
-        setRecs(Array.isArray(snapshot.recommendations) ? snapshot.recommendations : []);
-        return created;
-      }
       const created = await api.addRecommendation(input);
       await refetch();
       return created;
@@ -228,36 +179,22 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       console.error('addRecommendation failed', e);
       return null;
     }
-  }, [activeProfile, refetch, shouldUseLocalLibrary]);
+  }, [refetch]);
 
   const deleteRecommendation = useCallback(async (id: string) => {
     const previous = recs;
     setRecs((prev) => prev.filter((r) => r.id !== id));
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        deleteLocalRecommendation(activeProfile.id, id);
-        await syncLocalLibrary(activeProfile.id);
-        return;
-      }
       await api.deleteRecommendation(id);
     } catch (e) {
       console.error('deleteRecommendation failed, refetching', e);
       setRecs(previous);
       await refetch();
     }
-  }, [activeProfile, recs, refetch, shouldUseLocalLibrary]);
+  }, [recs, refetch]);
 
   const acceptRecommendation = useCallback(async (id: string): Promise<string | null> => {
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        const showId = acceptLocalRecommendation(activeProfile.id, id);
-        if (!showId) return null;
-        const snapshot = getLocalSocialSnapshot(activeProfile.id);
-        setRecs(Array.isArray(snapshot.recommendations) ? snapshot.recommendations : []);
-        await syncLocalLibrary(activeProfile.id);
-        await refetchLibrary();
-        return showId;
-      }
       const result = await api.acceptRecommendation(id);
       // Optimistic remove — server has already promoted it to a show.
       setRecs((prev) => prev.filter((r) => r.id !== id));
@@ -268,19 +205,12 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       await refetch();
       return null;
     }
-  }, [activeProfile, refetch, refetchLibrary, shouldUseLocalLibrary]);
+  }, [refetch, refetchLibrary]);
 
   // --- Contact mutators ---
 
   const addContact = useCallback(async (input: ContactInput): Promise<Contact | null> => {
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        const created = addLocalContact(activeProfile.id, input);
-        await syncLocalLibrary(activeProfile.id);
-        const snapshot = getLocalSocialSnapshot(activeProfile.id);
-        setContacts(Array.isArray(snapshot.contacts) ? snapshot.contacts : []);
-        return created;
-      }
       const created = await api.addContact(input);
       await refetch();
       return created;
@@ -288,41 +218,31 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       console.error('addContact failed', e);
       return null;
     }
-  }, [activeProfile, refetch, shouldUseLocalLibrary]);
+  }, [refetch]);
 
   const updateContact = useCallback(async (id: string, updates: { name: string }) => {
     const previous = contacts;
     setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        updateLocalContact(activeProfile.id, id, updates);
-        await syncLocalLibrary(activeProfile.id);
-        return;
-      }
       await api.updateContact(id, updates);
     } catch (e) {
       console.error('updateContact failed, refetching', e);
       setContacts(previous);
       await refetch();
     }
-  }, [activeProfile, contacts, refetch, shouldUseLocalLibrary]);
+  }, [contacts, refetch]);
 
   const deleteContact = useCallback(async (id: string) => {
     const previous = contacts;
     setContacts((prev) => prev.filter((c) => c.id !== id));
     try {
-      if (shouldUseLocalLibrary && activeProfile) {
-        deleteLocalContact(activeProfile.id, id);
-        await syncLocalLibrary(activeProfile.id);
-        return;
-      }
       await api.deleteContact(id);
     } catch (e) {
       console.error('deleteContact failed, refetching', e);
       setContacts(previous);
       await refetch();
     }
-  }, [activeProfile, contacts, refetch, shouldUseLocalLibrary]);
+  }, [contacts, refetch]);
 
   // --- Pending-inbox mutators ---
 
