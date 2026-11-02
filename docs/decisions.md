@@ -162,3 +162,31 @@ nothing to normalize, and comparing and sorting are plain numeric. The cost
 that usually argues for text, readability when looking at the raw database, is
 of no value here.
 
+
+## ADR-015: Backups have their own format version
+
+**Status:** Accepted
+
+Every backup carries `backupFormat`, a version of the backup document itself,
+separate from the database schema version. Import refuses backups without it,
+backups below the oldest supported format, and backups from a newer format.
+An older supported format is brought up to date by a small upgrade step on the
+JSON for each format bump.
+
+The schema version was the wrong thing to key on. A backup is a document that
+import reads field by field, and most migrations (new columns) leave its shape
+alone, so most schema bumps mean nothing to it. Each client's database also has
+its own schema numbering, so a server schema number means nothing to Flutter,
+while a format number can mean the same thing to every client.
+
+The plan this replaces would have restored older backups by rebuilding a
+scratch database at the backup's schema, inserting the rows, and running the
+migrations. That needs a copy of every old schema, which no longer exists
+(`buildBaseSchema` builds only the latest), and it would have sent current
+backups through the same detour. The cost of format steps is that a change that
+breaks the backup shape is written twice, once as a migration and once as a
+step. Such changes are rare, and the step is usually the simpler of the two.
+
+Backups from before format versioning are not restored at all; supporting them
+was not worth keeping the old converters. Newer backups are refused because
+older code could silently drop or misread fields it doesn't know.

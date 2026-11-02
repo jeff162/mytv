@@ -8,7 +8,7 @@ particular development conversation.
 For detailed implementation rules, see [architecture.md](architecture.md).
 For the active Home and Library parity checklist, see
 [flutter-home-library-parity.md](flutter-home-library-parity.md). The broader
-backlog lives in [TODO.md](TODO.md).
+backlog lives in [backlog/](backlog/README.md).
 
 Companion documents serve different maintenance needs:
 
@@ -278,12 +278,14 @@ the device returning later.
 - **Conflict coverage:** The core show and source rules are in place. Broader
   entity-specific behavior should continue to be defined from real user
   scenarios rather than relying only on generic timestamps.
-- **Recommendation sharing:** Household sharing exists. The existing external
-  encrypted friend-bundle flow has not yet been fully ported to Flutter.
+- **Recommendation sharing:** Household sharing and sending friend share codes
+  work in both clients. Importing codes and sending friend invites are still
+  web-only, and neither client remembers who has already been sent a show
+  ([backlog/sent-history.md](backlog/sent-history.md)).
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered
-  metadata. A watched-episode-set model with TVmaze fallback is documented in
-  `TODO.md` as a future project.
+  metadata. A watched-episode-set model with TVmaze fallback is planned in
+  [backlog/watched-episodes.md](backlog/watched-episodes.md).
 
 ## Design Rationale and Lessons
 
@@ -427,7 +429,7 @@ only by inspecting request responses or database rows.
 | Flutter sync | `clients/flutter/lib/src/sync/` |
 | Detailed architecture | `docs/architecture.md` |
 | Flutter parity checklist | `docs/flutter-home-library-parity.md` |
-| Deferred and future work | `docs/TODO.md` |
+| Deferred and future work | `docs/backlog/` |
 
 ## Suggested Reading Order for New Work
 
@@ -438,8 +440,8 @@ only by inspecting request responses or database rows.
 3. For sync work, trace the full path: Flutter local mutation and queue,
    `LocalSyncService`/`SyncOrchestrator`, server sync route and applier,
    canonical snapshot, then cursor ACK/retention behavior.
-4. Check `docs/TODO.md` before deferring work or introducing a new variant of an
+4. Check `docs/backlog/README.md` before deferring work or introducing a new variant of an
    existing planned system.
 5. Update the relevant document when a shared system, invariant, or parity row
    changes. This overview should stay high-level; detailed rules belong in the
-   architecture, parity matrix, or TODO documentation.
+   architecture, parity matrix, or backlog documentation.

@@ -102,7 +102,7 @@ Primary Flutter surfaces:
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter matches the server rule that caught-up returning shows archive early rather than becoming completed. The dialog itself is tracked under Archive and Review Workflow. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
 | Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
-| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet: Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents; Household sends to other profiles on the server. | intentional | Ported as one shared sheet (`share_sheet.dart`). Flutter builds Friends codes on the device, so they work offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. The web's optional Tag Friends step is `deferred` until "Sent history" in TODO.md is designed. Importing codes is left for the Recs pass. |
+| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet: Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents; Household sends to other profiles on the server. | intentional | Ported as one shared sheet (`share_sheet.dart`). Flutter builds Friends codes on the device, so they work offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. The web's optional Tag Friends step is `deferred` until [sent history](backlog/sent-history.md) is designed. Importing codes is left for the Recs pass. |
 
 ## Update Progress Workflow
 
@@ -167,8 +167,9 @@ These cases should drive tests and manual comparison:
 1. Continue adding server-derived tests for update-progress save payloads where
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
-2. External share and the native share sheet: done (TODO.md, "Flutter external
-   share and native share sheet"). Importing codes waits for the Recs pass.
+2. External share and the native share sheet: done. Importing codes and
+   sending friend invites wait for the Recs pass
+   ([backlog](backlog/misc.md#flutter-share-import-codes-and-friend-invites)).
 3. Recs and Settings visual passes follow the Watch Now and Library approach:
    build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
    `PageAddButton` in `lib/src/theme/` and `lib/src/home/`), drop the app bar

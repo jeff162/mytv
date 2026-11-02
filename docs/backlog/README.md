@@ -1,0 +1,28 @@
+# Backlog
+
+Deferred work, known issues and future enhancements. Check here before starting something that may
+already be planned, and add to it when deferring work that is not critical.
+
+## Projects
+
+Each of these has its own file because it carries a plan, a design or open questions.
+
+| Project | Summary |
+| --- | --- |
+| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built; stale-device UX and broader conflict rules remain. |
+| [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
+| [sent-history.md](sent-history.md) | Remember which shows were sent to whom, and use that in the share flow so the same show is not sent twice. |
+
+## Smaller items
+
+[misc.md](misc.md) holds items too small for their own file, grouped by area: sync and profiles,
+sources, Flutter parity and polish, shows and library, and server, web client and tooling.
+
+## Adding and removing items
+
+- **Where an item goes.** A short item goes in `misc.md` under the matching area. Give it its own file
+  once it has a plan, a design or open questions worth writing down, and add it to the table above.
+- **Record the reason.** Say why the work is deferred or what would trigger it, so a later reader can
+  tell whether it still applies.
+- **Remove finished work.** Delete the item or file when it is done, and move anything still true about
+  how the system works into `architecture.md` or the matching doc. Git keeps the history.

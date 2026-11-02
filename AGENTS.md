@@ -49,7 +49,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
 | Reversing or adding an architectural decision | `docs/decisions.md` |
-| Deferring work, or starting something that may already be planned | `docs/TODO.md` |
+| Deferring work, or starting something that may already be planned | `docs/backlog/README.md` |
 | Preparing a release | `docs/RELEASE.md` |
 
 "Only investigating" or "only answering a question" is not a reason to skip the relevant doc:

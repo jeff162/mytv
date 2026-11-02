@@ -138,7 +138,7 @@ looks right goes to the user, with what to click and what correct looks like.
   - `flutter-home-library-parity.md`: parity rows.
   - `ui-patterns.md`: UI conventions.
   - `PROJECT_OVERVIEW.md`: only when direction or status changes at a high level.
-  - `TODO.md`: deferred work.
+  - `backlog/`: deferred work. Its README says where an item goes.
   - `agent-profile.md` or this file: a working habit or principle that applies across tasks.
 
 ## What belongs here

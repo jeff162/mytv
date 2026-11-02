@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Before filing, please skim [docs/TODO.md](../blob/main/docs/TODO.md) — many features are already planned, deferred, or under consideration with reasoning attached.
+        Before filing, please skim [docs/backlog](../blob/main/docs/backlog/README.md) — many features are already planned, deferred, or under consideration with reasoning attached.
 
   - type: textarea
     id: problem
