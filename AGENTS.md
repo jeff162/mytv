@@ -46,7 +46,7 @@ For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Readi
 | Editing anything in `docs/` | `docs/collaboration-notes.md` → *Documentation* |
 | Working on or answering questions about sync, persistence or shared systems | `docs/architecture.md`, and `docs/sync-scenarios.md` for sync behavior |
 | Changing Watch Now, Library, show dialogs or show-state rules (either client) | `docs/flutter-home-library-parity.md`, then the matching web implementation |
-| Building or changing web UI (`src/`) | `docs/ui-patterns.md` |
+| Building or changing UI | `docs/ui-patterns.md` |
 | Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
 | Reversing or adding an architectural decision | `docs/decisions.md` |
 | Deferring work, or starting something that may already be planned | `docs/TODO.md` |

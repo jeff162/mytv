@@ -2,7 +2,7 @@
 
 The principles that decide implementation and documentation choices, each with the reason behind it.
 Working habits and tooling footguns are in [agent-profile.md](agent-profile.md). Commenting is in
-[code-commenting-style.md](code-commenting-style.md). UI conventions for the web client are in
+[code-commenting-style.md](code-commenting-style.md). UI conventions are in
 [ui-patterns.md](ui-patterns.md).
 
 These are guidelines, not commands. The reason attached to each one is the point: when a situation does
@@ -136,7 +136,7 @@ looks right goes to the user, with what to click and what correct looks like.
   - `decisions.md`: a new or reversed architectural decision.
   - `sync-scenarios.md`: end-to-end sync behavior.
   - `flutter-home-library-parity.md`: parity rows.
-  - `ui-patterns.md`: web UI conventions.
+  - `ui-patterns.md`: UI conventions.
   - `PROJECT_OVERVIEW.md`: only when direction or status changes at a high level.
   - `TODO.md`: deferred work.
   - `agent-profile.md` or this file: a working habit or principle that applies across tasks.
