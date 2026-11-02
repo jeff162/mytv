@@ -32,8 +32,8 @@ void main() {
         final suffix = DateTime.now().microsecondsSinceEpoch.toString();
         final profileId = 'profile-$suffix';
         final showId = 'show-$suffix';
-        const localUpdatedAt = '2026-06-21T12:00:00.000Z';
-        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        const localUpdatedAt = 1782043200000;
+        const remoteUpdatedAt = 1782036000000;
 
         await database.upsertShow(
           const LocalShow(
@@ -108,8 +108,8 @@ void main() {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-delete';
       final profileId = 'profile-$suffix';
       final showId = 'show-$suffix';
-      const localUpdatedAt = '2026-06-21T12:00:00.000Z';
-      const remoteDeletedAt = '2026-06-21T10:00:00.000Z';
+      const localUpdatedAt = 1782043200000;
+      const remoteDeletedAt = 1782036000000;
 
       await database.upsertShow(
         LocalShow(
@@ -212,9 +212,9 @@ void main() {
               'id': 'show-$suffix',
               'profileId': profileId,
               'title': 'Stale local edit',
-              'updatedAt': '2026-06-21T13:00:00.000Z',
+              'updatedAt': 1782046800000,
             }),
-            createdAt: '2026-06-21T13:00:00.000Z',
+            createdAt: 1782046800000,
           ),
         );
 
@@ -292,7 +292,7 @@ void main() {
           title: 'Rejected local edit',
           status: 'watching',
           service: 'Hulu',
-          updatedAt: '2026-06-21T13:00:00.000Z',
+          updatedAt: 1782046800000,
           rawJson: jsonEncode({
             'id': showId,
             'profileId': profileId,
@@ -301,7 +301,7 @@ void main() {
             'service': 'Hulu',
             'currentSeason': 5,
             'currentEpisode': 4,
-            'updatedAt': '2026-06-21T13:00:00.000Z',
+            'updatedAt': 1782046800000,
             'progressVersion': 3,
           }),
         ),
@@ -319,9 +319,9 @@ void main() {
             'title': 'Rejected local edit',
             'currentSeason': 5,
             'currentEpisode': 4,
-            'updatedAt': '2026-06-21T13:00:00.000Z',
+            'updatedAt': 1782046800000,
           }),
-          createdAt: '2026-06-21T13:00:00.000Z',
+          createdAt: 1782046800000,
         ),
       );
 
@@ -377,7 +377,7 @@ void main() {
                     'service': 'Hulu',
                     'currentSeason': 5,
                     'currentEpisode': 5,
-                    'updatedAt': '2026-06-21T14:00:00.000Z',
+                    'updatedAt': 1782050400000,
                     'progressVersion': 4,
                   },
                 ]),
@@ -421,7 +421,7 @@ void main() {
         table: 'shows',
         id: showId,
       );
-      expect(repairedShow?['updatedAt'], '2026-06-21T14:00:00.000Z');
+      expect(repairedShow?['updatedAt'], 1782050400000);
       final repairedPayload =
           jsonDecode(repairedShow!['rawJson']! as String)
               as Map<String, dynamic>;
@@ -460,8 +460,8 @@ void main() {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-source';
         final profileId = 'profile-$suffix';
         final sourceId = 'source-$suffix';
-        const staleUpdatedAt = '2026-06-21T13:00:00.000Z';
-        const canonicalUpdatedAt = '2026-06-21T12:00:00.000Z';
+        const staleUpdatedAt = 1782046800000;
+        const canonicalUpdatedAt = 1782043200000;
 
         await database.upsertSource(
           LocalSource(
@@ -472,7 +472,7 @@ void main() {
             isActive: false,
             updatedAt: staleUpdatedAt,
             availabilityVersion: 3,
-            suspendedAt: '2026-06-21T13:00:00.000Z',
+            suspendedAt: 1782046800000,
             rawJson: jsonEncode({
               'id': sourceId,
               'profileId': profileId,
@@ -496,7 +496,7 @@ void main() {
               'id': sourceId,
               'profileId': profileId,
               'isActive': false,
-              'suspendedAt': '2026-06-21T13:00:00.000Z',
+              'suspendedAt': 1782046800000,
               'baseVersions': {'availability': 2},
               'availabilityVersion': 3,
               'updatedAt': staleUpdatedAt,
@@ -587,8 +587,8 @@ void main() {
       () async {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-household';
         final profileId = 'profile-$suffix';
-        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
-        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        const localUpdatedAt = 1782032400000;
+        const remoteUpdatedAt = 1782036000000;
         final localNetflixId = 'local-netflix-$suffix';
         final remoteNetflixId = 'remote-netflix-$suffix';
         final localHuluId = 'local-hulu-$suffix';
@@ -753,7 +753,7 @@ void main() {
         final profileId = 'profile-$suffix';
         final sourceId = 'source-$suffix';
         final showId = 'show-$suffix';
-        const updatedAt = '2026-06-21T09:00:00.000Z';
+        const updatedAt = 1782032400000;
         List<dynamic>? pushedOperations;
 
         await database.enqueueOperation(
@@ -841,8 +841,8 @@ void main() {
         final profileId = 'profile-$suffix';
         final localSourceId = 'local-source-$suffix';
         final remoteSourceId = 'remote-source-$suffix';
-        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
-        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        const localUpdatedAt = 1782032400000;
+        const remoteUpdatedAt = 1782036000000;
 
         await database.upsertSource(
           LocalSource(
@@ -940,8 +940,8 @@ void main() {
         final profileId = 'profile-$suffix';
         final localSourceId = 'local-source-$suffix';
         final remoteSourceId = 'remote-source-$suffix';
-        const localUpdatedAt = '2026-06-21T09:00:00.000Z';
-        const remoteUpdatedAt = '2026-06-21T10:00:00.000Z';
+        const localUpdatedAt = 1782032400000;
+        const remoteUpdatedAt = 1782036000000;
         var fetchedSources = false;
 
         await database.upsertSource(
@@ -1054,7 +1054,7 @@ void main() {
     test('seeds a selected server profile from current server rows', () async {
       final suffix = '${DateTime.now().microsecondsSinceEpoch}-seed';
       final profileId = 'profile-$suffix';
-      const updatedAt = '2026-06-21T12:00:00.000Z';
+      const updatedAt = 1782043200000;
 
       final service = LocalSyncService(
         database: database,
@@ -1152,8 +1152,8 @@ void main() {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-show-snapshot';
         final profileId = 'profile-$suffix';
         final showId = 'show-$suffix';
-        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
-        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+        const localUpdatedAt = 1782046800000;
+        const serverUpdatedAt = 1782043200000;
 
         await database.upsertShow(
           LocalShow(
@@ -1217,8 +1217,8 @@ void main() {
             '${DateTime.now().microsecondsSinceEpoch}-show-snapshot-pending';
         final profileId = 'profile-$suffix';
         final showId = 'show-$suffix';
-        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
-        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+        const localUpdatedAt = 1782046800000;
+        const serverUpdatedAt = 1782043200000;
 
         await database.upsertShow(
           LocalShow(
@@ -1291,8 +1291,8 @@ void main() {
             '${DateTime.now().microsecondsSinceEpoch}-source-snapshot';
         final profileId = 'profile-$suffix';
         final sourceId = 'source-$suffix';
-        const localUpdatedAt = '2026-06-21T13:00:00.000Z';
-        const serverUpdatedAt = '2026-06-21T12:00:00.000Z';
+        const localUpdatedAt = 1782046800000;
+        const serverUpdatedAt = 1782043200000;
 
         await database.upsertSource(
           LocalSource(
@@ -1360,12 +1360,12 @@ void main() {
             profileId: profileId,
             title: 'Deleted on server',
             status: 'watching',
-            updatedAt: '2026-06-21T09:00:00.000Z',
+            updatedAt: 1782032400000,
             rawJson: jsonEncode({
               'id': showId,
               'profileId': profileId,
               'title': 'Deleted on server',
-              'updatedAt': '2026-06-21T09:00:00.000Z',
+              'updatedAt': 1782032400000,
             }),
           ),
         );

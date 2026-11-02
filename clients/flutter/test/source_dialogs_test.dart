@@ -53,7 +53,7 @@ void main() {
     expect(request!.networkName, 'FX');
     expect(request!.aliasForSourceId, 'max-source');
     expect(request!.providedBySourceId, 'ignored-provider-source');
-    expect(request!.suspendedAt, '2026-07-01T00:00:00.000Z');
+    expect(request!.suspendedAt, 1782864000000);
   });
 
   testWidgets('edit source dialog returns edited source fields', (
@@ -66,7 +66,7 @@ void main() {
       name: 'Old Source',
       type: 'streaming',
       isActive: true,
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       networkName: 'Old Network',
       aliasForSourceId: 'old-alias',
     );
@@ -131,7 +131,7 @@ void main() {
       name: 'Delete Me',
       type: 'streaming',
       isActive: true,
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
     );
 
     await tester.pumpWidget(

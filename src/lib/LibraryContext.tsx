@@ -166,7 +166,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
       const enriched: ShowUpdate = { ...updates };
       if (enriched.lastWatchedAt === undefined && (enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined || enriched.isArchived === 1)) {
-        enriched.lastWatchedAt = new Date().toISOString();
+        enriched.lastWatchedAt = Date.now();
       }
       setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...enriched } : s)));
       try {

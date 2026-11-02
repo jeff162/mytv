@@ -16,15 +16,15 @@ export interface RecordServerSyncOperationInput {
   entityId: string | null;
   action: "create" | "update" | "delete";
   payload: Record<string, unknown> | null;
-  createdAt?: string;
+  createdAt?: number;
   tombstoneProfileId?: string;
   requestMethod?: string;
   requestUrl?: string;
 }
 
 export function recordServerSyncOperation(input: RecordServerSyncOperationInput): void {
-  const createdAt = input.createdAt ?? new Date().toISOString();
-  const appliedAt = new Date().toISOString();
+  const appliedAt = Date.now();
+  const createdAt = input.createdAt ?? appliedAt;
   const operationId = crypto.randomUUID();
   db.prepare(
     `

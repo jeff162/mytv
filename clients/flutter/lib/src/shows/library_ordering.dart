@@ -114,11 +114,7 @@ class LibraryOrdering {
 
   static int _lastWatchedAtMillis(LocalShow show) {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final value = ShowPayloadHelper.asStringValue(payload['lastWatchedAt']);
-    if (value == null) {
-      return 0;
-    }
-    return DateTime.tryParse(value)?.millisecondsSinceEpoch ?? 0;
+    return ShowPayloadHelper.asIntValue(payload['lastWatchedAt']) ?? 0;
   }
 
   static String _fold(String value) {

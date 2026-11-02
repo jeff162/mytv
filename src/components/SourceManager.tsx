@@ -192,7 +192,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
   const suspend = async (source: Source) => {
     try {
-      await updateSource(source.id, { isActive: 0, suspendedAt: new Date().toISOString() });
+      await updateSource(source.id, { isActive: 0, suspendedAt: Date.now() });
     } catch {
       toast.error('Unable to update source status. Try again.');
     }

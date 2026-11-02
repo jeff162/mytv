@@ -37,9 +37,9 @@ export function getInstanceId(): string {
 
 export function setInstanceId(id: string): void {
   db.prepare(`
-    INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, ?, CURRENT_TIMESTAMP)
+    INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, ?, ?)
     ON CONFLICT(singleton) DO UPDATE SET instanceId = excluded.instanceId
-  `).run(id);
+  `).run(id, Date.now());
   cached = id;
 }
 

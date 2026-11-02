@@ -20,7 +20,7 @@ class SourceDialogRequest {
   final String? networkName;
   final String? aliasForSourceId;
   final String? providedBySourceId;
-  final String? suspendedAt;
+  final int? suspendedAt;
 }
 
 Future<SourceDialogRequest?> showCreateSourceDialog({
@@ -50,7 +50,13 @@ Future<SourceDialogRequest?> showEditSourceDialog({
     initialNetworkName: source.networkName ?? '',
     initialAliasForSourceId: source.aliasForSourceId ?? '',
     initialProvidedBySourceId: source.providedBySourceId ?? '',
-    initialSuspendedAt: source.suspendedAt ?? '',
+    initialSuspendedAt: switch (source.suspendedAt) {
+      final ms? => DateTime.fromMillisecondsSinceEpoch(
+        ms,
+        isUtc: true,
+      ).toIso8601String(),
+      null => '',
+    },
   );
 }
 
@@ -176,8 +182,13 @@ Future<SourceDialogRequest?> _showSourceDialog({
               final network = networkController.text.trim();
               final aliasForSourceId = aliasForSourceController.text.trim();
               final providedBySourceId = providedBySourceController.text.trim();
-              final suspendedAt = suspendedAtController.text.trim();
-              if (name.isEmpty || type.isEmpty) {
+              final suspendedAtText = suspendedAtController.text.trim();
+              final suspendedAt = suspendedAtText.isEmpty
+                  ? null
+                  : DateTime.tryParse(suspendedAtText)?.millisecondsSinceEpoch;
+              if (name.isEmpty ||
+                  type.isEmpty ||
+                  (suspendedAtText.isNotEmpty && suspendedAt == null)) {
                 return;
               }
 
@@ -192,7 +203,7 @@ Future<SourceDialogRequest?> _showSourceDialog({
                   providedBySourceId: providedBySourceId.isEmpty
                       ? null
                       : providedBySourceId,
-                  suspendedAt: suspendedAt.isEmpty ? null : suspendedAt,
+                  suspendedAt: suspendedAt,
                 ),
               );
             },

@@ -17,7 +17,7 @@ class LocalShow {
   final String profileId;
   final String title;
   final String status;
-  final String updatedAt;
+  final int updatedAt;
   final String? service;
   final bool isArchived;
   final String? rawJson;
@@ -28,7 +28,7 @@ class LocalShow {
       profileId: row['profileId'] as String,
       title: row['title'] as String,
       status: row['status'] as String,
-      updatedAt: row['updatedAt'] as String,
+      updatedAt: _asInt(row['updatedAt']) ?? 0,
       service: row['service'] as String?,
       isArchived: row['isArchived'] == 1 || row['isArchived'] == true,
       rawJson: row['rawJson'] as String?,
@@ -59,14 +59,14 @@ class LocalSource {
   final String name;
   final String type;
   final bool isActive;
-  final String updatedAt;
+  final int updatedAt;
   final int detailsVersion;
   final int availabilityVersion;
   final int relationshipVersion;
   final String? networkName;
   final String? aliasForSourceId;
   final String? providedBySourceId;
-  final String? suspendedAt;
+  final int? suspendedAt;
   final String? rawJson;
 
   factory LocalSource.fromRow(Map<String, Object?> row) {
@@ -76,14 +76,14 @@ class LocalSource {
       name: row['name'] as String,
       type: row['type'] as String,
       isActive: row['isActive'] == 1 || row['isActive'] == true,
-      updatedAt: row['updatedAt'] as String,
+      updatedAt: _asInt(row['updatedAt']) ?? 0,
       detailsVersion: _asInt(row['detailsVersion']) ?? 1,
       availabilityVersion: _asInt(row['availabilityVersion']) ?? 1,
       relationshipVersion: _asInt(row['relationshipVersion']) ?? 1,
       networkName: row['networkName'] as String?,
       aliasForSourceId: row['aliasForSourceId'] as String?,
       providedBySourceId: row['providedBySourceId'] as String?,
-      suspendedAt: row['suspendedAt'] as String?,
+      suspendedAt: _asInt(row['suspendedAt']),
       rawJson: row['rawJson'] as String?,
     );
   }
@@ -111,7 +111,7 @@ class LocalRecommendation {
   final String id;
   final String profileId;
   final String title;
-  final String updatedAt;
+  final int updatedAt;
   final String? recommender;
   final String? notes;
   final String? service;
@@ -122,7 +122,7 @@ class LocalRecommendation {
       id: row['id'] as String,
       profileId: row['profileId'] as String,
       title: row['title'] as String,
-      updatedAt: row['updatedAt'] as String,
+      updatedAt: _asInt(row['updatedAt']) ?? 0,
       recommender: row['recommender'] as String?,
       notes: row['notes'] as String?,
       service: row['service'] as String?,
@@ -145,7 +145,7 @@ class LocalContact {
   final String id;
   final String profileId;
   final String name;
-  final String updatedAt;
+  final int updatedAt;
   final String? friendProfileId;
   final String? secret;
   final String? rawJson;
@@ -155,7 +155,7 @@ class LocalContact {
       id: row['id'] as String,
       profileId: row['profileId'] as String,
       name: row['name'] as String,
-      updatedAt: row['updatedAt'] as String,
+      updatedAt: _asInt(row['updatedAt']) ?? 0,
       friendProfileId: row['friendProfileId'] as String?,
       secret: row['secret'] as String?,
       rawJson: row['rawJson'] as String?,
@@ -179,10 +179,10 @@ class LocalSyncQueueItem {
   final String profileId;
   final String entityType;
   final String action;
-  final String createdAt;
+  final int createdAt;
   final String? entityId;
   final String? payloadJson;
-  final String? appliedAt;
+  final int? appliedAt;
 }
 
 class LocalEntityCounts {

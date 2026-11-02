@@ -166,7 +166,7 @@ void main() {
       title: 'Old Title',
       status: 'watching',
       service: 'Netflix',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
     );
 
     await tester.pumpWidget(
@@ -223,7 +223,7 @@ void main() {
       title: 'Update Me',
       status: 'watching',
       service: 'Netflix',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       rawJson: jsonEncode({
         'currentSeason': 1,
         'currentEpisode': 7,
@@ -281,7 +281,7 @@ void main() {
         title: 'New Season Show',
         status: 'caught-up',
         service: 'Netflix',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 3,
           'currentEpisode': 10,
@@ -350,7 +350,7 @@ void main() {
         title: 'Same Season Release',
         status: 'caught-up',
         service: 'Netflix',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 5,
@@ -420,7 +420,7 @@ void main() {
         title: 'Future Episode Show',
         status: 'caught-up',
         service: 'Netflix',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 5,
@@ -486,7 +486,7 @@ void main() {
         title: 'Manual Show',
         status: 'watching',
         service: 'Plex',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({'currentSeason': 2, 'currentEpisode': 3}),
       );
 
@@ -541,7 +541,7 @@ void main() {
       profileId: 'profile-1',
       title: 'Picker Show',
       status: 'watching',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       rawJson: jsonEncode({
         'currentSeason': 1,
         'currentEpisode': 0,
@@ -588,7 +588,7 @@ void main() {
                         name: 'Hulu',
                         type: 'streaming',
                         isActive: true,
-                        updatedAt: '2026-07-01T00:00:00.000Z',
+                        updatedAt: 1782864000000,
                       ),
                     ],
                   );
@@ -633,7 +633,7 @@ void main() {
       profileId: 'profile-1',
       title: 'Archive Me',
       status: 'caught-up',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       rawJson: jsonEncode({
         'currentSeason': 1,
         'currentEpisode': 8,
@@ -687,7 +687,7 @@ void main() {
       profileId: 'profile-1',
       title: 'Review Me',
       status: 'watching',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
     );
 
     await tester.pumpWidget(
@@ -744,7 +744,7 @@ void main() {
       profileId: 'profile-1',
       title: 'Returning Show',
       status: 'caught-up',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       rawJson: jsonEncode({
         'currentSeason': 3,
         'currentEpisode': 10,

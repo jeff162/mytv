@@ -22,6 +22,7 @@ import SourceManager from './components/SourceManager';
 import DataManager from './components/DataManager';
 import { api } from './lib/api';
 import { useAccountSettings } from './lib/useAccountSettings';
+import { todayCalendarDate } from './lib/utils';
 import type { AccountSettings } from './lib/types';
 import { Tv, Settings as SettingsIcon, Sparkles, RefreshCw, Loader2, User as UserIcon, Camera, Trash2, Check, X, Radio, ChevronRight, Database, WifiOff, Info, ExternalLink, Home } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -156,7 +157,7 @@ function Settings({ settings, updateSettings }: { settings: AccountSettings, upd
     setRefreshing(true);
     try {
       await refresh();
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayCalendarDate();
       localStorage.setItem('last_refresh_date', today);
       toast.success("Watchlist updated with latest air dates!");
     } catch (e) {
@@ -464,7 +465,7 @@ function Main() {
     setRefreshKey(prev => prev + 1);
     try {
       await refresh();
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayCalendarDate();
       localStorage.setItem('last_refresh_date', today);
     } catch (e) {
       console.warn("Pull refresh background update failed", e);

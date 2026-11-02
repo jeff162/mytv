@@ -26,10 +26,10 @@ class SourceMutationService {
     required String? networkName,
     required String? aliasForSourceId,
     required String? providedBySourceId,
-    required String? suspendedAt,
+    required int? suspendedAt,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final sourceId = _uuid.v4();
     final operationId = _uuid.v4();
     final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(
@@ -38,9 +38,6 @@ class SourceMutationService {
     final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
         ? null
         : SourceHelper.normalizeOptionalValue(providedBySourceId);
-    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(
-      suspendedAt,
-    );
     final payload = <String, Object?>{
       'id': sourceId,
       'profileId': profileId,
@@ -50,7 +47,7 @@ class SourceMutationService {
       'networkName': networkName,
       'aliasForSourceId': normalizedAliasForSourceId,
       'providedBySourceId': normalizedProvidedBySourceId,
-      'suspendedAt': normalizedSuspendedAt,
+      'suspendedAt': suspendedAt,
       'detailsVersion': 1,
       'availabilityVersion': 1,
       'relationshipVersion': 1,
@@ -67,7 +64,7 @@ class SourceMutationService {
         networkName: networkName,
         aliasForSourceId: normalizedAliasForSourceId,
         providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: normalizedSuspendedAt,
+        suspendedAt: suspendedAt,
         detailsVersion: 1,
         availabilityVersion: 1,
         relationshipVersion: 1,
@@ -96,26 +93,22 @@ class SourceMutationService {
     required String? networkName,
     required String? aliasForSourceId,
     required String? providedBySourceId,
-    required String? suspendedAt,
+    required int? suspendedAt,
     required bool isActive,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final normalizedAliasForSourceId = SourceHelper.normalizeOptionalValue(
       aliasForSourceId,
     );
     final normalizedProvidedBySourceId = normalizedAliasForSourceId != null
         ? null
         : SourceHelper.normalizeOptionalValue(providedBySourceId);
-    final normalizedSuspendedAt = SourceHelper.normalizeOptionalValue(
-      suspendedAt,
-    );
     final changesDetails =
         name != source.name ||
         type != source.type ||
         networkName != source.networkName;
     final changesAvailability =
-        isActive != source.isActive ||
-        normalizedSuspendedAt != source.suspendedAt;
+        isActive != source.isActive || suspendedAt != source.suspendedAt;
     final changesRelationships =
         normalizedAliasForSourceId != source.aliasForSourceId ||
         normalizedProvidedBySourceId != source.providedBySourceId;
@@ -137,7 +130,7 @@ class SourceMutationService {
       'networkName': networkName,
       'aliasForSourceId': normalizedAliasForSourceId,
       'providedBySourceId': normalizedProvidedBySourceId,
-      'suspendedAt': normalizedSuspendedAt,
+      'suspendedAt': suspendedAt,
       'baseVersions': {
         if (changesDetails) 'details': source.detailsVersion,
         if (changesAvailability) 'availability': source.availabilityVersion,
@@ -159,7 +152,7 @@ class SourceMutationService {
         networkName: networkName,
         aliasForSourceId: normalizedAliasForSourceId,
         providedBySourceId: normalizedProvidedBySourceId,
-        suspendedAt: normalizedSuspendedAt,
+        suspendedAt: suspendedAt,
         detailsVersion: nextDetailsVersion,
         availabilityVersion: nextAvailabilityVersion,
         relationshipVersion: nextRelationshipVersion,
@@ -182,7 +175,7 @@ class SourceMutationService {
   }
 
   Future<void> deleteSource(LocalSource source) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await database.deleteEntity(table: 'sources', id: source.id);
     await database.enqueueOperation(
       LocalSyncQueueItem(

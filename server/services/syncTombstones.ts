@@ -10,7 +10,7 @@ export interface SyncTombstone {
   profileId: string;
   entityType: string;
   entityId: string;
-  deletedAt: string;
+  deletedAt: number;
   operationId: string | null;
 }
 
@@ -19,7 +19,7 @@ export interface RecordSyncTombstoneInput {
   profileId: string;
   entityType: string;
   entityId: string;
-  deletedAt: string;
+  deletedAt: number;
   operationId?: string | null;
 }
 
@@ -104,18 +104,12 @@ export function isStaleAgainstTombstone(input: {
   profileId: string;
   entityType: string;
   entityId: string;
-  incomingAt: string;
+  incomingAt: number;
 }): boolean {
   const tombstone = getSyncTombstone(input);
   if (!tombstone) return false;
 
-  const deletedAt = Date.parse(tombstone.deletedAt);
-  const incomingAt = Date.parse(input.incomingAt);
-  if (Number.isNaN(deletedAt) || Number.isNaN(incomingAt)) {
-    return input.incomingAt <= tombstone.deletedAt;
-  }
-
-  return incomingAt <= deletedAt;
+  return input.incomingAt <= tombstone.deletedAt;
 }
 
 export function normalizeEntityType(entityType: string): string {

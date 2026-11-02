@@ -86,11 +86,10 @@ class HomeSnapshotService {
           'sync.lastRejectedOperations.$profileId.reason',
         ) ??
         'sync rejected local changes';
-    final at =
-        await database.getSetting(
-          'sync.lastRejectedOperations.$profileId.at',
-        ) ??
-        '';
+    final at = int.tryParse(
+      await database.getSetting('sync.lastRejectedOperations.$profileId.at') ??
+          '',
+    );
     final detail = await database.getSetting(
       'sync.lastRejectedOperations.$profileId.detail',
     );

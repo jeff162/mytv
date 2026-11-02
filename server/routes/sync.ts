@@ -9,6 +9,7 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation } from "../services/syncApplier";
+import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 
 interface IncomingSyncOperation {
   operationId?: unknown;
@@ -30,6 +31,8 @@ const router = Router();
 const MAX_PULL_LIMIT = 500;
 const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_SYNC_DEVICE_ACTIVE_DAYS = 30;
+const TIMESTAMP_FORMAT_ERROR =
+  "timestamps must be epoch milliseconds; this app version is too old for the server";
 
 router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
@@ -43,17 +46,7 @@ router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
   if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
 
-  const name = asString(req.body?.name);
-  db.prepare(
-    `
-    INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
-    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-    ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
-      name = COALESCE(excluded.name, sync_devices.name),
-      lastSeenAt = CURRENT_TIMESTAMP,
-      updatedAt = CURRENT_TIMESTAMP
-  `,
-  ).run(deviceId, accountId, profileId, name);
+  ensureDevice(accountId, profileId, deviceId, asString(req.body?.name));
 
   const device = getDevice(accountId, profileId, deviceId);
   return res.json({ success: true, device });
@@ -95,11 +88,11 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
     `
     UPDATE sync_devices
     SET lastPulledSequence = MAX(lastPulledSequence, ?),
-        lastSeenAt = CURRENT_TIMESTAMP,
-        updatedAt = CURRENT_TIMESTAMP
+        lastSeenAt = ?,
+        updatedAt = ?
     WHERE accountId = ? AND profileId = ? AND deviceId = ?
   `,
-  ).run(cursor, accountId, profileId, deviceId);
+  ).run(cursor, Date.now(), Date.now(), accountId, profileId, deviceId);
   const purgedOperations = purgeAcknowledgedSyncOperations(accountId, profileId);
 
   const device = getDevice(accountId, profileId, deviceId);
@@ -210,7 +203,7 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
       const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
       if (applyResult.status === "applied") {
         applied++;
-        const appliedAt = new Date().toISOString();
+        const appliedAt = Date.now();
         if (applyResult.canonicalPayload) {
           db.prepare(
             "UPDATE sync_operations SET payload = ?, appliedAt = ? WHERE operationId = ?",
@@ -348,16 +341,17 @@ function authorizeUnknownDevice(
 }
 
 function ensureDevice(accountId: string, profileId: string, deviceId: string, name: string | null) {
+  const now = Date.now();
   db.prepare(
     `
-    INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastSeenAt, updatedAt)
-    VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+    INSERT INTO sync_devices (deviceId, accountId, profileId, name, createdAt, lastSeenAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(deviceId, accountId, profileId) DO UPDATE SET
       name = COALESCE(excluded.name, sync_devices.name),
-      lastSeenAt = CURRENT_TIMESTAMP,
-      updatedAt = CURRENT_TIMESTAMP
+      lastSeenAt = excluded.lastSeenAt,
+      updatedAt = excluded.updatedAt
   `,
-  ).run(deviceId, accountId, profileId, name);
+  ).run(deviceId, accountId, profileId, name, now, now, now);
 }
 
 function getDevice(accountId: string, profileId: string, deviceId: string): SyncDeviceRow | null {
@@ -398,21 +392,15 @@ function getActiveDeviceCursorFloor(accountId: string, profileId: string): numbe
     FROM sync_devices
     WHERE accountId = ?
       AND profileId = ?
-      AND lastSeenAt >= datetime('now', ?)
+      AND lastSeenAt >= ?
   `,
     )
-    .get(accountId, profileId, activeDeviceCutoffModifier()) as { sequence: number | null };
+    .get(accountId, profileId, Date.now() - syncDeviceActiveMs()) as { sequence: number | null };
   return row.sequence ?? null;
 }
 
 function isDeviceInactive(device: SyncDeviceRow): boolean {
-  const seenAt = Date.parse(normalizeSqliteTimestamp(device.lastSeenAt));
-  if (!Number.isFinite(seenAt)) return false;
-  return Date.now() - seenAt > syncDeviceActiveMs();
-}
-
-function activeDeviceCutoffModifier(): string {
-  return `-${syncDeviceActiveDays()} days`;
+  return Date.now() - device.lastSeenAt > syncDeviceActiveMs();
 }
 
 function syncDeviceActiveMs(): number {
@@ -423,10 +411,6 @@ function syncDeviceActiveDays(): number {
   const raw = process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_DEVICE_ACTIVE_DAYS;
-}
-
-function normalizeSqliteTimestamp(value: string): string {
-  return value.includes("T") ? value : `${value.replace(" ", "T")}Z`;
 }
 
 function parseOperations(value: unknown): IncomingSyncOperation[] | null {
@@ -457,6 +441,21 @@ function normalizeOperation(
   const action = asString(operation.action);
   if (!action) return { ok: false, operationId, error: "action is required." };
 
+  // Timestamps are epoch milliseconds end to end. A client still
+  // sending ISO text (an app older than schema 20) is refused here
+  // rather than storing values that later comparisons would misread.
+  const createdAt = operation.createdAt ?? Date.now();
+  const appliedAt = operation.appliedAt ?? null;
+  if (!isEpochMs(createdAt) || (appliedAt !== null && !isEpochMs(appliedAt))) {
+    return { ok: false, operationId, error: TIMESTAMP_FORMAT_ERROR };
+  }
+  const payload = operation.payload ?? null;
+  if (payload && typeof payload === "object" && !Array.isArray(payload)) {
+    if (findInvalidTimestampField(payload as Record<string, unknown>)) {
+      return { ok: false, operationId, error: TIMESTAMP_FORMAT_ERROR };
+    }
+  }
+
   return {
     ok: true,
     operation: {
@@ -466,9 +465,9 @@ function normalizeOperation(
       entityType,
       entityId: asString(operation.entityId),
       action,
-      payload: operation.payload ?? null,
-      createdAt: asString(operation.createdAt) || new Date().toISOString(),
-      appliedAt: asString(operation.appliedAt),
+      payload,
+      createdAt,
+      appliedAt,
       requestMethod: asString(operation.request?.method),
       requestUrl: asString(operation.request?.url),
     },
@@ -483,8 +482,8 @@ interface NormalizedSyncOperation {
   entityId: string | null;
   action: string;
   payload: unknown;
-  createdAt: string;
-  appliedAt: string | null;
+  createdAt: number;
+  appliedAt: number | null;
   requestMethod: string | null;
   requestUrl: string | null;
 }

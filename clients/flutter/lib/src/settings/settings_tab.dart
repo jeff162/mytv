@@ -547,10 +547,10 @@ class _RejectedSyncReportNotice extends StatelessWidget {
                     const SizedBox(height: 4),
                     Text(report.detail!),
                   ],
-                  if (report.at.isNotEmpty) ...[
+                  if (report.at case final at?) ...[
                     const SizedBox(height: 4),
                     Text(
-                      'Last rejection: ${report.at}',
+                      'Last rejection: ${_formatLocalDateTime(context, at)}',
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
                   ],
@@ -882,4 +882,11 @@ class _ServerConfiguration extends StatelessWidget {
       onSaveConfig();
     }
   }
+}
+
+String _formatLocalDateTime(BuildContext context, int epochMs) {
+  final local = DateTime.fromMillisecondsSinceEpoch(epochMs);
+  final localizations = MaterialLocalizations.of(context);
+  return '${localizations.formatMediumDate(local)} '
+      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }

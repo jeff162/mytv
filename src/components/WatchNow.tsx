@@ -20,7 +20,7 @@ import { getDisplaySourceName } from '../lib/sourceGraph';
 import { useToast } from '../lib/ToastContext';
 import { CheckCircle2, Plus, Edit3 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getSeasonLabel, hasAiredSeasonData } from '../lib/utils';
+import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getSeasonLabel, hasAiredSeasonData, todayCalendarDate } from '../lib/utils';
 import UpdateProgressModal from './UpdateProgressModal';
 import Portal from './Portal';
 
@@ -62,7 +62,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   useEffect(() => {
     const checkAutoRefresh = async () => {
       const lastRefresh = localStorage.getItem('last_refresh_date');
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayCalendarDate();
 
       if (lastRefresh !== today) {
         localStorage.setItem('last_refresh_date', today);
@@ -86,7 +86,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     updateShow(show.id, {
       status: 'watching',
       isArchived: 0,
-      lastWatchedAt: new Date().toISOString(),
+      lastWatchedAt: Date.now(),
     });
 
   const availableNow = useMemo(() => shows
@@ -100,8 +100,8 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       return true;
     })
     .sort((a, b) => {
-      const timeA = new Date(a.lastWatchedAt || a.createdAt || 0).getTime();
-      const timeB = new Date(b.lastWatchedAt || b.createdAt || 0).getTime();
+      const timeA = a.lastWatchedAt ?? a.createdAt ?? 0;
+      const timeB = b.lastWatchedAt ?? b.createdAt ?? 0;
       return timeB - timeA;
     }), [shows]);
 

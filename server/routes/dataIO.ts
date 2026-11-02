@@ -44,7 +44,7 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
-import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
+import { convertLegacyTimestampFields, LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
@@ -93,6 +93,25 @@ function canonicalJson(value: unknown): string {
     return v;
   };
   return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
+}
+
+// Backups older than schema 20 store timestamps as text. Convert them
+// with the same rules migration 20 applied to the live database, after
+// the integrity check (which covers the file as written). Remove at
+// 1.0, when pre-v20 backups stop being supported.
+function upgradeBackupTimestamps(backup: Record<string, any>): Record<string, any> {
+  const version = typeof backup.schemaVersion === "number" ? backup.schemaVersion : 0;
+  if (version >= 20) return backup;
+  const isRow = (value: unknown): value is Record<string, unknown> =>
+    !!value && typeof value === "object" && !Array.isArray(value);
+  const upgraded: Record<string, any> = { ...backup };
+  for (const [key, value] of Object.entries(backup)) {
+    if (Array.isArray(value)) {
+      upgraded[key] = value.map((row) => (isRow(row) ? convertLegacyTimestampFields(row) : row));
+    }
+  }
+  if (isRow(backup.profile)) upgraded.profile = convertLegacyTimestampFields(backup.profile);
+  return upgraded;
 }
 
 function computeIntegrityHash(payloadWithoutHash: object): string {
@@ -163,7 +182,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       const payload = {
         type: "mytv-backup-full",
         schemaVersion: LATEST_SCHEMA_VERSION,
-        exportedAt: new Date().toISOString(),
+        exportedAt: Date.now(),
         instanceId,
         serverName: getServerName(),
         mdnsName: getMdnsName(),
@@ -180,7 +199,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       const payload = {
         type: "mytv-backup-shows",
         schemaVersion: LATEST_SCHEMA_VERSION,
-        exportedAt: new Date().toISOString(),
+        exportedAt: Date.now(),
         instanceId,
         serverName: getServerName(),
         mdnsName: getMdnsName(),
@@ -216,7 +235,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
     const payload = {
       type: "mytv-backup-all",
       schemaVersion: LATEST_SCHEMA_VERSION,
-      exportedAt: new Date().toISOString(),
+      exportedAt: Date.now(),
       instanceId,
       serverName: getServerName(),
       mdnsName: getMdnsName(),
@@ -283,8 +302,8 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
 // the exported file untouched; the import options sit beside it so they
 // can never change what the integrity hash covers.
 router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
-  const { backup, strategy = "additive", recommenderName = "Backup Import" } = req.body;
-  if (!backup || typeof backup !== "object" || Array.isArray(backup)) {
+  const { backup: rawBackup, strategy = "additive", recommenderName = "Backup Import" } = req.body;
+  if (!rawBackup || typeof rawBackup !== "object" || Array.isArray(rawBackup)) {
     return res.status(400).json({ error: "Request must include the backup file as `backup`." });
   }
 
@@ -293,9 +312,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   // mismatched hash is refused with a 400 — silent partial imports
   // of corrupted data are the worst-case outcome we're protecting
   // against here.
-  const integrity = verifyBackupIntegrity(backup);
+  const integrity = verifyBackupIntegrity(rawBackup);
   if (!integrity.ok) {
     return res.status(400).json({ error: integrity.reason });
+  }
+
+  let backup: Record<string, any>;
+  try {
+    backup = upgradeBackupTimestamps(rawBackup);
+  } catch (e) {
+    return res.status(400).json({ error: e instanceof Error ? e.message : String(e) });
   }
 
   const {
@@ -407,7 +433,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             show.service,
             show.tmdbId,
             show.posterUrl,
-            new Date().toISOString(),
+            Date.now(),
           );
         }
         return; // Stop here, don't import the rest
@@ -422,8 +448,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             .get(req.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
           if (existing) {
             // Ensure we use timestamps for comparison. If backup is older, skip.
-            const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-            const newTime = show.updatedAt ? new Date(show.updatedAt).getTime() : Date.now();
+            const existingTime = existing.updatedAt ?? 0;
+            const newTime = show.updatedAt ?? Date.now();
 
             if (newTime > existingTime) {
               const updateStmt = db.prepare(`
@@ -440,7 +466,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                 show.rating,
                 show.comments,
                 show.lastWatchedAt,
-                show.updatedAt || new Date().toISOString(),
+                show.updatedAt ?? Date.now(),
                 show.totalSeasons,
                 show.totalEpisodes,
                 show.tmdbData,
@@ -481,7 +507,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           show.comments,
           show.lastWatchedAt,
           show.createdAt,
-          show.updatedAt || new Date().toISOString(),
+          show.updatedAt ?? Date.now(),
         );
       }
 
@@ -518,7 +544,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           src.detailsVersion || 1,
           src.availabilityVersion || 1,
           src.relationshipVersion || 1,
-          src.updatedAt || new Date().toISOString(),
+          src.updatedAt ?? Date.now(),
         );
       }
 
@@ -579,7 +605,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           contact.name,
           friendId,
           contact.secret,
-          contact.updatedAt || new Date().toISOString(),
+          contact.updatedAt ?? Date.now(),
         );
       }
 
@@ -592,7 +618,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           req.profileId,
           pref.networkName,
           pref.serviceName,
-          pref.updatedAt || new Date().toISOString(),
+          pref.updatedAt ?? Date.now(),
         );
       }
 
@@ -748,7 +774,7 @@ function importFullBackup(
           p.originKind === "device" ? "device" : "server",
           p.originDeviceId || null,
           p.originDeviceName || null,
-          p.createdAt || new Date().toISOString(),
+          p.createdAt ?? Date.now(),
         );
       }
       for (const s of shows) insertShowRaw(s);
@@ -759,7 +785,7 @@ function importFullBackup(
       for (const a of accountSettings) {
         db.prepare(
           "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
-        ).run(a.accountId, a.key, a.value, a.updatedAt || new Date().toISOString());
+        ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
       }
       for (const r of showRecommenders) {
         db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(
@@ -781,13 +807,13 @@ function importFullBackup(
           r.profileId,
           r.tmdbId ?? null,
           r.contactId,
-          r.receivedAt || new Date().toISOString(),
+          r.receivedAt ?? Date.now(),
         );
       }
       for (const r of sentRecommendations) {
         db.prepare(
           "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
-        ).run(r.recommendationId, r.contactId, r.sentAt || new Date().toISOString());
+        ).run(r.recommendationId, r.contactId, r.sentAt ?? Date.now());
       }
       for (const r of pendingRecommendations) {
         db.prepare(
@@ -797,7 +823,7 @@ function importFullBackup(
           r.senderProfileId,
           r.recipientProfileId,
           r.recommendationIds,
-          r.sentAt || new Date().toISOString(),
+          r.sentAt ?? Date.now(),
           r.status || "pending",
         );
       }
@@ -824,7 +850,7 @@ function importFullBackup(
           p.originKind === "device" ? "device" : "server",
           p.originDeviceId || null,
           p.originDeviceName || null,
-          p.createdAt || new Date().toISOString(),
+          p.createdAt ?? Date.now(),
         );
       }
       // existing profile rows are not modified — target wins on
@@ -836,8 +862,8 @@ function importFullBackup(
         .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
         .get(show.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
       if (existing) {
-        const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-        const newTime = show.updatedAt ? new Date(show.updatedAt).getTime() : Date.now();
+        const existingTime = existing.updatedAt ?? 0;
+        const newTime = show.updatedAt ?? Date.now();
         if (newTime > existingTime) {
           db.prepare(
             `
@@ -854,7 +880,7 @@ function importFullBackup(
             show.rating,
             show.comments,
             show.lastWatchedAt,
-            show.updatedAt || new Date().toISOString(),
+            show.updatedAt ?? Date.now(),
             show.totalSeasons,
             show.totalEpisodes,
             show.tmdbData,
@@ -908,7 +934,7 @@ function importFullBackup(
         n.profileId,
         n.networkName,
         n.serviceName,
-        n.updatedAt || new Date().toISOString(),
+        n.updatedAt ?? Date.now(),
       );
     }
 
@@ -918,7 +944,7 @@ function importFullBackup(
       // settings come from the target on merge.
       db.prepare(
         "INSERT OR IGNORE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
-      ).run(a.accountId, a.key, a.value, a.updatedAt || new Date().toISOString());
+      ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
     }
 
     for (const r of showRecommenders) {
@@ -941,13 +967,13 @@ function importFullBackup(
         r.profileId,
         r.tmdbId ?? null,
         r.contactId,
-        r.receivedAt || new Date().toISOString(),
+        r.receivedAt ?? Date.now(),
       );
     }
     for (const r of sentRecommendations) {
       db.prepare(
         "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
-      ).run(r.recommendationId, r.contactId, r.sentAt || new Date().toISOString());
+      ).run(r.recommendationId, r.contactId, r.sentAt ?? Date.now());
     }
     for (const r of pendingRecommendations) {
       db.prepare(
@@ -957,7 +983,7 @@ function importFullBackup(
         r.senderProfileId,
         r.recipientProfileId,
         r.recommendationIds,
-        r.sentAt || new Date().toISOString(),
+        r.sentAt ?? Date.now(),
         r.status || "pending",
       );
     }
@@ -1001,8 +1027,8 @@ function insertShowRaw(s: any): void {
     s.rating,
     s.comments,
     s.lastWatchedAt,
-    s.createdAt || new Date().toISOString(),
-    s.updatedAt || new Date().toISOString(),
+    s.createdAt ?? Date.now(),
+    s.updatedAt ?? Date.now(),
   );
 }
 
@@ -1027,7 +1053,7 @@ function insertSourceRaw(s: any): void {
     s.detailsVersion || 1,
     s.availabilityVersion || 1,
     s.relationshipVersion || 1,
-    s.updatedAt || new Date().toISOString(),
+    s.updatedAt ?? Date.now(),
   );
 }
 
@@ -1048,7 +1074,7 @@ function insertRecommendationRaw(r: any): void {
     r.service,
     r.tmdbId,
     r.posterUrl,
-    r.createdAt || new Date().toISOString(),
+    r.createdAt ?? Date.now(),
   );
 }
 
@@ -1073,7 +1099,7 @@ function insertContactRaw(c: any): void {
     c.name,
     friendId,
     c.secret,
-    c.updatedAt || new Date().toISOString(),
+    c.updatedAt ?? Date.now(),
   );
 }
 
@@ -1089,7 +1115,7 @@ function insertNetworkPrefRaw(n: any): void {
     n.profileId,
     n.networkName,
     n.serviceName,
-    n.updatedAt || new Date().toISOString(),
+    n.updatedAt ?? Date.now(),
   );
 }
 

@@ -544,7 +544,7 @@ export const api = {
     cursor: number;
     latestSequence: number;
     hasMore: boolean;
-    operations: Array<SyncOperation & { sequence: number; receivedAt: string }>;
+    operations: Array<SyncOperation & { sequence: number; receivedAt: number }>;
   }> {
     const params = new URLSearchParams();
     params.set('since', String(options.since ?? 0));
@@ -567,7 +567,7 @@ export interface SyncDevice {
   profileId: string;
   name: string | null;
   lastPulledSequence: number;
-  createdAt: string;
-  updatedAt: string;
-  lastSeenAt: string;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
 }

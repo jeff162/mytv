@@ -25,7 +25,7 @@ class ContactMutationService {
     required String? secret,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final contactId = _uuid.v4();
     final operationId = _uuid.v4();
     final payload = <String, Object?>{
@@ -68,7 +68,7 @@ class ContactMutationService {
     required String? friendProfileId,
     required String? secret,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final payload = <String, Object?>{
       'id': contact.id,
       'profileId': contact.profileId,
@@ -104,7 +104,7 @@ class ContactMutationService {
   }
 
   Future<void> deleteContact(LocalContact contact) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await database.deleteEntity(table: 'contacts', id: contact.id);
     await database.enqueueOperation(
       LocalSyncQueueItem(

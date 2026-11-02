@@ -204,11 +204,12 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
     if (Array.isArray(contactIds) && contactIds.length > 0) {
       const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE profileId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
         .all(req.profileId, ...contactIds) as Pick<ContactRow, 'id'>[]).map(r => r.id);
-      const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, datetime('now'))");
+      const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)");
+      const sentAt = Date.now();
       const insertMany = db.transaction(() => {
         for (const show of shows) {
           for (const cid of validContactIds) {
-            insert.run(show.id, cid);
+            insert.run(show.id, cid, sentAt);
           }
         }
       });

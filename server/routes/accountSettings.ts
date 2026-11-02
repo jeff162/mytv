@@ -119,7 +119,7 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
 
   const insert = db.prepare(`
     INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (const src of activeSources) {
@@ -134,6 +134,7 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
       src.aliasForSourceId ? (idMap.get(src.aliasForSourceId) ?? null) : null,
       src.providedBySourceId ? (idMap.get(src.providedBySourceId) ?? null) : null,
       src.suspendedAt,
+      Date.now(),
     );
   }
 }

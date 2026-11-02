@@ -57,7 +57,7 @@ void main() {
           profileId: 'profile-1',
           title: 'Ginny & Georgia',
           status: 'caught-up',
-          updatedAt: '2026-07-01T00:00:00.000Z',
+          updatedAt: 1782864000000,
           rawJson: jsonEncode({
             'currentSeason': 3,
             'currentEpisode': 10,
@@ -96,7 +96,7 @@ void main() {
         profileId: 'profile-1',
         title: 'New Season Show',
         status: 'caught-up',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 3,
           'currentEpisode': 10,
@@ -138,7 +138,7 @@ void main() {
         name: 'FuboTV',
         type: 'streaming',
         isActive: false,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
       LocalSource(
         id: 'bravo',
@@ -146,7 +146,7 @@ void main() {
         name: 'Bravo',
         type: 'network',
         isActive: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         providedBySourceId: 'fubo',
       ),
     ];
@@ -157,7 +157,7 @@ void main() {
         title: 'Below Deck',
         status: 'watching',
         service: 'Bravo',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 1,
@@ -196,8 +196,8 @@ void main() {
         name: 'FuboTV',
         type: 'streaming',
         isActive: false,
-        suspendedAt: '2020-06-01T00:00:00.000Z',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        suspendedAt: 1590969600000,
+        updatedAt: 1782864000000,
       ),
       LocalSource(
         id: 'bravo',
@@ -205,7 +205,7 @@ void main() {
         name: 'Bravo',
         type: 'network',
         isActive: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         providedBySourceId: 'fubo',
       ),
     ];
@@ -216,7 +216,7 @@ void main() {
         title: 'Below Deck',
         status: 'caught-up',
         service: 'Bravo',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 1,
@@ -267,7 +267,7 @@ void main() {
         name: 'Netflix',
         type: 'streaming',
         isActive: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 
@@ -290,7 +290,7 @@ void main() {
         profileId: 'profile-1',
         title: 'A Good Show',
         status: 'watching',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 
@@ -342,7 +342,7 @@ void main() {
         profileId: 'profile-1',
         title: 'Delete Candidate',
         status: 'watching',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 
@@ -376,7 +376,7 @@ void main() {
             profileId: 'profile-1',
             title: 'Delete Candidate',
             status: 'watching',
-            updatedAt: '2026-07-01T00:00:00.000Z',
+            updatedAt: 1782864000000,
           ),
         ],
         onDeleteShow: (show) {
@@ -402,7 +402,7 @@ void main() {
         title: 'Restore Candidate',
         status: 'completed',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 
@@ -432,8 +432,8 @@ void main() {
         title: 'Early Archive',
         status: 'archived',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
-        rawJson: jsonEncode({'lastWatchedAt': '2026-07-02T00:00:00.000Z'}),
+        updatedAt: 1782864000000,
+        rawJson: jsonEncode({'lastWatchedAt': 1782950400000}),
       ),
       LocalShow(
         id: 'complete',
@@ -441,7 +441,7 @@ void main() {
         title: 'Completed Show',
         status: 'completed',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 
@@ -464,7 +464,7 @@ void main() {
         title: title,
         status: 'completed',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': episode,
@@ -512,7 +512,7 @@ void main() {
         title: 'Archived Early',
         status: 'archived',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 1,
@@ -548,11 +548,11 @@ void main() {
         title: 'Reviewed Show',
         status: 'completed',
         isArchived: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         rawJson: jsonEncode({
           'rating': 4,
           'comments': 'A favorite finale.',
-          'lastWatchedAt': '2026-07-02T12:00:00.000Z',
+          'lastWatchedAt': 1782993600000,
         }),
       ),
     ];

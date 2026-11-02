@@ -207,14 +207,14 @@ void main() {
 
         final updates = ShowPayloadHelper.watchedProgressUpdates(
           payload,
-          watchedAt: '2026-07-07T12:00:00.000Z',
+          watchedAt: 1783425600000,
         );
 
         expect(updates['currentSeason'], 2);
         expect(updates['currentEpisode'], 5);
         expect(updates['status'], 'watching');
         expect(updates['isArchived'], false);
-        expect(updates['lastWatchedAt'], '2026-07-07T12:00:00.000Z');
+        expect(updates['lastWatchedAt'], 1783425600000);
       },
     );
 
@@ -232,7 +232,7 @@ void main() {
 
       final updates = ShowPayloadHelper.watchedProgressUpdates(
         payload,
-        watchedAt: '2026-07-07T12:00:00.000Z',
+        watchedAt: 1783425600000,
       );
 
       expect(updates['currentSeason'], 2);
@@ -253,7 +253,7 @@ void main() {
 
       final updates = ShowPayloadHelper.watchedProgressUpdates(
         payload,
-        watchedAt: '2026-07-07T12:00:00.000Z',
+        watchedAt: 1783425600000,
       );
 
       expect(updates['currentSeason'], 2);
@@ -357,7 +357,7 @@ void main() {
 
       final updates = ShowPayloadHelper.watchedProgressUpdates(
         payload,
-        watchedAt: '2026-07-08T12:00:00.000Z',
+        watchedAt: 1783512000000,
       );
       expect(updates['currentSeason'], 1);
       expect(updates['currentEpisode'], 5);
@@ -394,7 +394,7 @@ void main() {
 
       final updates = ShowPayloadHelper.watchedProgressUpdates(
         payload,
-        watchedAt: '2026-07-08T12:00:00.000Z',
+        watchedAt: 1783512000000,
       );
       expect(updates['currentSeason'], 1);
       expect(updates['currentEpisode'], 6);

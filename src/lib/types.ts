@@ -42,7 +42,7 @@ export interface Profile {
   originKind?: 'server' | 'device';
   originDeviceId?: string | null;
   originDeviceName?: string | null;
-  createdAt?: string;
+  createdAt?: number;
 }
 
 export interface ProfileInput {
@@ -92,9 +92,9 @@ export interface Show {
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
   comments: string | null;
-  lastWatchedAt: string | null;
-  createdAt?: string;
-  updatedAt?: string;
+  lastWatchedAt: number | null;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 // Shape accepted by `POST /api/shows`. Aligns with `addShow` callers.
@@ -158,11 +158,11 @@ export interface Source {
   networkName: string | null;
   aliasForSourceId?: string | null;
   providedBySourceId?: string | null;
-  suspendedAt?: string | null;
+  suspendedAt?: number | null;
   detailsVersion?: number;
   availabilityVersion?: number;
   relationshipVersion?: number;
-  updatedAt?: string;
+  updatedAt?: number;
 }
 
 export interface SourceInput {
@@ -173,7 +173,7 @@ export interface SourceInput {
   networkName?: string | null;
   aliasForSourceId?: string | null;
   providedBySourceId?: string | null;
-  suspendedAt?: string | null;
+  suspendedAt?: number | null;
 }
 
 export type SourceUpdate = Partial<Pick<Source, 'name' | 'type' | 'isActive' | 'networkName' | 'aliasForSourceId' | 'providedBySourceId' | 'suspendedAt'>>;
@@ -193,7 +193,7 @@ export interface Recommendation {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
-  createdAt?: string;
+  createdAt?: number;
 }
 
 export interface RecommendationInput {
@@ -230,7 +230,7 @@ export interface Contact {
   name: string;
   friendProfileId: ProfileId | null;
   secret: string | null;
-  updatedAt?: string;
+  updatedAt?: number;
 }
 
 export interface ContactInput {
@@ -247,7 +247,7 @@ export interface NetworkPreference {
   profileId: ProfileId;
   networkName: string;
   serviceName: string;
-  updatedAt?: string;
+  updatedAt?: number;
 }
 
 // --- TMDB ---
@@ -474,7 +474,7 @@ export interface ExportPayload {
     accountId: string;
     key: string;
     value: string | null;
-    updatedAt?: string;
+    updatedAt?: number;
   }>;
   showRecommenders?: Array<{ showId: string; contactId: string }>;
   recommendationRecommenders?: Array<{ recommendationId: string; contactId: string }>;

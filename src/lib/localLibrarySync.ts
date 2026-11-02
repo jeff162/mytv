@@ -95,7 +95,7 @@ function buildOperation(
     entityId,
     action,
     payload,
-    createdAt: new Date().toISOString(),
+    createdAt: Date.now(),
     appliedAt: null,
     request: {
       method: methodFromAction(action),
@@ -105,7 +105,7 @@ function buildOperation(
 }
 
 function normalizeShow(input: ShowInput): Show {
-  const now = new Date().toISOString();
+  const now = Date.now();
   return {
     id: input.id || createLocalEntityId('show'),
     title: input.title,
@@ -131,7 +131,7 @@ function normalizeShow(input: ShowInput): Show {
 }
 
 function normalizeSource(input: SourceInput): Source {
-  const now = new Date().toISOString();
+  const now = Date.now();
   return {
     id: input.id || createLocalEntityId('source'),
     name: input.name,
@@ -154,7 +154,7 @@ function normalizeRecommendation(input: RecommendationInput): Recommendation {
     service: input.service ?? null,
     tmdbId: input.tmdbId ?? null,
     posterUrl: input.posterUrl ?? null,
-    createdAt: new Date().toISOString(),
+    createdAt: Date.now(),
   };
 }
 
@@ -164,7 +164,7 @@ function normalizeContact(input: ContactInput): Contact {
     name: input.name,
     friendProfileId: input.friendProfileId ?? null,
     secret: input.secret ?? null,
-    updatedAt: new Date().toISOString(),
+    updatedAt: Date.now(),
   };
 }
 

@@ -48,9 +48,9 @@ export function setAccountSetting(accountId: string, key: AccountSettingKey, val
   const encoded = JSON.stringify(value);
   db.prepare(`
     INSERT INTO account_settings (accountId, key, value, updatedAt)
-    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(accountId, key) DO UPDATE SET value = excluded.value, updatedAt = CURRENT_TIMESTAMP
-  `).run(accountId, key, encoded);
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(accountId, key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+  `).run(accountId, key, encoded, Date.now());
 }
 
 export function isHouseholdMode(accountId: string): boolean {

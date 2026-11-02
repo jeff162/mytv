@@ -35,8 +35,8 @@ export interface SyncOperation {
   entityId: string | null;
   action: SyncAction;
   payload: unknown;
-  createdAt: string;
-  appliedAt: string | null;
+  createdAt: number;
+  appliedAt: number | null;
   request: {
     method: string;
     url: string;
@@ -94,7 +94,7 @@ export function createSyncOperation(
     entityId: route.entityId,
     action: route.action,
     payload: parsePayload(options.body),
-    createdAt: new Date().toISOString(),
+    createdAt: Date.now(),
     appliedAt: null,
     request: {
       method,

@@ -51,7 +51,7 @@ void main() {
       id: 'contact-1',
       profileId: 'profile-1',
       name: 'Old Name',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       friendProfileId: 'old-profile',
       secret: 'old-secret',
     );
@@ -103,7 +103,7 @@ void main() {
       id: 'contact-1',
       profileId: 'profile-1',
       name: 'Delete Me',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
     );
 
     await tester.pumpWidget(

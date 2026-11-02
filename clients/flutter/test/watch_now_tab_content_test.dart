@@ -21,14 +21,14 @@ void main() {
         profileId: 'profile-1',
         title: 'Older Show',
         status: 'watching',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Hulu',
         rawJson: jsonEncode({
           'currentSeason': 1,
           'currentEpisode': 1,
           'totalSeasons': 1,
           'episodesRemaining': 3,
-          'lastWatchedAt': '2026-06-30T00:00:00.000Z',
+          'lastWatchedAt': 1782777600000,
           'tmdbData': {
             'seasons': [
               {
@@ -45,14 +45,14 @@ void main() {
         profileId: 'profile-1',
         title: 'Ready Show',
         status: 'watching',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Hulu',
         rawJson: jsonEncode({
           'currentSeason': 2,
           'currentEpisode': 4,
           'totalSeasons': 3,
           'episodesRemaining': 5,
-          'lastWatchedAt': '2026-07-02T00:00:00.000Z',
+          'lastWatchedAt': 1782950400000,
           'tmdbData': {
             'seasons': [
               {
@@ -69,7 +69,7 @@ void main() {
         profileId: 'profile-1',
         title: 'Fresh Season',
         status: 'completed',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Netflix',
         rawJson: jsonEncode({
           'currentSeason': 1,
@@ -91,7 +91,7 @@ void main() {
         profileId: 'profile-1',
         title: 'Paused Provider Show',
         status: 'completed',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Dormant Plus',
         rawJson: jsonEncode({
           'currentSeason': 1,
@@ -113,7 +113,7 @@ void main() {
         profileId: 'profile-1',
         title: 'Too Far Behind',
         status: 'caught-up',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Netflix',
         rawJson: jsonEncode({
           'currentSeason': 1,
@@ -135,7 +135,7 @@ void main() {
         profileId: 'profile-1',
         title: 'Acknowledged Latest',
         status: 'caught-up',
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
         service: 'Netflix',
         rawJson: jsonEncode({
           'currentSeason': 1,
@@ -162,7 +162,7 @@ void main() {
         name: 'Hulu',
         type: 'streaming',
         isActive: true,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
       const LocalSource(
         id: 'dormant',
@@ -170,7 +170,7 @@ void main() {
         name: 'Dormant Plus',
         type: 'streaming',
         isActive: false,
-        updatedAt: '2026-07-01T00:00:00.000Z',
+        updatedAt: 1782864000000,
       ),
     ];
 

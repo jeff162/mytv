@@ -9,7 +9,7 @@ import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
 import type { ShowStatus, ShowUpdate } from '../lib/types';
 import { X, Loader2, Save } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn, hasNewContent, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
+import { cn, hasAiredByDate, hasNewContent, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
 import ServicePicker from './ServicePicker';
 
@@ -188,7 +188,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                       const airedSeasons = seasons.filter(s => {
                         if (s.seasonNumber === 0) return false;
                         if (!s.airDate) return true;
-                        return new Date(s.airDate) <= new Date();
+                        return hasAiredByDate(s.airDate);
                       });
                       if (airedSeasons.length > 0) {
                         const lastSeason = airedSeasons[airedSeasons.length - 1];
@@ -273,7 +273,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         >
                           <option value={0}>{loadingEpisodes ? '...' : "No episodes watched"}</option>
                           {episodes.map((e: any) => {
-                            const isFuture = e.airDate && new Date(e.airDate) > new Date();
+                            const isFuture = e.airDate && !hasAiredByDate(e.airDate);
                             const isDefaultName = !e.name || /^Episode \d+$/i.test(e.name.trim());
                             const suffix = isFuture
                               ? ` — ${e.airDate}`

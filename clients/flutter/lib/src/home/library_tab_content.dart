@@ -1058,7 +1058,7 @@ class _LibraryShowPresentation {
         .toInt();
     final commentsLabel = ShowPayloadHelper.asStringValue(payload['comments']);
     final lastWatchedLabel = _formatDate(
-      ShowPayloadHelper.asStringValue(payload['lastWatchedAt']),
+      ShowPayloadHelper.asIntValue(payload['lastWatchedAt']),
     );
     final hasReview = rating > 0 || (commentsLabel ?? '').isNotEmpty;
 
@@ -1112,14 +1112,17 @@ class _LibraryShowPresentation {
     'Dec',
   ];
 
-  /// Formats like the web `formatDate` ("May 2, 2026"). Timestamps are shown
-  /// in local time, so a late-evening watch keeps its local date; a bare
-  /// date such as a season air date is shown as written.
-  static String? _formatDate(String? value) {
-    if (value == null) return null;
-    final parsed = DateTime.tryParse(value);
-    if (parsed == null) return null;
-    final date = parsed.isUtc ? parsed.toLocal() : parsed;
+  /// Formats like the web `formatDate` ("May 2, 2026"). An epoch-millisecond
+  /// instant shows its local date, so a late-evening watch keeps its local
+  /// day; a calendar date string such as a season air date is shown as
+  /// written.
+  static String? _formatDate(Object? value) {
+    final date = switch (value) {
+      int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      String text => DateTime.tryParse(text),
+      _ => null,
+    };
+    if (date == null) return null;
     return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
   }
 }

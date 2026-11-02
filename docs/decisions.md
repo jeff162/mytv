@@ -140,3 +140,25 @@ format keep their shape. The server refuses to start with
 per-user protection that no longer exists. If MyTV is ever hosted for
 independent users, design server-verified authentication from scratch rather
 than restoring this mode.
+
+## ADR-014: Timestamps are integer epoch milliseconds
+
+**Status:** Accepted
+
+Every instant MyTV stores or sends is an integer of UTC epoch milliseconds.
+Calendar dates (air dates, `lastAiredDate`) stay `YYYY-MM-DD` text.
+
+Timestamps used to be text in two shapes: SQLite `CURRENT_TIMESTAMP`, which is
+UTC with no zone marker, and ISO-8601 from JS and Flutter. JS and Dart read the
+zone-less shape as local time, so last-write-wins checks saw every
+server-edited row as hours in the future and the server rejected device edits
+as stale. Comparing the two shapes as strings was wrong as well.
+
+Strict ISO text in a single format would also have fixed it, but only if every
+writer and every incoming sync or backup timestamp were normalized to exactly
+that format. Even the ISO values differed in precision (Flutter writes
+microseconds, JS milliseconds). An integer has one representation, so there is
+nothing to normalize, and comparing and sorting are plain numeric. The cost
+that usually argues for text, readability when looking at the raw database, is
+of no value here.
+

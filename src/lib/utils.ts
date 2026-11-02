@@ -56,12 +56,9 @@ function normalizeSeason(s: TmdbSeason): TmdbSeason {
   };
 }
 
-function hasAiredByDate(airDate?: string | null, now = new Date()) {
-  if (!airDate) return false;
-  const [year, month, day] = airDate.split('-').map(Number);
-  if (!year || !month || !day) return false;
-  const localAirDate = new Date(year, month - 1, day);
-  return localAirDate <= now;
+export function hasAiredByDate(airDate?: string | null, now = new Date()) {
+  const localAirDate = parseCalendarDate(airDate);
+  return !!localAirDate && localAirDate <= now;
 }
 
 function airedEpisodeCount(s: TmdbSeason, now = new Date()) {
@@ -217,7 +214,7 @@ export function getNewReleaseBadge(show: Show) {
   return null;
 }
 
-export function hasNewContentSince(show: Show, since?: string | null) {
+export function hasNewContentSince(show: Show, since?: number | null) {
   const latest = getLatestEpisode(show);
   if (!latest) return false;
 
@@ -232,22 +229,18 @@ export function hasNewContentSince(show: Show, since?: string | null) {
 
   if (getWatchProgress(show).unwatched > 1) return false;
 
-  if (since) {
-    try {
-      const suspendedDate = new Date(since);
-      const lastAired = show.lastAiredDate ? new Date(show.lastAiredDate) : null;
-      if (lastAired && lastAired <= suspendedDate) {
-        return false;
-      }
-    } catch {
-      // ignore invalid dates and fall back to generic new-content detection
+  if (since != null) {
+    // A missing or invalid air date falls back to generic new-content detection.
+    const lastAired = parseCalendarDate(show.lastAiredDate);
+    if (lastAired && lastAired.getTime() <= since) {
+      return false;
     }
   }
 
   return latest;
 }
 
-export function hasUnacknowledgedContent(show: Show & { isSuspended?: boolean; suspendedSince?: string | null }) {
+export function hasUnacknowledgedContent(show: Show & { isSuspended?: boolean; suspendedSince?: number | null }) {
   // Suspended sources only surface badges when something new arrived after the
   // suspension started. That prevents already-behind shows from resurfacing as
   // fresh releases just because their provider is inactive.
@@ -289,18 +282,36 @@ export function hasNewSeasonAnnounced(show: Show): number | false {
   return upcoming ? upcoming.seasonNumber : false;
 }
 
-export function formatDate(dateStr?: string | null) {
-  if (!dateStr) return null;
-  try {
-    const date = new Date(dateStr);
-    return new Intl.DateTimeFormat('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    }).format(date);
-  } catch (e) {
-    return dateStr;
-  }
+// Instants (lastWatchedAt, updatedAt, ...) are epoch milliseconds. Calendar
+// dates (TMDB air dates, lastAiredDate) are "YYYY-MM-DD" strings naming a day,
+// and are read as that day in local time. new Date("2026-11-01") would be UTC
+// midnight, which is the previous evening west of UTC.
+const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function parseCalendarDate(value?: string | null): Date | null {
+  if (!value || !CALENDAR_DATE.test(value)) return null;
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+// Today's local date as "YYYY-MM-DD", for comparing with calendar dates.
+export function todayCalendarDate(now = new Date()): string {
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+// An instant shows its local date, so a late-evening watch keeps its local
+// day; a calendar date is shown as written.
+export function formatDate(value?: number | string | null) {
+  if (value == null || value === '') return null;
+  const date = typeof value === 'number' ? new Date(value) : parseCalendarDate(value);
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(date);
 }
 
 export function getLastWatchedEpisodeString(show: Show) {

@@ -25,6 +25,7 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { findInvalidTimestampField } from "../timestamps";
 
 const router = Router();
 
@@ -88,7 +89,7 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
           detailsVersion: 1,
           availabilityVersion: 1,
           relationshipVersion: 1,
-          updatedAt: new Date().toISOString(),
+          updatedAt: Date.now(),
         },
       ],
       { aliasForSourceId, providedBySourceId },
@@ -143,6 +144,10 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
 router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
+  const invalidTimestamp = findInvalidTimestampField(req.body ?? {});
+  if (invalidTimestamp) {
+    return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
+  }
   const updates = normalizeSourceLinks(req.body ?? {});
   const keys = Object.keys(updates);
   if (keys.length === 0) return res.json({ status: "no updates" });
@@ -180,9 +185,9 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
     if (!built) return res.json({ status: "no updates" });
     const stmt = db.prepare(
-      `UPDATE sources SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`,
+      `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
     );
-    const result = stmt.run(...built.values, id, scopeId);
+    const result = stmt.run(...built.values, Date.now(), id, scopeId);
     if (result.changes > 0) {
       const row = selectSourceForSync(id, scopeId);
       if (row) {
@@ -213,22 +218,22 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
     const row = selectSourceForSync(id, scopeId);
     const result = db.transaction(() => {
       db.prepare(
-        "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?",
-      ).run(scopeId, id);
+        "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE profileId = ? AND aliasForSourceId = ?",
+      ).run(Date.now(), scopeId, id);
       db.prepare(
-        "UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?",
-      ).run(scopeId, id);
+        "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
+      ).run(Date.now(), scopeId, id);
 
       let deleted = db
         .prepare("DELETE FROM sources WHERE id = ? AND profileId = ?")
         .run(id, scopeId);
       if (deleted.changes === 0) {
         db.prepare(
-          "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE aliasForSourceId = ?",
-        ).run(id);
+          "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE aliasForSourceId = ?",
+        ).run(Date.now(), id);
         db.prepare(
-          "UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE providedBySourceId = ?",
-        ).run(id);
+          "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE providedBySourceId = ?",
+        ).run(Date.now(), id);
         deleted = db.prepare("DELETE FROM sources WHERE id = ?").run(id);
       }
       return deleted;
@@ -244,7 +249,7 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
         payload: {
           id,
           profileId: scopeId,
-          updatedAt: new Date().toISOString(),
+          updatedAt: Date.now(),
         },
         tombstoneProfileId: scopeId,
         requestMethod: req.method,

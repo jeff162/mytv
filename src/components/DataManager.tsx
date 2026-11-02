@@ -11,6 +11,7 @@ import { useAuth } from '../lib/AuthContext';
 import { useToast } from '../lib/ToastContext';
 import { ContactSheet } from './ContactSheet';
 import { parseImportBundle } from '../lib/bundleUtils';
+import { todayCalendarDate } from '../lib/utils';
 
 type ExportStrategy = 'all' | 'shows' | 'full' | 'recommendations';
 
@@ -24,7 +25,7 @@ function sanitizeForFilename(s: string): string {
 }
 
 function buildBackupFilename(opts: { mdnsName: string | null | undefined; scope: string; content: 'complete' | 'showsonly' }): string {
-  const date = new Date().toISOString().split('T')[0];
+  const date = todayCalendarDate();
   const segments = ['mytv-backup'];
   if (opts.mdnsName) segments.push(sanitizeForFilename(opts.mdnsName));
   segments.push(sanitizeForFilename(opts.scope));
@@ -57,7 +58,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       if (exportStrategy === 'recommendations') {
         const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || '';
         data = await api.exportRecommendations(mySecret);
-        filename = `mytv-recommendations-${new Date().toISOString().split('T')[0]}.json`;
+        filename = `mytv-recommendations-${todayCalendarDate()}.json`;
       } else {
         data = await api.exportData(exportStrategy);
         // Filename pattern: scope = profile name for per-profile

@@ -87,7 +87,7 @@ void main() {
       id: 'rec-1',
       profileId: 'profile-1',
       title: 'Old Rec',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
       recommender: 'Bob',
       service: 'Hulu',
       notes: 'Old note',
@@ -147,7 +147,7 @@ void main() {
       id: 'rec-1',
       profileId: 'profile-1',
       title: 'Delete Me',
-      updatedAt: '2026-07-01T00:00:00.000Z',
+      updatedAt: 1782864000000,
     );
 
     await tester.pumpWidget(

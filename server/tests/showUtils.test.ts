@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { getNextEpisodeString, getWatchProgress, getWatchedProgressUpdate, hasNewContent } from '../../src/lib/utils';
+import { formatDate, getNextEpisodeString, getWatchProgress, getWatchedProgressUpdate, hasAiredByDate, hasNewContent, todayCalendarDate } from '../../src/lib/utils';
 import type { Show } from '../../src/lib/types';
 
 const baseShow: Show = {
@@ -95,5 +95,38 @@ test('aired episode rows become available content', () => {
     currentSeason: 1,
     currentEpisode: 6,
     status: 'caught-up',
+  });
+});
+
+// Calendar dates name a local day. Run in a non-UTC zone so a UTC machine
+// (like CI) can't hide them being read as UTC midnight, which is the
+// previous evening west of UTC.
+function withTimeZone(timeZone: string, run: () => void): void {
+  const previous = process.env.TZ;
+  process.env.TZ = timeZone;
+  try {
+    run();
+  } finally {
+    if (previous === undefined) delete process.env.TZ;
+    else process.env.TZ = previous;
+  }
+}
+
+test('formatDate shows instants on their local day and calendar dates as written', () => {
+  withTimeZone('America/New_York', () => {
+    // 01:30 UTC on Nov 1 is the evening of Oct 31 in New York.
+    assert.equal(formatDate(Date.UTC(2026, 10, 1, 1, 30)), 'Oct 31, 2026');
+    assert.equal(formatDate('2026-11-01'), 'Nov 1, 2026');
+    assert.equal(formatDate(null), null);
+  });
+});
+
+test('calendar dates compare against the local day', () => {
+  withTimeZone('America/New_York', () => {
+    // 9pm Oct 31 in New York is already Nov 1 in UTC.
+    const lateEvening = new Date(Date.UTC(2026, 10, 1, 1, 0));
+    assert.equal(todayCalendarDate(lateEvening), '2026-10-31');
+    assert.equal(hasAiredByDate('2026-11-01', lateEvening), false);
+    assert.equal(hasAiredByDate('2026-10-31', lateEvening), true);
   });
 });

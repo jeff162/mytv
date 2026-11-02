@@ -25,7 +25,7 @@ import type { Show, Source } from './types';
 // matches a source whose `isActive === 0`.
 export interface AnnotatedShow extends Show {
   isSuspended: boolean;
-  suspendedSince: string | null;
+  suspendedSince: number | null;
 }
 
 export function annotateShows(shows: Show[], sources: Source[]): AnnotatedShow[] {
@@ -80,8 +80,8 @@ export function groupSuspendedShows<T extends Show>(shows: T[], sources: Source[
 
 export function groupArchivedShows<T extends Show>(shows: T[]) {
   const finishedEarly = shows.filter((s) => s.status === 'archived').sort((a, b) => {
-    const aTime = new Date(a.lastWatchedAt || 0).getTime();
-    const bTime = new Date(b.lastWatchedAt || 0).getTime();
+    const aTime = a.lastWatchedAt ?? 0;
+    const bTime = b.lastWatchedAt ?? 0;
     return bTime - aTime;
   });
   const completed = sortByTitle(shows.filter((s) => s.status === 'completed'));

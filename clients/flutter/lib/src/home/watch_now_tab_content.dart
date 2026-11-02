@@ -480,7 +480,7 @@ class WatchNowTabContent extends StatelessWidget {
     );
   }
 
-  String? _suspendedAtForShow(LocalShow show) {
+  int? _suspendedAtForShow(LocalShow show) {
     final serviceName = show.service?.trim();
     if (serviceName == null || serviceName.isEmpty) return null;
     final source = sources
@@ -585,9 +585,9 @@ class WatchNowTabContent extends StatelessWidget {
   int _compareAvailableShows(LocalShow a, LocalShow b) {
     final aPayload = ShowPayloadHelper.decodeObjectMap(a.rawJson);
     final bPayload = ShowPayloadHelper.decodeObjectMap(b.rawJson);
-    final aDate = ShowPayloadHelper.sortDate(aPayload, a.updatedAt);
-    final bDate = ShowPayloadHelper.sortDate(bPayload, b.updatedAt);
-    return bDate.compareTo(aDate);
+    final aTime = ShowPayloadHelper.sortTimestamp(aPayload, a.updatedAt);
+    final bTime = ShowPayloadHelper.sortTimestamp(bPayload, b.updatedAt);
+    return bTime.compareTo(aTime);
   }
 }
 

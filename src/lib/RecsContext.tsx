@@ -52,7 +52,7 @@ import type { Contact, ContactInput, Recommendation, RecommendationInput } from 
 // shows[], and recommendationIds.
 export interface PendingRecommendation {
   id: string;
-  sentAt: string;
+  sentAt: number;
   senderProfileId: string;
   senderName: string;
   recommendationIds: string;
@@ -101,33 +101,17 @@ function thresholdKey(profileId: string | undefined): string | null {
   return profileId ? `mytv_last_seen_pending_${profileId}` : null;
 }
 
-function readThreshold(profileId: string | undefined): string {
+// Epoch milliseconds of the last Recs visit; 0 when never visited.
+function readThreshold(profileId: string | undefined): number {
   const key = thresholdKey(profileId);
-  if (!key) return '';
-  return localStorage.getItem(key) || '';
+  const value = key ? Number(localStorage.getItem(key)) : 0;
+  return Number.isFinite(value) ? value : 0;
 }
 
-function writeThreshold(profileId: string | undefined, value: string): void {
+function writeThreshold(profileId: string | undefined, value: number): void {
   const key = thresholdKey(profileId);
   if (!key) return;
-  localStorage.setItem(key, value);
-}
-
-// Both sides of the "is this rec new since the last visit?" comparison
-// look like timestamps, but they're in *different* string formats:
-//   - localStorage threshold: `new Date().toISOString()` → `YYYY-MM-DDTHH:MM:SS.sssZ`
-//   - pending_recommendations.sentAt (from SQLite CURRENT_TIMESTAMP):
-//     `YYYY-MM-DD HH:MM:SS` (space, no fractional seconds, no Z)
-// A lexical compare between them is wrong because the space (0x20)
-// sorts below the `T` (0x54), so every SQLite timestamp gets treated
-// as older than every client ISO threshold — even when chronologically
-// later — and the nav dot never lights up after the first visit. Parse
-// to milliseconds before comparing.
-function toMillis(s: string | null | undefined): number {
-  if (!s) return 0;
-  const iso = s.includes('T') ? s : `${s.replace(' ', 'T')}Z`;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : 0;
+  localStorage.setItem(key, String(value));
 }
 
 export function RecsProvider({ children }: { children: React.ReactNode }) {
@@ -139,7 +123,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   // Mirror the localStorage threshold in React state so the derived
   // dot count re-renders when the threshold changes (e.g., after
   // markPendingSeen()).
-  const [pendingSeenThreshold, setPendingSeenThreshold] = useState<string>(() => readThreshold(activeProfile?.id));
+  const [pendingSeenThreshold, setPendingSeenThreshold] = useState<number>(() => readThreshold(activeProfile?.id));
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
@@ -148,8 +132,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pendingDotCount = useMemo(() => {
-    const thresholdMs = toMillis(pendingSeenThreshold);
-    return pendingRecommendations.filter((p) => toMillis(p.sentAt) > thresholdMs).length;
+    return pendingRecommendations.filter((p) => p.sentAt > pendingSeenThreshold).length;
   }, [pendingRecommendations, pendingSeenThreshold]);
 
   const refetch = useCallback(async () => {
@@ -222,7 +205,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   }, [refetch]);
 
   const markPendingSeen = useCallback(() => {
-    const now = new Date().toISOString();
+    const now = Date.now();
     writeThreshold(activeProfile?.id, now);
     setPendingSeenThreshold(now);
   }, [activeProfile?.id]);

@@ -39,7 +39,7 @@ type FixtureCase = {
   id: string;
   show: Record<string, unknown>;
   sourceSuspended: boolean;
-  suspendedSince?: string;
+  suspendedSince?: number;
   expected: Expected;
 };
 
@@ -48,7 +48,7 @@ type LibraryFixture = {
     id: string;
     name: string;
     isActive: boolean;
-    suspendedAt?: string;
+    suspendedAt?: number;
     aliasForSourceId?: string;
     providedBySourceId?: string;
   }>;
@@ -89,7 +89,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     lastAcknowledgedEpisode: null,
     rating: null,
     comments: null,
-    lastWatchedAt: (input.lastWatchedAt as string | undefined) ?? null,
+    lastWatchedAt: (input.lastWatchedAt as number | undefined) ?? null,
   };
 }
 
@@ -144,8 +144,8 @@ test('show parity fixture: available-now ordering', () => {
     }))
     .filter(({ show, sourceSuspended }) => isAvailableNow(show, sourceSuspended))
     .sort((a, b) => {
-      const aTime = new Date(a.show.lastWatchedAt || a.show.createdAt || 0).getTime();
-      const bTime = new Date(b.show.lastWatchedAt || b.show.createdAt || 0).getTime();
+      const aTime = a.show.lastWatchedAt ?? a.show.createdAt ?? 0;
+      const bTime = b.show.lastWatchedAt ?? b.show.createdAt ?? 0;
       return bTime - aTime;
     })
     .map(({ id }) => id);

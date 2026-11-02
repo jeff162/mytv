@@ -42,13 +42,15 @@ class RejectedSyncReport {
     required this.kind,
     required this.count,
     required this.reason,
-    required this.at,
+    this.at,
     this.detail,
   });
 
   final String kind;
   final int count;
   final String reason;
-  final String at;
+
+  /// Epoch milliseconds of the last rejection, when recorded.
+  final int? at;
   final String? detail;
 }

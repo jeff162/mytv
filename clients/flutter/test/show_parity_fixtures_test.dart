@@ -19,7 +19,7 @@ void main() {
       final expected = (fixtureCase['expected'] as Map<String, dynamic>)
           .cast<String, Object?>();
       final sourceSuspended = fixtureCase['sourceSuspended'] == true;
-      final suspendedSince = fixtureCase['suspendedSince'] as String?;
+      final suspendedSince = (fixtureCase['suspendedSince'] as num?)?.toInt();
       final isArchived =
           ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
       final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
@@ -100,15 +100,9 @@ void main() {
             .where((fixtureCase) => fixtureCase.availableNow)
             .toList()
           ..sort((a, b) {
-            final aDate = ShowPayloadHelper.sortDate(
-              a.show,
-              '1970-01-01T00:00:00.000Z',
-            );
-            final bDate = ShowPayloadHelper.sortDate(
-              b.show,
-              '1970-01-01T00:00:00.000Z',
-            );
-            return bDate.compareTo(aDate);
+            final aTime = ShowPayloadHelper.sortTimestamp(a.show, 0);
+            final bTime = ShowPayloadHelper.sortTimestamp(b.show, 0);
+            return bTime.compareTo(aTime);
           });
 
     expect(
@@ -129,10 +123,10 @@ void main() {
             name: source['name'] as String,
             type: 'streaming',
             isActive: source['isActive'] == true,
-            updatedAt: '2020-01-01T00:00:00.000Z',
+            updatedAt: 1577836800000,
             aliasForSourceId: source['aliasForSourceId'] as String?,
             providedBySourceId: source['providedBySourceId'] as String?,
-            suspendedAt: source['suspendedAt'] as String?,
+            suspendedAt: (source['suspendedAt'] as num?)?.toInt(),
           ),
         )
         .toList();
@@ -144,7 +138,7 @@ void main() {
             profileId: 'profile',
             title: show['title'] as String,
             status: show['status'] as String,
-            updatedAt: '2020-01-01T00:00:00.000Z',
+            updatedAt: 1577836800000,
             service: show['service'] as String?,
             isArchived: show['isArchived'] == true,
             rawJson: jsonEncode(show),

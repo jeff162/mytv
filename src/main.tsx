@@ -7,7 +7,10 @@ import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
 import { registerSW } from 'virtual:pwa-register';
 import App from './App.tsx';
+import { upgradeStoredTimestamps } from './lib/storageUpgrade';
 import './index.css';
+
+upgradeStoredTimestamps();
 
 // Register the PWA Service Worker
 const updateSW = registerSW({

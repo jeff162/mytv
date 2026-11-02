@@ -26,7 +26,7 @@ class RecommendationMutationService {
     required String? notes,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final recommendationId = _uuid.v4();
     final operationId = _uuid.v4();
     final payload = <String, Object?>{
@@ -72,7 +72,7 @@ class RecommendationMutationService {
     required String? service,
     required String? notes,
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final payload = <String, Object?>{
       'id': recommendation.id,
       'profileId': recommendation.profileId,
@@ -110,7 +110,7 @@ class RecommendationMutationService {
   }
 
   Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await database.deleteEntity(
       table: 'recommendations',
       id: recommendation.id,
@@ -133,7 +133,7 @@ class RecommendationMutationService {
   }
 
   Future<void> acceptRecommendation(LocalRecommendation recommendation) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final showId = _uuid.v4();
     final showPayload = <String, Object?>{
       'id': showId,

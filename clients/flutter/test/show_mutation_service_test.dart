@@ -24,7 +24,7 @@ void main() {
       final suffix = DateTime.now().microsecondsSinceEpoch.toString();
       final profileId = 'profile-$suffix';
       final showId = 'show-$suffix';
-      const updatedAt = '2026-06-21T12:00:00.000Z';
+      const updatedAt = 1782043200000;
 
       await database.upsertShow(
         LocalShow(
@@ -94,7 +94,7 @@ void main() {
         final suffix = DateTime.now().microsecondsSinceEpoch.toString();
         final profileId = 'profile-$suffix';
         final showId = 'show-$suffix';
-        const updatedAt = '2026-06-21T12:00:00.000Z';
+        const updatedAt = 1782043200000;
         final service = ShowMutationService(
           database: database,
           tmdbService: TmdbService(database: database),
@@ -115,7 +115,7 @@ void main() {
               'currentSeason': 1,
               'currentEpisode': 1,
               'progressVersion': 4,
-              'lastWatchedAt': '2026-06-01T00:00:00.000Z',
+              'lastWatchedAt': 1780272000000,
               'updatedAt': updatedAt,
             }),
           ),
@@ -134,7 +134,11 @@ void main() {
             payloadUpdates: {
               'currentSeason': 1,
               'currentEpisode': episode,
-              'lastWatchedAt': '2026-06-2${episode}T00:00:00.000Z',
+              'lastWatchedAt': DateTime.utc(
+                2026,
+                6,
+                20 + episode,
+              ).millisecondsSinceEpoch,
             },
           );
         }
@@ -149,7 +153,7 @@ void main() {
         final undoPayload =
             jsonDecode(queued.last.payloadJson!) as Map<String, dynamic>;
         expect(undoPayload['currentEpisode'], 2);
-        expect(undoPayload['lastWatchedAt'], '2026-06-22T00:00:00.000Z');
+        expect(undoPayload['lastWatchedAt'], 1782086400000);
         // Two Watched clicks took the version from 4 to 6.
         expect(undoPayload['baseVersions'], {'progress': 6});
         expect(undoPayload['progressVersion'], 7);
@@ -168,7 +172,7 @@ void main() {
         final suffix = DateTime.now().microsecondsSinceEpoch.toString();
         final profileId = 'profile-$suffix';
         final showId = 'show-$suffix';
-        const updatedAt = '2026-06-21T12:00:00.000Z';
+        const updatedAt = 1782043200000;
         final show = LocalShow(
           id: showId,
           profileId: profileId,

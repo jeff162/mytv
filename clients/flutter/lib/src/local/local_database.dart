@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -15,7 +16,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 4;
+  static const int _schemaVersion = 5;
   Database? _db;
   Future<void>? _initializing;
 
@@ -67,6 +68,9 @@ class LocalDatabase {
         }
         if (oldVersion < 4) {
           await _migrateToVersion4(db);
+        }
+        if (oldVersion < 5) {
+          await _migrateToVersion5(db);
         }
       },
     );
@@ -120,6 +124,148 @@ class LocalDatabase {
     );
   }
 
+  /// Timestamps become integer UTC epoch milliseconds, matching server
+  /// schema 20. They were ISO-8601 text, plus SQLite-format text copied from
+  /// server rows, and the server now rejects sync operations carrying text.
+  ///
+  /// SQLite cannot change a column's type affinity in place (a TEXT column
+  /// would keep storing numbers as text), so each table is rebuilt. Server
+  /// rows cached in `rawJson` and queued operation payloads are converted
+  /// too, because they are read and pushed as numbers from now on. The table
+  /// definitions are frozen here rather than taken from `_createSchema`,
+  /// which keeps evolving with later versions.
+  Future<void> _migrateToVersion5(Database db) async {
+    const tables = <String, String>{
+      'shows': """
+        CREATE TABLE shows (
+          id TEXT PRIMARY KEY,
+          profileId TEXT NOT NULL,
+          title TEXT NOT NULL,
+          service TEXT,
+          status TEXT NOT NULL,
+          isArchived INTEGER NOT NULL DEFAULT 0,
+          updatedAt INTEGER NOT NULL,
+          rawJson TEXT
+        )
+      """,
+      'sources': """
+        CREATE TABLE sources (
+          id TEXT PRIMARY KEY,
+          profileId TEXT NOT NULL,
+          name TEXT NOT NULL,
+          type TEXT NOT NULL,
+          isActive INTEGER NOT NULL,
+          networkName TEXT,
+          aliasForSourceId TEXT,
+          providedBySourceId TEXT,
+          suspendedAt INTEGER,
+          detailsVersion INTEGER NOT NULL DEFAULT 1,
+          availabilityVersion INTEGER NOT NULL DEFAULT 1,
+          relationshipVersion INTEGER NOT NULL DEFAULT 1,
+          updatedAt INTEGER NOT NULL,
+          rawJson TEXT
+        )
+      """,
+      'recommendations': """
+        CREATE TABLE recommendations (
+          id TEXT PRIMARY KEY,
+          profileId TEXT NOT NULL,
+          title TEXT NOT NULL,
+          recommender TEXT,
+          notes TEXT,
+          service TEXT,
+          updatedAt INTEGER NOT NULL,
+          rawJson TEXT
+        )
+      """,
+      'contacts': """
+        CREATE TABLE contacts (
+          id TEXT PRIMARY KEY,
+          profileId TEXT NOT NULL,
+          name TEXT NOT NULL,
+          friendProfileId TEXT,
+          secret TEXT,
+          updatedAt INTEGER NOT NULL,
+          rawJson TEXT
+        )
+      """,
+      'sync_queue': """
+        CREATE TABLE sync_queue (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          operationId TEXT NOT NULL UNIQUE,
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT,
+          action TEXT NOT NULL,
+          payloadJson TEXT,
+          createdAt INTEGER NOT NULL,
+          appliedAt INTEGER
+        )
+      """,
+      'app_settings': """
+        CREATE TABLE app_settings (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updatedAt INTEGER NOT NULL
+        )
+      """,
+    };
+    const timestampColumns = <String, List<String>>{
+      'shows': ['updatedAt'],
+      'sources': ['suspendedAt', 'updatedAt'],
+      'recommendations': ['updatedAt'],
+      'contacts': ['updatedAt'],
+      'sync_queue': ['createdAt', 'appliedAt'],
+      'app_settings': ['updatedAt'],
+    };
+    const requiredColumns = {'updatedAt', 'createdAt'};
+    const jsonColumns = {'rawJson', 'payloadJson'};
+    final migrationNow = DateTime.now().millisecondsSinceEpoch;
+
+    for (final entry in tables.entries) {
+      final table = entry.key;
+      final rows = await db.query(table);
+      await db.execute('DROP TABLE $table');
+      await db.execute(entry.value);
+      for (final row in rows) {
+        final converted = <String, Object?>{...row};
+        for (final column in timestampColumns[table]!) {
+          final value = _legacyTimestampToEpochMs(row[column]);
+          converted[column] = value == null && requiredColumns.contains(column)
+              ? migrationNow
+              : value;
+        }
+        for (final column in jsonColumns) {
+          if (converted[column] is String) {
+            converted[column] = _convertLegacyJsonTimestamps(
+              converted[column] as String,
+            );
+          }
+        }
+        await db.insert(table, converted);
+      }
+    }
+
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_shows_profile ON shows (profileId, updatedAt DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sources_profile ON sources (profileId, updatedAt DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recs_profile ON recommendations (profileId, updatedAt DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId, updatedAt DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_queue_profile_created ON sync_queue (profileId, createdAt ASC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_queue_profile_entity ON sync_queue (profileId, entityType, entityId, appliedAt)',
+    );
+  }
+
   Future<void> _addColumnIfMissing(
     Database db, {
     required String table,
@@ -158,7 +304,7 @@ class LocalDatabase {
         service TEXT,
         status TEXT NOT NULL,
         isArchived INTEGER NOT NULL DEFAULT 0,
-        updatedAt TEXT NOT NULL,
+        updatedAt INTEGER NOT NULL,
         rawJson TEXT
       )
     ''');
@@ -176,11 +322,11 @@ class LocalDatabase {
         networkName TEXT,
         aliasForSourceId TEXT,
         providedBySourceId TEXT,
-        suspendedAt TEXT,
+        suspendedAt INTEGER,
         detailsVersion INTEGER NOT NULL DEFAULT 1,
         availabilityVersion INTEGER NOT NULL DEFAULT 1,
         relationshipVersion INTEGER NOT NULL DEFAULT 1,
-        updatedAt TEXT NOT NULL,
+        updatedAt INTEGER NOT NULL,
         rawJson TEXT
       )
     ''');
@@ -196,7 +342,7 @@ class LocalDatabase {
         recommender TEXT,
         notes TEXT,
         service TEXT,
-        updatedAt TEXT NOT NULL,
+        updatedAt INTEGER NOT NULL,
         rawJson TEXT
       )
     ''');
@@ -211,7 +357,7 @@ class LocalDatabase {
         name TEXT NOT NULL,
         friendProfileId TEXT,
         secret TEXT,
-        updatedAt TEXT NOT NULL,
+        updatedAt INTEGER NOT NULL,
         rawJson TEXT
       )
     ''');
@@ -228,8 +374,8 @@ class LocalDatabase {
         entityId TEXT,
         action TEXT NOT NULL,
         payloadJson TEXT,
-        createdAt TEXT NOT NULL,
-        appliedAt TEXT
+        createdAt INTEGER NOT NULL,
+        appliedAt INTEGER
       )
     ''');
     await db.execute(
@@ -243,7 +389,7 @@ class LocalDatabase {
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL,
-        updatedAt TEXT NOT NULL
+        updatedAt INTEGER NOT NULL
       )
     ''');
   }
@@ -369,8 +515,8 @@ class LocalDatabase {
             entityId: row['entityId'] as String?,
             action: row['action'] as String,
             payloadJson: row['payloadJson'] as String?,
-            createdAt: row['createdAt'] as String,
-            appliedAt: row['appliedAt'] as String?,
+            createdAt: row['createdAt'] as int,
+            appliedAt: row['appliedAt'] as int?,
           ),
         )
         .toList();
@@ -378,11 +524,11 @@ class LocalDatabase {
 
   Future<void> markOperationsApplied(
     List<String> operationIds, {
-    String? appliedAt,
+    int? appliedAt,
   }) async {
     if (operationIds.isEmpty) return;
     final db = await _requireDb();
-    final marksAt = appliedAt ?? DateTime.now().toUtc().toIso8601String();
+    final marksAt = appliedAt ?? DateTime.now().millisecondsSinceEpoch;
     final placeholders = List.filled(operationIds.length, '?').join(',');
     await db.rawUpdate(
       'UPDATE sync_queue SET appliedAt = ? WHERE operationId IN ($placeholders)',
@@ -626,7 +772,7 @@ class LocalDatabase {
     await db.insert('app_settings', {
       'key': key,
       'value': value,
-      'updatedAt': DateTime.now().toUtc().toIso8601String(),
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
@@ -662,4 +808,58 @@ class LocalDatabase {
       await txn.delete('app_settings');
     });
   }
+}
+
+// Version-4 timestamps were UTC text in two shapes: ISO-8601 with a zone,
+// and SQLite CURRENT_TIMESTAMP ("2026-11-01 00:01:12") copied from server
+// rows. Zone-less values are read as UTC, not local time. Unreadable values
+// become null. Used only by the version-5 upgrade.
+final _sqliteDateTime = RegExp(
+  r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$',
+);
+final _zonelessIso = RegExp(
+  r'^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$',
+);
+
+int? _legacyTimestampToEpochMs(Object? value) {
+  if (value == null) return null;
+  if (value is int) return value;
+  if (value is num) return value.round();
+  final text = value.toString().trim();
+  if (text.isEmpty) return null;
+  final zoned = _sqliteDateTime.hasMatch(text) || _zonelessIso.hasMatch(text)
+      ? '${text}Z'
+      : text;
+  return DateTime.tryParse(zoned)?.millisecondsSinceEpoch;
+}
+
+// Top-level fields that held timestamps in cached server rows and queued
+// payloads. Nested objects such as `tmdbData` hold TMDB calendar dates and
+// are left alone.
+const _legacyTimestampFields = [
+  'createdAt',
+  'updatedAt',
+  'lastWatchedAt',
+  'suspendedAt',
+  'receivedAt',
+  'sentAt',
+  'lastSeenAt',
+  'deletedAt',
+  'appliedAt',
+];
+
+String _convertLegacyJsonTimestamps(String json) {
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(json);
+  } on FormatException {
+    return json;
+  }
+  if (decoded is! Map<String, dynamic>) return json;
+  for (final field in _legacyTimestampFields) {
+    if (decoded.containsKey(field)) {
+      decoded[field] = _legacyTimestampToEpochMs(decoded[field]);
+    }
+  }
+  return jsonEncode(decoded);
 }

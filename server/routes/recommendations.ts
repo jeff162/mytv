@@ -56,7 +56,7 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
     return res.status(400).json({ error: "title must be a non-empty string when provided" });
   }
 
-  const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  const updates: Record<string, unknown> = { updatedAt: Date.now() };
   if (payload.title !== undefined) {
     updates.title = typeof payload.title === 'string' ? payload.title.trim() : payload.title;
   }
@@ -71,8 +71,8 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
     return res.json({ success: true, status: "no updates" });
   }
 
-  const stmt = db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
-  const result = stmt.run(...built.values, req.params.id, activeProfileId);
+  const stmt = db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`);
+  const result = stmt.run(...built.values, Date.now(), req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Recommendation not found" });
   }
@@ -111,7 +111,7 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
       payload: {
         id: req.params.id,
         profileId: activeProfileId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: Date.now(),
       },
       requestMethod: req.method,
       requestUrl: req.originalUrl,
@@ -232,7 +232,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     payload: {
       id: recId,
       profileId: activeProfileId,
-      updatedAt: new Date().toISOString(),
+      updatedAt: Date.now(),
     },
     requestMethod: req.method,
     requestUrl: req.originalUrl,

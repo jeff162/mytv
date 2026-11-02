@@ -9,7 +9,7 @@ void main() {
       'name': 'Old Source',
       'type': 'streaming',
       'isActive': 1,
-      'updatedAt': '2026-07-01T00:00:00.000Z',
+      'updatedAt': 1782864000000,
     });
 
     expect(oldRowSource.detailsVersion, 1);
@@ -25,7 +25,7 @@ void main() {
       'detailsVersion': 2,
       'availabilityVersion': 4,
       'relationshipVersion': 3,
-      'updatedAt': '2026-07-01T00:00:00.000Z',
+      'updatedAt': 1782864000000,
     });
 
     expect(versionedSource.detailsVersion, 2);

@@ -234,9 +234,9 @@ test("sync pull completes when only same-device operations remain", async () => 
             payload: {
               id: "show-phone-1-only",
               title: "Phone only show",
-              updatedAt: "2026-06-21T13:00:00.000Z",
+              updatedAt: 1782046800000,
             },
-            createdAt: "2026-06-21T13:00:00.000Z",
+            createdAt: 1782046800000,
           },
         ],
       }),
@@ -281,7 +281,7 @@ test("sync pull completes when only same-device operations remain", async () => 
 });
 
 test("sync pull marks stale cursors when retained history starts later", async () => {
-  const insertedAt = "2026-06-21T13:00:00.000Z";
+  const insertedAt = 1782046800000;
   const insertOperation = db.prepare(
     `
     INSERT INTO sync_operations (
@@ -355,8 +355,8 @@ test("sync pull marks stale cursors when retained history starts later", async (
 test("active devices hold the sync log purge floor", async () => {
   seedSyncOperation("op-held-1", "show-held-1");
   seedSyncOperation("op-held-2", "show-held-2");
-  seedSyncDevice("phone-1", 0, "CURRENT_TIMESTAMP");
-  seedSyncDevice("phone-2", 0, "CURRENT_TIMESTAMP");
+  seedSyncDevice("phone-1", 0);
+  seedSyncDevice("phone-2", 0);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
@@ -387,8 +387,8 @@ test("inactive devices are ignored for purge and require snapshot on return", as
   const latest = db
     .prepare("SELECT MAX(sequence) AS sequence FROM sync_operations")
     .get() as { sequence: number };
-  seedSyncDevice("phone-current", 0, "CURRENT_TIMESTAMP");
-  seedSyncDevice("phone-old", 0, "datetime('now', '-31 days')");
+  seedSyncDevice("phone-current", 0);
+  seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
@@ -406,9 +406,10 @@ test("inactive devices are ignored for purge and require snapshot on return", as
       .get() as { count: number };
     assert.equal(retained.count, 0);
 
-    db.prepare(
-      "UPDATE sync_devices SET lastSeenAt = datetime('now', '-31 days') WHERE deviceId = ?",
-    ).run("phone-old");
+    db.prepare("UPDATE sync_devices SET lastSeenAt = ? WHERE deviceId = ?").run(
+      Date.now() - THIRTY_ONE_DAYS_MS,
+      "phone-old",
+    );
     const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-old&since=0`);
     assert.equal(pullResponse.status, 200);
     const pullBody = (await pullResponse.json()) as {
@@ -427,7 +428,7 @@ test("inactive devices are ignored for purge and require snapshot on return", as
 
 test("inactive device pushes are rejected without applying operations", async () => {
   process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
-  seedSyncDevice("phone-old", 0, "datetime('now', '-31 days')");
+  seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
@@ -447,9 +448,9 @@ test("inactive device pushes are rejected without applying operations", async ()
             payload: {
               id: "show-inactive-create",
               title: "Inactive stale show",
-              updatedAt: "2026-06-21T13:00:00.000Z",
+              updatedAt: 1782046800000,
             },
-            createdAt: "2026-06-21T13:00:00.000Z",
+            createdAt: 1782046800000,
           },
         ],
       }),
@@ -505,7 +506,7 @@ test("stale source availability sync operations are not broadcast", async () => 
     "streaming",
     1,
     3,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const { server, baseUrl } = await startApp([syncRoutes]);
@@ -527,9 +528,9 @@ test("stale source availability sync operations are not broadcast", async () => 
               id: "source-stale-broadcast",
               isActive: false,
               baseVersions: { availability: 2 },
-              updatedAt: "2026-06-21T13:00:00.000Z",
+              updatedAt: 1782046800000,
             },
-            createdAt: "2026-06-21T13:00:00.000Z",
+            createdAt: 1782046800000,
           },
         ],
       }),
@@ -571,7 +572,7 @@ test("invalid source relationship sync operations are not broadcast", async () =
     "Invalid relationship source",
     "streaming",
     1,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const { server, baseUrl } = await startApp([syncRoutes]);
@@ -593,9 +594,9 @@ test("invalid source relationship sync operations are not broadcast", async () =
               id: "source-invalid-broadcast",
               aliasForSourceId: "source-invalid-broadcast",
               baseVersions: { relationships: 1 },
-              updatedAt: "2026-06-21T13:00:00.000Z",
+              updatedAt: 1782046800000,
             },
-            createdAt: "2026-06-21T13:00:00.000Z",
+            createdAt: 1782046800000,
           },
         ],
       }),
@@ -630,7 +631,7 @@ test("duplicate source name sync operations are not broadcast", async () => {
     "__household__",
     "Netflix",
     "streaming",
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const { server, baseUrl } = await startApp([syncRoutes]);
@@ -652,9 +653,9 @@ test("duplicate source name sync operations are not broadcast", async () => {
               id: "source-duplicate-name",
               name: "netflix",
               type: "streaming",
-              updatedAt: "2026-06-21T13:00:00.000Z",
+              updatedAt: 1782046800000,
             },
-            createdAt: "2026-06-21T13:00:00.000Z",
+            createdAt: 1782046800000,
           },
         ],
       }),
@@ -781,7 +782,7 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
 });
 
 function seedSyncOperation(operationId: string, entityId: string) {
-  const timestamp = "2026-06-21T13:00:00.000Z";
+  const timestamp = 1782046800000;
   db.prepare(
     `
     INSERT INTO sync_operations (
@@ -812,11 +813,10 @@ function seedSyncOperation(operationId: string, entityId: string) {
   );
 }
 
-function seedSyncDevice(
-  deviceId: string,
-  lastPulledSequence: number,
-  lastSeenExpression: "CURRENT_TIMESTAMP" | "datetime('now', '-31 days')",
-) {
+const THIRTY_ONE_DAYS_MS = 31 * 24 * 60 * 60 * 1000;
+
+function seedSyncDevice(deviceId: string, lastPulledSequence: number, lastSeenAgoMs = 0) {
+  const now = Date.now();
   db.prepare(
     `
     INSERT INTO sync_devices (
@@ -829,9 +829,18 @@ function seedSyncDevice(
       updatedAt,
       lastSeenAt
     )
-    VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ${lastSeenExpression}, ${lastSeenExpression})
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
-  ).run(deviceId, "local", "primary-user", deviceId, lastPulledSequence);
+  ).run(
+    deviceId,
+    "local",
+    "primary-user",
+    deviceId,
+    lastPulledSequence,
+    now,
+    now - lastSeenAgoMs,
+    now - lastSeenAgoMs,
+  );
 }
 
 async function startApp(routes: Array<express.Router>) {
@@ -853,3 +862,82 @@ async function startApp(routes: Array<express.Router>) {
     baseUrl: `http://127.0.0.1:${address.port}`,
   };
 }
+
+test("sync push refuses operations whose timestamps are not epoch milliseconds", async () => {
+  seedSyncDevice("phone-1", 0);
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const operation = (operationId: string, overrides: Record<string, unknown>) => ({
+      operationId,
+      deviceId: "phone-1",
+      profileId: "primary-user",
+      entityType: "show",
+      entityId: `show-${operationId}`,
+      action: "create",
+      payload: { id: `show-${operationId}`, title: "Old app show", updatedAt: 1782046800000 },
+      createdAt: 1782046800000,
+      ...overrides,
+    });
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          // An app older than schema 20 sends ISO text.
+          operation("iso-created", { createdAt: "2026-06-21T13:00:00.000Z" }),
+          operation("iso-payload", {
+            payload: { id: "show-iso-payload", title: "Old app show", lastWatchedAt: "2026-06-21T13:00:00.000Z" },
+          }),
+          operation("valid", {}),
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as {
+      applied: number;
+      errors: Array<{ operationId: string; error: string }>;
+    };
+    assert.equal(pushBody.applied, 1);
+    assert.deepEqual(
+      pushBody.errors.map((error) => error.operationId),
+      ["iso-created", "iso-payload"],
+    );
+    assert.match(pushBody.errors[0].error, /epoch milliseconds/);
+
+    const stored = db.prepare("SELECT operationId FROM sync_operations ORDER BY sequence").all();
+    assert.deepEqual(stored, [{ operationId: "valid" }]);
+    const shows = db.prepare("SELECT id FROM shows").all();
+    assert.deepEqual(shows, [{ id: "show-valid" }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Severance", currentSeason: 1, currentEpisode: 1, status: "watching" }),
+    });
+    const { id } = (await createResponse.json()) as { id: string };
+
+    const response = await fetch(`${baseUrl}/api/shows/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ currentEpisode: 2, lastWatchedAt: "2026-06-21T13:00:00.000Z" }),
+    });
+
+    assert.equal(response.status, 400);
+    const row = db.prepare("SELECT currentEpisode, lastWatchedAt FROM shows WHERE id = ?").get(id);
+    assert.deepEqual(row, { currentEpisode: 1, lastWatchedAt: null });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

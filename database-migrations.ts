@@ -33,8 +33,79 @@ import Database from "better-sqlite3";
  *     exists, refuse to import backups whose `schemaVersion` is
  *     older than the migration that introduced the break — better
  *     a clear error than silent data corruption.
+ *
+ *   Migration 20 (text timestamps to epoch milliseconds) is the one
+ *   exception so far: backup import converts older backups with
+ *   `convertLegacyTimestampFields`, the same rules the migration uses.
  */
-export const LATEST_SCHEMA_VERSION = 19;
+export const LATEST_SCHEMA_VERSION = 20;
+
+/**
+ * Instants are stored as INTEGER UTC epoch milliseconds (see
+ * docs/decisions.md). Calendar dates such as `lastAiredDate` stay
+ * `YYYY-MM-DD` text because they name a day, not a moment.
+ *
+ * Timestamp columns default to this expression so an insert that
+ * omits the column still stores a number. SQLite cannot change a
+ * column default in place, which is why migration 20 rebuilds the
+ * tables instead of altering them.
+ */
+const NOW_MS = "(CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))";
+
+const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
+const ZONELESS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * Converts a schema-19-or-older timestamp to epoch milliseconds.
+ * Before v20 timestamps were text in two shapes: SQLite
+ * CURRENT_TIMESTAMP ("2026-11-01 00:01:12") and ISO-8601 with a zone.
+ * Both were UTC; zone-less values are read as UTC too, because JS
+ * would otherwise read them as server-local time. Throws on anything
+ * unrecognizable so a migration or import stops instead of storing a
+ * wrong time.
+ */
+export function legacyTimestampToEpochMs(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  if (typeof value !== "string") {
+    throw new Error(`Unrecognized timestamp: ${JSON.stringify(value)}`);
+  }
+  let text = value.trim();
+  if (SQLITE_DATETIME.test(text)) text = `${text.replace(" ", "T")}Z`;
+  else if (ZONELESS_ISO.test(text)) text = `${text}Z`;
+  const ms = Date.parse(text);
+  if (Number.isNaN(ms)) throw new Error(`Unrecognized timestamp: ${JSON.stringify(value)}`);
+  return ms;
+}
+
+// Field names that held timestamps in schema-19 rows, backups and sync
+// payloads. Frozen with migration 20: later timestamp fields are
+// numeric from the start and never need converting.
+const V19_TIMESTAMP_FIELDS = [
+  "createdAt",
+  "updatedAt",
+  "lastWatchedAt",
+  "suspendedAt",
+  "receivedAt",
+  "sentAt",
+  "lastSeenAt",
+  "deletedAt",
+  "appliedAt",
+] as const;
+
+/**
+ * Returns a copy of a schema-19-or-older row or payload object with
+ * its top-level timestamp fields converted to epoch milliseconds.
+ * Nested objects (such as `tmdbData`) are left alone: they hold TMDB
+ * calendar dates, not MyTV timestamps.
+ */
+export function convertLegacyTimestampFields<T extends Record<string, unknown>>(row: T): T {
+  const converted: Record<string, unknown> = { ...row };
+  for (const field of V19_TIMESTAMP_FIELDS) {
+    if (field in converted) converted[field] = legacyTimestampToEpochMs(converted[field]);
+  }
+  return converted as T;
+}
 
 /**
  * Constructs the current baseline schema in an empty database.
@@ -66,7 +137,7 @@ export function buildBaseSchema(db: Database.Database): void {
       originKind TEXT NOT NULL DEFAULT 'server',
       originDeviceId TEXT,
       originDeviceName TEXT,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS shows (
@@ -90,9 +161,9 @@ export function buildBaseSchema(db: Database.Database): void {
       lastAcknowledgedEpisode TEXT,
       rating INTEGER,
       comments TEXT,
-      lastWatchedAt DATETIME,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      lastWatchedAt INTEGER,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS sources (
@@ -105,11 +176,11 @@ export function buildBaseSchema(db: Database.Database): void {
       networkName TEXT,
       aliasForSourceId TEXT,
       providedBySourceId TEXT,
-      suspendedAt DATETIME,
+      suspendedAt INTEGER,
       detailsVersion INTEGER NOT NULL DEFAULT 1,
       availabilityVersion INTEGER NOT NULL DEFAULT 1,
       relationshipVersion INTEGER NOT NULL DEFAULT 1,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS recommendations (
@@ -122,8 +193,8 @@ export function buildBaseSchema(db: Database.Database): void {
       service TEXT,
       tmdbId INTEGER,
       posterUrl TEXT,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS contacts (
@@ -133,7 +204,7 @@ export function buildBaseSchema(db: Database.Database): void {
       name TEXT NOT NULL,
       friendProfileId TEXT,
       secret TEXT,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS show_recommenders (
@@ -153,7 +224,7 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT,
       networkName TEXT NOT NULL,
       serviceName TEXT NOT NULL,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (userId, networkName)
     );
 
@@ -163,13 +234,13 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT NOT NULL,
       tmdbId INTEGER,
       contactId TEXT NOT NULL,
-      receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS sent_recommendations (
       recommendationId TEXT NOT NULL,
       contactId TEXT NOT NULL,
-      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (recommendationId, contactId)
     );
 
@@ -178,7 +249,7 @@ export function buildBaseSchema(db: Database.Database): void {
       senderProfileId TEXT NOT NULL,
       recipientProfileId TEXT NOT NULL,
       recommendationIds TEXT NOT NULL,
-      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       status TEXT DEFAULT 'pending'
     );
 
@@ -186,14 +257,14 @@ export function buildBaseSchema(db: Database.Database): void {
       accountId TEXT NOT NULL,
       key TEXT NOT NULL,
       value TEXT,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (accountId, key)
     );
 
     CREATE TABLE IF NOT EXISTS instance (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       instanceId TEXT NOT NULL,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS sync_operations (
@@ -206,9 +277,9 @@ export function buildBaseSchema(db: Database.Database): void {
       entityId TEXT,
       action TEXT NOT NULL,
       payload TEXT,
-      createdAt TEXT NOT NULL,
-      receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      appliedAt TEXT,
+      createdAt INTEGER NOT NULL,
+      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      appliedAt INTEGER,
       requestMethod TEXT,
       requestUrl TEXT
     );
@@ -219,9 +290,9 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT NOT NULL,
       name TEXT,
       lastPulledSequence INTEGER DEFAULT 0,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      lastSeenAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      lastSeenAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (deviceId, accountId, profileId)
     );
 
@@ -230,7 +301,7 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT NOT NULL,
       entityType TEXT NOT NULL,
       entityId TEXT NOT NULL,
-      deletedAt TEXT NOT NULL,
+      deletedAt INTEGER NOT NULL,
       operationId TEXT,
       PRIMARY KEY (accountId, profileId, entityType, entityId)
     );
@@ -757,6 +828,274 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       db.prepare(
         "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC)",
       ).run();
+    },
+    20: (db) => {
+      // Timestamps become INTEGER UTC epoch milliseconds. Before this
+      // they were text in two shapes, SQLite CURRENT_TIMESTAMP with no
+      // zone marker and ISO-8601, and JS read the zone-less shape as
+      // server-local time. Sync conflict checks then saw server-edited
+      // rows as hours in the future and rejected device edits.
+      //
+      // SQLite cannot change a column's type affinity or default in
+      // place, so each table with a timestamp is rebuilt: rename,
+      // create the new shape, copy with conversion, drop the old one.
+      // The table definitions are frozen here rather than taken from
+      // buildBaseSchema, which keeps evolving with later versions.
+      console.log("[DB] Migration v20: Converting timestamps to epoch milliseconds");
+      const v20Tables: Record<string, string> = {
+        profiles: `
+          CREATE TABLE profiles (
+            id TEXT PRIMARY KEY,
+            accountId TEXT DEFAULT 'local',
+            name TEXT NOT NULL,
+            avatar TEXT,
+            originKind TEXT NOT NULL DEFAULT 'server',
+            originDeviceId TEXT,
+            originDeviceName TEXT,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        shows: `
+          CREATE TABLE shows (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            title TEXT NOT NULL,
+            service TEXT,
+            tmdbId INTEGER,
+            currentSeason INTEGER DEFAULT 1,
+            currentEpisode INTEGER DEFAULT 0,
+            progressVersion INTEGER NOT NULL DEFAULT 1,
+            status TEXT DEFAULT 'watching',
+            posterUrl TEXT,
+            nextEpisodeReleaseDate TEXT,
+            lastAiredDate TEXT,
+            totalSeasons INTEGER,
+            totalEpisodes INTEGER,
+            tmdbData TEXT,
+            isArchived BOOLEAN DEFAULT 0,
+            lastAcknowledgedEpisode TEXT,
+            rating INTEGER,
+            comments TEXT,
+            lastWatchedAt INTEGER,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sources: `
+          CREATE TABLE sources (
+            id TEXT PRIMARY KEY,
+            userId TEXT,
+            profileId TEXT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL,
+            isActive BOOLEAN DEFAULT 1,
+            networkName TEXT,
+            aliasForSourceId TEXT,
+            providedBySourceId TEXT,
+            suspendedAt INTEGER,
+            detailsVersion INTEGER NOT NULL DEFAULT 1,
+            availabilityVersion INTEGER NOT NULL DEFAULT 1,
+            relationshipVersion INTEGER NOT NULL DEFAULT 1,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        recommendations: `
+          CREATE TABLE recommendations (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            title TEXT NOT NULL,
+            recommender TEXT,
+            notes TEXT,
+            service TEXT,
+            tmdbId INTEGER,
+            posterUrl TEXT,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        contacts: `
+          CREATE TABLE contacts (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            name TEXT NOT NULL,
+            friendProfileId TEXT,
+            secret TEXT,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        network_preferences: `
+          CREATE TABLE network_preferences (
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            networkName TEXT NOT NULL,
+            serviceName TEXT NOT NULL,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (userId, networkName)
+          )
+        `,
+        received_recommendations: `
+          CREATE TABLE received_recommendations (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            tmdbId INTEGER,
+            contactId TEXT NOT NULL,
+            receivedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sent_recommendations: `
+          CREATE TABLE sent_recommendations (
+            recommendationId TEXT NOT NULL,
+            contactId TEXT NOT NULL,
+            sentAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (recommendationId, contactId)
+          )
+        `,
+        pending_recommendations: `
+          CREATE TABLE pending_recommendations (
+            id TEXT PRIMARY KEY,
+            senderProfileId TEXT NOT NULL,
+            recipientProfileId TEXT NOT NULL,
+            recommendationIds TEXT NOT NULL,
+            sentAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            status TEXT DEFAULT 'pending'
+          )
+        `,
+        account_settings: `
+          CREATE TABLE account_settings (
+            accountId TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (accountId, key)
+          )
+        `,
+        instance: `
+          CREATE TABLE instance (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            instanceId TEXT NOT NULL,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sync_operations: `
+          CREATE TABLE sync_operations (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            operationId TEXT NOT NULL UNIQUE,
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            deviceId TEXT NOT NULL,
+            entityType TEXT NOT NULL,
+            entityId TEXT,
+            action TEXT NOT NULL,
+            payload TEXT,
+            createdAt INTEGER NOT NULL,
+            receivedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            appliedAt INTEGER,
+            requestMethod TEXT,
+            requestUrl TEXT
+          )
+        `,
+        sync_devices: `
+          CREATE TABLE sync_devices (
+            deviceId TEXT NOT NULL,
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            name TEXT,
+            lastPulledSequence INTEGER DEFAULT 0,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            lastSeenAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (deviceId, accountId, profileId)
+          )
+        `,
+        sync_tombstones: `
+          CREATE TABLE sync_tombstones (
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            entityType TEXT NOT NULL,
+            entityId TEXT NOT NULL,
+            deletedAt INTEGER NOT NULL,
+            operationId TEXT,
+            PRIMARY KEY (accountId, profileId, entityType, entityId)
+          )
+        `,
+      };
+      const v20Indexes = [
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status)",
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived)",
+        "CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)",
+        "CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)",
+        "CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId)",
+        "CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC)",
+      ];
+      const requiredColumns: Record<string, string[]> = {};
+      const timestampColumns: Record<string, string[]> = {};
+      const migrationNow = Date.now();
+
+      db.function("mytv_legacy_epoch_ms", { deterministic: true }, (value: unknown) =>
+        legacyTimestampToEpochMs(value),
+      );
+
+      for (const [table, createSql] of Object.entries(v20Tables)) {
+        const oldColumns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
+          (column) => column.name,
+        );
+        db.prepare(`ALTER TABLE ${table} RENAME TO ${table}__v19`).run();
+        db.prepare(createSql).run();
+        const newColumns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+          name: string;
+          type: string;
+          notnull: number;
+        }>;
+        const newColumnNames = new Set(newColumns.map((column) => column.name));
+        const dropped = oldColumns.filter((column) => !newColumnNames.has(column));
+        if (dropped.length > 0) {
+          // A column the v20 shape doesn't know would be lost silently.
+          throw new Error(`Migration v20: ${table} has unexpected columns ${dropped.join(", ")}`);
+        }
+        timestampColumns[table] = newColumns
+          .filter((column) => column.type === "INTEGER" && column.name.endsWith("At"))
+          .map((column) => column.name);
+        requiredColumns[table] = newColumns.filter((column) => column.notnull).map((column) => column.name);
+
+        const selectList = oldColumns.map((column) => {
+          if (!timestampColumns[table].includes(column)) return column;
+          const converted = `mytv_legacy_epoch_ms(${column})`;
+          // A required timestamp that was NULL gets the migration time
+          // rather than failing the whole upgrade.
+          return requiredColumns[table].includes(column)
+            ? `COALESCE(${converted}, ${migrationNow})`
+            : converted;
+        });
+        db.prepare(
+          `INSERT INTO ${table} (${oldColumns.join(", ")}) SELECT ${selectList.join(", ")} FROM ${table}__v19`,
+        ).run();
+        db.prepare(`DROP TABLE ${table}__v19`).run();
+      }
+
+      // The sync log is replayed to devices, so its payloads must use
+      // the same numbers as the rows they describe.
+      const operations = db
+        .prepare("SELECT sequence, payload FROM sync_operations WHERE payload IS NOT NULL")
+        .all() as Array<{ sequence: number; payload: string }>;
+      const updatePayload = db.prepare("UPDATE sync_operations SET payload = ? WHERE sequence = ?");
+      for (const operation of operations) {
+        const parsed: unknown = JSON.parse(operation.payload);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        const converted = convertLegacyTimestampFields(parsed as Record<string, unknown>);
+        updatePayload.run(JSON.stringify(converted), operation.sequence);
+      }
+
+      for (const createIndex of v20Indexes) db.prepare(createIndex).run();
     },
   };
 

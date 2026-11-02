@@ -18,8 +18,8 @@ class SourceHelper {
       if (source.providedBySourceId != null &&
           source.providedBySourceId!.isNotEmpty)
         'provider:${source.providedBySourceId!}',
-      if (source.suspendedAt != null && source.suspendedAt!.isNotEmpty)
-        'suspended:${source.suspendedAt!}',
+      if (source.suspendedAt case final suspendedAt?)
+        'suspended:${DateTime.fromMillisecondsSinceEpoch(suspendedAt, isUtc: true).toIso8601String()}',
     ].join(' • ');
   }
 
@@ -65,7 +65,7 @@ class SourceHelper {
     return aliasRoot.name;
   }
 
-  static String? suspendedAtForShow(LocalShow show, List<LocalSource> sources) {
+  static int? suspendedAtForShow(LocalShow show, List<LocalSource> sources) {
     final serviceName = normalizeOptionalValue(show.service);
     if (serviceName == null) {
       return null;

@@ -112,7 +112,7 @@ class LocalSyncService {
     }
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.at',
-      value: DateTime.now().toUtc().toIso8601String(),
+      value: DateTime.now().millisecondsSinceEpoch.toString(),
     );
   }
 
@@ -432,13 +432,13 @@ class LocalSyncService {
   Future<void> _applyShow(
     String id,
     Map<String, Object?> payload,
-    String createdAt, {
+    int createdAt, {
     bool authoritative = false,
   }) async {
     final normalizedPayload = _normalizeShowPayload(payload);
     final existing = await database.getEntityRow(table: 'shows', id: id);
     final incomingUpdatedAt =
-        _asString(normalizedPayload['updatedAt']) ?? createdAt;
+        _asInt(normalizedPayload['updatedAt']) ?? createdAt;
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
@@ -497,7 +497,7 @@ class LocalSyncService {
           (row) => _sourceFromPayload(
             row,
             fallbackId: _asString(row['id']) ?? _uuid.v4(),
-            fallbackUpdatedAt: _asString(row['updatedAt']),
+            fallbackUpdatedAt: _asInt(row['updatedAt']),
           ),
         )
         .toList();
@@ -577,7 +577,7 @@ class LocalSyncService {
   LocalSource _sourceFromPayload(
     Map<String, Object?> payload, {
     required String fallbackId,
-    String? fallbackUpdatedAt,
+    int? fallbackUpdatedAt,
   }) {
     return LocalSource(
       id: _asString(payload['id']) ?? fallbackId,
@@ -588,14 +588,14 @@ class LocalSyncService {
       networkName: _asString(payload['networkName']),
       aliasForSourceId: _asString(payload['aliasForSourceId']),
       providedBySourceId: _asString(payload['providedBySourceId']),
-      suspendedAt: _asString(payload['suspendedAt']),
+      suspendedAt: _asInt(payload['suspendedAt']),
       detailsVersion: _asInt(payload['detailsVersion']) ?? 1,
       availabilityVersion: _asInt(payload['availabilityVersion']) ?? 1,
       relationshipVersion: _asInt(payload['relationshipVersion']) ?? 1,
       updatedAt:
-          _asString(payload['updatedAt']) ??
+          _asInt(payload['updatedAt']) ??
           fallbackUpdatedAt ??
-          DateTime.now().toUtc().toIso8601String(),
+          DateTime.now().millisecondsSinceEpoch,
       rawJson: jsonEncode(payload),
     );
   }
@@ -634,11 +634,11 @@ class LocalSyncService {
   Future<void> _applySource(
     String id,
     Map<String, Object?> payload,
-    String createdAt, {
+    int createdAt, {
     bool authoritative = false,
   }) async {
     final existing = await database.getEntityRow(table: 'sources', id: id);
-    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
     if (!authoritative &&
         !_shouldApplyIncomingSourceChange(
           existing: existing,
@@ -674,7 +674,9 @@ class LocalSyncService {
           existing,
           'providedBySourceId',
         ),
-        suspendedAt: _nullableStringField(payload, existing, 'suspendedAt'),
+        suspendedAt: payload.containsKey('suspendedAt')
+            ? _asInt(payload['suspendedAt'])
+            : _asInt(existing?['suspendedAt']),
         detailsVersion:
             _asInt(payload['detailsVersion']) ??
             _asInt(existing?['detailsVersion']) ??
@@ -696,14 +698,14 @@ class LocalSyncService {
   Future<void> _applyRecommendation(
     String id,
     Map<String, Object?> payload,
-    String createdAt, {
+    int createdAt, {
     bool authoritative = false,
   }) async {
     final existing = await database.getEntityRow(
       table: 'recommendations',
       id: id,
     );
-    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
@@ -737,11 +739,11 @@ class LocalSyncService {
   Future<void> _applyContact(
     String id,
     Map<String, Object?> payload,
-    String createdAt, {
+    int createdAt, {
     bool authoritative = false,
   }) async {
     final existing = await database.getEntityRow(table: 'contacts', id: id);
-    final incomingUpdatedAt = _asString(payload['updatedAt']) ?? createdAt;
+    final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
@@ -772,26 +774,16 @@ class LocalSyncService {
 
   bool _shouldApplyIncomingChange({
     required Map<String, Object?>? existing,
-    required String incomingUpdatedAt,
+    required int incomingUpdatedAt,
   }) {
-    final existingUpdatedAt = _asString(existing?['updatedAt']);
-    if (existingUpdatedAt == null || existingUpdatedAt.isEmpty) {
-      return true;
-    }
-
-    final incomingTime = DateTime.tryParse(incomingUpdatedAt)?.toUtc();
-    final existingTime = DateTime.tryParse(existingUpdatedAt)?.toUtc();
-    if (incomingTime == null || existingTime == null) {
-      return true;
-    }
-
-    return !incomingTime.isBefore(existingTime);
+    final existingUpdatedAt = _asInt(existing?['updatedAt']);
+    return existingUpdatedAt == null || incomingUpdatedAt >= existingUpdatedAt;
   }
 
   bool _shouldApplyIncomingSourceChange({
     required Map<String, Object?>? existing,
     required Map<String, Object?> payload,
-    required String incomingUpdatedAt,
+    required int incomingUpdatedAt,
   }) {
     if (existing == null) return true;
 
@@ -870,9 +862,8 @@ class LocalSyncService {
     return value.toString();
   }
 
-  String _rowTimestamp(Map<String, Object?> row) {
-    return _asString(row['updatedAt']) ??
-        DateTime.now().toUtc().toIso8601String();
+  int _rowTimestamp(Map<String, Object?> row) {
+    return _asInt(row['updatedAt']) ?? DateTime.now().millisecondsSinceEpoch;
   }
 
   String? _nullableStringField(

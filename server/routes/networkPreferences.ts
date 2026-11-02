@@ -25,11 +25,11 @@ router.post("/api/network-preferences", authMiddleware, (req: AuthedRequest, res
   try {
     db.prepare(`
       INSERT INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt)
-      VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+      VALUES (?, ?, ?, ?, ?)
       ON CONFLICT(userId, networkName) DO UPDATE SET
         serviceName = EXCLUDED.serviceName,
-        updatedAt = CURRENT_TIMESTAMP
-    `).run(req.accountId, req.profileId, networkName, serviceName);
+        updatedAt = EXCLUDED.updatedAt
+    `).run(req.accountId, req.profileId, networkName, serviceName, Date.now());
     res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });

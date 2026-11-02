@@ -301,7 +301,7 @@ class ShowPayloadHelper {
     return status;
   }
 
-  static bool hasNewContent(Map<String, Object?> payload, {String? since}) {
+  static bool hasNewContent(Map<String, Object?> payload, {int? since}) {
     final tmdbData = extractTmdbData(payload);
     final latest = latestAiredEpisode(tmdbData);
     if (latest == null) return false;
@@ -330,14 +330,12 @@ class ShowPayloadHelper {
     );
     if (unwatched != null && unwatched > 1) return false;
 
-    if (since != null && since.isNotEmpty) {
-      final suspendedAt = DateTime.tryParse(since);
+    if (since != null) {
+      // lastAiredDate is a calendar date, read as local midnight.
       final lastAiredAt = DateTime.tryParse(
         asStringValue(payload['lastAiredDate']) ?? '',
       );
-      if (suspendedAt != null &&
-          lastAiredAt != null &&
-          !lastAiredAt.isAfter(suspendedAt)) {
+      if (lastAiredAt != null && lastAiredAt.millisecondsSinceEpoch <= since) {
         return false;
       }
     }
@@ -522,7 +520,7 @@ class ShowPayloadHelper {
 
   static Map<String, Object?> watchedProgressUpdates(
     Map<String, Object?> payload, {
-    required String watchedAt,
+    required int watchedAt,
   }) {
     final tmdbData = extractTmdbData(payload);
     final next = nextWatchableEpisode(payload);
@@ -547,13 +545,12 @@ class ShowPayloadHelper {
     };
   }
 
-  static DateTime sortDate(Map<String, Object?> payload, String updatedAt) {
-    final rawDate =
-        asStringValue(payload['lastWatchedAt']) ??
-        asStringValue(payload['createdAt']) ??
+  /// Epoch milliseconds Watch Now sorts by: last watched, else created,
+  /// else the row's updatedAt.
+  static int sortTimestamp(Map<String, Object?> payload, int updatedAt) {
+    return asIntValue(payload['lastWatchedAt']) ??
+        asIntValue(payload['createdAt']) ??
         updatedAt;
-    return DateTime.tryParse(rawDate)?.toUtc() ??
-        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
   }
 
   static Map<String, Object?>? _seasonByNumber(
@@ -634,7 +631,7 @@ class ShowPayloadHelper {
     required String? service,
     required String status,
     required bool isArchived,
-    required String updatedAt,
+    required int updatedAt,
     required Map<String, Object?> existingPayload,
     TmdbShowBundle? tmdbBundle,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},

@@ -88,7 +88,7 @@ class ShowMutationService {
     TmdbShowBundle? tmdbBundle,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final showId = _uuid.v4();
     final operationId = _uuid.v4();
     final payload = ShowPayloadHelper.buildShowPayload(
@@ -158,7 +158,7 @@ class ShowMutationService {
         'currentEpisode': ShowPayloadHelper.asIntValue(
           previous['currentEpisode'],
         ),
-        'lastWatchedAt': ShowPayloadHelper.asStringValue(
+        'lastWatchedAt': ShowPayloadHelper.asIntValue(
           previous['lastWatchedAt'],
         ),
       },
@@ -173,7 +173,7 @@ class ShowMutationService {
     required bool isArchived,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final payload = ShowPayloadHelper.buildShowPayload(
       id: show.id,
@@ -227,7 +227,7 @@ class ShowMutationService {
   }
 
   Future<void> deleteShow(LocalShow show) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await database.deleteEntity(table: 'shows', id: show.id);
     await database.enqueueOperation(
       LocalSyncQueueItem(

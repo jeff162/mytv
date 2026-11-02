@@ -27,7 +27,7 @@ export interface ProfileRow {
   originKind: "server" | "device";
   originDeviceId: string | null;
   originDeviceName: string | null;
-  createdAt: string;
+  createdAt: number;
 }
 
 export interface ShowRow {
@@ -51,9 +51,9 @@ export interface ShowRow {
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
   comments: string | null;
-  lastWatchedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
+  lastWatchedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface SourceRow {
@@ -66,11 +66,11 @@ export interface SourceRow {
   networkName: string | null;
   aliasForSourceId: string | null;
   providedBySourceId: string | null;
-  suspendedAt: string | null;
+  suspendedAt: number | null;
   detailsVersion: number;
   availabilityVersion: number;
   relationshipVersion: number;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 export interface RecommendationRow {
@@ -83,8 +83,8 @@ export interface RecommendationRow {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ContactRow {
@@ -98,7 +98,7 @@ export interface ContactRow {
   name: string;
   friendProfileId: string | null;
   secret: string | null;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 export interface NetworkPreferenceRow {
@@ -106,7 +106,7 @@ export interface NetworkPreferenceRow {
   profileId: string;
   networkName: string;
   serviceName: string;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 // account_settings is a generic account-scoped key/value store.
@@ -118,7 +118,7 @@ export interface AccountSettingRow {
   accountId: string;
   key: string;
   value: string | null;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 // instance is a server-wide singleton (the `singleton = 1` check
@@ -128,7 +128,7 @@ export interface AccountSettingRow {
 export interface InstanceRow {
   singleton: 1;
   instanceId: string;
-  createdAt: string;
+  createdAt: number;
 }
 
 export interface SyncOperationRow {
@@ -141,9 +141,9 @@ export interface SyncOperationRow {
   entityId: string | null;
   action: string;
   payload: string | null;
-  createdAt: string;
-  receivedAt: string;
-  appliedAt: string | null;
+  createdAt: number;
+  receivedAt: number;
+  appliedAt: number | null;
   requestMethod: string | null;
   requestUrl: string | null;
 }
@@ -154,9 +154,9 @@ export interface SyncDeviceRow {
   profileId: string;
   name: string | null;
   lastPulledSequence: number;
-  createdAt: string;
-  updatedAt: string;
-  lastSeenAt: string;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
 }
 
 export interface PendingRecommendationRow {
@@ -165,7 +165,7 @@ export interface PendingRecommendationRow {
   recipientProfileId: string;
   // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
   recommendationIds: string;
-  sentAt: string;
+  sentAt: number;
   status: "pending" | "accepted" | "declined";
 }
 
@@ -180,7 +180,7 @@ export interface ReceivedRecommendationRow {
   profileId: string;
   tmdbId: number | null;
   contactId: string;
-  receivedAt: string;
+  receivedAt: number;
 }
 
 export interface SentRecommendationRow {
@@ -189,7 +189,7 @@ export interface SentRecommendationRow {
   // inserted.
   recommendationId: string;
   contactId: string;
-  sentAt: string;
+  sentAt: number;
 }
 
 export interface ShowRecommenderRow {

@@ -4,8 +4,9 @@ This document tracks pending tasks, known issues, and future enhancements for th
 
 ## Pending Tasks
 
+- [ ] **Remove pre-epoch-millisecond converters at 1.0** (ADR-014): `upgradeBackupTimestamps` in `server/routes/dataIO.ts` (backups older than schema 20) and `src/lib/storageUpgrade.ts` (browser storage written before schema 20) exist only to read text timestamps from before the switch. Drop them, and `convertLegacyTimestampFields` if nothing else uses it, once pre-1.0 backups and browsers are no longer supported.
 - [ ] **Server test coverage gaps**: Server tests now exist under `server/tests/` using Node's built-in runner (`npm test`, also run in CI), covering route edits, the sync applier, show utilities (including `getWatchProgress`), and the shared show-parity fixture. The Flutter client has its own suite under `clients/flutter/test/`. Still untested from the May 2026 code-review list:
-  - `database-migrations.ts` — especially the v5 split-account/profile path and the v6 `contacts.profileId` rename, since those touch existing rows. Tests currently start from a fresh database, so upgrade paths from older schema versions are not exercised.
+  - `database-migrations.ts` — especially the v5 split-account/profile path and the v6 `contacts.profileId` rename, since those touch existing rows. Only migration 20 has an upgrade test (`server/tests/timestampMigration.test.ts`, from a schema-19 database); older upgrade paths are not exercised.
   - `server/services/share.ts` — `encryptBundle` / `parseEnvelope` / `decryptBundle` round-trip including the candidate-secret iteration.
   - `src/lib/utils.ts` — `parseTmdbData` normalization against fixture TMDB blobs.
   - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys console.warn path.
@@ -78,7 +79,6 @@ This document tracks pending tasks, known issues, and future enhancements for th
   **Left for the Recs pass**: importing share codes in Flutter, sending friend invites from Flutter (secrets are exchanged on the web only today), and the web's optional "tag friends" step, which only records who received what and needs a sent-recommendations table Flutter lacks.
 - [ ] **Flutter New Releases uses the wrong suspension date for carrier/alias sources**: `WatchNowTabContent._suspendedAtForShow` finds the show's source by exact name and reads its `suspendedAt`, but suspension follows the carrier (provided-by) and alias rules. A show on a network carried by a paused service (for example Bravo via fubo) gets no suspension date, so New Releases can surface episodes that aired before the pause. The web uses the blocking source's date (`LibraryContext` → `getBlockingSource`). Fix by using `SourceHelper.suspendedAtForShow`, as the Library tab already does, and add a test with a carrier source.
 - [ ] **Flutter visual leftovers from the Watch Now pass**: (1) bottom navigation labels are title case; the web shows them uppercase (HOME, LIBRARY, RECS, SETTINGS). (2) The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` and `MyTvColors` are the place to add a dark variant, and the hard-coded colors in ported widgets would need to move to theme lookups first.
-- [ ] **Web may show upcoming-season dates a day early**: `formatDate` in `src/lib/utils.ts` passes date-only strings such as a TMDB air date (`2026-05-23`) to `new Date()`, which reads them as midnight UTC, so in US time zones the Library's "Coming …" badge would show the previous day. Flutter shows such dates as written. Not yet confirmed in a browser; if confirmed, parse date-only strings as local dates.
 - [ ] **No duplicate check for manually entered shows**: Add Show marks and blocks search results already in the library (by TMDB id) in both clients, but a show entered by hand, skipping search, is never checked against existing titles. Decide whether to warn on a title match, since manual titles may legitimately repeat.
 - [ ] **Library archive edge cases**: two small gaps in both clients, left as-is for now. (1) Ties in last-watched time within "Finished Early" have no defined order: the web falls back to server `updatedAt DESC` order, Flutter to title order (and Dart's sort is not stable for longer lists). A title tie-break in both helpers would settle it. (2) An archived show whose status is neither `archived` nor `completed` (for example after sync drift) is counted in the Archive tab but appears in neither group, so it is invisible. Decide whether it should show under one of the groups.
 
@@ -116,7 +116,7 @@ This document tracks pending tasks, known issues, and future enhancements for th
     sourceProvider TEXT NOT NULL,   -- 'tmdb' | 'tvmaze'
     airDate TEXT,
     title TEXT,
-    watchedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+    watchedAt INTEGER NOT NULL,     -- epoch milliseconds (ADR-014)
     UNIQUE (showId, seasonNumber, episodeNumber)
   );
   CREATE INDEX idx_watched_episodes_show ON watched_episodes (showId);

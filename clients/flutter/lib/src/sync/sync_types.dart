@@ -22,8 +22,8 @@ class SyncOperation {
   final String? entityId;
   final String action;
   final Map<String, Object?>? payload;
-  final String createdAt;
-  final String? appliedAt;
+  final int createdAt;
+  final int? appliedAt;
   final SyncRequestMeta? request;
 
   Map<String, Object?> toJson() {
@@ -51,8 +51,8 @@ class SyncOperation {
       entityId: json['entityId'] as String?,
       action: json['action'] as String,
       payload: (json['payload'] as Map?)?.cast<String, Object?>(),
-      createdAt: json['createdAt'] as String,
-      appliedAt: json['appliedAt'] as String?,
+      createdAt: (json['createdAt'] as num).toInt(),
+      appliedAt: (json['appliedAt'] as num?)?.toInt(),
       request: requestJson is Map<String, Object?>
           ? SyncRequestMeta.fromJson(requestJson)
           : null,
@@ -95,9 +95,9 @@ class SyncDevice {
   final String profileId;
   final String? name;
   final int lastPulledSequence;
-  final String createdAt;
-  final String updatedAt;
-  final String lastSeenAt;
+  final int createdAt;
+  final int updatedAt;
+  final int lastSeenAt;
 
   factory SyncDevice.fromJson(Map<String, Object?> json) {
     return SyncDevice(
@@ -106,9 +106,9 @@ class SyncDevice {
       profileId: json['profileId'] as String,
       name: json['name'] as String?,
       lastPulledSequence: (json['lastPulledSequence'] as num).toInt(),
-      createdAt: json['createdAt'] as String,
-      updatedAt: json['updatedAt'] as String,
-      lastSeenAt: json['lastSeenAt'] as String,
+      createdAt: (json['createdAt'] as num).toInt(),
+      updatedAt: (json['updatedAt'] as num).toInt(),
+      lastSeenAt: (json['lastSeenAt'] as num).toInt(),
     );
   }
 }
@@ -245,7 +245,7 @@ class SyncOperationWithSequence extends SyncOperation {
   });
 
   final int sequence;
-  final String receivedAt;
+  final int receivedAt;
 
   factory SyncOperationWithSequence.fromJson(Map<String, Object?> json) {
     final base = SyncOperation.fromJson(json);
@@ -261,7 +261,7 @@ class SyncOperationWithSequence extends SyncOperation {
       appliedAt: base.appliedAt,
       request: base.request,
       sequence: (json['sequence'] as num).toInt(),
-      receivedAt: json['receivedAt'] as String,
+      receivedAt: (json['receivedAt'] as num).toInt(),
     );
   }
 }

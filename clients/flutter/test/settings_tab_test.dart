@@ -215,7 +215,7 @@ void main() {
           kind: 'inactiveDevicePushRejected',
           count: 2,
           reason: 'device inactive; snapshot required',
-          at: '2026-07-09T12:00:00.000Z',
+          at: 1783598400000,
           detail: 'The server marked this device inactive.',
         ),
       ),

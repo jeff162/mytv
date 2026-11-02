@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { X, Loader2, ArrowRight } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import PageHeader from './PageHeader';
-import { cn, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
+import { cn, getLatestEpisodeFromData, hasAiredByDate, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
 import type { ShowStatus } from '../lib/types';
 import ServicePicker from './ServicePicker';
 
@@ -463,7 +463,7 @@ export default function AddShowModal({ isOpen, onClose, enableAI = true }: { isO
                       >
                         <option value={0}>{loadingEpisodes ? '...' : "Not started"}</option>
                         {episodes.map((e: any) => {
-                          const isFuture = e.airDate && new Date(e.airDate) > new Date();
+                          const isFuture = e.airDate && !hasAiredByDate(e.airDate);
                           return (
                             <option key={e.episodeNumber} value={e.episodeNumber}>
                               Ep {e.episodeNumber}

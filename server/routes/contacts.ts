@@ -80,7 +80,7 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "name must be a non-empty string when provided" });
   }
 
-  const updates: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+  const updates: Record<string, unknown> = { updatedAt: Date.now() };
   if (payload.name !== undefined) {
     updates.name = typeof payload.name === 'string' ? payload.name.trim() : payload.name;
   }
@@ -101,8 +101,8 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   const result = db
-    .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`)
-    .run(...built.values, req.params.id, activeProfileId);
+    .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
+    .run(...built.values, Date.now(), req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Contact not found" });
   }
@@ -138,7 +138,7 @@ router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => 
       payload: {
         id: req.params.id,
         profileId: activeProfileId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: Date.now(),
       },
       requestMethod: req.method,
       requestUrl: req.originalUrl,

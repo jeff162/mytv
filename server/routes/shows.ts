@@ -12,6 +12,7 @@ import { cleanupCachedImage } from '../imageCache';
 import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from '../services/tmdb';
 import { recordServerSyncOperation } from '../services/syncLog';
 import type { ShowRow } from '../db/types';
+import { findInvalidTimestampField } from '../timestamps';
 
 const router = Router();
 
@@ -38,6 +39,11 @@ router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res
       const posterUrl = tmdbPosterProxyUrl(details.poster_path);
       const service = details.service ?? null;
 
+      // Unlike user edits, this deliberately leaves updatedAt alone.
+      // updatedAt is the last-write-wins clock for user-editable fields
+      // in sync, so bumping it here let a background metadata refresh
+      // beat device edits made before it but pushed after. Devices pick
+      // up refreshed metadata from the canonical show snapshot instead.
       const updateStmt = db.prepare(`
         UPDATE shows
         SET
@@ -47,8 +53,7 @@ router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res
           totalEpisodes = COALESCE(?, totalEpisodes),
           tmdbData = COALESCE(?, tmdbData),
           posterUrl = COALESCE(?, posterUrl),
-          service = COALESCE(?, service),
-          updatedAt = CURRENT_TIMESTAMP
+          service = COALESCE(?, service)
         WHERE id = ?
       `);
       updateStmt.run(nextEpisodeDate, lastAiredDate, details.number_of_seasons, details.number_of_episodes, JSON.stringify(details), posterUrl, service, show.id);
@@ -134,11 +139,15 @@ router.post('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
 router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const updates = req.body;
+  const invalidTimestamp = findInvalidTimestampField(updates ?? {});
+  if (invalidTimestamp) {
+    return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
+  }
 
   // If updating progress OR archiving, also update lastWatchedAt
   if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
     if (!updates.lastWatchedAt) {
-      updates.lastWatchedAt = new Date().toISOString();
+      updates.lastWatchedAt = Date.now();
     }
   }
   if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined) {
@@ -147,8 +156,8 @@ router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
 
   const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
   if (!built) return res.json({ success: true, status: 'no updates' });
-  const stmt = db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
-  const result = stmt.run(...built.values, id, req.profileId);
+  const stmt = db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`);
+  const result = stmt.run(...built.values, Date.now(), id, req.profileId);
   if (result.changes > 0) {
     const row = selectShowForSync(id, req.profileId);
     if (row) {
@@ -185,7 +194,7 @@ router.delete('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
       payload: {
         id: req.params.id,
         profileId: show.profileId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: Date.now(),
       },
       requestMethod: req.method,
       requestUrl: req.originalUrl,

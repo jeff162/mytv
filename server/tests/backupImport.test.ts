@@ -19,7 +19,7 @@ test.after(() => {
 });
 
 test.beforeEach(() => {
-  db.exec("DELETE FROM shows; DELETE FROM profiles;");
+  db.exec("DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM network_preferences;");
 });
 
 test("an exported backup imports when sent as the web app sends it", async () => {
@@ -90,6 +90,81 @@ test("a request without the backup wrapper is refused", async () => {
 
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /backup/i);
+  });
+});
+
+test("a backup from before schema 20 imports with its text timestamps converted", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    // Schema-19 backups wrote timestamps as ISO or SQLite-format text.
+    const backup = {
+      type: "mytv-backup-all",
+      schemaVersion: 19,
+      shows: [
+        {
+          id: "old-show",
+          title: "Below Deck",
+          tmdbId: 50042,
+          status: "watching",
+          lastAiredDate: "2026-10-26",
+          lastWatchedAt: "2026-10-31T23:48:13.198Z",
+          createdAt: "2026-04-30 17:34:15",
+          updatedAt: "2026-11-01 00:01:12",
+        },
+      ],
+      sources: [
+        { id: "old-source", name: "fubo", type: "streaming", isActive: 0, suspendedAt: "2026-06-01T00:00:00.000Z", updatedAt: "2026-05-02 16:16:14" },
+      ],
+      recommendations: [{ id: "old-rec", title: "Slow Horses", createdAt: "2026-05-03 02:08:27" }],
+      contacts: [],
+      networkPrefs: [{ networkName: "Bravo", serviceName: "fubo", updatedAt: "2026-05-02 16:16:14" }],
+    };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const show = db.prepare("SELECT lastWatchedAt, createdAt, updatedAt, lastAiredDate FROM shows WHERE profileId = ? AND tmdbId = 50042").get(profileId);
+    assert.deepEqual(show, {
+      lastWatchedAt: Date.UTC(2026, 9, 31, 23, 48, 13, 198),
+      createdAt: Date.UTC(2026, 3, 30, 17, 34, 15),
+      updatedAt: Date.UTC(2026, 10, 1, 0, 1, 12),
+      lastAiredDate: "2026-10-26",
+    });
+    const source = db.prepare("SELECT suspendedAt, updatedAt FROM sources WHERE name = 'fubo'").get();
+    assert.deepEqual(source, { suspendedAt: Date.UTC(2026, 5, 1), updatedAt: Date.UTC(2026, 4, 2, 16, 16, 14) });
+
+    // No text timestamp is left anywhere the import wrote.
+    const columns = db
+      .prepare(
+        `SELECT m.name AS tableName, p.name AS columnName
+         FROM sqlite_master m, pragma_table_info(m.name) p
+         WHERE m.type = 'table' AND p.name LIKE '%At'`,
+      )
+      .all() as Array<{ tableName: string; columnName: string }>;
+    for (const { tableName, columnName } of columns) {
+      const text = db
+        .prepare(`SELECT COUNT(*) AS n FROM ${tableName} WHERE typeof(${columnName}) = 'text'`)
+        .get() as { n: number };
+      assert.equal(text.n, 0, `${tableName}.${columnName}`);
+    }
+  });
+});
+
+test("a pre-schema-20 backup with an unreadable timestamp is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = {
+      type: "mytv-backup-all",
+      schemaVersion: 19,
+      shows: [{ id: "bad", title: "Bad", tmdbId: 1, updatedAt: "last tuesday" }],
+    };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /Unrecognized timestamp/);
+    const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
+    assert.deepEqual(shows, [{ title: "Severance" }]);
   });
 });
 

@@ -654,7 +654,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? networkName,
     required String? aliasForSourceId,
     required String? providedBySourceId,
-    required String? suspendedAt,
+    required int? suspendedAt,
   }) async {
     await _sourceMutationService.createSource(
       name: name,
@@ -676,7 +676,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? networkName,
     required String? aliasForSourceId,
     required String? providedBySourceId,
-    required String? suspendedAt,
+    required int? suspendedAt,
     required bool isActive,
   }) async {
     await _sourceMutationService.updateSource(
@@ -1544,7 +1544,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _startWatchingNewRelease(LocalShow show) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     await _updateLocalShow(
       show,
       title: show.title,
@@ -1581,7 +1581,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = DateTime.now().millisecondsSinceEpoch;
     final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
       ShowPayloadHelper.decodeObjectMap(show.rawJson),
       watchedAt: now,

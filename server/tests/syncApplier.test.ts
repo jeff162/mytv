@@ -44,8 +44,8 @@ test("applies show updates with JSON and boolean payload values", () => {
     "/poster-old.jpg",
     JSON.stringify({ id: 101, name: "Original title" }),
     0,
-    "2026-06-21T10:00:00.000Z",
-    "2026-06-21T10:00:00.000Z",
+    1782036000000,
+    1782036000000,
   );
 
   const result = applySyncOperation(
@@ -66,9 +66,9 @@ test("applies show updates with JSON and boolean payload values", () => {
           seasons: [{ season_number: 1, episode_count: 8 }],
         },
         isArchived: true,
-        updatedAt: "2026-06-21T12:00:00.000Z",
+        updatedAt: 1782043200000,
       },
-      createdAt: "2026-06-21T12:00:00.000Z",
+      createdAt: 1782043200000,
     },
     {
       accountId: "local",
@@ -83,7 +83,7 @@ test("applies show updates with JSON and boolean payload values", () => {
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
   assert.equal(row?.isArchived, 1);
-  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782043200000);
   assert.equal(typeof row?.tmdbData, "string");
   assert.deepEqual(JSON.parse(row?.tmdbData as string), {
     id: 202,
@@ -110,8 +110,8 @@ test("skips stale show progress version updates that do not move ahead", () => {
     2,
     4,
     "watching",
-    "2026-06-21T10:00:00.000Z",
-    "2026-06-21T10:00:00.000Z",
+    1782036000000,
+    1782036000000,
   );
 
   const result = applySyncOperation(
@@ -128,9 +128,9 @@ test("skips stale show progress version updates that do not move ahead", () => {
         currentSeason: 6,
         currentEpisode: 1,
         baseVersions: { progress: 3 },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -166,8 +166,8 @@ test("applies stale show progress version updates that move farther ahead", () =
     1,
     4,
     "watching",
-    "2026-06-21T10:00:00.000Z",
-    "2026-06-21T10:00:00.000Z",
+    1782036000000,
+    1782036000000,
   );
 
   const result = applySyncOperation(
@@ -184,9 +184,9 @@ test("applies stale show progress version updates that move farther ahead", () =
         currentSeason: 6,
         currentEpisode: 2,
         baseVersions: { progress: 3 },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -217,7 +217,7 @@ test("applies source updates with boolean payload values", () => {
     "Original source",
     "streaming",
     1,
-    "2026-06-21T10:00:00.000Z",
+    1782036000000,
   );
 
   const result = applySyncOperation(
@@ -233,9 +233,9 @@ test("applies source updates with boolean payload values", () => {
         profileId: "profile-1",
         name: "Updated source",
         isActive: false,
-        updatedAt: "2026-06-21T12:00:00.000Z",
+        updatedAt: 1782043200000,
       },
-      createdAt: "2026-06-21T12:00:00.000Z",
+      createdAt: 1782043200000,
     },
     {
       accountId: "local",
@@ -252,7 +252,7 @@ test("applies source updates with boolean payload values", () => {
   assert.equal(row?.isActive, 0);
   assert.equal(row?.availabilityVersion, 2);
   assert.equal(result.canonicalPayload?.availabilityVersion, 2);
-  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782043200000);
 });
 
 test("skips stale source availability version updates", () => {
@@ -273,7 +273,7 @@ test("skips stale source availability version updates", () => {
     1,
     null,
     3,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -288,13 +288,13 @@ test("skips stale source availability version updates", () => {
         id: "source-versioned",
         profileId: "profile-1",
         isActive: false,
-        suspendedAt: "2026-06-21T10:00:00.000Z",
+        suspendedAt: 1782036000000,
         baseVersions: {
           availability: 2,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -331,7 +331,7 @@ test("applies current source concern updates despite newer unrelated row timesta
     1,
     4,
     2,
-    "2026-06-21T14:00:00.000Z",
+    1782050400000,
   );
 
   const result = applySyncOperation(
@@ -349,9 +349,9 @@ test("applies current source concern updates despite newer unrelated row timesta
         baseVersions: {
           availability: 2,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -387,7 +387,7 @@ test("skips stale source details version updates", () => {
     "streaming",
     "Current network",
     4,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -406,9 +406,9 @@ test("skips stale source details version updates", () => {
         baseVersions: {
           details: 3,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -439,13 +439,13 @@ test("skips stale source relationship version updates", () => {
     "__household__",
     "Current Provider",
     "streaming",
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
     "source-stale-relationship",
     "local",
     "__household__",
     "Relationship source",
     "streaming",
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
   db.prepare(
     `
@@ -470,9 +470,9 @@ test("skips stale source relationship version updates", () => {
         baseVersions: {
           relationships: 4,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -503,7 +503,7 @@ test("skips source relationship updates that would create invalid links", () => 
     "Invalid Relationship",
     "streaming",
     2,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -521,9 +521,9 @@ test("skips source relationship updates that would create invalid links", () => 
         baseVersions: {
           relationships: 2,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -556,9 +556,9 @@ test("skips source creates that reference missing source relationships", () => {
         name: "Invalid Create",
         type: "streaming",
         providedBySourceId: "missing-provider",
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -586,7 +586,7 @@ test("skips source creates with duplicate names in the active source scope", () 
     "__household__",
     "Netflix",
     "streaming",
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -602,9 +602,9 @@ test("skips source creates with duplicate names in the active source scope", () 
         profileId: "profile-1",
         name: "netflix",
         type: "streaming",
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -633,14 +633,14 @@ test("skips source renames with duplicate names in the active source scope", () 
     "Hulu",
     "streaming",
     1,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
     "source-rename-duplicate",
     "local",
     "__household__",
     "Old Name",
     "streaming",
     2,
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -658,9 +658,9 @@ test("skips source renames with duplicate names in the active source scope", () 
         baseVersions: {
           details: 2,
         },
-        updatedAt: "2026-06-21T13:00:00.000Z",
+        updatedAt: 1782046800000,
       },
-      createdAt: "2026-06-21T13:00:00.000Z",
+      createdAt: 1782046800000,
     },
     {
       accountId: "local",
@@ -694,8 +694,8 @@ test("applies newer recommendation updates with editable fields", () => {
     "Original service",
     101,
     "/poster-old.jpg",
-    "2026-06-21T10:00:00.000Z",
-    "2026-06-21T10:00:00.000Z",
+    1782036000000,
+    1782036000000,
   );
 
   const result = applySyncOperation(
@@ -715,9 +715,9 @@ test("applies newer recommendation updates with editable fields", () => {
         service: "Updated service",
         tmdbId: 202,
         posterUrl: "/poster-new.jpg",
-        updatedAt: "2026-06-21T12:00:00.000Z",
+        updatedAt: 1782043200000,
       },
-      createdAt: "2026-06-21T12:00:00.000Z",
+      createdAt: 1782043200000,
     },
     {
       accountId: "local",
@@ -736,7 +736,7 @@ test("applies newer recommendation updates with editable fields", () => {
   assert.equal(row?.service, "Updated service");
   assert.equal(row?.tmdbId, 202);
   assert.equal(row?.posterUrl, "/poster-new.jpg");
-  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782043200000);
 });
 
 test("skips stale contact updates and preserves newer local data", () => {
@@ -752,7 +752,7 @@ test("skips stale contact updates and preserves newer local data", () => {
     "Local name",
     "friend-local",
     "secret-local",
-    "2026-06-21T12:00:00.000Z",
+    1782043200000,
   );
 
   const result = applySyncOperation(
@@ -769,9 +769,9 @@ test("skips stale contact updates and preserves newer local data", () => {
         name: "Remote name",
         friendProfileId: "friend-remote",
         secret: "secret-remote",
-        updatedAt: "2026-06-21T10:00:00.000Z",
+        updatedAt: 1782036000000,
       },
-      createdAt: "2026-06-21T10:00:00.000Z",
+      createdAt: 1782036000000,
     },
     {
       accountId: "local",
@@ -788,7 +788,7 @@ test("skips stale contact updates and preserves newer local data", () => {
   assert.equal(row?.name, "Local name");
   assert.equal(row?.friendProfileId, "friend-local");
   assert.equal(row?.secret, "secret-local");
-  assert.equal(row?.updatedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782043200000);
 });
 
 test("recommendation sync operations round-trip create, update, and delete", () => {
@@ -809,9 +809,9 @@ test("recommendation sync operations round-trip create, update, and delete", () 
         service: "Created service",
         tmdbId: 303,
         posterUrl: "/poster-created.jpg",
-        updatedAt: "2026-06-21T09:00:00.000Z",
+        updatedAt: 1782032400000,
       },
-      createdAt: "2026-06-21T09:00:00.000Z",
+      createdAt: 1782032400000,
     },
     {
       accountId: "local",
@@ -825,7 +825,7 @@ test("recommendation sync operations round-trip create, update, and delete", () 
     .get("rec-round-trip", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Created title");
-  assert.equal(row?.updatedAt, "2026-06-21T09:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782032400000);
 
   const updateResult = applySyncOperation(
     {
@@ -840,9 +840,9 @@ test("recommendation sync operations round-trip create, update, and delete", () 
         profileId: "profile-1",
         title: "Updated title",
         notes: "Updated notes",
-        updatedAt: "2026-06-21T11:00:00.000Z",
+        updatedAt: 1782039600000,
       },
-      createdAt: "2026-06-21T11:00:00.000Z",
+      createdAt: 1782039600000,
     },
     {
       accountId: "local",
@@ -858,7 +858,7 @@ test("recommendation sync operations round-trip create, update, and delete", () 
   assert.equal(row?.title, "Updated title");
   assert.equal(row?.notes, "Updated notes");
   assert.equal(row?.service, "Created service");
-  assert.equal(row?.updatedAt, "2026-06-21T11:00:00.000Z");
+  assert.equal(row?.updatedAt, 1782039600000);
 
   const deleteResult = applySyncOperation(
     {
@@ -872,7 +872,7 @@ test("recommendation sync operations round-trip create, update, and delete", () 
         id: "rec-round-trip",
         profileId: "profile-1",
       },
-      createdAt: "2026-06-21T12:00:00.000Z",
+      createdAt: 1782043200000,
     },
     {
       accountId: "local",
@@ -900,7 +900,7 @@ test("delete tombstones prevent stale show resurrection", () => {
         id: "show-deleted",
         profileId: "profile-1",
       },
-      createdAt: "2026-06-21T12:00:00.000Z",
+      createdAt: 1782043200000,
     },
     {
       accountId: "local",
@@ -917,7 +917,7 @@ test("delete tombstones prevent stale show resurrection", () => {
     | Record<string, unknown>
     | undefined;
   assert.ok(tombstone);
-  assert.equal(tombstone.deletedAt, "2026-06-21T12:00:00.000Z");
+  assert.equal(tombstone.deletedAt, 1782043200000);
 
   const staleCreateResult = applySyncOperation(
     {
@@ -932,9 +932,9 @@ test("delete tombstones prevent stale show resurrection", () => {
         profileId: "profile-1",
         title: "Old offline copy",
         status: "watching",
-        updatedAt: "2026-06-21T10:00:00.000Z",
+        updatedAt: 1782036000000,
       },
-      createdAt: "2026-06-21T10:00:00.000Z",
+      createdAt: 1782036000000,
     },
     {
       accountId: "local",

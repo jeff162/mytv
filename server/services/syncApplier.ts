@@ -28,7 +28,7 @@ export interface ApplySyncOperationInput {
   entityId: string | null;
   action: string;
   payload: unknown;
-  createdAt: string;
+  createdAt: number;
 }
 
 export interface ApplySyncOperationContext {
@@ -165,7 +165,7 @@ function applyShowOperation(
       nullableString(show.lastAcknowledgedEpisode),
       nullableNumber(show.rating),
       nullableString(show.comments),
-      nullableString(show.lastWatchedAt),
+      nullableNumber(show.lastWatchedAt),
       operation.createdAt,
       incomingUpdatedAt,
     );
@@ -193,11 +193,11 @@ function applySourceOperation(
       return { status: "skipped", reason: "stale source delete" };
     }
     db.prepare(
-      "UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?",
-    ).run(scopeId, id);
+      "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE profileId = ? AND aliasForSourceId = ?",
+    ).run(Date.now(), scopeId, id);
     db.prepare(
-      "UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?",
-    ).run(scopeId, id);
+      "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
+    ).run(Date.now(), scopeId, id);
     db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
     recordDeleteTombstone(operation, context, id, scopeId);
     return { status: "applied" };
@@ -312,7 +312,7 @@ function applySourceOperation(
           providedBySourceId: normalizedLinks.aliasForSourceId
             ? null
             : (normalizedLinks.providedBySourceId ?? null),
-          suspendedAt: nullableString(payload.suspendedAt),
+          suspendedAt: nullableNumber(payload.suspendedAt),
           detailsVersion: nullableNumber(payload.detailsVersion) ?? 1,
           availabilityVersion: nullableNumber(payload.availabilityVersion) ?? 1,
           relationshipVersion: nullableNumber(payload.relationshipVersion) ?? 1,
@@ -343,7 +343,7 @@ function applySourceOperation(
       nullableString(payload.networkName),
       normalizedLinks.aliasForSourceId,
       normalizedLinks.aliasForSourceId ? null : normalizedLinks.providedBySourceId,
-      nullableString(payload.suspendedAt),
+      nullableNumber(payload.suspendedAt),
       nullableNumber(payload.detailsVersion) ?? 1,
       nullableNumber(payload.availabilityVersion) ?? 1,
       nullableNumber(payload.relationshipVersion) ?? 1,
@@ -598,7 +598,7 @@ function normalizeShowUpdatePayload(payload: Record<string, unknown>): Record<st
   copyNullableString(payload, updates, "lastAcknowledgedEpisode");
   copyNumber(payload, updates, "rating");
   copyNullableString(payload, updates, "comments");
-  copyNullableString(payload, updates, "lastWatchedAt");
+  copyNumber(payload, updates, "lastWatchedAt");
 
   return updates;
 }
@@ -621,7 +621,7 @@ function normalizeSourceUpdatePayload(payload: Record<string, unknown>): Record<
   copyNullableString(payload, updates, "networkName");
   copyNullableString(payload, updates, "aliasForSourceId");
   copyNullableString(payload, updates, "providedBySourceId");
-  copyNullableString(payload, updates, "suspendedAt");
+  copyNumber(payload, updates, "suspendedAt");
 
   return updates;
 }
@@ -766,11 +766,11 @@ interface SourceVersionRow {
   networkName: string | null;
   aliasForSourceId: string | null;
   providedBySourceId: string | null;
-  suspendedAt: string | null;
+  suspendedAt: number | null;
   detailsVersion: number;
   availabilityVersion: number;
   relationshipVersion: number;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 function normalizeJsonText(value: unknown): string | null {
@@ -832,26 +832,14 @@ function booleanToSqliteInteger(value: unknown): number | null {
 
 function incomingTimestamp(
   payload: Record<string, unknown> | null,
-  fallback: string,
+  fallback: number,
   key: "updatedAt",
-): string {
-  const payloadTimestamp = nullableString(payload?.[key]);
-  return payloadTimestamp || fallback;
+): number {
+  return nullableNumber(payload?.[key]) ?? fallback;
 }
 
-function shouldApplyIncomingChange(
-  existingTimestamp: string | null,
-  incomingTimestampValue: string,
-): boolean {
-  if (!existingTimestamp) return true;
-
-  const existing = Date.parse(existingTimestamp);
-  const incoming = Date.parse(incomingTimestampValue);
-  if (Number.isNaN(existing) || Number.isNaN(incoming)) {
-    return true;
-  }
-
-  return incoming >= existing;
+function shouldApplyIncomingChange(existing: number | null, incoming: number): boolean {
+  return existing === null || incoming >= existing;
 }
 
 function getExistingTimestamp(
@@ -859,11 +847,11 @@ function getExistingTimestamp(
   id: string,
   profileId: string,
   column: "updatedAt",
-): string | null {
+): number | null {
   const row = db
     .prepare(`SELECT ${column} FROM ${table} WHERE id = ? AND profileId = ?`)
     .get(id, profileId) as Record<string, unknown> | undefined;
-  return nullableString(row?.[column]);
+  return nullableNumber(row?.[column]);
 }
 
 function nullableString(value: unknown): string | null {
