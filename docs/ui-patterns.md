@@ -36,6 +36,16 @@ Multiple undo toasts stack. When the user undoes one, the timers on the rest are
 
 Don't pile undo toasts onto operations that can't be cleanly reversed — e.g. the inbox-bundle accept that imports many shows server-side. For those, keep a confirm dialog or skip undo entirely.
 
+### Loading indicators
+
+A spinner that appears and vanishes within a moment reads as a flash, the same as the jump it was meant to hide. This applies to both clients, so a loading indicator:
+
+1. Waits a short delay before appearing, so a quick load never shows it.
+2. Once shown, stays up for a minimum time, so it reads as deliberate.
+3. Leaves the current screen in place while waiting, rather than switching to a different screen based on data from before the load.
+
+Flutter's `ReloadSpinnerTiming` (`clients/flutter/lib/src/home/reload_spinner_timing.dart`) is the reference, with its delay and minimum as defaults. The web client's spinners predate this rule, so check them against it when you next touch one.
+
 ### Two-tap confirm for destructive actions
 
 When a destructive action must happen in-place (no toast, e.g. inside a dense grid), follow the two-tap pattern used for source delete and source suspend:
