@@ -4,6 +4,7 @@
  */
 
 import { db } from "../db";
+import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
@@ -96,11 +97,9 @@ function applyShowOperation(
     if (
       changesProgress &&
       existingShow &&
-      baseVersions.progress != null &&
-      baseVersions.progress !== existingShow.progressVersion &&
-      !incomingShowProgressIsAhead(payload, existingShow)
+      isStaleShowProgressEdit(payload, baseVersions.progress, existingShow)
     ) {
-      return { status: "skipped", reason: "stale show progress version" };
+      return { status: "skipped", reason: STALE_SHOW_PROGRESS };
     }
     if (
       !(changesProgress && baseVersions.progress != null) &&
@@ -683,20 +682,6 @@ function getShowRow(id: string, profileId: string): ShowProgressRow | null {
     )
     .get(id, profileId) as ShowProgressRow | undefined;
   return row ?? null;
-}
-
-function incomingShowProgressIsAhead(
-  payload: Record<string, unknown>,
-  existingShow: ShowProgressRow,
-): boolean {
-  const incomingSeason = nullableNumber(payload.currentSeason) ?? existingShow.currentSeason;
-  const incomingEpisode = nullableNumber(payload.currentEpisode) ?? existingShow.currentEpisode;
-  return progressPosition(incomingSeason, incomingEpisode) >
-    progressPosition(existingShow.currentSeason, existingShow.currentEpisode);
-}
-
-function progressPosition(season: number, episode: number): number {
-  return season * 10000 + episode;
 }
 
 function showPayload(id: string, profileId: string): Record<string, unknown> | undefined {

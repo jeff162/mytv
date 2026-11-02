@@ -941,3 +941,54 @@ test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async (
     );
   }
 });
+
+test("web progress edits follow the same stale-version rule as sync push", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes]);
+  const patch = (id: string, body: unknown) =>
+    fetch(`${baseUrl}/api/shows/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const progress = (id: string) =>
+    db.prepare("SELECT currentEpisode, progressVersion FROM shows WHERE id = ?").get(id);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Below Deck", currentSeason: 13, currentEpisode: 0, status: "watching" }),
+    });
+    const { id } = (await createResponse.json()) as { id: string };
+    // Another device marks episode 1 watched; the page still shows version 1.
+    assert.equal((await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
+
+    // The page, still on version 1, marks episode 1 again: not ahead, so rejected,
+    // and the reply carries the server copy.
+    const stale = await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } });
+    assert.equal(stale.status, 409);
+    const body = (await stale.json()) as { error: string; show: { currentEpisode: number } };
+    assert.equal(body.error, "stale show progress version");
+    assert.equal(body.show.currentEpisode, 1);
+
+    // A stale edit that moves backwards is rejected too.
+    assert.equal((await patch(id, { currentEpisode: 0, baseVersions: { progress: 1 } })).status, 409);
+    assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
+
+    // A stale edit that moves farther ahead still wins.
+    assert.equal((await patch(id, { currentEpisode: 3, baseVersions: { progress: 1 } })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 3, progressVersion: 3 });
+
+    // The client cannot set the version itself.
+    assert.equal((await patch(id, { progressVersion: 99, comments: "great" })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 3, progressVersion: 3 });
+
+    // An edit without a base version (an older page) is not checked.
+    assert.equal((await patch(id, { currentEpisode: 2 })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 2, progressVersion: 4 });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

@@ -191,7 +191,9 @@ async function fetchWithAuth(url: string, options: RequestInit = {}) {
       Object.assign(err, error);
       throw err;
     } catch (e: any) {
-      if (e.unrecognizedProfileId || e.senderName) throw e;
+      // 409 is a conflict the caller resolves, such as a stale show
+      // progress edit, so it keeps the server's error fields.
+      if (e.unrecognizedProfileId || e.senderName || (response.status === 409 && e.error)) throw e;
       console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
       throw new Error(`Server returned ${response.status}: ${text.slice(0, 50) || 'Check console'}`);
     }
@@ -287,10 +289,14 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
-  async updateShow(id: string, updates: ShowUpdate): Promise<ApiSuccess> {
+  // `baseProgressVersion` is the show's progressVersion as this page last
+  // saw it. Send it with progress changes so the server can reject the
+  // edit if another device has moved the progress since.
+  async updateShow(id: string, updates: ShowUpdate, baseProgressVersion?: number): Promise<ApiSuccess> {
+    const body = baseProgressVersion == null ? updates : { ...updates, baseVersions: { progress: baseProgressVersion } };
     return fetchWithAuth(`/api/shows/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify(updates),
+      body: JSON.stringify(body),
     });
   },
   async deleteShow(id: string): Promise<ApiSuccess> {

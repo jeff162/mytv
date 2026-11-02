@@ -33,27 +33,12 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const [refreshing, setRefreshing] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
 
-  // Wrapper around the LibraryContext markWatched that also shows
-  // an undo toast — captures the pre-click progress so the click
-  // can be reversed even if the user has marked watched on other
-  // shows in the meantime.
+  // Wrapper around the LibraryContext markWatched that also shows an
+  // undo toast. The undo comes from the context, which knows the
+  // progress just before this click even when an earlier click has not
+  // re-rendered yet.
   const handleMarkWatched = (show: AnnotatedShow) => {
-    // Capture lastWatchedAt explicitly so undo reverts the sort
-    // position too — without it, the undo path would bump
-    // lastWatchedAt to "now" (via updateShow's optimistic rule) and
-    // the show would stay at the top of Available Now even after
-    // the undo, which defeats the point.
-    const snapshot = {
-      currentSeason: show.currentSeason,
-      currentEpisode: show.currentEpisode,
-      status: show.status,
-      isArchived: show.isArchived,
-      lastWatchedAt: show.lastWatchedAt,
-    };
-    markWatched(show);
-    toast.undo(`Marked watched: ${show.title}`, () => {
-      updateShow(show.id, snapshot);
-    });
+    toast.undo(`Marked watched: ${show.title}`, markWatched(show));
   };
 
   // Once-per-day TMDB resync. The localStorage gate prevents repeated

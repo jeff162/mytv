@@ -13,6 +13,7 @@ import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from '.
 import { recordServerSyncOperation } from '../services/syncLog';
 import type { ShowRow } from '../db/types';
 import { findInvalidTimestampField } from '../timestamps';
+import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from '../showProgress';
 
 const router = Router();
 
@@ -144,13 +145,27 @@ router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
   }
 
+  // The server owns progressVersion; clients send the version they last
+  // saw as baseVersions.progress instead.
+  const baseProgressVersion = readBaseProgressVersion(updates.baseVersions);
+  delete updates.baseVersions;
+  delete updates.progressVersion;
+
+  const changesProgress = updates.currentEpisode !== undefined || updates.currentSeason !== undefined;
+  if (changesProgress && baseProgressVersion != null) {
+    const existing = selectShowForSync(id, req.profileId);
+    if (existing && isStaleShowProgressEdit(updates, baseProgressVersion, existing)) {
+      return res.status(409).json({ error: STALE_SHOW_PROGRESS, show: showSyncPayload(existing) });
+    }
+  }
+
   // If updating progress OR archiving, also update lastWatchedAt
   if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
     if (!updates.lastWatchedAt) {
       updates.lastWatchedAt = Date.now();
     }
   }
-  if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined) {
+  if (changesProgress) {
     updates.progressVersion = sqlExpression('progressVersion + 1');
   }
 
@@ -218,6 +233,12 @@ function showSyncPayload(row: ShowRow): Record<string, unknown> {
     isArchived: row.isArchived === 1,
     tmdbData: parseJsonColumn(row.tmdbData),
   };
+}
+
+function readBaseProgressVersion(baseVersions: unknown): number | null {
+  if (!baseVersions || typeof baseVersions !== 'object') return null;
+  const progress = (baseVersions as { progress?: unknown }).progress;
+  return typeof progress === 'number' && Number.isFinite(progress) ? progress : null;
 }
 
 function parseJsonColumn(value: string | null): unknown {

@@ -24,7 +24,8 @@
 // the offline write queue flushes; we re-fetch to surface the
 // reconciled server state.
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useToast } from './ToastContext';
 import { useAuth } from './AuthContext';
 import { api } from './api';
 import {
@@ -60,13 +61,15 @@ interface LibraryContextType {
 
   // --- Show mutators ---
   addShow: (input: ShowInput) => Promise<Show | null>;
-  updateShow: (id: string, updates: ShowUpdate) => Promise<void>;
+  // Resolves false if the change was not saved (and was rolled back).
+  updateShow: (id: string, updates: ShowUpdate) => Promise<boolean>;
   deleteShow: (id: string) => Promise<void>;
   // Bumps episode/season; rolls into the next aired season when
   // the current one is exhausted; flips status to 'caught-up' when
   // there is no next season available. Mirrors the calculation
-  // previously inlined in WatchNow.markWatched.
-  markWatched: (show: AnnotatedShow) => Promise<void>;
+  // previously inlined in WatchNow.markWatched. Returns this click's
+  // undo; the save itself continues in the background.
+  markWatched: (show: AnnotatedShow) => () => void;
   // Un-archive: clears `isArchived` and sets status back to 'watching'.
   restore: (show: AnnotatedShow) => Promise<void>;
   // Records the latest aired episode as acknowledged so the show
@@ -83,7 +86,22 @@ const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
-  const [rawShows, setRawShows] = useState<Show[]>([]);
+  const toast = useToast();
+  const [rawShows, setRawShowsState] = useState<Show[]>([]);
+  // Show mutators read the latest shows from this ref, not from the
+  // render they were created in. A second Watched click that lands
+  // before React re-renders must build on the first click's optimistic
+  // change; reading the rendered copy repeats the first click instead,
+  // with the same position and base progress version.
+  const rawShowsRef = useRef<Show[]>([]);
+  const setRawShows = useCallback((next: Show[] | ((prev: Show[]) => Show[])) => {
+    rawShowsRef.current = typeof next === 'function' ? next(rawShowsRef.current) : next;
+    setRawShowsState(rawShowsRef.current);
+  }, []);
+  // Show saves go out one at a time so the server sees them in click
+  // order; otherwise a later click could arrive first and make the
+  // earlier one look stale.
+  const showSaves = useRef<Promise<void>>(Promise.resolve());
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -153,8 +171,9 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // --- Show mutators (optimistic) ---
 
   const updateShow = useCallback(
-    async (id: string, updates: ShowUpdate) => {
-      const previous = rawShows;
+    async (id: string, updates: ShowUpdate): Promise<boolean> => {
+      const previous = rawShowsRef.current;
+      const current = previous.find((s) => s.id === id);
       // Mirror the server's PATCH rule (server/routes/shows.ts): when
       // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
       // `lastWatchedAt` is bumped to now. We replicate that here so the
@@ -168,21 +187,38 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       if (enriched.lastWatchedAt === undefined && (enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined || enriched.isArchived === 1)) {
         enriched.lastWatchedAt = Date.now();
       }
-      setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...enriched } : s)));
-      try {
-        if (shouldUseLocalLibrary && activeProfile) {
-          updateLocalShow(activeProfile.id, id, enriched);
-          await syncLocalLibrary(activeProfile.id);
-          return;
+      const changesProgress = enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
+      const baseProgressVersion = changesProgress ? current?.progressVersion : undefined;
+      // The server bumps progressVersion by one on a progress change, so
+      // the next click's base matches what the server will hold.
+      const optimistic = baseProgressVersion == null ? enriched : { ...enriched, progressVersion: baseProgressVersion + 1 };
+      setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
+
+      const save = showSaves.current.then(async () => {
+        try {
+          if (shouldUseLocalLibrary && activeProfile) {
+            updateLocalShow(activeProfile.id, id, enriched);
+            await syncLocalLibrary(activeProfile.id);
+            return true;
+          }
+          await api.updateShow(id, enriched, baseProgressVersion);
+          return true;
+        } catch (e) {
+          if ((e as { error?: unknown })?.error === 'stale show progress version') {
+            toast.info(`"${current?.title ?? 'This show'}" was updated on another device, so this change wasn't saved. Showing the latest.`);
+            await refetch();
+            return false;
+          }
+          console.error('updateShow failed, refetching', e);
+          setRawShows(previous);
+          await refetch();
+          return false;
         }
-        await api.updateShow(id, enriched);
-      } catch (e) {
-        console.error('updateShow failed, refetching', e);
-        setRawShows(previous);
-        await refetch();
-      }
+      });
+      showSaves.current = save.then(() => undefined);
+      return save;
     },
-    [activeProfile, rawShows, refetch, shouldUseLocalLibrary],
+    [activeProfile, refetch, setRawShows, shouldUseLocalLibrary, toast],
   );
 
   const deleteShow = useCallback(
@@ -230,15 +266,34 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   );
 
   const markWatched = useCallback(
-    async (show: AnnotatedShow) => {
-      const progress = getWatchedProgressUpdate(show);
+    (show: AnnotatedShow): (() => void) => {
+      const current = rawShowsRef.current.find((s) => s.id === show.id) ?? show;
+      const progress = getWatchedProgressUpdate(current);
 
-      await updateShow(show.id, {
+      const saved = updateShow(show.id, {
         currentEpisode: progress.currentEpisode,
         currentSeason: progress.currentSeason,
         status: progress.status,
         isArchived: 0,
       });
+
+      // Capture lastWatchedAt explicitly so undo reverts the sort
+      // position too. Without it, updateShow's optimistic rule bumps
+      // lastWatchedAt to now and the show stays at the top of
+      // Available Now after the undo.
+      const before: ShowUpdate = {
+        currentSeason: current.currentSeason,
+        currentEpisode: current.currentEpisode,
+        status: current.status,
+        isArchived: current.isArchived,
+        lastWatchedAt: current.lastWatchedAt,
+      };
+      // Undo only a click that was saved. If the server refused it, the
+      // page already shows the other device's progress, and writing the
+      // pre-click position would wind that back.
+      return () => {
+        void saved.then((ok) => (ok ? updateShow(show.id, before) : undefined));
+      };
     },
     [updateShow],
   );

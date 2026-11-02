@@ -78,6 +78,8 @@ export interface Show {
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
+  // Server-owned counter bumped whenever the watch position changes.
+  progressVersion?: number;
   status: ShowStatus;
   posterUrl: string | null;
   nextEpisodeReleaseDate: string | null;
