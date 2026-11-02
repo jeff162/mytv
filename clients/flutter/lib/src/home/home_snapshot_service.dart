@@ -22,6 +22,12 @@ class HomeSnapshotService {
   static const String searchForMatchesWhenAddingShowsKey =
       'shows.searchForMatchesWhenAddingShows';
 
+  /// Loads without contacting the server; see
+  /// [SessionBootstrapService.offlineSession].
+  Future<HomeSnapshot> loadOffline() async {
+    return load(sessionOverride: await bootstrapService.offlineSession());
+  }
+
   Future<HomeSnapshot> load({SessionBootstrapResult? sessionOverride}) async {
     await database.initialize();
     final session = sessionOverride ?? await bootstrapService.bootstrap();

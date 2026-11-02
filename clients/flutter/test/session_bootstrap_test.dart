@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -6,6 +8,7 @@ import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/profile_share_secret_store.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 
@@ -256,6 +259,228 @@ void main() {
       expect(session.instanceId, 'server-1');
       expect(requestHosts, everyElement('172.31.142.92'));
       expect(savedConfig.serverBaseUrl, 'http://mytv.local:3000');
+    });
+
+    test('a device-only profile can be added to the server', () async {
+      await database.saveClientConfig(
+        const ClientAppConfig(
+          serverBaseUrl: 'http://mytv.local:3000',
+          useMdnsDiscovery: false,
+        ),
+      );
+      final serverProfiles = <Map<String, Object?>>[
+        {'id': 'server-1', 'name': 'Sid', 'originKind': 'server'},
+      ];
+      final createBodies = <Map<String, Object?>>[];
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        httpClient: MockClient((request) async {
+          switch ('${request.method} ${request.url.path}') {
+            case 'GET /api/config':
+              return http.Response(
+                '{"instanceId":"server-a","serverName":"Den"}',
+                200,
+              );
+            case 'GET /api/account-settings':
+              return http.Response('{}', 200);
+            case 'GET /api/profiles':
+              return http.Response(jsonEncode(serverProfiles), 200);
+            case 'POST /api/profiles':
+              final body = (jsonDecode(request.body) as Map)
+                  .cast<String, Object?>();
+              createBodies.add(body);
+              serverProfiles.add(body);
+              return http.Response(jsonEncode(body), 200);
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+      final profile = await service.createLocalProfile(name: 'Jamie');
+      final secret = await ProfileShareSecretStore(database).read(profile.id);
+
+      final before = await service.bootstrap();
+      expect(before.deviceOnlyProfileIds, {profile.id});
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, profile.id),
+        isTrue,
+      );
+
+      await service.addProfileToServer(profile);
+
+      // Same id and the secret friends already hold, so nothing breaks.
+      expect(createBodies, hasLength(1));
+      expect(createBodies.single['id'], profile.id);
+      expect(createBodies.single['name'], 'Jamie');
+      expect(createBodies.single['originKind'], 'device');
+      expect(createBodies.single['shareSecret'], secret);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, profile.id),
+        isFalse,
+      );
+      final after = await service.bootstrap();
+      expect(after.deviceOnlyProfileIds, isEmpty);
+      expect(after.profiles.where((p) => p.id == profile.id), hasLength(1));
+
+      // Repeating it, as after a failed upload, does not create it twice.
+      await service.addProfileToServer(profile);
+      expect(createBodies, hasLength(1));
+    });
+
+    test(
+      'creating a device profile while a server profile is active leaves the server profile alone',
+      () async {
+        // A server profile is active and no device profile exists yet, as
+        // when the server stops and a new profile falls back to the device.
+        await database.setSetting(
+          key: 'session.serverProfilesJson',
+          value: jsonEncode([
+            {'id': 'cathy-id', 'name': 'Cathy', 'originKind': 'server'},
+          ]),
+        );
+        final service = SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+          discoveryService: const _NoServersDiscoveryService(),
+          httpClient: MockClient((request) async {
+            return http.Response('server unavailable', 503);
+          }),
+        );
+        await service.setActiveProfileId('cathy-id');
+
+        final fiona = await service.createLocalProfile(name: 'Fiona');
+        final session = await service.offlineSession();
+
+        expect(session.deviceOnlyProfileIds, {fiona.id});
+        expect(
+          session.profiles.singleWhere((p) => p.id == 'cathy-id').name,
+          'Cathy',
+        );
+      },
+    );
+
+    group('a profile deleted on the server', () {
+      // The phone cached Fiona (active, with a show) and Sid (never used
+      // here) from server-a; the server now lists only Jamie.
+      Future<void> seedCachedProfiles() async {
+        await database.saveClientConfig(
+          const ClientAppConfig(
+            serverBaseUrl: 'http://mytv.local:3000',
+            useMdnsDiscovery: false,
+          ),
+        );
+        await database.setSetting(
+          key: SessionBootstrapService.serverInstanceIdKey,
+          value: 'server-a',
+        );
+        await database.setSetting(
+          key: 'session.serverProfilesJson',
+          value: jsonEncode([
+            {'id': 'fiona', 'name': 'Fiona', 'originKind': 'device'},
+            {'id': 'jamie', 'name': 'Jamie', 'originKind': 'server'},
+            {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+          ]),
+        );
+        await database.setSetting(
+          key: 'session.activeProfileId',
+          value: 'fiona',
+        );
+        await database.upsertShow(
+          const LocalShow(
+            id: 'show-1',
+            profileId: 'fiona',
+            title: 'Severance',
+            status: 'watching',
+            updatedAt: 1782864000000,
+          ),
+        );
+      }
+
+      SessionBootstrapService serverAnswering(String instanceId) {
+        return SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+          httpClient: MockClient((request) async {
+            switch (request.url.path) {
+              case '/api/config':
+                return http.Response(
+                  jsonEncode({'instanceId': instanceId, 'serverName': 'Den'}),
+                  200,
+                );
+              case '/api/profiles':
+                return http.Response(
+                  '[{"id":"jamie","name":"Jamie","originKind":"server"}]',
+                  200,
+                );
+              case '/api/account-settings':
+                return http.Response('{}', 200);
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+      }
+
+      test('is kept on the device at startup if it was used here', () async {
+        await seedCachedProfiles();
+        final service = serverAnswering('server-a');
+
+        final session = await service.bootstrap();
+
+        expect(session.profilesRemovedFromServer.map((p) => p.id), ['fiona']);
+        expect(session.deviceOnlyProfileIds, {'fiona'});
+        expect(session.activeProfileId, 'fiona');
+        // Sid was never used here, so there is nothing to keep.
+        expect(session.profiles.map((p) => p.id), ['fiona', 'jamie']);
+        final queued = await database.getQueuedOperations(profileId: 'fiona');
+        expect(queued.single.entityId, 'show-1');
+
+        // Reported once, and its data is not queued twice.
+        final again = await service.bootstrap();
+        expect(again.profilesRemovedFromServer, isEmpty);
+        expect(
+          await database.getQueuedOperations(profileId: 'fiona'),
+          hasLength(1),
+        );
+      });
+
+      test('is not kept when the device switches to another server', () async {
+        await seedCachedProfiles();
+        final service = serverAnswering('server-b');
+
+        final session = await service.connectToConfiguredServer(
+          allowServerIdentityChange: true,
+        );
+
+        expect(session.profilesRemovedFromServer, isEmpty);
+        expect(session.deviceOnlyProfileIds, isEmpty);
+      });
+    });
+
+    test('the offline session does not contact the server', () async {
+      await database.saveClientConfig(
+        const ClientAppConfig(
+          serverBaseUrl: 'http://mytv.local:3000',
+          useMdnsDiscovery: false,
+        ),
+      );
+      var requests = 0;
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        httpClient: MockClient((request) async {
+          requests++;
+          return http.Response('unexpected', 500);
+        }),
+      );
+      final profile = await service.createLocalProfile(name: 'Jamie');
+      await service.setActiveProfileId(profile.id);
+
+      final session = await service.offlineSession();
+
+      expect(requests, 0);
+      expect(session.instanceId, isEmpty);
+      expect(session.activeProfileId, profile.id);
+      expect(session.deviceOnlyProfileIds, {profile.id});
     });
 
     test('server profile creation uses cached resolved address', () async {

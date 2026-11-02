@@ -256,7 +256,11 @@ class SyncClient {
           payload['error'] as String? ??
           response.reasonPhrase ??
           'Request failed';
-      throw SyncClientException(message, response.statusCode);
+      throw SyncClientException(
+        message,
+        response.statusCode,
+        profileNotFound: payload['profileNotFound'] == true,
+      );
     }
     return payload;
   }
@@ -284,10 +288,18 @@ class SyncClient {
 }
 
 class SyncClientException implements Exception {
-  SyncClientException(this.message, this.statusCode);
+  SyncClientException(
+    this.message,
+    this.statusCode, {
+    this.profileNotFound = false,
+  });
 
   final String message;
   final int statusCode;
+
+  /// The server has no profile with the id this device synced as, for
+  /// example because it was deleted there.
+  final bool profileNotFound;
 
   @override
   String toString() => 'SyncClientException($statusCode): $message';

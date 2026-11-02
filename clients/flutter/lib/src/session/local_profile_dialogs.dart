@@ -7,7 +7,7 @@ import 'session_models.dart';
 
 enum ProfileAddChoiceType { createNew, connectExisting }
 
-enum ProfileEditActionType { save, delete }
+enum ProfileEditActionType { save, delete, addToServer }
 
 enum ProfileChooserActionType { select, add, edit }
 
@@ -16,6 +16,10 @@ class ProfileEditAction {
 
   const ProfileEditAction.delete()
     : type = ProfileEditActionType.delete,
+      name = null;
+
+  const ProfileEditAction.addToServer()
+    : type = ProfileEditActionType.addToServer,
       name = null;
 
   final ProfileEditActionType type;
@@ -205,9 +209,12 @@ class _AddProfileCard extends StatelessWidget {
   }
 }
 
+/// [serverName] is the connected server, if any; with one, the dialog
+/// offers to add this device-only profile to it.
 Future<ProfileEditAction?> showRenameLocalProfileDialog({
   required BuildContext context,
   required String currentName,
+  String? serverName,
 }) {
   return _showLocalProfileNameDialog(
     context: context,
@@ -215,6 +222,7 @@ Future<ProfileEditAction?> showRenameLocalProfileDialog({
     actionLabel: 'Save',
     initialName: currentName,
     allowDelete: true,
+    addToServerName: serverName,
   );
 }
 
@@ -321,6 +329,7 @@ Future<ProfileEditAction?> _showLocalProfileNameDialog({
   required String actionLabel,
   required String initialName,
   bool allowDelete = false,
+  String? addToServerName,
 }) async {
   final nameController = TextEditingController(text: initialName);
 
@@ -353,6 +362,14 @@ Future<ProfileEditAction?> _showLocalProfileNameDialog({
             },
             child: Text(actionLabel),
           ),
+          if (addToServerName != null)
+            TextButton.icon(
+              onPressed: () => Navigator.of(
+                context,
+              ).pop(const ProfileEditAction.addToServer()),
+              icon: const Icon(Icons.cloud_upload_outlined),
+              label: Text('Add to $addToServerName'),
+            ),
           if (allowDelete)
             TextButton.icon(
               onPressed: () =>

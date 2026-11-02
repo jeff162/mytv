@@ -85,6 +85,8 @@ class SessionBootstrapResult {
     this.serverName = 'MyTV',
     this.canProvideTmdbKey = false,
     this.accountSettings = AccountSettingsSnapshot.defaults,
+    this.deviceOnlyProfileIds = const <String>{},
+    this.profilesRemovedFromServer = const <AppProfile>[],
   });
 
   final String accountId;
@@ -95,4 +97,12 @@ class SessionBootstrapResult {
   final String serverName;
   final bool canProvideTmdbKey;
   final AccountSettingsSnapshot accountSettings;
+
+  /// Profiles that exist only on this device: not on the connected server
+  /// (or the last one reached). They are not synced until added to it.
+  final Set<String> deviceOnlyProfileIds;
+
+  /// Profiles this load found missing from the server and kept on this
+  /// device instead, so the user can be told once.
+  final List<AppProfile> profilesRemovedFromServer;
 }

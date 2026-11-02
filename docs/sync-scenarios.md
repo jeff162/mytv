@@ -50,12 +50,17 @@ address where available rather than replacing it with a discovered IP address.
 
 **Setup:** Create a profile and data while Flutter is disconnected.
 
-**Action:** Connect to a household server and synchronize.
+**Action:** Connect to a household server. Then open the profile's edit dialog
+and choose **Add to [server name]**.
 
-**Expected:** The same stable profile ID is registered on the server with
-device-origin metadata. Its name may duplicate another profile name. The
-server profile chooser can disambiguate the device-created profile by client
-name without treating the name as identity.
+**Expected:** Before the action, the profile stays on the device: Flutter does
+not sync it, and the server refuses sync for a profile it does not have, so
+none of its data reaches the server. After the action, the same stable profile
+ID is registered on the server with device-origin metadata and the profile's
+share secret, and everything queued while it was device-only is pushed. The
+web and other devices then see the profile and its data. Its name may
+duplicate another profile name; the chooser disambiguates the device-created
+profile by client name without treating the name as identity.
 
 ### 4. Ordinary watched update on reachable Wi-Fi
 

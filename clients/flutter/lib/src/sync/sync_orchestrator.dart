@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import 'package:http/http.dart' as http;
+
 import '../auth/auth_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
@@ -18,7 +20,9 @@ class SyncOrchestrator {
     required this.authService,
     required this.deviceIdProvider,
     required this.profileIdProvider,
+    this.onProfileRemovedFromServer,
     ServerConnectionService? serverConnectionService,
+    this._httpClient,
   }) : serverConnectionService =
            serverConnectionService ??
            ServerConnectionService(database: database);
@@ -29,8 +33,25 @@ class SyncOrchestrator {
   final Future<String?> Function() profileIdProvider;
   final ServerConnectionService serverConnectionService;
 
+  /// For tests; each sync client otherwise makes its own.
+  final http.Client? _httpClient;
+
+  /// Called when the server turns out not to have the active profile, after
+  /// it has been made device-only again (see [_keepOnDeviceOnly]).
+  final void Function(AppProfile profile)? onProfileRemovedFromServer;
+
   Future<void> synchronizeNow() async {
     final activeProfileId = await _activeProfileId();
+    if (await _isDeviceOnly(activeProfileId)) return;
+    try {
+      await _synchronize(activeProfileId);
+    } on SyncClientException catch (error) {
+      if (!error.profileNotFound) rethrow;
+      await _keepOnDeviceOnly(activeProfileId);
+    }
+  }
+
+  Future<void> _synchronize(String activeProfileId) async {
     final syncService = await _buildSyncService(profileId: activeProfileId);
     await syncService.pushQueuedOperations();
     final cursorKey = await _cursorKey(activeProfileId);
@@ -47,6 +68,25 @@ class SyncOrchestrator {
 
   Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
     final activeProfileId = await _activeProfileId();
+    const nothingSeeded = ProfileSnapshotSeedResult(
+      shows: 0,
+      sources: 0,
+      recommendations: 0,
+      contacts: 0,
+    );
+    if (await _isDeviceOnly(activeProfileId)) return nothingSeeded;
+    try {
+      return await _bootstrapFromServer(activeProfileId);
+    } on SyncClientException catch (error) {
+      if (!error.profileNotFound) rethrow;
+      await _keepOnDeviceOnly(activeProfileId);
+      return nothingSeeded;
+    }
+  }
+
+  Future<ProfileSnapshotSeedResult> _bootstrapFromServer(
+    String activeProfileId,
+  ) async {
     final syncService = await _buildSyncService(profileId: activeProfileId);
     await syncService.pushQueuedOperations();
     final cursorKey = await _cursorKey(activeProfileId);
@@ -64,6 +104,48 @@ class SyncOrchestrator {
     await _fetchShareSecretIfMissing(activeProfileId);
 
     return seedResult;
+  }
+
+  /// Sends everything a newly added profile changed while it was only on
+  /// this device, then syncs normally. Ordinary sync sends one batch of
+  /// queued changes per run; this keeps going while batches still shrink
+  /// the queue, so the profile's whole history arrives at once.
+  Future<void> uploadAddedProfile() async {
+    final activeProfileId = await _activeProfileId();
+    final syncService = await _buildSyncService(profileId: activeProfileId);
+    Future<int> queued() async =>
+        (await database.getCounts(profileId: activeProfileId)).queuedOperations;
+    var remaining = await queued();
+    try {
+      while (remaining > 0) {
+        await syncService.pushQueuedOperations();
+        final after = await queued();
+        if (after >= remaining) break;
+        remaining = after;
+      }
+    } on SyncClientException catch (error) {
+      if (!error.profileNotFound) rethrow;
+      await _keepOnDeviceOnly(activeProfileId);
+      return;
+    }
+    await synchronizeNow();
+  }
+
+  /// The server has no profile with this id, usually because it was
+  /// deleted there. Rather than retry forever, or delete the data here (a
+  /// deletion on another device may have been a mistake), the profile goes
+  /// back to device-only with its data, queued so that adding it to a
+  /// server again sends all of it.
+  Future<void> _keepOnDeviceOnly(String profileId) async {
+    final profile = await SessionBootstrapService.keepOnDeviceOnly(
+      database,
+      profileId,
+    );
+    if (profile != null) onProfileRemovedFromServer?.call(profile);
+  }
+
+  Future<bool> _isDeviceOnly(String profileId) {
+    return SessionBootstrapService.isDeviceOnlyProfile(database, profileId);
   }
 
   Future<HouseholdSourceMergeResult> mergeHouseholdSourcesOnOptIn() async {
@@ -152,6 +234,7 @@ class SyncOrchestrator {
       authTokenProvider: () async => authService.currentState.token,
       accountIdProvider: () async => authService.currentState.accountId,
       profileIdProvider: profileIdProvider,
+      httpClient: _httpClient,
     );
   }
 }

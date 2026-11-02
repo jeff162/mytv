@@ -3,6 +3,8 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+
 import '../scheduler/task_error_policy.dart';
 
 class OpportunisticSyncService {
@@ -53,8 +55,19 @@ class OpportunisticSyncService {
         : initialDebounceDelay ?? _debounceDelay;
     _timer?.cancel();
     _timer = Timer(delay, () {
-      unawaited(runNow());
+      unawaited(_runFromTimer());
     });
+  }
+
+  /// A timer-started run has no caller to hand an error to, so an error
+  /// other than being offline (which [runNow] handles) is logged here
+  /// rather than left unhandled.
+  Future<void> _runFromTimer() async {
+    try {
+      await runNow();
+    } on Object catch (error, stackTrace) {
+      debugPrint('Background sync failed: $error\n$stackTrace');
+    }
   }
 
   Future<void> runNow({
@@ -111,7 +124,7 @@ class OpportunisticSyncService {
   void _schedule(Duration delay) {
     _timer?.cancel();
     _timer = Timer(delay, () {
-      unawaited(runNow());
+      unawaited(_runFromTimer());
     });
   }
 }

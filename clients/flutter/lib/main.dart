@@ -15,6 +15,7 @@ import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
+import 'src/home/reload_spinner_timing.dart';
 import 'src/home/recs_tab_content.dart';
 import 'src/home/watch_now_tab_content.dart';
 import 'src/legal/mytv_legal.dart';
@@ -104,6 +105,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
   HomeSnapshot? _lastSnapshot;
+  // Whether the screen on display is profile setup. A reload keeps it
+  // until fresh data decides otherwise; see the snapshot builder.
+  bool _showingProfileSetup = false;
+  final ReloadSpinnerTiming _reloadSpinner = ReloadSpinnerTiming();
+  Timer? _reloadSpinnerTimer;
+  int _reloadGeneration = 0;
   late final Future<String> _deviceIdFuture;
   String? _activeProfileId;
   bool _useMdnsDiscovery = true;
@@ -160,6 +167,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       authService: _authService,
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
+      onProfileRemovedFromServer: _handleProfileRemovedFromServer,
       serverConnectionService: _serverConnectionService,
     );
     _opportunisticSyncService = OpportunisticSyncService(
@@ -229,7 +237,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     unawaited(_evaluateScheduledTasks());
     unawaited(_refreshDiscoveredServers());
 
-    return _loadSnapshot();
+    final data = await _loadSnapshot();
+    _announceProfilesKeptOnDevice(data);
+    return data;
   }
 
   Future<void> _evaluateScheduledTasks() async {
@@ -325,6 +335,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return activeProfileId != null && activeProfileId.isNotEmpty;
   }
 
+  void _handleProfileRemovedFromServer(AppProfile profile) {
+    _announceProfileKeptOnDevice(
+      profile,
+      _lastSnapshot?.session.serverName ?? 'the server',
+    );
+    _refreshSnapshot();
+  }
+
+  void _announceProfilesKeptOnDevice(HomeSnapshot data) {
+    for (final profile in data.session.profilesRemovedFromServer) {
+      _announceProfileKeptOnDevice(profile, data.session.serverName);
+    }
+  }
+
+  void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
+    _showMessage(
+      "${profile.name} is no longer on $serverName, so it's kept on this "
+      'device only. You can add it again from its edit dialog.',
+    );
+  }
+
   Future<void> _synchronizeNow() async {
     await _opportunisticSyncService.runNow(
       bypassBackoff: true,
@@ -384,6 +415,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _toasts.dispose();
     _opportunisticSyncService.dispose();
+    _reloadSpinnerTimer?.cancel();
     _bootstrapService?.dispose();
     _serverUrlController.dispose();
     _deviceNameController.dispose();
@@ -396,15 +428,44 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return _homeSnapshotService!.load();
   }
 
-  void _refreshSnapshot({VoidCallback? updateState}) {
+  /// Reloads the screen's data. [offline] skips contacting the server, for
+  /// use right after it proved unreachable.
+  void _refreshSnapshot({VoidCallback? updateState, bool offline = false}) {
     if (!mounted) {
       return;
     }
 
     setState(() {
       updateState?.call();
-      _snapshotFuture = _loadSnapshot();
+      _snapshotFuture = _reloadSnapshot(
+        offline ? _homeSnapshotService!.loadOffline : _loadSnapshot,
+      );
     });
+  }
+
+  Future<HomeSnapshot> _reloadSnapshot(
+    Future<HomeSnapshot> Function() load,
+  ) async {
+    final generation = ++_reloadGeneration;
+    _reloadSpinner.start();
+    _reloadSpinnerTimer?.cancel();
+    // Rebuild when the spinner is due, in case the screen is waiting on it.
+    _reloadSpinnerTimer = Timer(_reloadSpinner.showAfter, () {
+      if (mounted && generation == _reloadGeneration) setState(() {});
+    });
+    try {
+      final data = await load();
+      _announceProfilesKeptOnDevice(data);
+      if (generation == _reloadGeneration) {
+        final remaining = _reloadSpinner.remainingVisible;
+        if (remaining > Duration.zero) {
+          await Future<void>.delayed(remaining);
+        }
+      }
+      return data;
+    } finally {
+      if (generation == _reloadGeneration) _reloadSpinnerTimer?.cancel();
+    }
   }
 
   void _showMessage(String message) {
@@ -974,7 +1035,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         }
         _activeProfileId = session.activeProfileId;
         _hasHydratedUiFromSnapshot = false;
-        _snapshotFuture = _homeSnapshotService!.load(sessionOverride: session);
+        _snapshotFuture = _reloadSnapshot(
+          () => _homeSnapshotService!.load(sessionOverride: session),
+        );
       });
       if (session.profiles.isEmpty) {
         _showMessage(
@@ -1192,9 +1255,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     if (name == null) return;
     await _saveDeviceName();
-    AppProfile profile;
+    final AppProfile profile;
+    final bool serverUnreachable;
     try {
-      profile = await _sessionProfileService.createProfile(session, name: name);
+      (:profile, :serverUnreachable) = await _sessionProfileService
+          .createProfile(session, name: name);
     } on Object catch (error) {
       if (mounted) {
         _showMessage('Could not create profile: $error');
@@ -1206,10 +1271,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       updateState: () {
         _activeProfileId = profile.id;
       },
+      offline: serverUnreachable,
     );
+    final serverName = session.serverName;
     _showMessage(
       session.instanceId.isEmpty
           ? 'Local profile created.'
+          : serverUnreachable
+          ? "Couldn't reach $serverName, so ${profile.name} was created on "
+                'this device only. You can add it to $serverName later from '
+                'its edit dialog.'
           : 'Local profile created and linked to this server.',
     );
   }
@@ -1225,7 +1296,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       context: context,
       profiles: session.profiles,
       activeProfileId: _activeProfileId ?? session.activeProfileId,
-      canEditProfile: _canEditProfile,
+      canEditProfile: (profile) =>
+          session.deviceOnlyProfileIds.contains(profile.id),
     );
     if (action == null) return;
 
@@ -1246,10 +1318,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  bool _canEditProfile(AppProfile profile) {
-    return profile.id.startsWith('local-');
-  }
-
   Future<void> _showRenameLocalProfileDialog(
     SessionBootstrapResult session, {
     AppProfile? profileOverride,
@@ -1264,11 +1332,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final action = await showRenameLocalProfileDialog(
       context: context,
       currentName: activeProfile.name,
+      serverName: session.instanceId.isEmpty ? null : session.serverName,
     );
 
     if (action == null) return;
     if (action.type == ProfileEditActionType.delete) {
       await _confirmDeleteLocalProfile(session, profileOverride: activeProfile);
+      return;
+    }
+    if (action.type == ProfileEditActionType.addToServer) {
+      await _addProfileToServer(session, activeProfile);
       return;
     }
     final name = action.name;
@@ -1277,6 +1350,38 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     _refreshSnapshot();
     _showMessage('Local profile renamed.');
+  }
+
+  /// Puts a device-only profile on the connected server and sends what it
+  /// changed while it was only here. The profile becomes the active one,
+  /// because sync works on the active profile.
+  Future<void> _addProfileToServer(
+    SessionBootstrapResult session,
+    AppProfile profile,
+  ) async {
+    if (_isSyncing) return;
+    setState(() {
+      _isSyncing = true;
+    });
+    try {
+      await _sessionProfileService.addProfileToServer(profile);
+      if (_activeProfileId != profile.id) {
+        await _sessionProfileService.setActiveProfileId(profile.id);
+        _activeProfileId = profile.id;
+      }
+      await _syncOrchestrator.uploadAddedProfile();
+      _showMessage('${profile.name} is now on ${session.serverName}.');
+    } on Object catch (error) {
+      _showMessage(
+        'Could not add ${profile.name} to ${session.serverName}: $error',
+      );
+    } finally {
+      _refreshSnapshot(
+        updateState: () {
+          _isSyncing = false;
+        },
+      );
+    }
   }
 
   Future<void> _confirmDeleteLocalProfile(
@@ -1314,6 +1419,17 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _isSyncing = true;
     });
     try {
+      final activeProfileId = _activeProfileId;
+      if (activeProfileId != null &&
+          await SessionBootstrapService.isDeviceOnlyProfile(
+            LocalDatabase.instance,
+            activeProfileId,
+          )) {
+        _showMessage(
+          'This profile is only on this device. Add it to the server to sync it.',
+        );
+        return;
+      }
       await _synchronizeNow();
       _refreshSnapshot();
       _showMessage('Sync completed successfully.');
@@ -1365,7 +1481,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         final data = snapshot.data!;
         _lastSnapshot = data;
         _scheduleUiHydration(data);
-        if (_needsProfileSetup(data)) {
+        var needsSetup = _needsProfileSetup(data);
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            needsSetup != _showingProfileSetup) {
+          // This data is from before the reload, so it may not have the
+          // profile just created or chosen. Keep the screen that is up
+          // rather than switch on it; if the reload is slow, show the
+          // spinner (see ReloadSpinnerTiming).
+          if (_reloadSpinner.spinnerDue) {
+            _reloadSpinner.markShown();
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          needsSetup = _showingProfileSetup;
+        }
+        _showingProfileSetup = needsSetup;
+        if (needsSetup) {
           return Scaffold(
             appBar: AppBar(title: const Text("Who's watching?")),
             body: Padding(
@@ -1686,9 +1818,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!mounted) return;
 
     final activeProfileId = data.session.activeProfileId;
+    final deviceOnlyIds = data.session.deviceOnlyProfileIds;
     final recipientProfiles =
         data.session.profiles
             .where((profile) => profile.id != activeProfileId)
+            .where((profile) => !deviceOnlyIds.contains(profile.id))
             .toList()
           ..sort(
             (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
@@ -1697,6 +1831,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (data.config.serverBaseUrl.trim().isEmpty ||
         data.session.instanceId.isEmpty) {
       _showMessage('Connect to a household server before sharing shows.');
+      return;
+    }
+    if (deviceOnlyIds.contains(activeProfileId)) {
+      _showMessage(
+        'This profile is only on this device. Add it to '
+        '${data.session.serverName} before sharing.',
+      );
       return;
     }
     if (recipientProfiles.isEmpty) {

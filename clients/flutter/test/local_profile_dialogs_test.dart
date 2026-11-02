@@ -194,6 +194,49 @@ void main() {
     expect(action!.name, isNull);
   });
 
+  testWidgets('rename local profile dialog offers adding to a server', (
+    tester,
+  ) async {
+    ProfileEditAction? action;
+    String? serverName;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () async {
+                  action = await showRenameLocalProfileDialog(
+                    context: context,
+                    currentName: 'Jamie',
+                    serverName: serverName,
+                  );
+                },
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+
+    // Not offered without a connected server.
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.cloud_upload_outlined), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    serverName = 'Den';
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byIcon(Icons.cloud_upload_outlined));
+    await tester.pumpAndSettle();
+
+    expect(action!.type, ProfileEditActionType.addToServer);
+  });
+
   testWidgets('server add profile dialog can choose create new', (
     tester,
   ) async {

@@ -28,6 +28,22 @@ interface IncomingSyncOperation {
 }
 
 const router = Router();
+
+// Sync carries one profile's data, so it is refused for a profile this
+// server does not have. Without this a device-only profile's data was
+// stored under an id no profile list shows: invisible to the web and
+// to sharing. A device adds its profile first (`POST /api/profiles`
+// with the profile's id), then syncs.
+router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
+  const known = req.profileId
+    ? db.prepare("SELECT id FROM profiles WHERE id = ?").get(req.profileId)
+    : undefined;
+  if (!known) {
+    return res.status(404).json({ error: "This profile isn't on this server.", profileNotFound: true });
+  }
+  next();
+});
+
 const MAX_PULL_LIMIT = 500;
 const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_SYNC_DEVICE_ACTIVE_DAYS = 30;

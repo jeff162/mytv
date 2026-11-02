@@ -10,7 +10,7 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import { cleanupCachedImage } from "../imageCache";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
-import { newShareSecret } from "../shareSecret";
+import { isShareSecret, newShareSecret } from "../shareSecret";
 
 const router = Router();
 
@@ -42,9 +42,14 @@ router.get("/api/profiles", (req, res) => {
 
 router.post("/api/profiles", (req, res) => {
   const accountId = (req.headers["x-account-id"] as string) || "local";
-  const { id: requestedId, name, avatar, originKind, originDeviceId, originDeviceName } = req.body;
+  const { id: requestedId, name, avatar, originKind, originDeviceId, originDeviceName, shareSecret } = req.body;
   if (typeof name !== "string" || !name.trim()) {
     return res.status(400).json({ error: "Profile name is required." });
+  }
+  // A profile made on a device brings the secret it already uses, so
+  // friends it invited keep working once the profile is on the server.
+  if (shareSecret !== undefined && !isShareSecret(shareSecret)) {
+    return res.status(400).json({ error: "Share secret must be 8 letters or digits." });
   }
 
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
@@ -83,7 +88,7 @@ router.post("/api/profiles", (req, res) => {
     normalizedOriginKind,
     normalizedOriginDeviceId,
     normalizedOriginDeviceName,
-    newShareSecret(),
+    shareSecret ?? newShareSecret(),
   );
   res.json({
     id,

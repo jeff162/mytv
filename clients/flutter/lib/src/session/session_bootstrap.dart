@@ -12,6 +12,7 @@ import '../device/device_identity_service.dart';
 import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
+import '../sync/profile_upload_queue.dart';
 import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
@@ -132,6 +133,25 @@ class SessionBootstrapService {
       path: '/api/config',
       accountId: accountId,
     );
+    // Checked before anything is stored, so reaching a different server
+    // does not overwrite this one's cached profiles and settings.
+    final instanceId = (configJson['instanceId'] as String?) ?? '';
+    final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
+    final expectedInstanceId = await serverConnectionService
+        .expectedInstanceId();
+    if (expectedInstanceId != null &&
+        expectedInstanceId.isNotEmpty &&
+        instanceId.isNotEmpty &&
+        instanceId != expectedInstanceId &&
+        !allowServerIdentityChange) {
+      throw ServerIdentityMismatchException(
+        expectedInstanceId: expectedInstanceId,
+        actualInstanceId: instanceId,
+        serverName: serverName,
+      );
+    }
+    final sameServerAsCached =
+        instanceId.isNotEmpty && instanceId == expectedInstanceId;
 
     final profilesJson = await _getJsonList(
       clientConfig: clientConfig,
@@ -153,6 +173,9 @@ class SessionBootstrapService {
 
     final serverProfiles = profilesJson.map(AppProfile.fromJson).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final removedFromServer = sameServerAsCached
+        ? await _keepProfilesRemovedFromServer(serverProfiles)
+        : const <AppProfile>[];
     await database.setSetting(
       key: _serverProfilesKey,
       value: jsonEncode(
@@ -163,27 +186,12 @@ class SessionBootstrapService {
       await database.getSetting(_localProfilesKey),
     );
     final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
+    final deviceOnlyProfileIds = _deviceOnlyIds(localProfiles, serverProfiles);
 
     var activeProfileId = await database.getSetting('session.activeProfileId');
     if (activeProfileId == null ||
         profiles.every((profile) => profile.id != activeProfileId)) {
       activeProfileId = null;
-    }
-
-    final instanceId = (configJson['instanceId'] as String?) ?? '';
-    final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
-    final expectedInstanceId = await serverConnectionService
-        .expectedInstanceId();
-    if (expectedInstanceId != null &&
-        expectedInstanceId.isNotEmpty &&
-        instanceId.isNotEmpty &&
-        instanceId != expectedInstanceId &&
-        !allowServerIdentityChange) {
-      throw ServerIdentityMismatchException(
-        expectedInstanceId: expectedInstanceId,
-        actualInstanceId: instanceId,
-        serverName: serverName,
-      );
     }
 
     if (instanceId.isNotEmpty) {
@@ -202,7 +210,46 @@ class SessionBootstrapService {
       profiles: profiles,
       activeProfileId: activeProfileId,
       accountSettings: accountSettings,
+      deviceOnlyProfileIds: deviceOnlyProfileIds,
+      profilesRemovedFromServer: removedFromServer,
     );
+  }
+
+  /// Finds profiles this device had cached from the server that the server
+  /// no longer lists, usually because they were deleted there. One this
+  /// device has used (the active profile, or one with data here) goes back
+  /// to device-only with its data rather than vanishing from the chooser;
+  /// see [keepOnDeviceOnly]. One never used here is simply dropped, as
+  /// there is nothing of it to keep.
+  Future<List<AppProfile>> _keepProfilesRemovedFromServer(
+    List<AppProfile> serverProfiles,
+  ) async {
+    final listedIds = {for (final profile in serverProfiles) profile.id};
+    final cached = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final activeProfileId = await database.getSetting(
+      'session.activeProfileId',
+    );
+    final kept = <AppProfile>[];
+    for (final profile in cached) {
+      if (listedIds.contains(profile.id)) continue;
+      final counts = await database.getCounts(profileId: profile.id);
+      final usedHere =
+          profile.id == activeProfileId ||
+          counts.shows + counts.recommendations + counts.contacts > 0;
+      if (!usedHere) continue;
+      final keptProfile = await keepOnDeviceOnly(database, profile.id);
+      if (keptProfile != null) kept.add(keptProfile);
+    }
+    return kept;
+  }
+
+  /// The session from what this device has stored, without contacting the
+  /// server. For use right after the server proved unreachable, when
+  /// probing it again would only add a wait.
+  Future<SessionBootstrapResult> offlineSession() async {
+    return _fallbackSession(accountId: await _resolveAccountId());
   }
 
   Future<SessionBootstrapResult> _fallbackSession({
@@ -238,10 +285,11 @@ class SessionBootstrapService {
       serverName: 'MyTV',
       profiles: profiles,
       activeProfileId: activeProfileId,
+      deviceOnlyProfileIds: _deviceOnlyIds(localProfiles, serverProfiles),
     );
   }
 
-  List<AppProfile> _parseLocalProfiles(String? raw) {
+  static List<AppProfile> _parseLocalProfiles(String? raw) {
     if (raw == null || raw.isEmpty) {
       return <AppProfile>[];
     }
@@ -276,7 +324,7 @@ class SessionBootstrapService {
     }
   }
 
-  List<AppProfile> _parseProfiles(String? raw) {
+  static List<AppProfile> _parseProfiles(String? raw) {
     if (raw == null || raw.isEmpty) {
       return <AppProfile>[];
     }
@@ -295,6 +343,120 @@ class SessionBootstrapService {
     } catch (_) {
       return <AppProfile>[];
     }
+  }
+
+  /// Whether [profileId] exists only on this device, so it must not sync
+  /// until it is added to the server.
+  static Future<bool> isDeviceOnlyProfile(
+    LocalDatabase database,
+    String profileId,
+  ) async {
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    return _deviceOnlyIds(localProfiles, serverProfiles).contains(profileId);
+  }
+
+  /// Makes a profile the server no longer has device-only again, keeping
+  /// its data, so it stops syncing and can be added to a server later. Its
+  /// data is queued again (see [requeueProfileForUpload]) so adding it back
+  /// restores it on the server. Returns the profile, or null if this device
+  /// has no record of it; such an id is left alone, because queuing its
+  /// rows on every attempt would pile up duplicates.
+  static Future<AppProfile?> keepOnDeviceOnly(
+    LocalDatabase database,
+    String profileId,
+  ) async {
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final profile = [
+      ...localProfiles,
+      ...serverProfiles,
+    ].where((candidate) => candidate.id == profileId).firstOrNull;
+    if (profile == null) return null;
+
+    serverProfiles.removeWhere((candidate) => candidate.id == profileId);
+    if (localProfiles.every((candidate) => candidate.id != profileId)) {
+      localProfiles.add(profile);
+    }
+    await database.setSetting(
+      key: _serverProfilesKey,
+      value: jsonEncode(serverProfiles.map((p) => p.toJson()).toList()),
+    );
+    await database.setSetting(
+      key: _localProfilesKey,
+      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
+    );
+    await requeueProfileForUpload(database, profileId);
+    return profile;
+  }
+
+  static Set<String> _deviceOnlyIds(
+    List<AppProfile> localProfiles,
+    List<AppProfile> serverProfiles,
+  ) {
+    final serverIds = {for (final profile in serverProfiles) profile.id};
+    return {
+      for (final profile in localProfiles)
+        if (!serverIds.contains(profile.id)) profile.id,
+    };
+  }
+
+  /// Adds a profile made on this device to the connected server under the
+  /// same id, with the share secret its friends already hold. It then
+  /// counts as a server profile here, so its queued changes sync. Safe to
+  /// repeat: a profile the server already has is not created again.
+  Future<void> addProfileToServer(AppProfile profile) async {
+    final clientConfig = await serverConnectionService.requestConfig();
+    final accountId = await _resolveAccountId();
+    Future<List<AppProfile>> fetchServerProfiles() async {
+      final rows = await _getJsonList(
+        clientConfig: clientConfig,
+        path: '/api/profiles',
+        accountId: accountId,
+      );
+      return rows.map(AppProfile.fromJson).toList();
+    }
+
+    var serverProfiles = await fetchServerProfiles();
+    if (serverProfiles.every((existing) => existing.id != profile.id)) {
+      final shareSecret = await ProfileShareSecretStore(
+        database,
+      ).read(profile.id);
+      await _postJson(
+        clientConfig: clientConfig,
+        path: '/api/profiles',
+        accountId: accountId,
+        body: {
+          'id': profile.id,
+          'name': profile.name,
+          'originKind': 'device',
+          'originDeviceId':
+              profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
+          'originDeviceName':
+              profile.originDeviceName ?? await _originDeviceName(),
+          'shareSecret': ?shareSecret,
+        },
+      );
+      serverProfiles = await fetchServerProfiles();
+    }
+
+    await database.setSetting(
+      key: _serverProfilesKey,
+      value: jsonEncode(
+        serverProfiles.map((existing) => existing.toJson()).toList(),
+      ),
+    );
+    final localProfiles = await _loadLocalProfilesForEditing();
+    localProfiles.removeWhere((existing) => existing.id == profile.id);
+    await _saveLocalProfiles(localProfiles);
   }
 
   List<AppProfile> _uniqueProfiles(List<AppProfile> profiles) {
@@ -387,29 +549,10 @@ class SessionBootstrapService {
     return true;
   }
 
+  /// The profiles saved as device-only. The active profile is not assumed
+  /// to be one of them: it can be a server profile.
   Future<List<AppProfile>> _loadLocalProfilesForEditing() async {
-    final storedProfilesRaw = await database.getSetting(_localProfilesKey);
-    final profiles = _parseLocalProfiles(storedProfilesRaw);
-    if (profiles.isNotEmpty) {
-      return profiles;
-    }
-
-    final activeProfileId = await database.getSetting(
-      'session.activeProfileId',
-    );
-    if (activeProfileId != null && activeProfileId.isNotEmpty) {
-      return [
-        AppProfile(
-          id: activeProfileId,
-          name: 'Local Device Profile',
-          originKind: 'device',
-          originDeviceId: await database.getSetting(_deviceIdKey),
-          originDeviceName: await _originDeviceName(),
-        ),
-      ];
-    }
-
-    return <AppProfile>[];
+    return _parseLocalProfiles(await database.getSetting(_localProfilesKey));
   }
 
   Future<void> _saveLocalProfiles(List<AppProfile> profiles) async {

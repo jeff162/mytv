@@ -26,6 +26,10 @@ test.beforeEach(() => {
   db.exec(
     "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles;",
   );
+  // Requests without x-profile-id act as the first profile, or as
+  // `primary-user` when there is none. Sync refuses unknown profiles, so
+  // that fallback profile has to exist.
+  db.prepare("INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')").run();
   delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
@@ -995,6 +999,8 @@ test("web progress edits follow the same stale-version rule as sync push", async
 });
 
 test("a profile's share secret is served only to that profile", async () => {
+  // Alice must be the server's first profile for the headerless check below.
+  db.prepare("DELETE FROM profiles").run();
   const { server, baseUrl } = await startApp([profilesRoutes]);
   try {
     const createResponse = await fetch(`${baseUrl}/api/profiles`, {
@@ -1019,10 +1025,37 @@ test("a profile's share secret is served only to that profile", async () => {
 
     const otherResponse = await fetch(secretUrl, { headers: { "x-profile-id": "someone-else" } });
     assert.equal(otherResponse.status, 403);
-    // Without the header the server would act as the first profile, which
-    // here is Alice herself, so a missing header must be refused too.
+    // Without the header the server acts as its first profile, Alice, so a
+    // missing header must be refused rather than trusted.
     const headerlessResponse = await fetch(secretUrl);
     assert.equal(headerlessResponse.status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile created on a device keeps the share secret it brings", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  try {
+    const create = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/profiles`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Jamie", originKind: "device", ...body }),
+      });
+
+    const created = await create({ id: "local-1", shareSecret: "PHONE123" });
+    assert.equal(created.status, 200);
+    const secretResponse = await fetch(`${baseUrl}/api/profiles/local-1/share-secret`, {
+      headers: { "x-profile-id": "local-1" },
+    });
+    assert.deepEqual(await secretResponse.json(), { shareSecret: "PHONE123" });
+
+    const refused = await create({ id: "local-2", shareSecret: "too short" });
+    assert.equal(refused.status, 400);
+    assert.equal(db.prepare("SELECT id FROM profiles WHERE id = 'local-2'").get(), undefined);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -1081,6 +1114,58 @@ test("share codes are encrypted with the sender's stored secret", async () => {
     assert.equal(bobImport.status, 200);
     assert.equal(((await bobImport.json()) as { count: number }).count, 1);
     assert.equal((await importAs(carolId)).status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("sync is refused for a profile the server does not have", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
+  try {
+    const now = Date.now();
+    const push = () =>
+      fetch(`${baseUrl}/api/sync/push`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": "local-phone" },
+        body: JSON.stringify({
+          deviceId: "phone-1",
+          operations: [
+            {
+              operationId: "op-1",
+              deviceId: "phone-1",
+              profileId: "local-phone",
+              entityType: "show",
+              entityId: "show-1",
+              action: "create",
+              payload: { id: "show-1", title: "Severance", status: "watching", updatedAt: now },
+              createdAt: now,
+            },
+          ],
+        }),
+      });
+
+    const refused = await push();
+    assert.equal(refused.status, 404);
+    assert.equal(((await refused.json()) as { profileNotFound?: boolean }).profileNotFound, true);
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = 'show-1'").get(), undefined);
+    const pull = await fetch(`${baseUrl}/api/sync/pull`, { headers: { "x-profile-id": "local-phone" } });
+    assert.equal(pull.status, 404);
+
+    // Once the device adds its profile, the same push goes through.
+    const created = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "local-phone", name: "Jamie", originKind: "device" }),
+    });
+    assert.equal(created.status, 200);
+    const accepted = await push();
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(db.prepare("SELECT profileId, title FROM shows WHERE id = 'show-1'").get(), {
+      profileId: "local-phone",
+      title: "Severance",
+    });
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

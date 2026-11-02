@@ -20,6 +20,10 @@ export function newShareSecret(): string {
   return secret;
 }
 
+export function isShareSecret(value: unknown): value is string {
+  return typeof value === "string" && new RegExp(`^[${ALPHABET}]{${LENGTH}}$`).test(value);
+}
+
 export function getProfileShareSecret(profileId: string | undefined): string | null {
   if (!profileId) return null;
   const row = db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as
