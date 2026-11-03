@@ -40,6 +40,7 @@ class RecsTabContent extends StatefulWidget {
     required this.checkShareCode,
     required this.importShareCode,
     required this.householdInbox,
+    this.householdInboxOffline = false,
     required this.onAcceptInboxItem,
     required this.onDeclineInboxItem,
     this.profileButton,
@@ -80,6 +81,10 @@ class RecsTabContent extends StatefulWidget {
   /// Household sends waiting for this profile, listed in the import panel.
   /// Empty without a server.
   final List<HouseholdInboxItem> householdInbox;
+
+  /// The inbox is the copy from the last load because the server cannot be
+  /// reached, so it cannot be acted on.
+  final bool householdInboxOffline;
   final ValueChanged<HouseholdInboxItem> onAcceptInboxItem;
   final ValueChanged<HouseholdInboxItem> onDeclineInboxItem;
   final Widget? profileButton;
@@ -175,6 +180,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
           if (widget.householdInbox.isNotEmpty) ...[
             HouseholdInboxPanel(
               items: widget.householdInbox,
+              offline: widget.householdInboxOffline,
               posterUrlForPath: widget.posterUrlForPath,
               onAccept: widget.onAcceptInboxItem,
               onDecline: widget.onDeclineInboxItem,
@@ -368,7 +374,9 @@ class _RecCard extends StatelessWidget {
                               if (duplicateBadge != null)
                                 Padding(
                                   padding: const EdgeInsets.only(top: 4),
-                                  child: _DuplicateBadge(label: duplicateBadge),
+                                  child: ExistingShowBadge(
+                                    label: duplicateBadge,
+                                  ),
                                 ),
                             ],
                           ),
@@ -534,34 +542,6 @@ class _RecPoster extends StatelessWidget {
                   loading: const SizedBox.shrink(),
                   placeholder: placeholder,
                 ),
-        ),
-      ),
-    );
-  }
-}
-
-class _DuplicateBadge extends StatelessWidget {
-  const _DuplicateBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
-        borderRadius: BorderRadius.circular(6),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            fontSize: 9,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.9,
-            color: MyTvColors.zinc500,
-          ),
         ),
       ),
     );

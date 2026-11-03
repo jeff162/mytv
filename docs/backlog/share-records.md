@@ -21,7 +21,7 @@ most are written but never read. Before building more on them (sent history, the
 - **`sent_recommendations`**: covered in [sent-history.md](sent-history.md) (written, never read, and
   looked up by the wrong id).
 - **`pending_recommendations`** (the household inbox). Server only, by design: a send can only arrive
-  through the server, so Flutter lists it while connected and accepts or declines there. Accept imports
+  through the server, so both clients accept or decline there, only while connected. Accept imports
   with the share-code rules (see _Importing a share code_ in [architecture.md](../architecture.md)), so
   its recommendations and receipts are logged for device sync. A receipt from a sender who is not a
   friend has an empty `contactId`. Rows store show ids and read the sender's current shows, so a show

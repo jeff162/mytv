@@ -18,10 +18,15 @@ import type { ShareBundle } from "../lib/types";
 export const ShareModal = ({
   isOpen,
   onClose,
+  onBack,
   initialShowIds = [],
 }: {
   isOpen: boolean;
   onClose: () => void;
+  // Given by a page the sheet can return to with the picks kept (Library's
+  // share mode, to add more shows). It shows a Back arrow on the first step
+  // and receives the shows still picked.
+  onBack?: (showIds: string[]) => void;
   initialShowIds?: string[];
 }) => {
   const { activeProfile } = useAuth();
@@ -29,7 +34,10 @@ export const ShareModal = ({
   const { contacts } = useRecs();
   const toast = useToast();
   const [selectedShows, setSelectedShows] = useState<string[]>(initialShowIds);
-  const [selectedContacts, setSelectedContacts] = useState<string[]>([]);
+  // Household profiles to send to, and friends tagged on a Friends share.
+  // Kept apart, so going back and forth between the steps keeps both.
+  const [selectedProfiles, setSelectedProfiles] = useState<string[]>([]);
+  const [taggedFriends, setTaggedFriends] = useState<string[]>([]);
   const [localProfiles, setLocalProfiles] = useState<any[]>([]);
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -42,7 +50,8 @@ export const ShareModal = ({
   useEffect(() => {
     if (isOpen) {
       setSelectedShows(initialShowIds);
-      setSelectedContacts([]);
+      setSelectedProfiles([]);
+      setTaggedFriends([]);
       setStep("pick");
       setPayload("");
       setBundle(null);
@@ -97,12 +106,12 @@ export const ShareModal = ({
     if (selectedShows.length === 0) return;
 
     if (shareMode === "local") {
-      if (selectedContacts.length === 0) return;
+      if (selectedProfiles.length === 0) return;
       setLoading(true);
       try {
-        await api.sendLocalRecommendations(selectedShows, selectedContacts);
+        await api.sendLocalRecommendations(selectedShows, selectedProfiles);
         toast.success(
-          `Sent ${selectedShows.length} recommendation${selectedShows.length === 1 ? "" : "s"} to ${selectedContacts.length} profile${selectedContacts.length === 1 ? "" : "s"}!`,
+          `Sent ${selectedShows.length} recommendation${selectedShows.length === 1 ? "" : "s"} to ${selectedProfiles.length} profile${selectedProfiles.length === 1 ? "" : "s"}!`,
         );
         onClose();
       } catch (e: any) {
@@ -116,12 +125,29 @@ export const ShareModal = ({
     // External
     if (step === "pick" && contacts.length > 0) {
       // Pile-of-pills friend picker, optional.
-      setSelectedContacts([]);
       setStep("friends");
       return;
     }
-    await generateExternalBundle(selectedContacts);
+    await generateExternalBundle(step === "friends" ? taggedFriends : []);
   };
+
+  // Back from Bundle Ready goes to the step before it, with every choice
+  // kept. The code made is dropped; it was never sent anywhere.
+  const goBack = () => {
+    if (step === "result") {
+      setPayload("");
+      setBundle(null);
+      setCopied(false);
+      setStep(contacts.length > 0 ? "friends" : "pick");
+    } else if (step === "friends") {
+      setStep("pick");
+    } else {
+      onBack?.(selectedShows);
+    }
+  };
+
+  const toggleIn = (setter: React.Dispatch<React.SetStateAction<string[]>>, id: string) =>
+    setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const copyToClipboard = async () => {
     const text = `Hey! Here are some TV recommendations for you in MyTV:\n\n${payload}\n\n(Copy this code and click 'Import' in your MyTV app)`;
@@ -167,14 +193,11 @@ export const ShareModal = ({
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
           <header className="flex justify-between items-center mb-6 shrink-0">
             <div className="flex items-center gap-3 min-w-0">
-              {step === "friends" && (
+              {(step !== "pick" || onBack) && (
                 <button
-                  onClick={() => {
-                    setStep("pick");
-                    setSelectedContacts([]);
-                  }}
+                  onClick={goBack}
                   className="p-1 -ml-1 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
-                  title="Back to shows"
+                  title="Back"
                 >
                   <ChevronLeft size={20} />
                 </button>
@@ -223,6 +246,47 @@ export const ShareModal = ({
                 Household
               </button>
             </div>
+          )}
+
+          {/* Household recipients sit above the show list, so they stay in view
+              however many shows are listed. */}
+          {step === "pick" && shareMode === "local" && (
+            <section className="mb-6 shrink-0">
+              <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
+                <User size={12} />
+                Send To ({selectedProfiles.length})
+              </label>
+              {localProfiles.length === 0 ? (
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  No other household profiles are available to share with.
+                </p>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {localProfiles.map((profile) => {
+                    const isSelected = selectedProfiles.includes(profile.id);
+                    return (
+                      <button
+                        key={profile.id}
+                        onClick={() => toggleIn(setSelectedProfiles, profile.id)}
+                        aria-pressed={isSelected}
+                        className={cn(
+                          "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
+                          isSelected
+                            ? "bg-indigo-600 text-white shadow-sm"
+                            : "bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700",
+                        )}
+                      >
+                        {isSelected ? <Check size={12} /> : <User size={12} />}
+                        {profileDisplayLabel(
+                          profile,
+                          activeProfile ? [...localProfiles, activeProfile] : localProfiles,
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
 
           <div className="flex-1 overflow-y-auto min-h-0 pr-1">
@@ -286,71 +350,13 @@ export const ShareModal = ({
                     ))}
                   </div>
                 </section>
-
-                {shareMode === "local" && (
-                  <section className="mt-6">
-                    <div className="flex justify-between items-center mb-3 shrink-0">
-                      <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-                        <User size={12} />
-                        Select Profiles ({selectedContacts.length})
-                      </label>
-                    </div>
-
-                    <div className="space-y-2 overflow-y-auto pr-1 max-h-32">
-                      {localProfiles.map((profile) => {
-                        const isSelected = selectedContacts.includes(profile.id);
-                        return (
-                          <button
-                            key={profile.id}
-                            onClick={() =>
-                              setSelectedContacts((prev) =>
-                                prev.includes(profile.id)
-                                  ? prev.filter((x) => x !== profile.id)
-                                  : [...prev, profile.id],
-                              )
-                            }
-                            className={cn(
-                              "w-full flex items-center gap-3 p-3 rounded-2xl border transition-all text-left",
-                              isSelected
-                                ? "bg-indigo-50 border-indigo-200 dark:bg-indigo-950/20 dark:border-indigo-900/50"
-                                : "bg-white border-zinc-100 dark:bg-zinc-800/40 dark:border-zinc-700/50",
-                            )}
-                          >
-                            <div className="w-8 h-8 bg-zinc-100 dark:bg-zinc-700 rounded-full flex items-center justify-center shrink-0 text-zinc-400 font-bold">
-                              {profile.name.charAt(0).toUpperCase()}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                              <p
-                                className={cn(
-                                  "font-bold text-sm truncate",
-                                  isSelected
-                                    ? "text-indigo-700 dark:text-indigo-300"
-                                    : "text-zinc-900 dark:text-zinc-100",
-                                )}
-                              >
-                                {profileDisplayLabel(
-                                  profile,
-                                  activeProfile ? [...localProfiles, activeProfile] : localProfiles,
-                                )}
-                              </p>
-                              <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">
-                                Local Profile
-                              </p>
-                            </div>
-                            {isSelected && <Check size={16} className="text-indigo-600 shrink-0" />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </section>
-                )}
               </div>
             ) : step === "friends" ? (
               <div className="flex flex-col h-full min-h-[40vh]">
                 <div className="mb-4 shrink-0">
                   <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-2">
                     <Users size={12} />
-                    Tag Friends ({selectedContacts.length}/{contacts.length})
+                    Tag Friends ({taggedFriends.length}/{contacts.length})
                   </label>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                     Tap any friends you're sending this bundle to so MyTV can remember. The bundle
@@ -360,17 +366,12 @@ export const ShareModal = ({
                 </div>
                 <div className="flex flex-wrap gap-2 overflow-y-auto pr-1 flex-1 content-start">
                   {contacts.map((contact) => {
-                    const isSelected = selectedContacts.includes(contact.id);
+                    const isSelected = taggedFriends.includes(contact.id);
                     return (
                       <button
                         key={contact.id}
-                        onClick={() =>
-                          setSelectedContacts((prev) =>
-                            prev.includes(contact.id)
-                              ? prev.filter((x) => x !== contact.id)
-                              : [...prev, contact.id],
-                          )
-                        }
+                        onClick={() => toggleIn(setTaggedFriends, contact.id)}
+                        aria-pressed={isSelected}
                         className={cn(
                           "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-bold transition-all active:scale-95",
                           isSelected
@@ -463,7 +464,7 @@ export const ShareModal = ({
                 disabled={
                   loading ||
                   selectedShows.length === 0 ||
-                  (step === "pick" && shareMode === "local" && selectedContacts.length === 0)
+                  (step === "pick" && shareMode === "local" && selectedProfiles.length === 0)
                 }
                 onClick={handleShare}
                 className="w-full py-4 bg-indigo-600 text-white rounded-2xl font-black uppercase tracking-widest flex items-center justify-center gap-2 disabled:opacity-50 hover:bg-indigo-700 transition-all shadow-xl shadow-indigo-500/30"
@@ -474,8 +475,8 @@ export const ShareModal = ({
                   <>
                     <Send size={18} />
                     {step === "friends"
-                      ? selectedContacts.length > 0
-                        ? `Send (Tag ${selectedContacts.length})`
+                      ? taggedFriends.length > 0
+                        ? `Send (Tag ${taggedFriends.length})`
                         : "Send Untracked"
                       : shareMode === "local"
                         ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Show" : "Shows"})`

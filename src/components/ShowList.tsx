@@ -574,6 +574,12 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                 setIsShareMode(false);
                 setShareShowIds([]);
               }} 
+              // Back returns to share mode with the picks kept, to add more.
+              // Picks emptied in the sheet end share mode (see the effect above).
+              onBack={(showIds) => {
+                setShowShareModal(false);
+                setShareShowIds(showIds);
+              }}
               initialShowIds={shareShowIds}
             />
           </Portal>

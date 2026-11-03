@@ -6,9 +6,10 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../lib/AuthContext';
 import { useLibrary } from '../lib/LibraryContext';
-import { useRecs } from '../lib/RecsContext';
+import { useRecs, type PendingRecommendation } from '../lib/RecsContext';
 import { useToast } from '../lib/ToastContext';
-import { api } from '../lib/api';
+import { api, ServerUnreachableError } from '../lib/api';
+import { useServerReachable } from '../lib/useServerReachable';
 import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { cn, getRecommendationDetails } from '../lib/utils';
@@ -141,6 +142,78 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
   );
 }
 
+// Shows listed for a household send before "+N more".
+const PENDING_SHOWS_PREVIEW = 3;
+
+// What accepting a household send did. Flutter's `householdAcceptMessage`
+// says the same.
+function pendingAcceptMessage(importedCount: number, skippedCount: number): string {
+  const accepted = `${importedCount} recommendation${importedCount === 1 ? '' : 's'}`;
+  if (skippedCount === 0) return `Accepted ${accepted}!`;
+  if (importedCount === 0) return 'Nothing new: you already have all of these.';
+  return `Accepted ${accepted}. Skipped ${skippedCount} you already have.`;
+}
+
+// Why accepting or declining a household send failed. Flutter's
+// `householdActionError` says the same.
+function pendingActionError(action: 'accept' | 'decline', error: unknown): string {
+  if (error instanceof ServerUnreachableError) {
+    return `Can't reach the MyTV server. ${action === 'accept' ? 'Accept' : 'Decline'} again when you're connected.`;
+  }
+  const reason = error instanceof Error ? error.message : String(error);
+  return `Failed to ${action}: ${reason}`;
+}
+
+const existingBadge = {
+  watching: 'Already Watching',
+  archived: 'Already Watched',
+  recommendation: 'Already in Recs',
+} as const;
+
+// A household send's shows, one row each so a long title cannot crowd the
+// others out. Lists the first few with "+N more" to open the rest, unless
+// hiding just one would take as much room as showing it.
+function PendingShowList({ shows, expanded, onExpand }: {
+  shows: PendingRecommendation['shows'];
+  expanded: boolean;
+  onExpand: () => void;
+}) {
+  const shown = expanded || shows.length <= PENDING_SHOWS_PREVIEW + 1 ? shows : shows.slice(0, PENDING_SHOWS_PREVIEW);
+  return (
+    <div className="space-y-1.5 mb-3">
+      {shown.map((show) => (
+        <div
+          key={show.id}
+          className={cn(
+            "flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1 min-w-0",
+            show.existing && "opacity-60",
+          )}
+        >
+          {show.posterUrl ? (
+            <img src={show.posterUrl} alt="" className="w-6 h-8 rounded object-cover shrink-0" />
+          ) : (
+            <div className="w-6 h-8 rounded bg-zinc-200 dark:bg-zinc-700 shrink-0" />
+          )}
+          <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">{show.title}</div>
+          {show.existing && (
+            <span className="ml-auto shrink-0 px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md">
+              {existingBadge[show.existing]}
+            </span>
+          )}
+        </div>
+      ))}
+      {shown.length < shows.length && (
+        <button
+          onClick={onExpand}
+          className="w-full text-left bg-zinc-50 dark:bg-zinc-800 hover:bg-zinc-100 dark:hover:bg-zinc-700 rounded-lg px-2 py-1.5 text-xs text-zinc-500"
+        >
+          +{shows.length - shown.length} more
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function RecList() {
   const { activeProfile } = useAuth();
   const { shows } = useLibrary();
@@ -159,6 +232,11 @@ export default function RecList() {
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
+  // Offline, the household inbox still lists the sends last fetched, but
+  // they can only be accepted or declined on the server.
+  const serverReachable = useServerReachable();
+  // Household sends whose full show list is open.
+  const [expandedPendingIds, setExpandedPendingIds] = useState<Set<string>>(() => new Set());
   const [showShareModal, setShowShareModal] = useState(false);
   const [importPayload, setImportPayload] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
@@ -321,20 +399,20 @@ export default function RecList() {
   };
 
   const handleAcceptPending = async (id: string) => {
-    const importedCount = await acceptPendingRecommendation(id);
-    if (importedCount == null) {
-      toast.error("Failed to accept pending recommendation.");
-      return;
+    try {
+      const result = await acceptPendingRecommendation(id);
+      toast.success(pendingAcceptMessage(result.importedCount, result.skippedCount));
+    } catch (e) {
+      toast.error(pendingActionError('accept', e));
     }
-    toast.success(`Accepted ${importedCount} recommendation${importedCount === 1 ? '' : 's'}!`);
   };
 
   const handleDeclinePending = async (id: string) => {
     try {
       await declinePendingRecommendation(id);
       toast.success("Declined recommendation");
-    } catch (e: any) {
-      toast.error("Failed to decline: " + e.message);
+    } catch (e) {
+      toast.error(pendingActionError('decline', e));
     }
   };
 
@@ -588,6 +666,12 @@ export default function RecList() {
               </h3>
             </div>
             
+            {!serverReachable && (
+              <p className="text-xs italic text-green-700 dark:text-green-400 mb-3">
+                You're offline. Accept or decline when you're connected to MyTV.
+              </p>
+            )}
+
             <div className="space-y-3 max-h-64 overflow-y-auto">
               {pendingRecommendations.map((pending) => (
                 <div key={pending.id} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3">
@@ -602,34 +686,24 @@ export default function RecList() {
                     </div>
                   </div>
                   
-                  <div className="flex flex-wrap gap-2 mb-3">
-                    {pending.shows.slice(0, 2).map((show: any) => (
-                      <div key={show.id} className="flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1">
-                        {show.posterUrl && (
-                          <img src={show.posterUrl} alt={show.title} className="w-6 h-8 rounded object-cover" />
-                        )}
-                        <div className="text-xs">
-                          <div className="font-medium text-zinc-900 dark:text-zinc-100">{show.title}</div>
-                        </div>
-                      </div>
-                    ))}
-                    {pending.shows.length > 2 && (
-                      <div className="flex items-center justify-center bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1 text-xs text-zinc-500">
-                        +{pending.shows.length - 2} more
-                      </div>
-                    )}
-                  </div>
+                  <PendingShowList
+                    shows={pending.shows}
+                    expanded={expandedPendingIds.has(pending.id)}
+                    onExpand={() => setExpandedPendingIds((prev) => new Set(prev).add(pending.id))}
+                  />
 
                   <div className="flex gap-2">
                     <button
                       onClick={() => handleAcceptPending(pending.id)}
-                      className="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 px-3 rounded-lg font-bold text-xs transition-colors"
+                      disabled={!serverReachable}
+                      className="flex-1 bg-green-600 hover:bg-green-700 text-white py-2 px-3 rounded-lg font-bold text-xs transition-colors disabled:opacity-50 disabled:pointer-events-none"
                     >
                       Accept
                     </button>
                     <button
                       onClick={() => handleDeclinePending(pending.id)}
-                      className="flex-1 bg-zinc-200 dark:bg-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-600 text-zinc-700 dark:text-zinc-300 py-2 px-3 rounded-lg font-bold text-xs transition-colors"
+                      disabled={!serverReachable}
+                      className="flex-1 bg-zinc-200 dark:bg-zinc-700 hover:bg-zinc-300 dark:hover:bg-zinc-600 text-zinc-700 dark:text-zinc-300 py-2 px-3 rounded-lg font-bold text-xs transition-colors disabled:opacity-50 disabled:pointer-events-none"
                     >
                       Decline
                     </button>

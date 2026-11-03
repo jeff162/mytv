@@ -227,6 +227,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       readSetting: LocalDatabase.instance.getSetting,
       writeSetting: (key, value) =>
           LocalDatabase.instance.setSetting(key: key, value: value),
+      isUnreachableError: TaskErrorPolicy.isLikelyOfflineError,
     )..addListener(_onHouseholdInboxChanged);
     _sessionProfileService = SessionProfileService(
       bootstrapServiceProvider: () => _bootstrapService!,
@@ -1899,9 +1900,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final shows = data.shows
         .where((show) => selection.contains(show.id))
         .toList();
-    await _openShareSheet(data, shows: shows, selected: selection);
+    // Back returns to share mode with the picks kept, to add more; picks
+    // emptied in the sheet end it.
+    final kept = await _openShareSheet(
+      data,
+      shows: shows,
+      selected: selection,
+      canGoBack: true,
+    );
     if (!mounted) return;
-    setState(() => _libraryShareSelection = null);
+    setState(
+      () => _libraryShareSelection = kept == null || kept.isEmpty ? null : kept,
+    );
   }
 
   /// The Recs header's Share, like the web's: every library show is listed
@@ -1912,11 +1922,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _openShareSheet(data, shows: data.shows, selected: const {});
   }
 
-  /// Opens the Share sheet listing [shows], with [selected] ticked.
-  Future<void> _openShareSheet(
+  /// Opens the Share sheet listing [shows], with [selected] ticked. With
+  /// [canGoBack], returns the shows still picked when the user went Back;
+  /// see [showShareSheet].
+  Future<Set<String>?> _openShareSheet(
     HomeSnapshot data, {
     required List<LocalShow> shows,
     required Set<String> selected,
+    bool canGoBack = false,
   }) async {
     final session = data.session;
     final activeProfileId = session.activeProfileId;
@@ -1943,7 +1956,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               '${session.serverName} to share with household profiles.'
         : null;
 
-    await showShareSheet(
+    return showShareSheet(
       context: context,
       shows: shows,
       selectedShowIds: selected,
@@ -1953,6 +1966,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       householdUnavailableMessage: householdUnavailableMessage,
       onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
       onSendHousehold: _sendHouseholdShare,
+      canGoBack: canGoBack,
     );
   }
 
@@ -2022,32 +2036,36 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
-  /// Loads the household inbox for the profile [data] shows. It is only
-  /// there while connected to the server, for a profile the server has.
+  /// Loads the household inbox for the profile [data] shows. There is one
+  /// only with a server, for a profile the server has; while the server
+  /// cannot be reached it shows the copy from the last load.
   Future<void> _refreshHouseholdInbox(HomeSnapshot data) {
     final session = data.session;
     final profileId = session.activeProfileId;
     return _householdInbox.refresh(
       profileId: profileId,
-      available:
-          data.config.serverBaseUrl.trim().isNotEmpty &&
-          session.instanceId.isNotEmpty &&
-          !session.deviceOnlyProfileIds.contains(profileId),
+      access:
+          data.config.serverBaseUrl.trim().isEmpty ||
+              session.deviceOnlyProfileIds.contains(profileId)
+          ? HouseholdInboxAccess.none
+          : session.instanceId.isEmpty
+          ? HouseholdInboxAccess.offline
+          : HouseholdInboxAccess.online,
     );
   }
 
   /// Accepting happens on the server, which creates the recommendations;
   /// a sync then brings them to this device.
   Future<void> _acceptHouseholdInboxItem(HouseholdInboxItem item) async {
-    final int? count;
+    final HouseholdAcceptResult? result;
     try {
-      count = await _householdInbox.acceptItem(item);
+      result = await _householdInbox.acceptItem(item);
     } catch (e) {
-      _showMessage('Failed to accept pending recommendation.');
+      _showHouseholdActionError('accept', e);
       return;
     }
-    if (count == null) return;
-    _showMessage('Accepted $count recommendation${count == 1 ? '' : 's'}!');
+    if (result == null) return;
+    _showMessage(householdAcceptMessage(result));
     try {
       await _synchronizeNow();
     } catch (e) {
@@ -2063,9 +2081,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         _showMessage('Declined recommendation');
       }
     } catch (e) {
-      _showMessage(
-        'Failed to decline: ${e is SyncClientException ? e.message : e}',
-      );
+      _showHouseholdActionError('decline', e);
+    }
+  }
+
+  void _showHouseholdActionError(String action, Object error) {
+    _showMessage(
+      householdActionError(
+        action,
+        error,
+        reason: error is SyncClientException ? error.message : '$error',
+      ),
+    );
+    // A refusal usually means the send was handled elsewhere, so reload
+    // the list. Unreachable, the inbox already shows it is offline.
+    final data = _lastSnapshot;
+    if (error is! HouseholdInboxUnreachable && data != null) {
+      unawaited(_refreshHouseholdInbox(data));
     }
   }
 
@@ -2121,6 +2153,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
       householdInbox: _householdInbox.items,
+      householdInboxOffline: _householdInbox.offline,
       onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),
       onDeclineInboxItem: (item) => unawaited(_declineHouseholdInboxItem(item)),
       profileButton: _buildProfileChooser(data.session, compact: true),

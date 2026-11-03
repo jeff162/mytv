@@ -233,14 +233,20 @@ class SyncClient {
   }
 
   /// Accepts a household send on the server. Returns how many
-  /// recommendations it created; they reach the device through sync.
-  Future<int> acceptHouseholdInboxItem(String id) async {
+  /// recommendations it created, which reach the device through sync, and
+  /// how many shows it skipped as ones the profile already has.
+  Future<({int imported, int skipped})> acceptHouseholdInboxItem(
+    String id,
+  ) async {
     final response = await _httpClient.post(
       _uri('/api/share/inbox/${Uri.encodeComponent(id)}/accept'),
       headers: await _headers(),
     );
     final payload = _expectSuccess(response);
-    return payload['importedCount'] as int? ?? 0;
+    return (
+      imported: payload['importedCount'] as int? ?? 0,
+      skipped: payload['skippedCount'] as int? ?? 0,
+    );
   }
 
   Future<void> declineHouseholdInboxItem(String id) async {

@@ -2,7 +2,8 @@
 
 HTTPS/PWA caching turned out to be a brittle way to get reliable phone/tablet offline behavior, especially
 on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all
-have to line up. The strategic direction is to make each installed device own a local database. A
+have to line up. (Whether that was a platform limit or a bug is now open; see
+[pwa-offline.md](pwa-offline.md).) The strategic direction is to make each installed device own a local database. A
 household server can exist as a sync coordinator, backup target, profile directory, and optional browser
 frontend, but it should not be required for the installed app to open or manage local state.
 
@@ -134,7 +135,8 @@ frontend, but it should not be required for the installed app to open or manage 
 
 6. Build a Flutter native client track (iOS, Android, Windows, Linux) as the primary installed client
    runtime and run parity testing there. The household inbox stays on the server, because a send can
-   only arrive through it: Flutter lists it while connected and accepts on the server, and what an
+   only arrive through it: Flutter accepts and declines on the server (offline it shows the last list,
+   to act on once connected), and what an
    accept creates reaches devices through the sync log like any other server change.
 
 The goal is not to make the household server disappear. It remains a good simple sync hub, especially for

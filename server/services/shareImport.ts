@@ -33,13 +33,31 @@ export function classifyIncomingShow(
   senderProfileId: string,
   show: IncomingShow,
 ): "duplicate" | "receivedBefore" | "new" {
-  if (findRecommendationId(profileId, show) || findLibraryShowId(profileId, show)) return "duplicate";
+  if (findExistingMatch(profileId, show)) return "duplicate";
   const received = db
     .prepare(
       "SELECT id FROM received_recommendations WHERE profileId = ? AND friendProfileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
     )
     .get(profileId, senderProfileId, show.tmdbId ?? null, show.title);
   return received ? "receivedBefore" : "new";
+}
+
+/**
+ * What the profile already has that makes an incoming show a duplicate: a
+ * library show (watching, or archived) or a recommendation. Null when the
+ * show is not a duplicate. The household inbox shows it on each show, so
+ * the user sees before accepting what the accept will skip.
+ */
+export type ExistingMatch = "watching" | "archived" | "recommendation";
+
+export function findExistingMatch(profileId: string, show: IncomingShow): ExistingMatch | null {
+  if (show.tmdbId != null) {
+    const libraryShow = db
+      .prepare("SELECT isArchived FROM shows WHERE profileId = ? AND tmdbId = ?")
+      .get(profileId, show.tmdbId) as Pick<ShowRow, "isArchived"> | undefined;
+    if (libraryShow) return libraryShow.isArchived ? "archived" : "watching";
+  }
+  return findRecommendationId(profileId, show) ? "recommendation" : null;
 }
 
 export function findRecommendationId(profileId: string, show: IncomingShow): string | undefined {

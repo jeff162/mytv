@@ -1240,14 +1240,26 @@ test("household inbox accept follows the share import rules", async () => {
 
     const inboxOf = async (profileId: string) => {
       const response = await fetch(`${baseUrl}/api/share/inbox`, { headers: asProfile(profileId) });
-      return (await response.json()) as Array<{ id: string; senderName: string; shows: Array<{ title: string }> }>;
+      return (await response.json()) as Array<{
+        id: string;
+        senderName: string;
+        shows: Array<{ title: string; existing: string | null }>;
+      }>;
     };
     const accept = (profileId: string, id: string) =>
       fetch(`${baseUrl}/api/share/inbox/${id}/accept`, { method: "POST", headers: asProfile(profileId) });
 
     const [bobItem] = await inboxOf("bob");
     assert.equal(bobItem.senderName, "Alice");
-    assert.deepEqual(bobItem.shows.map((show) => show.title).sort(), ["Severance", "Shogun", "The Bear"]);
+    // Each show says what Bob already has that the accept will skip it for.
+    assert.deepEqual(
+      bobItem.shows.map((show) => [show.title, show.existing]),
+      [
+        ["Severance", null],
+        ["The Bear", "watching"],
+        ["Shogun", "recommendation"],
+      ],
+    );
 
     // A failure partway through leaves the item pending and nothing written.
     db.exec("CREATE TEMP TRIGGER fail_rec BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'forced'); END");
@@ -1259,7 +1271,10 @@ test("household inbox accept follows the share import rules", async () => {
 
     const bobAccept = await accept("bob", bobItem.id);
     assert.equal(bobAccept.status, 200);
-    assert.equal(((await bobAccept.json()) as { importedCount: number }).importedCount, 1);
+    assert.deepEqual(
+      await bobAccept.json(),
+      { success: true, importedCount: 1, skippedCount: 2 },
+    );
     const bobRecs = db.prepare("SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title").all();
     assert.deepEqual(bobRecs, [
       { title: "Severance", recommender: "Alice" },
@@ -1283,6 +1298,16 @@ test("household inbox accept follows the share import rules", async () => {
 
     const [carolItem] = await inboxOf("carol");
     assert.equal((await accept("carol", carolItem.id)).status, 200);
+    // A decline from a page still listing the send does not undo the accept.
+    const lateDecline = await fetch(`${baseUrl}/api/share/inbox/${carolItem.id}/decline`, {
+      method: "POST",
+      headers: asProfile("carol"),
+    });
+    assert.equal(lateDecline.status, 404);
+    assert.deepEqual(
+      db.prepare("SELECT status FROM pending_recommendations WHERE id = ?").get(carolItem.id),
+      { status: "accepted" },
+    );
     const carolRecommenders = db.prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'").all();
     assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
   } finally {

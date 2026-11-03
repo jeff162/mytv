@@ -52,7 +52,12 @@ String shareCodeMessage(String code) =>
 /// Errors from [onCreateCode] and [onSendHousehold] are shown inside the
 /// sheet, since a toast would sit behind it. The sheet closes after a
 /// household send; [onSendHousehold] reports success.
-Future<void> showShareSheet({
+///
+/// With [canGoBack], the first step has a Back arrow, for a page the sheet
+/// can return to with the picks kept (Library's share mode, to add more
+/// shows). The returned future then gives the shows still picked; it gives
+/// null when the sheet was closed or the shows were sent.
+Future<Set<String>?> showShareSheet({
   required BuildContext context,
   required List<LocalShow> shows,
   required Set<String> selectedShowIds,
@@ -66,8 +71,9 @@ Future<void> showShareSheet({
     List<String> recipientIds,
   )
   onSendHousehold,
+  bool canGoBack = false,
 }) {
-  return showDialog<void>(
+  return showDialog<Set<String>>(
     context: context,
     // Like the web, only the X or Done closes it.
     barrierDismissible: false,
@@ -80,6 +86,7 @@ Future<void> showShareSheet({
       householdUnavailableMessage: householdUnavailableMessage,
       onCreateCode: onCreateCode,
       onSendHousehold: onSendHousehold,
+      canGoBack: canGoBack,
     ),
   );
 }
@@ -96,6 +103,7 @@ class _ShareSheet extends StatefulWidget {
     required this.householdUnavailableMessage,
     required this.onCreateCode,
     required this.onSendHousehold,
+    required this.canGoBack,
   });
 
   final List<LocalShow> shows;
@@ -110,6 +118,9 @@ class _ShareSheet extends StatefulWidget {
   final Future<ShareCode> Function(List<LocalShow> shows) onCreateCode;
   final Future<void> Function(List<LocalShow> shows, List<String> recipientIds)
   onSendHousehold;
+
+  /// Whether the first step offers Back to the page that opened the sheet.
+  final bool canGoBack;
 
   @override
   State<_ShareSheet> createState() => _ShareSheetState();
@@ -235,6 +246,12 @@ class _ShareSheetState extends State<_ShareSheet> {
                 if (result == null) ...[
                   _buildModeToggle(),
                   const SizedBox(height: 24),
+                  // Household recipients sit above the show list, so they
+                  // stay in view however many shows are listed.
+                  if (_mode == _ShareMode.household) ...[
+                    _buildRecipients(),
+                    const SizedBox(height: 24),
+                  ],
                 ],
                 if (isPhone) Expanded(child: body) else Flexible(child: body),
                 if (result == null) _buildFooter(),
@@ -246,9 +263,34 @@ class _ShareSheetState extends State<_ShareSheet> {
     );
   }
 
+  /// Back from Bundle Ready to the picker, with every choice kept. The code
+  /// made is dropped; it was never sent anywhere.
+  void _backToPicker() {
+    _copiedTimer?.cancel();
+    setState(() {
+      _result = null;
+      _copied = false;
+    });
+  }
+
   Widget _buildHeader() {
     return Row(
       children: [
+        if (_result != null || widget.canGoBack) ...[
+          IconButton(
+            tooltip: 'Back',
+            onPressed: _result != null
+                ? _backToPicker
+                : () => Navigator.of(context).pop({..._selectedShowIds}),
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(
+              Icons.chevron_left,
+              size: 20,
+              color: MyTvColors.zinc400,
+            ),
+          ),
+          const SizedBox(width: 4),
+        ],
         const Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -354,23 +396,31 @@ class _ShareSheetState extends State<_ShareSheet> {
               }),
             ),
           ),
-        if (_mode == _ShareMode.household) ...[
-          const SizedBox(height: 16),
-          _SectionLabel(
-            icon: Icons.person_outline,
-            text: 'SELECT PROFILES (${_selectedRecipientIds.length})',
-          ),
-          if (widget.householdUnavailableMessage != null)
-            _Note(widget.householdUnavailableMessage!)
-          else if (widget.householdRecipients.isEmpty)
-            const _Note(
-              'No other household profiles are available to share with.',
-            )
-          else
-            for (final recipient in widget.householdRecipients)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: _RecipientRow(
+      ],
+    );
+  }
+
+  Widget _buildRecipients() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionLabel(
+          icon: Icons.person_outline,
+          text: 'SEND TO (${_selectedRecipientIds.length})',
+        ),
+        if (widget.householdUnavailableMessage != null)
+          _Note(widget.householdUnavailableMessage!)
+        else if (widget.householdRecipients.isEmpty)
+          const _Note(
+            'No other household profiles are available to share with.',
+          )
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final recipient in widget.householdRecipients)
+                _RecipientPill(
                   label: recipient.label,
                   selected: _selectedRecipientIds.contains(recipient.id),
                   onTap: () => setState(() {
@@ -379,8 +429,8 @@ class _ShareSheetState extends State<_ShareSheet> {
                     }
                   }),
                 ),
-              ),
-        ],
+            ],
+          ),
       ],
     );
   }
@@ -759,8 +809,9 @@ class _ShowPickRow extends StatelessWidget {
   }
 }
 
-class _RecipientRow extends StatelessWidget {
-  const _RecipientRow({
+/// The web's recipient pill: solid indigo with a check when picked.
+class _RecipientPill extends StatelessWidget {
+  const _RecipientPill({
     required this.label,
     required this.selected,
     required this.onTap,
@@ -772,47 +823,43 @@ class _RecipientRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _SelectableRow(
+    final foreground = selected ? Colors.white : MyTvColors.zinc700;
+    return Semantics(
       selected: selected,
-      onTap: onTap,
-      padding: const EdgeInsets.all(12),
-      children: [
-        Container(
-          width: 32,
-          height: 32,
-          alignment: Alignment.center,
-          decoration: const BoxDecoration(
-            color: MyTvColors.zinc100,
-            shape: BoxShape.circle,
-          ),
-          child: Text(
-            label.isEmpty ? '?' : label.characters.first.toUpperCase(),
-            style: const TextStyle(
-              fontWeight: FontWeight.w700,
-              color: MyTvColors.zinc400,
+      button: true,
+      child: Material(
+        color: selected ? MyTvColors.indigo600 : MyTvColors.zinc100,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          customBorder: const StadiumBorder(),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: 6,
+              children: [
+                Icon(
+                  selected ? Icons.check : Icons.person_outline,
+                  size: 12,
+                  color: foreground,
+                ),
+                Flexible(
+                  child: Text(
+                    label,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: selected
-                    ? _rowTitleStyle.copyWith(color: MyTvColors.indigo700)
-                    : _rowTitleStyle,
-              ),
-              const Text('LOCAL PROFILE', style: _rowSubtitleStyle),
-            ],
-          ),
-        ),
-        if (selected)
-          const Icon(Icons.check, size: 16, color: MyTvColors.indigo600),
-      ],
+      ),
     );
   }
 }

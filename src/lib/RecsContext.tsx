@@ -46,7 +46,15 @@ export interface PendingRecommendation {
   senderName: string;
   recommendationIds: string;
   status: string;
-  shows: Array<{ id: string; title: string; posterUrl: string | null; service: string | null }>;
+  // `existing` is what the profile already has that the accept will skip
+  // the show for, or null when it will be imported.
+  shows: Array<{
+    id: string;
+    title: string;
+    posterUrl: string | null;
+    service: string | null;
+    existing: 'watching' | 'archived' | 'recommendation' | null;
+  }>;
 }
 
 interface RecsContextType {
@@ -78,8 +86,11 @@ interface RecsContextType {
   deleteContact: (id: string) => Promise<void>;
 
   // --- Pending-inbox mutators ---
-  // Returns the imported count on success, null on failure.
-  acceptPendingRecommendation: (id: string) => Promise<number | null>;
+  // Returns how many were imported and how many skipped as duplicates.
+  // Both throw when the server can't be reached (ServerUnreachableError) or
+  // refuses, for example because the send was handled elsewhere; the list
+  // is refetched first.
+  acceptPendingRecommendation: (id: string) => Promise<{ importedCount: number; skippedCount: number }>;
   declinePendingRecommendation: (id: string) => Promise<void>;
   // Stamps "now" into the per-profile last-seen threshold so the nav
   // dot clears. Called from App.tsx when the user navigates to the
@@ -163,6 +174,16 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     const handler = () => { refetch(); };
     window.addEventListener('mytv-force-refresh-data', handler);
     return () => window.removeEventListener('mytv-force-refresh-data', handler);
+  }, [refetch]);
+
+  // Offline, the inbox is the last list fetched. Reload it when the server
+  // is back, so sends handled elsewhere meanwhile drop out.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      if ((event as CustomEvent<{ reachable: boolean }>).detail?.reachable) refetch();
+    };
+    window.addEventListener('server-reachable-status', handler);
+    return () => window.removeEventListener('server-reachable-status', handler);
   }, [refetch]);
 
   const markPendingSeen = useCallback(() => {
@@ -258,17 +279,19 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
 
   // --- Pending-inbox mutators ---
 
-  const acceptPendingRecommendation = useCallback(async (id: string): Promise<number | null> => {
+  const acceptPendingRecommendation = useCallback(async (id: string): Promise<{ importedCount: number; skippedCount: number }> => {
     try {
       const result = await api.acceptPendingRecommendation(id);
       setPendingRecommendations((prev) => prev.filter((p) => p.id !== id));
       // Accept may have created new recs and/or shows. Reconcile both
       // contexts to keep the views in sync.
       await Promise.all([refetch(), refetchLibrary()]);
-      return result.importedCount;
+      return { importedCount: result.importedCount, skippedCount: result.skippedCount ?? 0 };
     } catch (e) {
       console.error('acceptPendingRecommendation failed', e);
-      return null;
+      // It may have been accepted or declined elsewhere.
+      await refetch();
+      throw e;
     }
   }, [refetch, refetchLibrary]);
 
@@ -281,6 +304,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       console.error('declinePendingRecommendation failed, refetching', e);
       setPendingRecommendations(previous);
       await refetch();
+      throw e;
     }
   }, [pendingRecommendations, refetch]);
 

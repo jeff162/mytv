@@ -13,6 +13,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
 | [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, sent, household inbox) are for, then show, sync or drop each. |
 | [sent-history.md](sent-history.md) | Remember which shows were sent to whom, and use that in the share flow so the same show is not sent twice. |
+| [pwa-offline.md](pwa-offline.md) | Find out whether the web app can work offline as an installed PWA (iOS especially), and if so, make and import share codes in the browser. |
 
 ## Smaller items
 

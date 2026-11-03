@@ -49,6 +49,15 @@ let pingInterval: any = null;
 const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
 const OFFLINE_NOT_QUEUED = "Can't reach the MyTV server. Check your connection and try again.";
 
+// Thrown instead of queueing a `queueOffline: false` write while the server
+// can't be reached, so callers can tell it from a refusal by the server.
+export class ServerUnreachableError extends Error {
+  constructor() {
+    super(OFFLINE_NOT_QUEUED);
+    this.name = 'ServerUnreachableError';
+  }
+}
+
 async function checkServerPing() {
   if (!navigator.onLine) return;
   try {
@@ -121,7 +130,7 @@ async function fetchWithAuth(
 
   if (!navigator.onLine || !isServerReachable) {
     if (isMutatingRequest(options.method)) {
-      if (!queueOffline) throw new Error(OFFLINE_NOT_QUEUED);
+      if (!queueOffline) throw new ServerUnreachableError();
       console.log("Queueing offline request:", url);
       const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
       
@@ -156,7 +165,7 @@ async function fetchWithAuth(
       setServerReachable(false);
 
       if (isMutatingRequest(options.method)) {
-        if (!queueOffline) throw new Error(OFFLINE_NOT_QUEUED);
+        if (!queueOffline) throw new ServerUnreachableError();
         console.log("Queueing offline request:", url);
         const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
         
@@ -403,12 +412,15 @@ export const api = {
     return fetchWithAuth(`/api/share/sent?t=${Date.now()}`);
   },
 
-  async acceptPendingRecommendation(id: string): Promise<{ success: true; importedCount: number }> {
-    return fetchWithAuth(`/api/share/inbox/${id}/accept`, { method: 'POST' });
+  // Accept and decline act on a send the server owns, and the answer (what
+  // was skipped, or that it was handled elsewhere) matters now, so they are
+  // refused rather than queued while the server can't be reached.
+  async acceptPendingRecommendation(id: string): Promise<{ success: true; importedCount: number; skippedCount: number }> {
+    return fetchWithAuth(`/api/share/inbox/${id}/accept`, { method: 'POST' }, { queueOffline: false });
   },
 
   async declinePendingRecommendation(id: string): Promise<{ success: true }> {
-    return fetchWithAuth(`/api/share/inbox/${id}/decline`, { method: 'POST' });
+    return fetchWithAuth(`/api/share/inbox/${id}/decline`, { method: 'POST' }, { queueOffline: false });
   },
   async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);

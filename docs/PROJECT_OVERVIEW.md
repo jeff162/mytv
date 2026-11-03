@@ -280,7 +280,7 @@ the device returning later.
   scenarios rather than relying only on generic timestamps.
 - **Recommendation sharing:** Household sharing, sending and importing friend
   share codes, friend invites and the household inbox work in both clients
-  (Flutter shows the inbox only while connected). Neither client remembers who
+  (accepting and declining need the server). Neither client remembers who
   has already been sent a show
   ([backlog/sent-history.md](backlog/sent-history.md)).
 - **Episode representation:** The current season/episode position model has

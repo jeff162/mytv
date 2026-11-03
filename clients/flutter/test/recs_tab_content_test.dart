@@ -50,6 +50,7 @@ void main() {
     void Function(LocalRecommendation recommendation)? onMissingDetails,
     List<LocalShow> shows = const [],
     List<HouseholdInboxItem> householdInbox = const [],
+    bool householdInboxOffline = false,
     ValueChanged<HouseholdInboxItem>? onAcceptInboxItem,
   }) async {
     final accepted = <LocalRecommendation>[];
@@ -76,6 +77,7 @@ void main() {
             checkShareCode: (_) async => const SecretMismatch(),
             importShareCode: (_) async => 0,
             householdInbox: householdInbox,
+            householdInboxOffline: householdInboxOffline,
             onAcceptInboxItem: onAcceptInboxItem ?? (_) {},
             onDeclineInboxItem: (_) {},
           ),
@@ -123,9 +125,11 @@ void main() {
           senderName: 'Alice',
           sentAt: 1782864000000,
           shows: [
-            (title: 'Severance', posterUrl: null),
-            (title: 'Shogun', posterUrl: null),
-            (title: 'Andor', posterUrl: null),
+            (title: 'Severance', posterUrl: null, existing: null),
+            (title: 'Shogun', posterUrl: null, existing: ExistingShow.watching),
+            (title: 'Andor', posterUrl: null, existing: null),
+            (title: 'The Bear', posterUrl: null, existing: null),
+            (title: 'Slow Horses', posterUrl: null, existing: null),
           ],
         ),
       ],
@@ -137,10 +141,48 @@ void main() {
 
     await tester.tap(find.byTooltip('Import Recommendations'));
     await tester.pumpAndSettle();
+    // A show the accept will skip says so.
+    expect(
+      find.text(ExistingShow.watching.label.toUpperCase()),
+      findsOneWidget,
+    );
+    // A long send lists its first shows and opens the rest on a tap.
+    expect(find.text('Slow Horses'), findsNothing);
+    await tester.tap(find.textContaining('more'));
+    await tester.pumpAndSettle();
+    expect(find.text('Slow Horses'), findsOneWidget);
+
     final accept = find.text('Accept');
     await tester.ensureVisible(accept);
     await tester.tap(accept);
     expect(acceptedItems.map((item) => item.id), ['send-1']);
+  });
+
+  // Offline the sends stay listed, but can only be acted on once connected.
+  testWidgets('offline sends cannot be accepted', (tester) async {
+    final acceptedItems = <HouseholdInboxItem>[];
+    await pump(
+      tester,
+      recommendations: const [],
+      householdInbox: const [
+        HouseholdInboxItem(
+          id: 'send-1',
+          senderName: 'Alice',
+          sentAt: 1782864000000,
+          shows: [(title: 'Severance', posterUrl: null, existing: null)],
+        ),
+      ],
+      householdInboxOffline: true,
+      onAcceptInboxItem: acceptedItems.add,
+    );
+    expect(find.text('1'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Import Recommendations'));
+    await tester.pumpAndSettle();
+    final accept = find.text('Accept');
+    await tester.ensureVisible(accept);
+    await tester.tap(accept);
+    expect(acceptedItems, isEmpty);
   });
 
   testWidgets('delete needs a second tap within three seconds', (tester) async {

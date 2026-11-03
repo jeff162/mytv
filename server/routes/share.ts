@@ -9,7 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { encryptBundle, parseEnvelope, decryptBundle, type ShareBundleData } from "../services/share";
 import { getProfileShareSecret } from "../shareSecret";
-import { classifyIncomingShow, findLibraryShowId, importIncomingShows } from "../services/shareImport";
+import { classifyIncomingShow, findExistingMatch, findLibraryShowId, importIncomingShows } from "../services/shareImport";
 import type {
   ContactRow,
   PendingRecommendationRow,
@@ -74,6 +74,22 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
   }
 });
 
+const notPendingError = "This recommendation was already accepted or declined.";
+
+type SenderShow = Pick<ShowRow, 'id' | 'title' | 'service' | 'tmdbId' | 'posterUrl'>;
+
+/**
+ * The shows a household send names, in the order sent, as they are on the
+ * sender's profile now. Shows the sender has deleted since are left out.
+ */
+function senderShows(pending: PendingRecommendationRow): SenderShow[] {
+  const showIds: string[] = JSON.parse(pending.recommendationIds);
+  const findShow = db.prepare("SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id = ? AND profileId = ?");
+  return showIds
+    .map((showId) => findShow.get(showId, pending.senderProfileId) as SenderShow | undefined)
+    .filter((show): show is SenderShow => show != null);
+}
+
 router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const pending = db.prepare(`
@@ -84,14 +100,18 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
       ORDER BY pr.sentAt DESC
     `).all(req.profileId) as PendingRecommendationWithSenderRow[];
 
-    // Enrich with show details for pending local share items
-    const enriched = pending.map(item => {
-      const showIds: string[] = JSON.parse(item.recommendationIds);
-      const placeholders = showIds.map(() => '?').join(',');
-      const shows = db.prepare(`SELECT id, title, posterUrl, service FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
-        .all(...showIds, item.senderProfileId);
-      return { ...item, shows };
-    });
+    // Each show says what the profile already has that the accept would
+    // skip it for, so the user sees that before accepting.
+    const enriched = pending.map((item) => ({
+      ...item,
+      shows: senderShows(item).map(({ id, title, posterUrl, service, tmdbId }) => ({
+        id,
+        title,
+        posterUrl,
+        service,
+        existing: findExistingMatch(req.profileId!, { title, tmdbId }),
+      })),
+    }));
 
     res.json(enriched);
   } catch (e) {
@@ -111,7 +131,7 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
       const pending = db.prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
         .get(id, profileId) as PendingRecommendationRow | undefined;
       if (!pending) {
-        return { status: 404, body: { error: "Pending recommendation not found" } };
+        return { status: 404, body: { error: notPendingError } };
       }
       const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as Pick<ProfileRow, 'name'> | undefined;
       if (!sender) {
@@ -119,12 +139,7 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
       }
       db.prepare("UPDATE pending_recommendations SET status = 'accepted' WHERE id = ?").run(id);
 
-      // Shows the sender has deleted since sending are left out.
-      const showIds: string[] = JSON.parse(pending.recommendationIds);
-      const findShow = db.prepare("SELECT title, service, tmdbId, posterUrl FROM shows WHERE id = ? AND profileId = ?");
-      const shows = showIds
-        .map((showId) => findShow.get(showId, pending.senderProfileId) as Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl'> | undefined)
-        .filter((show): show is Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl'> => show != null);
+      const shows = senderShows(pending);
 
       // A sender who is also a friend is credited under the friend's name,
       // as a share code from them would be.
@@ -141,7 +156,9 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
         requestMethod: req.method,
         requestUrl: req.originalUrl,
       });
-      return { status: 200, body: { success: true, importedCount } };
+      // Duplicates of what the profile already has.
+      const skippedCount = shows.length - importedCount;
+      return { status: 200, body: { success: true, importedCount, skippedCount } };
     })();
 
     res.status(outcome.status).json(outcome.body);
@@ -153,10 +170,12 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
-    const result = db.prepare("UPDATE pending_recommendations SET status = 'declined' WHERE id = ? AND recipientProfileId = ?")
+    // Only a waiting send can be declined, so a decline from a page that
+    // still lists one accepted elsewhere does not overwrite the accept.
+    const result = db.prepare("UPDATE pending_recommendations SET status = 'declined' WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
       .run(id, req.profileId);
     if (result.changes === 0) {
-      return res.status(404).json({ error: "Pending recommendation not found" });
+      return res.status(404).json({ error: notPendingError });
     }
     res.json({ success: true });
   } catch (e) {

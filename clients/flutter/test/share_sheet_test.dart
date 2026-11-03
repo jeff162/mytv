@@ -19,8 +19,28 @@ void main() {
       ),
   ];
 
+  Future<ShareCode> makeCode(List<LocalShow> picked) async {
+    final bundle = ShareBundle(
+      senderName: 'Zoë',
+      shows: [for (final show in picked) ShareBundleShow.fromLocalShow(show)],
+      timestamp: 1793577600000,
+    );
+    final code = await encryptShareBundle(
+      bundle,
+      secret: 'K7Q2M9XA',
+      senderId: 'profile-1',
+    );
+    return (code: code, bundle: bundle);
+  }
+
+  /// What the last sheet opened by [openSheet] returned.
+  late Set<String>? sheetResult;
+
   Future<void> openSheet(
     WidgetTester tester, {
+    bool canGoBack = false,
+    List<LocalShow>? showList,
+    Size screen = const Size(800, 1200),
     Set<String>? selected,
     List<ShareRecipient> householdRecipients = const [],
     String? householdUnavailableMessage,
@@ -28,17 +48,18 @@ void main() {
     Future<void> Function(List<LocalShow> shows, List<String> ids)?
     onSendHousehold,
   }) async {
-    tester.view.physicalSize = const Size(800, 1200);
+    final listed = showList ?? shows;
+    tester.view.physicalSize = screen;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
-            onPressed: () => showShareSheet(
+            onPressed: () async => sheetResult = await showShareSheet(
               context: context,
-              shows: shows,
-              selectedShowIds: selected ?? {for (final show in shows) show.id},
+              shows: listed,
+              selectedShowIds: selected ?? {for (final show in listed) show.id},
               sources: const [],
               posterUrlForPath: (_) => null,
               householdRecipients: householdRecipients,
@@ -47,12 +68,14 @@ void main() {
                   onCreateCode ?? (_) async => throw UnimplementedError(),
               onSendHousehold:
                   onSendHousehold ?? (_, _) async => throw UnimplementedError(),
+              canGoBack: canGoBack,
             ),
             child: const Text('open'),
           ),
         ),
       ),
     );
+    sheetResult = null;
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
   }
@@ -232,6 +255,97 @@ void main() {
     expect(find.text('SHARE SHOWS'), findsNothing);
   });
 
+  // From Library, Back hands the picks back so more shows can be added;
+  // the X cancels. Opened from Recs there is nothing to go back to.
+  testWidgets('Back from the first step returns the picks', (tester) async {
+    await openSheet(tester);
+    expect(find.byTooltip('Back'), findsNothing);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+
+    await openSheet(tester, canGoBack: true);
+    await tester.tap(find.text('Beta'));
+    await tester.pump();
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    expect(find.text('SHARE SHOWS'), findsNothing);
+    expect(sheetResult, {'show-1'});
+
+    await openSheet(tester, canGoBack: true);
+    await tester.tap(find.byTooltip('Close'));
+    await tester.pumpAndSettle();
+    expect(sheetResult, isNull);
+  });
+
+  // Picking Friends by mistake: Back from Bundle Ready returns to the
+  // picker with the picks kept, so the same shows can go to the household.
+  testWidgets('Back from Bundle Ready keeps the picks', (tester) async {
+    List<LocalShow>? sentShows;
+    List<String>? sentTo;
+    await openSheet(
+      tester,
+      householdRecipients: const [ShareRecipient(id: 'ben', label: 'Ben')],
+      onCreateCode: makeCode,
+      onSendHousehold: (picked, ids) async {
+        sentShows = picked;
+        sentTo = ids;
+      },
+    );
+
+    await tester.tap(find.text('Beta'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    expect(find.text('BUNDLE READY'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Back'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Household'));
+    await tester.pump();
+    await tester.tap(find.text('Ben'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SHARE LOCALLY'));
+    await tester.pumpAndSettle();
+
+    expect(sentShows?.map((show) => show.id), ['show-1']);
+    expect(sentTo, ['ben']);
+  });
+
+  // The recipients sit above the show list, so a long list cannot push
+  // them off a phone screen.
+  testWidgets('household recipients stay in view with many shows', (
+    tester,
+  ) async {
+    const screen = Size(400, 800);
+    List<String>? sentTo;
+    await openSheet(
+      tester,
+      screen: screen,
+      showList: [
+        for (var i = 0; i < 30; i++)
+          LocalShow(
+            id: 'show-$i',
+            profileId: 'profile-1',
+            title: 'Show $i',
+            status: 'watching',
+            updatedAt: 1782864000000,
+          ),
+      ],
+      householdRecipients: const [ShareRecipient(id: 'ben', label: 'Ben')],
+      onSendHousehold: (_, ids) async => sentTo = ids,
+    );
+
+    await tester.tap(find.text('Household'));
+    await tester.pump();
+    expect(tester.getRect(find.text('Ben')).bottom, lessThan(screen.height));
+    await tester.tap(find.text('Ben'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SHARE LOCALLY'));
+    await tester.pumpAndSettle();
+    expect(sentTo, ['ben']);
+  });
+
   // Records calls on a platform channel and answers with [reply].
   List<MethodCall> mockChannel(
     WidgetTester tester,
@@ -252,20 +366,6 @@ void main() {
       ),
     );
     return calls;
-  }
-
-  Future<ShareCode> makeCode(List<LocalShow> picked) async {
-    final bundle = ShareBundle(
-      senderName: 'Zoë',
-      shows: [for (final show in picked) ShareBundleShow.fromLocalShow(show)],
-      timestamp: 1793577600000,
-    );
-    final code = await encryptShareBundle(
-      bundle,
-      secret: 'K7Q2M9XA',
-      senderId: 'profile-1',
-    );
-    return (code: code, bundle: bundle);
   }
 
   Future<void> reachBundleReady(WidgetTester tester) async {
