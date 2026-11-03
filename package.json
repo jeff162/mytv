@@ -99,12 +99,12 @@
     "@vitejs/plugin-react": "^5.0.4",
     "autoprefixer": "^10.4.21",
     "electron": "^42.11.16",
-    "electron-builder": "^26.8.1",
+    "electron-builder": "^26.18.0",
     "png-to-ico": "^3.0.1",
     "prettier": "^3.8.3",
     "sharp": "^0.35.5",
     "tailwindcss": "^4.1.14",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.15",
     "typescript": "~5.8.2",
     "vite": "^8.3.5",
     "vite-plugin-electron": "^0.29.1",
@@ -116,6 +116,6 @@
     "workbox-strategies": "^7.4.0"
   },
   "overrides": {
-    "serialize-javascript": "^7.0.5"
+    "serialize-javascript": "^7.1.4"
   }
 }
