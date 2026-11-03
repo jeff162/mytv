@@ -13,9 +13,10 @@ what, so the user has to remember.
   once hid shows already sent to the selected friends; that filter was removed when friend picking moved
   after show picking, so the tags are now written and never read. `GET /api/share/sent` could not find
   them anyway: it looks rows up by recommendation id, while the share route stores show ids.
-- On the receiving side, importing a code records each show in `received_recommendations` (by sender
-  contact), which import uses to flag shows already received. That is the recipient's record, not the
-  sender's.
+- On the receiving side, importing a code records each show in `received_recommendations` (by the
+  friend's profile id), in both clients, and the import preview uses it to say which shows this friend
+  sent before. It syncs between devices. That is the recipient's record, not the sender's; see
+  [share-records.md](share-records.md) for what else is open about it.
 - Flutter leaves out the web's optional "Tag Friends" step until this is designed, because it exists to
   feed sent history.
 

@@ -5,7 +5,7 @@
 
 // Thin wrapper over the TMDB REST API.
 //
-// The four functions below are the only places we hit
+// The functions below are the only places we hit
 // `api.themoviedb.org`. Each route handler that previously did its
 // own `fetch(...themoviedb...)` call now goes through here. The
 // service deliberately returns `null` (rather than throwing) on
@@ -49,10 +49,16 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
 }
 
 export async function fetchShowDetails(tmdbId: number | string): Promise<any | null> {
+  return enrichShowDetailsWithEpisodeDates(await fetchBasicShowDetails(tmdbId));
+}
+
+// Just the `/tv/:id` response, one request, without the per-season
+// episode dates `fetchShowDetails` adds. Enough for a recommendation
+// card (year, seasons, rating).
+export async function fetchBasicShowDetails(tmdbId: number | string): Promise<any | null> {
   const key = tmdbApiKey();
   if (!key) return null;
-  const details = await fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
-  return enrichShowDetailsWithEpisodeDates(details);
+  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
 }
 
 async function enrichShowDetailsWithEpisodeDates(details: any | null, currentSeason?: number | null): Promise<any | null> {

@@ -6,8 +6,8 @@ work. It is intended to make the project understandable without relying on a
 particular development conversation.
 
 For detailed implementation rules, see [architecture.md](architecture.md).
-For the active Home and Library parity checklist, see
-[flutter-home-library-parity.md](flutter-home-library-parity.md). The broader
+For the active parity checklist, see
+[flutter-parity.md](flutter-parity.md). The broader
 backlog lives in [backlog/](backlog/README.md).
 
 Companion documents serve different maintenance needs:
@@ -259,7 +259,7 @@ the device returning later.
 ### In progress or not yet complete
 
 - **Home and Library parity:** Functional work is substantially advanced but
-  not signed off. The matrix in `docs/flutter-home-library-parity.md` remains
+  not signed off. The matrix in `docs/flutter-parity.md` remains
   the completion contract. Visual card/header/modal fidelity, source-manager
   flow, and add-show duplicate handling still need attention. A shared fixture
   (`test/fixtures/show-parity.json`) holds both clients to the same
@@ -278,9 +278,10 @@ the device returning later.
 - **Conflict coverage:** The core show and source rules are in place. Broader
   entity-specific behavior should continue to be defined from real user
   scenarios rather than relying only on generic timestamps.
-- **Recommendation sharing:** Household sharing and sending friend share codes
-  work in both clients. Importing codes and sending friend invites are still
-  web-only, and neither client remembers who has already been sent a show
+- **Recommendation sharing:** Household sharing, sending and importing friend
+  share codes, friend invites and the household inbox work in both clients
+  (Flutter shows the inbox only while connected). Neither client remembers who
+  has already been sent a show
   ([backlog/sent-history.md](backlog/sent-history.md)).
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered
@@ -305,7 +306,7 @@ difference should be conscious, documented, and narrow.
 Early broad statements that Flutter should "match" the web app were not enough:
 important workflows still drifted in details such as watched progression,
 available-now membership, archive placement, and two distinct edit dialogs.
-That is why `docs/flutter-home-library-parity.md` is a row-by-row contract,
+That is why `docs/flutter-parity.md` is a row-by-row contract,
 why shared workflows should use shared Flutter components, and why new tests
 should start from web-derived user scenarios rather than the Flutter code that
 happens to exist today.
@@ -428,14 +429,14 @@ only by inspecting request responses or database rows.
 | Flutter session/discovery | `clients/flutter/lib/src/session/`, `clients/flutter/lib/src/discovery/`, `clients/flutter/lib/src/device/` |
 | Flutter sync | `clients/flutter/lib/src/sync/` |
 | Detailed architecture | `docs/architecture.md` |
-| Flutter parity checklist | `docs/flutter-home-library-parity.md` |
+| Flutter parity checklist | `docs/flutter-parity.md` |
 | Deferred and future work | `docs/backlog/` |
 
 ## Suggested Reading Order for New Work
 
 1. Read this overview and the relevant sections of `docs/architecture.md`.
-2. For changes affecting Watch Now, Library, show dialogs, or show-state rules,
-   read `docs/flutter-home-library-parity.md` and inspect the corresponding web
+2. For changes affecting Watch Now, Library, Recs, show dialogs, or show-state rules,
+   read `docs/flutter-parity.md` and inspect the corresponding web
    implementation first.
 3. For sync work, trace the full path: Flutter local mutation and queue,
    `LocalSyncService`/`SyncOrchestrator`, server sync route and applier,

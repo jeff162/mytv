@@ -386,7 +386,8 @@ void main() {
             }
             if (request.url.path == '/api/sources' ||
                 request.url.path == '/api/recommendations' ||
-                request.url.path == '/api/contacts') {
+                request.url.path == '/api/contacts' ||
+                request.url.path == '/api/share/received') {
               return http.Response(jsonEncode([]), 200);
             }
             return http.Response(jsonEncode({'success': true}), 200);
@@ -1120,6 +1121,8 @@ void main() {
                   ]),
                   200,
                 );
+              case '/api/share/received':
+                return http.Response(jsonEncode([]), 200);
             }
             return http.Response(jsonEncode({'success': true}), 200);
           }),
@@ -1384,6 +1387,148 @@ void main() {
         expect(await database.getEntityRow(table: 'shows', id: showId), isNull);
       },
     );
+
+    // Receipts are only ever added: a seed (even an authoritative one) and
+    // a pulled create both insert, a replay changes nothing, and a local
+    // receipt the server has not listed yet stays.
+    test(
+      'received records are added from the server and never pruned',
+      () async {
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-received';
+        final profileId = 'profile-$suffix';
+        Map<String, Object?> receipt(String id, String title) => {
+          'id': id,
+          'profileId': profileId,
+          'contactId': 'contact-alice',
+          'friendProfileId': 'alice-profile',
+          'receivedAt': 1782864000000,
+          'tmdbId': null,
+          'title': title,
+        };
+        await database.insertReceivedRecommendation(
+          LocalReceivedRecommendation.fromRow(
+            receipt('local-$suffix', 'Local'),
+          ),
+        );
+
+        final seeded = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _snapshotSyncClient(
+            profileId: profileId,
+            received: [receipt('server-$suffix', 'Server')],
+          ),
+        );
+        await seeded.seedFromServerSnapshot(authoritative: true);
+
+        final pulled = LocalSyncService(
+          database: database,
+          profileId: profileId,
+          syncClient: _buildSyncClient(
+            profileId: profileId,
+            responseBody: {
+              'cursor': 2,
+              'latestSequence': 2,
+              'hasMore': false,
+              'operations': [
+                for (final (sequence, id) in [
+                  (1, 'pulled-$suffix'),
+                  (2, 'pulled-$suffix'),
+                ])
+                  {
+                    'sequence': sequence,
+                    'operationId': 'op-$sequence-$suffix',
+                    'profileId': profileId,
+                    'deviceId': '__server__',
+                    'entityType': 'received',
+                    'entityId': id,
+                    'action': 'create',
+                    'payload': receipt(id, 'Pulled $sequence'),
+                    'createdAt': 1782864000000,
+                    'receivedAt': 1782864000000,
+                  },
+              ],
+            },
+          ),
+        );
+        await pulled.pullAndApply();
+
+        final stored = await database.getReceivedRecommendations(
+          profileId: profileId,
+          friendProfileId: 'alice-profile',
+        );
+        expect(stored.map((row) => row.title).toSet(), {
+          'Local',
+          'Server',
+          'Pulled 1',
+        });
+      },
+    );
+
+    // TMDB details are cache data: the server's copy replaces the device's
+    // even when the row is not newer, and a row without any keeps the
+    // device's.
+    test('the snapshot takes the server\'s recommendation details, and a '
+        'row without details keeps the device\'s', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-rec-details';
+      final profileId = 'profile-$suffix';
+      Map<String, Object?> row(
+        String id, {
+        Object? tmdbData,
+        int updatedAt = 1000,
+      }) => {
+        'id': id,
+        'profileId': profileId,
+        'title': id,
+        'tmdbId': 1,
+        'tmdbData': tmdbData,
+        'updatedAt': updatedAt,
+      };
+      for (final id in ['refreshed', 'kept']) {
+        await database.upsertRecommendation(
+          LocalRecommendation(
+            id: '$id-$suffix',
+            profileId: profileId,
+            title: id,
+            updatedAt: 1000,
+            rawJson: jsonEncode(row(id, tmdbData: {'vote_average': 7.0})),
+          ),
+        );
+      }
+
+      final service = LocalSyncService(
+        database: database,
+        profileId: profileId,
+        syncClient: _snapshotSyncClient(
+          profileId: profileId,
+          recommendations: [
+            // Older than the device's row, as after a server refresh, which
+            // leaves updatedAt alone. Sent as an object, as for shows.
+            row(
+              'refreshed-$suffix',
+              tmdbData: {'vote_average': 8.5},
+              updatedAt: 500,
+            ),
+            row('kept-$suffix'),
+          ],
+        ),
+      );
+      await service.seedFromServerSnapshot();
+
+      final stored = {
+        for (final r in await database.getRecommendations(profileId: profileId))
+          r.id: r,
+      };
+      expect(stored['refreshed-$suffix']!.tmdbData, {'vote_average': 8.5});
+      expect(stored['kept-$suffix']!.tmdbData, {'vote_average': 7.0});
+
+      // An authoritative seed replaces the row, and still keeps the details.
+      await service.seedFromServerSnapshot(authoritative: true);
+      final again = await database.getRecommendations(profileId: profileId);
+      expect(again.firstWhere((r) => r.id == 'kept-$suffix').tmdbData, {
+        'vote_average': 7.0,
+      });
+    });
   });
 }
 
@@ -1410,6 +1555,8 @@ SyncClient _snapshotSyncClient({
   required String profileId,
   List<Map<String, Object?>> shows = const [],
   List<Map<String, Object?>> sources = const [],
+  List<Map<String, Object?>> recommendations = const [],
+  List<Map<String, Object?>> received = const [],
 }) {
   return SyncClient(
     baseUrl: 'http://localhost:3000',
@@ -1424,8 +1571,11 @@ SyncClient _snapshotSyncClient({
         case '/api/sources':
           return http.Response(jsonEncode(sources), 200);
         case '/api/recommendations':
+          return http.Response(jsonEncode(recommendations), 200);
         case '/api/contacts':
           return http.Response(jsonEncode([]), 200);
+        case '/api/share/received':
+          return http.Response(jsonEncode(received), 200);
       }
       return http.Response(jsonEncode({'success': true}), 200);
     }),

@@ -11,9 +11,9 @@ devices using that profile.
 
 For current status, the sync design, and the reasoning behind it, see
 [docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Detailed sync rules
-live in [docs/architecture.md](../../docs/architecture.md), and Home/Library
-parity with the web app is tracked in
-[docs/flutter-home-library-parity.md](../../docs/flutter-home-library-parity.md).
+live in [docs/architecture.md](../../docs/architecture.md), and page parity
+with the web app is tracked in
+[docs/flutter-parity.md](../../docs/flutter-parity.md).
 
 ## Code Layout
 

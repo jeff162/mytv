@@ -55,6 +55,7 @@ String shareCodeMessage(String code) =>
 Future<void> showShareSheet({
   required BuildContext context,
   required List<LocalShow> shows,
+  required Set<String> selectedShowIds,
   required List<LocalSource> sources,
   required String? Function(String? path) posterUrlForPath,
   required List<ShareRecipient> householdRecipients,
@@ -72,6 +73,7 @@ Future<void> showShareSheet({
     barrierDismissible: false,
     builder: (context) => _ShareSheet(
       shows: shows,
+      selectedShowIds: selectedShowIds,
       sources: sources,
       posterUrlForPath: posterUrlForPath,
       householdRecipients: householdRecipients,
@@ -87,6 +89,7 @@ enum _ShareMode { friends, household }
 class _ShareSheet extends StatefulWidget {
   const _ShareSheet({
     required this.shows,
+    required this.selectedShowIds,
     required this.sources,
     required this.posterUrlForPath,
     required this.householdRecipients,
@@ -96,6 +99,10 @@ class _ShareSheet extends StatefulWidget {
   });
 
   final List<LocalShow> shows;
+
+  /// The shows ticked when the sheet opens: all of a Library share-mode
+  /// selection, none when opened from the Recs header, as on the web.
+  final Set<String> selectedShowIds;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final List<ShareRecipient> householdRecipients;
@@ -110,9 +117,7 @@ class _ShareSheet extends StatefulWidget {
 
 class _ShareSheetState extends State<_ShareSheet> {
   _ShareMode _mode = _ShareMode.friends;
-  late final Set<String> _selectedShowIds = {
-    for (final show in widget.shows) show.id,
-  };
+  late final Set<String> _selectedShowIds = {...widget.selectedShowIds};
   final Set<String> _selectedRecipientIds = {};
   bool _busy = false;
   String? _error;

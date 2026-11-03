@@ -9,20 +9,20 @@ import { useLibrary } from '../lib/LibraryContext';
 import { useRecs } from '../lib/RecsContext';
 import { useToast } from '../lib/ToastContext';
 import { api } from '../lib/api';
-import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste } from 'lucide-react';
+import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { cn } from '../lib/utils';
+import { cn, getRecommendationDetails } from '../lib/utils';
 import { ContactSheet } from './ContactSheet';
 import { ShareModal } from './ShareModal';
 import Portal from './Portal';
 import ProfileButton from './ProfileButton';
 import PageHeader from './PageHeader';
-import { parseImportBundle } from '../lib/bundleUtils';
+import { importPreviewParts, joinPhrases, parseImportBundle } from '../lib/bundleUtils';
 import { getDisplaySourceName } from '../lib/sourceGraph';
 
 function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key, rec: any, userShows?: any[], onDelete: (id: string) => void | Promise<void>, onAccept: (id: string) => void | Promise<void> }) {
   const { sources } = useLibrary();
-  const [details, setDetails] = useState<any>(null);
+  const { fillRecommendationDetails } = useRecs();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
 
@@ -34,13 +34,13 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
   const isArchived = existingShow?.isArchived === 1;
   const duplicateBadge = existingShow ? (isArchived ? 'Already Watched' : 'Already Watching') : null;
 
+  // The details are stored with the recommendation and refreshed with the
+  // shows; a recommendation that has none yet asks for them once.
+  const details = getRecommendationDetails(rec.tmdbData);
+  const needsDetails = !!rec.tmdbId && !rec.tmdbData;
   useEffect(() => {
-    if (rec.tmdbId) {
-      api.getShowDetails(rec.tmdbId).then(data => {
-        setDetails(data);
-      }).catch(() => {});
-    }
-  }, [rec.tmdbId]);
+    if (needsDetails) void fillRecommendationDetails(rec.id);
+  }, [needsDetails, rec.id, fillRecommendationDetails]);
 
   return (
     <div className="relative overflow-hidden group bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 flex gap-4 p-3">
@@ -112,7 +112,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
 
         {details && (
           <div className="flex items-center gap-2 mt-1 text-[10px] font-medium text-zinc-500 dark:text-zinc-400">
-            {details.year !== 'Unknown' && <span>{details.year}</span>}
+            {details.year && <span>{details.year}</span>}
             {details.seasonsCount && (
               <>
                 <span className="text-zinc-300">•</span>
@@ -255,11 +255,8 @@ export default function RecList() {
              return;
          }
          if (res.preview) {
-             let msgParts = [];
-             if ((res.newCount ?? 0) > 0) msgParts.push(`${res.newCount} new`);
-             if ((res.duplicateCount ?? 0) > 0) msgParts.push(`${res.duplicateCount} duplicate`);
-             let typeStr = msgParts.join(' and ') + " recommendations";
-             if (msgParts.length === 0) typeStr = "0 new recommendations";
+             const msgParts = importPreviewParts(res);
+             const typeStr = msgParts.length === 0 ? "0 new recommendations" : `${joinPhrases(msgParts)} recommendations`;
              const msg = `${typeStr} from ${res.from || 'a friend'}.\n\nImport now?`;
 
              if (window.confirm(msg)) {
@@ -391,7 +388,7 @@ export default function RecList() {
               className={cn("p-1.5 rounded-lg transition-colors shadow-sm", isAdding ? "bg-indigo-600 text-white hover:bg-indigo-700" : "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100")}
               title={isAdding ? "Cancel" : "Add Recommendation"}
             >
-              {isAdding ? <Trash2 size={18} className="rotate-45" /> : <Plus size={18} />}
+              {isAdding ? <X size={18} /> : <Plus size={18} />}
             </button>
           </>
         }

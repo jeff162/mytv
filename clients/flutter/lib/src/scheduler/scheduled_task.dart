@@ -9,7 +9,7 @@ class ScheduledTask {
   /// Unique task identifier (e.g., 'sync', 'date-rollover', 'tmdb-refresh')
   final String id;
 
-  /// Interval duration (e.g., Duration(hours: 6))
+  /// Interval duration (e.g., Duration(hours: 24))
   final Duration interval;
 
   /// Last time this task ran; epoch if never run

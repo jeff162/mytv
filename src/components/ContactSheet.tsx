@@ -10,7 +10,7 @@ import { api } from '../lib/api';
 import { useAuth } from '../lib/AuthContext';
 import { useRecs } from '../lib/RecsContext';
 import { cn } from '../lib/utils';
-import { parseImportBundle } from '../lib/bundleUtils';
+import { importPreviewParts, joinPhrases, parseImportBundle } from '../lib/bundleUtils';
 import type { Contact } from '../lib/types';
 
 export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: boolean, onClose: () => void, initialAddContext?: { name: string, profileId: string, secret?: string } }) => {
@@ -251,6 +251,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                 parsedData,
                 count: res.showsCount,
                 newCount: res.newCount,
+                receivedBeforeCount: res.receivedBeforeCount,
                 duplicateCount: res.duplicateCount,
                 from: res.from,
                 shows: res.shows
@@ -481,10 +482,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                            Import Recommendations
                         </h4>
                         <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                           {previewData.newCount > 0 && <><span className="font-semibold">{previewData.newCount}</span> new</>}
-                           {previewData.newCount > 0 && previewData.duplicateCount > 0 && " and "}
-                           {previewData.duplicateCount > 0 && <><span className="font-semibold">{previewData.duplicateCount}</span> duplicate</>}
-                           {(previewData.newCount === 0 && previewData.duplicateCount === 0) && "0"} recommendation{previewData.newCount + previewData.duplicateCount === 1 ? '' : 's'}<br/>from <span className="font-semibold">{previewData.from}</span>
+                           {joinPhrases(importPreviewParts(previewData)) || '0'} recommendation{(previewData.newCount ?? 0) + (previewData.receivedBeforeCount ?? 0) + (previewData.duplicateCount ?? 0) === 1 ? '' : 's'}<br/>from <span className="font-semibold">{previewData.from}</span>
                         </p>
                         {previewData.shows && previewData.shows.length > 0 && (
                            <div className="pt-2 flex flex-wrap justify-center gap-1">

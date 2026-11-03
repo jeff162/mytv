@@ -34,8 +34,8 @@ not that every distribution channel is already automated.
 - [ ] Run relevant manual cases from [sync-scenarios.md](sync-scenarios.md),
   especially profile joining, ordinary watched sync, an offline queue, and
   rejected/stale progress recovery.
-- [ ] Compare affected Flutter Home and Library workflows with the web product
-  using [flutter-home-library-parity.md](flutter-home-library-parity.md).
+- [ ] Compare affected Flutter workflows with the web product
+  using [flutter-parity.md](flutter-parity.md).
 
 ## Server and Electron packaging
 

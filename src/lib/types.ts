@@ -195,6 +195,9 @@ export interface Recommendation {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
+  // TMDB's `/tv/:id` details, stored on the server and refreshed with the
+  // shows. Null until the card first fills them in.
+  tmdbData?: TmdbShowData | null;
   createdAt?: number;
 }
 
@@ -412,7 +415,11 @@ export interface ShareImportResponse {
   offline?: boolean;
   preview?: boolean;
   showsCount?: number;
+  /** Shows the import adds that this friend has not sent before. */
   newCount?: number;
+  /** Shows the import adds again because this friend sent them before. */
+  receivedBeforeCount?: number;
+  /** Shows already in the recommendations or library, which it skips. */
   duplicateCount?: number;
   shows?: Array<{ title: string; posterUrl: string | null }>;
   count?: number;

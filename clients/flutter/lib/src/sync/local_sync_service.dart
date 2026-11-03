@@ -210,6 +210,7 @@ class LocalSyncService {
     final sources = await syncClient.fetchSources();
     final recommendations = await syncClient.fetchRecommendations();
     final contacts = await syncClient.fetchContacts();
+    final received = await syncClient.fetchReceivedRecommendations();
 
     var seededShows = 0;
     final showIds = <String>{};
@@ -281,6 +282,9 @@ class LocalSyncService {
         row,
         _rowTimestamp(row),
         authoritative: authoritative && !hasPendingLocalChange,
+        // TMDB details are refreshable cache data, so the server's copy
+        // replaces the device's, as for shows.
+        takeTmdbData: !hasPendingLocalChange,
       );
       seededRecommendations++;
     }
@@ -318,6 +322,12 @@ class LocalSyncService {
             retainedIds: contactIds,
           )
         : 0;
+
+    // Receipts are only ever added, so even an authoritative pass keeps
+    // local ones the server does not list yet.
+    for (final row in received) {
+      await _applyReceived(row);
+    }
 
     return ProfileSnapshotSeedResult(
       shows: seededShows,
@@ -425,8 +435,34 @@ class LocalSyncService {
       await _applyContact(entityId, payload, operation.createdAt);
       return true;
     }
+    if (entityType == 'received' && action == 'create') {
+      return _applyReceived({...payload, 'id': entityId});
+    }
 
     return false;
+  }
+
+  /// Stores a receipt from the server. One missing the friend or contact
+  /// cannot be matched or pushed back, so it is skipped.
+  Future<bool> _applyReceived(Map<String, Object?> row) async {
+    final id = _asString(row['id']);
+    final contactId = _asString(row['contactId']);
+    final friendProfileId = _asString(row['friendProfileId']);
+    if (id == null || contactId == null || friendProfileId == null) {
+      return false;
+    }
+    await database.insertReceivedRecommendation(
+      LocalReceivedRecommendation(
+        id: id,
+        profileId: profileId,
+        contactId: contactId,
+        friendProfileId: friendProfileId,
+        receivedAt: _asInt(row['receivedAt']) ?? 0,
+        tmdbId: _asInt(row['tmdbId']),
+        title: _asString(row['title']),
+      ),
+    );
+    return true;
   }
 
   Future<void> _applyShow(
@@ -695,23 +731,41 @@ class LocalSyncService {
     );
   }
 
+  /// [takeTmdbData] stores the incoming TMDB details even when the rest of
+  /// the row is not newer. Incoming rows without details keep the device's.
   Future<void> _applyRecommendation(
     String id,
     Map<String, Object?> payload,
     int createdAt, {
     bool authoritative = false,
+    bool takeTmdbData = false,
   }) async {
     final existing = await database.getEntityRow(
       table: 'recommendations',
       id: id,
     );
     final incomingUpdatedAt = _asInt(payload['updatedAt']) ?? createdAt;
+    final incomingTmdbData = recommendationTmdbData(payload);
     if (!authoritative &&
         !_shouldApplyIncomingChange(
           existing: existing,
           incomingUpdatedAt: incomingUpdatedAt,
         )) {
+      if (takeTmdbData && existing != null && incomingTmdbData != null) {
+        await database.storeRecommendationTmdbData(
+          id: id,
+          tmdbData: incomingTmdbData,
+        );
+      }
       return;
+    }
+    final localTmdbData = existing == null
+        ? null
+        : LocalRecommendation.fromRow(existing).tmdbData;
+    if (incomingTmdbData != null) {
+      payload = {...payload, 'tmdbData': incomingTmdbData};
+    } else if (localTmdbData != null) {
+      payload = {...payload, 'tmdbData': localTmdbData};
     }
     await database.upsertRecommendation(
       LocalRecommendation(

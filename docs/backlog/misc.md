@@ -86,15 +86,14 @@ while, then wants to keep that list as everyone's per-profile baseline before tu
 
 ## Flutter parity and polish
 
-### Flutter Home/Library parity audit
+### Flutter parity audit
 
-The Home and Library conversion should be tracked against the explicit matrix in
-`docs/flutter-home-library-parity.md`. The server/web version remains the reference for show-management
+The Flutter port of each page should be tracked against the explicit matrix in
+`docs/flutter-parity.md`. The server/web version remains the reference for show-management
 behavior and interaction shape; Flutter differences are acceptable only when they are documented as
-intentional platform/local-first differences. Watch Now and Library have had their visual passes. The
-immediate next targets are the Recs and Settings visual passes (see the parity doc's "Next Implementation
-Order"), sync investigation for profile placement drift, share-code import and friend invites (below), and
-Library source-manager parity.
+intentional platform/local-first differences. Watch Now, Library and Recs have had their visual passes.
+The immediate next targets are the Settings visual pass (see the parity doc's "Next Implementation
+Order"), sync investigation for profile placement drift, and Library source-manager parity.
 
 ### Flutter Settings utility parity
 
@@ -104,13 +103,6 @@ parity work is to replace the temporary **Manage Sources** and **Manage Data** u
 native equivalents of the server-side source manager and import/export manager. Source CRUD already exists
 in the Library tab, and device reset exists in Manage Data, but the dedicated manager workflows still need
 to be ported intentionally instead of duplicated casually.
-
-### Flutter share: import codes and friend invites
-
-Flutter can build and send friend share codes (see the share row in
-`docs/flutter-home-library-parity.md`). Left for the Recs pass: importing share codes in Flutter, and
-sending friend invites from Flutter (secrets are exchanged on the web only today). A profile created on a
-device before migration 21 has no share secret; recreate it (it is test data).
 
 ### Flutter visual leftovers from the Watch Now pass
 
@@ -128,6 +120,18 @@ whether a failed sync or request should mark the session offline, or the banner 
 Profile creation no longer depends on it: an unreachable server falls back to a device-only profile.
 
 ## Shows and library
+
+### Keep the picked show when adding a recommendation
+
+In both clients, picking a show suggestion in the Add Recommendation form fills in the title and nothing
+else, so a recommendation added by hand has no TMDB id or poster. Its card has no poster or details line,
+and Accept cannot fetch TMDB details for the new show. Shared recommendations carry both. Keeping the
+picked show's TMDB id and poster (and perhaps its suggested service) on save would fix this; it is a small
+change in each client, deferred to keep the Recs pass a straight port of the web.
+
+### Update Progress asks TMDB each time it opens
+
+The web's Update Progress dialog fetches the show's season list from TMDB (`GET /api/tmdb/show/:id`) every time it opens, though the show's stored `tmdbData` probably already holds it. Reading the stored seasons would follow the rule in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up) and let the dialog work offline. Check what Flutter's equivalent does at the same time. The episode list per season is a separate fetch and may need storing too.
 
 ### No duplicate check for manually entered shows
 

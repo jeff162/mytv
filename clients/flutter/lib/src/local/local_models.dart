@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:convert';
+
 class LocalShow {
   const LocalShow({
     required this.id,
@@ -117,6 +119,13 @@ class LocalRecommendation {
   final String? service;
   final String? rawJson;
 
+  /// TMDB's `/tv/{id}` details stored with the recommendation, as the
+  /// server's `tmdbData`, or null before they are first fetched. Like a
+  /// show's TMDB data they are cache data: stored on the device, refreshed
+  /// daily, and never synced as a user change.
+  Map<String, Object?>? get tmdbData =>
+      recommendationTmdbData(_decodeRaw(rawJson));
+
   factory LocalRecommendation.fromRow(Map<String, Object?> row) {
     return LocalRecommendation(
       id: row['id'] as String,
@@ -129,6 +138,57 @@ class LocalRecommendation {
       rawJson: row['rawJson'] as String?,
     );
   }
+}
+
+/// "This friend sent me this show": one row per show per imported share
+/// code, matching the server's `received_recommendations`. Rows are only
+/// ever created, here or on the server, and sync both ways.
+class LocalReceivedRecommendation {
+  const LocalReceivedRecommendation({
+    required this.id,
+    required this.profileId,
+    required this.contactId,
+    required this.friendProfileId,
+    required this.receivedAt,
+    this.tmdbId,
+    this.title,
+  });
+
+  final String id;
+  final String profileId;
+
+  /// The contact the code was decrypted with, kept for the server's schema.
+  final String contactId;
+
+  /// The sender's profile id. Matching uses it rather than [contactId],
+  /// which changes when a friend is re-added with a new secret.
+  final String friendProfileId;
+  final int receivedAt;
+  final int? tmdbId;
+  final String? title;
+
+  factory LocalReceivedRecommendation.fromRow(Map<String, Object?> row) {
+    return LocalReceivedRecommendation(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      contactId: row['contactId'] as String,
+      friendProfileId: row['friendProfileId'] as String,
+      receivedAt: _asInt(row['receivedAt']) ?? 0,
+      tmdbId: _asInt(row['tmdbId']),
+      title: row['title'] as String?,
+    );
+  }
+
+  /// The row, which is also the sync payload.
+  Map<String, Object?> toRow() => {
+    'id': id,
+    'profileId': profileId,
+    'contactId': contactId,
+    'friendProfileId': friendProfileId,
+    'receivedAt': receivedAt,
+    'tmdbId': tmdbId,
+    'title': title,
+  };
 }
 
 class LocalContact {
@@ -199,4 +259,28 @@ class LocalEntityCounts {
   final int recommendations;
   final int contacts;
   final int queuedOperations;
+}
+
+/// The `tmdbData` in a recommendation payload: an object, or JSON text as
+/// older server rows held it.
+Map<String, Object?>? recommendationTmdbData(Map<String, Object?> payload) {
+  var value = payload['tmdbData'];
+  if (value is String && value.isNotEmpty) {
+    try {
+      value = jsonDecode(value);
+    } on FormatException {
+      return null;
+    }
+  }
+  return value is Map ? value.cast<String, Object?>() : null;
+}
+
+Map<String, Object?> _decodeRaw(String? rawJson) {
+  if (rawJson == null || rawJson.isEmpty) return const {};
+  try {
+    final decoded = jsonDecode(rawJson);
+    return decoded is Map ? decoded.cast<String, Object?>() : const {};
+  } on FormatException {
+    return const {};
+  }
 }

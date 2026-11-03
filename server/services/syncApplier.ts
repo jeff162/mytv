@@ -60,6 +60,8 @@ export function applySyncOperation(
       return applyRecommendationOperation(operation, context);
     case "contact":
       return applyContactOperation(operation, context);
+    case "received":
+      return applyReceivedOperation(operation, context);
     default:
       return { status: "skipped", reason: `unsupported entityType ${operation.entityType}` };
   }
@@ -392,9 +394,9 @@ function applyRecommendationOperation(
     db.prepare(
       `
       INSERT OR IGNORE INTO recommendations (
-        id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt
+        id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -406,6 +408,7 @@ function applyRecommendationOperation(
       nullableString(payload.service),
       nullableNumber(payload.tmdbId),
       nullableString(payload.posterUrl),
+      normalizeJsonText(payload.tmdbData),
       operation.createdAt,
       incomingUpdatedAt,
     );
@@ -440,6 +443,46 @@ function applyRecommendationOperation(
   }
 
   return { status: "skipped", reason: `unsupported recommendation action ${operation.action}` };
+}
+
+/**
+ * The received record ("this friend sent me this show") is only ever
+ * created: an import adds rows and nothing edits or removes them, so a
+ * replayed create is ignored by id.
+ */
+function applyReceivedOperation(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  if (operation.action !== "create") {
+    return { status: "skipped", reason: `unsupported received action ${operation.action}` };
+  }
+  const payload = objectPayload(operation.payload);
+  const id = stableEntityId(operation, payload);
+  if (!id) return { status: "skipped", reason: "missing received id" };
+  const contactId = nullableString(payload?.contactId);
+  const friendProfileId = nullableString(payload?.friendProfileId);
+  if (!payload || !contactId || !friendProfileId) {
+    return { status: "skipped", reason: "missing received create payload" };
+  }
+  db.prepare(
+    `
+    INSERT OR IGNORE INTO received_recommendations (
+      id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    id,
+    context.accountId,
+    context.profileId,
+    nullableNumber(payload.tmdbId),
+    contactId,
+    nullableNumber(payload.receivedAt) ?? operation.createdAt,
+    friendProfileId,
+    nullableString(payload.title),
+  );
+  return { status: "applied" };
 }
 
 function applyContactOperation(

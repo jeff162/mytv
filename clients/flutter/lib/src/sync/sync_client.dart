@@ -200,6 +200,17 @@ class SyncClient {
     return _fetchJsonList('/api/contacts');
   }
 
+  /// The received record. A server from before schema 22 has no such list,
+  /// which reads as empty so the rest of the snapshot still loads.
+  Future<List<Map<String, Object?>>> fetchReceivedRecommendations() async {
+    try {
+      return await _fetchJsonList('/api/share/received');
+    } on SyncClientException catch (e) {
+      if (e.statusCode == 404) return const [];
+      rethrow;
+    }
+  }
+
   Future<int> sendLocalRecommendations({
     required List<String> showIds,
     required List<String> recipientProfileIds,
@@ -214,6 +225,30 @@ class SyncClient {
     );
     final payload = _expectSuccess(response);
     return payload['sentTo'] as int? ?? recipientProfileIds.length;
+  }
+
+  /// Household sends waiting for the active profile, newest first.
+  Future<List<Map<String, Object?>>> fetchHouseholdInbox() async {
+    return _fetchJsonList('/api/share/inbox');
+  }
+
+  /// Accepts a household send on the server. Returns how many
+  /// recommendations it created; they reach the device through sync.
+  Future<int> acceptHouseholdInboxItem(String id) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/inbox/${Uri.encodeComponent(id)}/accept'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    return payload['importedCount'] as int? ?? 0;
+  }
+
+  Future<void> declineHouseholdInboxItem(String id) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/inbox/${Uri.encodeComponent(id)}/decline'),
+      headers: await _headers(),
+    );
+    _expectSuccess(response);
   }
 
   Future<List<Map<String, Object?>>> _fetchJsonList(String path) async {

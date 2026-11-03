@@ -16,7 +16,7 @@ const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
-const { decryptBundle, parseEnvelope } = await import("../services/share");
+const { decryptBundle, encryptBundle, parseEnvelope } = await import("../services/share");
 
 test.after(() => {
   db.close();
@@ -25,7 +25,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles;",
+    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM pending_recommendations;",
   );
   // Requests without x-profile-id act as the first profile, or as
   // `primary-user` when there is none. Sync refuses unknown profiles, so
@@ -1130,6 +1130,168 @@ test("share codes are encrypted with the sender's stored secret", async () => {
   }
 });
 
+// The preview and the import follow the same rules: shows already in the
+// recommendations or library are skipped, and a show this friend sent
+// before comes through again (a deliberate re-send), called out in the
+// preview. Every receipt is recorded and logged for device sync.
+test("share import preview and import agree on duplicates and re-sends", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile', 'ALICEKEY')",
+    ).run();
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('rec-bear', 'local', 'primary-user', 'The Bear', 136315)",
+    ).run();
+    // Alice sent Shogun before; that recommendation has since been deleted.
+    // The row predates schema 22's title, so it matches by TMDB id.
+    db.prepare(
+      "INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'local', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
+    ).run();
+
+    const payload = encryptBundle(
+      {
+        senderName: "Alice",
+        shows: [
+          { title: "Severance", service: "Apple TV+", tmdbId: 95396, posterUrl: null },
+          { title: "the bear", service: "Hulu", tmdbId: null, posterUrl: null },
+          { title: "Shogun", service: "Hulu", tmdbId: 126308, posterUrl: null },
+        ],
+        timestamp: 1782864000000,
+      },
+      "ALICEKEY",
+      "alice-profile",
+    );
+    const send = async (dryRun: boolean) => {
+      const response = await fetch(`${baseUrl}/api/share/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ payload, dryRun }),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json()) as Record<string, unknown>;
+    };
+
+    const preview = await send(true);
+    assert.equal(preview.newCount, 1);
+    assert.equal(preview.receivedBeforeCount, 1);
+    assert.equal(preview.duplicateCount, 1);
+
+    const imported = await send(false);
+    assert.equal(imported.count, 2);
+    const titles = (
+      db.prepare("SELECT title FROM recommendations WHERE profileId = 'primary-user' ORDER BY title").all() as Array<{ title: string }>
+    ).map((row) => row.title);
+    assert.deepEqual(titles, ["Severance", "Shogun", "The Bear"]);
+
+    const receivedResponse = await fetch(`${baseUrl}/api/share/received`);
+    const received = (await receivedResponse.json()) as Array<Record<string, unknown>>;
+    assert.equal(received.length, 4);
+    assert.ok(received.every((row) => row.friendProfileId === "alice-profile"));
+
+    const logged = db
+      .prepare("SELECT entityType, COUNT(*) AS count FROM sync_operations GROUP BY entityType ORDER BY entityType")
+      .all() as Array<{ entityType: string; count: number }>;
+    assert.deepEqual(logged, [
+      { entityType: "received", count: 3 },
+      { entityType: "recommendation", count: 2 },
+    ]);
+
+    // Everything is a recommendation now, so a second import adds nothing.
+    const again = await send(true);
+    assert.equal(again.duplicateCount, 3);
+    assert.equal(again.newCount, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+// A household send is accepted the way a share code from the sender is
+// imported: duplicates (including library shows) are skipped, every show
+// is recorded as received from the sender, and what it creates is logged
+// for device sync. A failure leaves the item pending with nothing imported.
+test("household inbox accept follows the share import rules", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.prepare("INSERT INTO profiles (id, name, shareSecret) VALUES ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY'), ('carol', 'Carol', 'CAROLKEY')").run();
+    db.prepare(
+      `INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES
+        ('a-severance', 'local', 'alice', 'Severance', 'Apple TV+', 95396),
+        ('a-bear', 'local', 'alice', 'The Bear', 'Hulu', 136315),
+        ('a-shogun', 'local', 'alice', 'Shogun', 'Hulu', 126308),
+        ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867),
+        ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)`,
+    ).run();
+    db.prepare("INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)").run();
+    // Carol has Alice as a friend under her own name for her.
+    db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice', 'ALICEKEY')").run();
+
+    const asProfile = (profileId: string) => ({ "content-type": "application/json", "x-profile-id": profileId });
+    const sendResponse = await fetch(`${baseUrl}/api/share/send-local`, {
+      method: "POST",
+      headers: asProfile("alice"),
+      body: JSON.stringify({ showIds: ["a-severance", "a-bear", "a-shogun", "a-andor"], recipientProfileIds: ["bob", "carol"] }),
+    });
+    assert.equal(sendResponse.status, 200);
+    // Alice deletes Andor before anyone accepts.
+    db.prepare("DELETE FROM shows WHERE id = 'a-andor'").run();
+
+    const inboxOf = async (profileId: string) => {
+      const response = await fetch(`${baseUrl}/api/share/inbox`, { headers: asProfile(profileId) });
+      return (await response.json()) as Array<{ id: string; senderName: string; shows: Array<{ title: string }> }>;
+    };
+    const accept = (profileId: string, id: string) =>
+      fetch(`${baseUrl}/api/share/inbox/${id}/accept`, { method: "POST", headers: asProfile(profileId) });
+
+    const [bobItem] = await inboxOf("bob");
+    assert.equal(bobItem.senderName, "Alice");
+    assert.deepEqual(bobItem.shows.map((show) => show.title).sort(), ["Severance", "Shogun", "The Bear"]);
+
+    // A failure partway through leaves the item pending and nothing written.
+    db.exec("CREATE TEMP TRIGGER fail_rec BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'forced'); END");
+    assert.equal((await accept("bob", bobItem.id)).status, 500);
+    db.exec("DROP TRIGGER fail_rec");
+    assert.equal((await inboxOf("bob")).length, 1);
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as { count: number }).count, 0);
+    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number }).count, 0);
+
+    const bobAccept = await accept("bob", bobItem.id);
+    assert.equal(bobAccept.status, 200);
+    assert.equal(((await bobAccept.json()) as { importedCount: number }).importedCount, 1);
+    const bobRecs = db.prepare("SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title").all();
+    assert.deepEqual(bobRecs, [
+      { title: "Severance", recommender: "Alice" },
+      { title: "Shogun", recommender: null },
+    ]);
+    const bobReceived = db.prepare("SELECT title, friendProfileId FROM received_recommendations WHERE profileId = 'bob' ORDER BY title").all();
+    assert.deepEqual(bobReceived, [
+      { title: "Severance", friendProfileId: "alice" },
+      { title: "Shogun", friendProfileId: "alice" },
+      { title: "The Bear", friendProfileId: "alice" },
+    ]);
+    const logged = db
+      .prepare("SELECT entityType, COUNT(*) AS count FROM sync_operations WHERE profileId = 'bob' GROUP BY entityType ORDER BY entityType")
+      .all();
+    assert.deepEqual(logged, [
+      { entityType: "received", count: 3 },
+      { entityType: "recommendation", count: 1 },
+    ]);
+    assert.equal((await inboxOf("bob")).length, 0);
+    assert.equal((await accept("bob", bobItem.id)).status, 404);
+
+    const [carolItem] = await inboxOf("carol");
+    assert.equal((await accept("carol", carolItem.id)).status, 200);
+    const carolRecommenders = db.prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'").all();
+    assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("sync is refused for a profile the server does not have", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
   try {
@@ -1176,6 +1338,69 @@ test("sync is refused for a profile the server does not have", async () => {
       title: "Severance",
     });
   } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("recommendation TMDB details are stored and refreshed without touching updatedAt", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes, showsRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  let voteAverage: number | null = 8.7;
+  // TMDB answers from here; requests to the test server go through.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    if (voteAverage == null) return new Response("{}", { status: 500 });
+    return Response.json({
+      id: 95396,
+      name: "Severance",
+      first_air_date: "2022-02-18",
+      number_of_seasons: 2,
+      vote_average: voteAverage,
+    });
+  }) as typeof fetch;
+  try {
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'local', 'primary-user', 'Severance', 95396, 1000)",
+    ).run();
+    const stored = () =>
+      db.prepare("SELECT tmdbData, updatedAt FROM recommendations WHERE id = 'rec-1'").get() as {
+        tmdbData: string | null;
+        updatedAt: number;
+      };
+
+    const filled = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    assert.equal(filled.status, 200);
+    assert.equal(((await filled.json()) as { tmdbData: { vote_average: number } }).tmdbData.vote_average, 8.7);
+    assert.equal(stored().updatedAt, 1000, "cache data must not win last-write-wins");
+
+    const list = (await (await fetch(`${baseUrl}/api/recommendations`)).json()) as Array<{
+      tmdbData: { number_of_seasons: number } | null;
+    }>;
+    assert.equal(list[0].tmdbData?.number_of_seasons, 2, "served parsed, like show tmdbData");
+
+    voteAverage = 9.1;
+    const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    assert.equal(((await refreshed.json()) as { updatedRecommendations: number }).updatedRecommendations, 1);
+    assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
+    assert.equal(stored().updatedAt, 1000);
+
+    // When TMDB can't answer, the stored details stay.
+    voteAverage = null;
+    const failed = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    assert.equal(failed.status, 502);
+    assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
+
+    const logged = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number };
+    assert.equal(logged.count, 0, "devices refresh their own copy");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );

@@ -24,7 +24,7 @@ function buildVersion20Database() {
 
 test("migration 21 gives each profile its own share secret", () => {
   const db = buildVersion20Database();
-  applyMigrations(db);
+  applyMigrations(db, 21);
 
   assert.equal(db.pragma("user_version", { simple: true }), 21);
   const secrets = (db.prepare("SELECT shareSecret FROM profiles").all() as Array<{ shareSecret: string }>).map(
@@ -37,7 +37,7 @@ test("migration 21 gives each profile its own share secret", () => {
 
 test("migration 21 deletes contacts holding a secret and tells devices", () => {
   const db = buildVersion20Database();
-  applyMigrations(db);
+  applyMigrations(db, 21);
 
   const remaining = (db.prepare("SELECT id FROM contacts ORDER BY id").all() as Array<{ id: string }>).map(
     (row) => row.id,

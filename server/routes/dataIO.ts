@@ -545,7 +545,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           if (existing) continue; // Basic additive for recommendations
         }
         db.prepare(
-          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           crypto.randomUUID(),
           accountId,
@@ -556,6 +556,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           rec.service,
           rec.tmdbId,
           rec.posterUrl,
+          typeof rec.tmdbData === "string" ? rec.tmdbData : null,
           rec.createdAt,
         );
       }
@@ -791,7 +792,7 @@ function importFullBackup(
       }
       for (const r of receivedRecommendations) {
         db.prepare(
-          "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           r.id,
           r.userId,
@@ -799,8 +800,11 @@ function importFullBackup(
           r.tmdbId ?? null,
           r.contactId,
           r.receivedAt ?? Date.now(),
+          r.friendProfileId ?? null,
+          r.title ?? null,
         );
       }
+      fillReceivedFriendProfileIds();
       for (const r of sentRecommendations) {
         db.prepare(
           "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
@@ -952,7 +956,7 @@ function importFullBackup(
     }
     for (const r of receivedRecommendations) {
       db.prepare(
-        "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       ).run(
         r.id,
         r.userId,
@@ -960,8 +964,11 @@ function importFullBackup(
         r.tmdbId ?? null,
         r.contactId,
         r.receivedAt ?? Date.now(),
+        r.friendProfileId ?? null,
+        r.title ?? null,
       );
     }
+    fillReceivedFriendProfileIds();
     for (const r of sentRecommendations) {
       db.prepare(
         "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
@@ -1119,4 +1126,17 @@ function backupShareSecret(profile: { shareSecret?: unknown }): string | null {
   return typeof profile.shareSecret === "string" && profile.shareSecret.trim()
     ? profile.shareSecret.trim()
     : null;
+}
+
+// Backups written before schema 22 carry received rows without the
+// friend's profile id. Fill it in from the restored contacts, as
+// migration 22 does for an upgraded database.
+function fillReceivedFriendProfileIds(): void {
+  db.prepare(`
+    UPDATE received_recommendations
+    SET friendProfileId = (
+      SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
+    )
+    WHERE friendProfileId IS NULL
+  `).run();
 }

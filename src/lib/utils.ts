@@ -42,6 +42,26 @@ export function parseTmdbData(raw: Show['tmdbData'] | TmdbShowData | string | nu
   return parsed;
 }
 
+// The details line on a recommendation card: the year of the first air
+// date, the season count, and TMDB's vote average as a whole percentage.
+// Each is left out when TMDB has nothing for it.
+export function getRecommendationDetails(raw: TmdbShowData | string | null | undefined): {
+  year?: string;
+  seasonsCount?: number;
+  rating?: number;
+} | null {
+  const data = parseTmdbData(raw);
+  if (!data) return null;
+  const year = data.first_air_date ? data.first_air_date.split('-')[0] : undefined;
+  const seasons = data.number_of_seasons;
+  const vote = data.vote_average;
+  return {
+    year: year || undefined,
+    seasonsCount: typeof seasons === 'number' && seasons > 0 ? seasons : undefined,
+    rating: typeof vote === 'number' && vote > 0 ? Math.round(vote * 10) : undefined,
+  };
+}
+
 function normalizeSeason(s: TmdbSeason): TmdbSeason {
   return {
     ...s,

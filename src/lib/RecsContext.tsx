@@ -64,6 +64,9 @@ interface RecsContextType {
   // --- Recommendation mutators ---
   addRecommendation: (input: RecommendationInput) => Promise<Recommendation | null>;
   deleteRecommendation: (id: string) => Promise<void>;
+  // Fetches and stores TMDB details for a recommendation that has none,
+  // for its card's details line. Failures are quiet; the card stays bare.
+  fillRecommendationDetails: (id: string) => Promise<void>;
   // Promotes a recommendation to a show. Triggers a library refetch so
   // the new row surfaces in ShowList / WatchNow. Returns the new
   // show id, or null on failure.
@@ -193,6 +196,15 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [recs, refetch]);
 
+  const fillRecommendationDetails = useCallback(async (id: string) => {
+    try {
+      const { tmdbData } = await api.fillRecommendationDetails(id);
+      setRecs((prev) => prev.map((r) => (r.id === id ? { ...r, tmdbData } : r)));
+    } catch {
+      // Offline, no TMDB key, or TMDB doesn't know the show.
+    }
+  }, []);
+
   const acceptRecommendation = useCallback(async (id: string): Promise<string | null> => {
     try {
       const result = await api.acceptRecommendation(id);
@@ -282,6 +294,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     refetch,
     addRecommendation,
     deleteRecommendation,
+    fillRecommendationDetails,
     acceptRecommendation,
     addContact,
     updateContact,
@@ -293,7 +306,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     recs, contacts, pendingRecommendations, pendingDotCount,
     loading, error,
     refetch,
-    addRecommendation, deleteRecommendation, acceptRecommendation,
+    addRecommendation, deleteRecommendation, fillRecommendationDetails, acceptRecommendation,
     addContact, updateContact, deleteContact,
     acceptPendingRecommendation, declinePendingRecommendation, markPendingSeen,
   ]);

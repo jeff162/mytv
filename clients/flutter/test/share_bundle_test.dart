@@ -91,6 +91,56 @@ void main() {
     expect(parseShareEnvelope(armor({...valid, 'tag': ''})), isNull);
     expect(parseShareEnvelope(armor([valid])), isNull);
   });
+
+  test(
+    'the server code decrypts to its bundle with the right secret',
+    () async {
+      final envelope = parseShareEnvelope(armored)!;
+      final opened = await decryptShareBundle(
+        envelope,
+        secrets: ['WRONGKEY', ' ${vector['secret']} '],
+      );
+      expect(jsonEncode(opened.toJson()), vector['plaintext']);
+      expect(
+        () => decryptShareBundle(envelope, secrets: ['WRONGKEY']),
+        throwsA(isA<ShareDecryptException>()),
+      );
+    },
+  );
+
+  test('pasted text is read as a share code, invite or backup', () {
+    String armorJson(Object value) =>
+        '-----BEGIN MYTV BUNDLE-----\n'
+        '${base64Encode(utf8.encode(jsonEncode(value)))}\n'
+        '-----END MYTV BUNDLE-----';
+
+    expect(
+      readImportedBundle('Watch these!\n$armored'),
+      isA<ShareCodeBundle>(),
+    );
+    // A bare JSON code, as the web accepts.
+    expect(
+      readImportedBundle(jsonEncode(_innerEnvelope(armored))),
+      isA<ShareCodeBundle>(),
+    );
+
+    final invite = readImportedBundle(
+      buildFriendInvite(name: 'Alice', profileId: 'alice', secret: 'KEY12345'),
+    );
+    expect(invite, isA<FriendInviteBundle>());
+    expect((invite as FriendInviteBundle).profileId, 'alice');
+    expect(invite.secret, 'KEY12345');
+
+    expect(
+      readImportedBundle(armorJson({'type': 'mytv-backup-all'})),
+      isA<BackupBundle>(),
+    );
+    expect(readImportedBundle('hello'), isA<UnreadableBundle>());
+    expect(
+      readImportedBundle(armorJson({'type': 'something-else'})),
+      isA<UnreadableBundle>(),
+    );
+  });
 }
 
 Map<String, dynamic> _innerEnvelope(String armored) =>

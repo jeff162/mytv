@@ -10,7 +10,7 @@ import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 
 // Encrypted share codes, ported from server/services/share.ts so Flutter can
-// build a code offline with the profile's share secret.
+// build and open codes offline with the profiles' share secrets.
 // - The wire format is the server's, byte for byte: a code from either client
 //   opens in the other. test/fixtures/share-bundle.json holds both to the same
 //   vector, so change the format there first.
@@ -50,6 +50,15 @@ class ShareBundleShow {
     );
   }
 
+  factory ShareBundleShow.fromJson(Map<String, Object?> json) {
+    return ShareBundleShow(
+      title: (json['title'] as String?)?.trim() ?? '',
+      service: _nonEmptyString(json['service']),
+      tmdbId: ShowPayloadHelper.asIntValue(json['tmdbId']),
+      posterUrl: _nonEmptyString(json['posterUrl']),
+    );
+  }
+
   final String title;
   final String? service;
   final int? tmdbId;
@@ -70,6 +79,20 @@ class ShareBundle {
     required this.shows,
     required this.timestamp,
   });
+
+  /// Shows without a title are dropped: there is nothing to recommend.
+  factory ShareBundle.fromJson(Map<String, Object?> json) {
+    final shows = json['shows'];
+    return ShareBundle(
+      senderName: _nonEmptyString(json['senderName']) ?? 'A Friend',
+      shows: [
+        if (shows is List)
+          for (final show in shows.whereType<Map>())
+            ShareBundleShow.fromJson(show.cast<String, Object?>()),
+      ].where((show) => show.title.isNotEmpty).toList(),
+      timestamp: ShowPayloadHelper.asIntValue(json['timestamp']) ?? 0,
+    );
+  }
 
   final String senderName;
   final List<ShareBundleShow> shows;
@@ -118,6 +141,25 @@ class ShareEnvelope {
   };
 }
 
+/// A friend invite: the profile's id and share secret, so the friend can add
+/// this profile to their Friend Network and open its share codes. Matches the
+/// web's `ContactSheet` invite field for field; it is armored like a share
+/// code but not encrypted, because the secret is what it hands over.
+String buildFriendInvite({
+  required String name,
+  required String profileId,
+  required String secret,
+}) {
+  final invite = {
+    'type': 'mytv-friend-invite',
+    'name': name,
+    'profileId': profileId,
+    'secret': secret,
+  };
+  final armored = base64Encode(utf8.encode(jsonEncode(invite)));
+  return '$_beginMarker\n$armored\n$_endMarker';
+}
+
 /// Encrypts [bundle] with [secret] and returns the armored code to send.
 ///
 /// [iv] exists for the shared test vector. Real codes take a fresh random
@@ -159,7 +201,12 @@ ShareEnvelope? parseShareEnvelope(String text) {
   } on FormatException {
     return null;
   }
-  if (decoded is! Map<String, dynamic> || decoded['v'] != 1) return null;
+  if (decoded is! Map<String, dynamic>) return null;
+  return _envelopeFromJson(decoded);
+}
+
+ShareEnvelope? _envelopeFromJson(Map<String, Object?> decoded) {
+  if (decoded['v'] != 1) return null;
   final senderId = _nonEmptyString(decoded['senderId']);
   final iv = _nonEmptyString(decoded['iv']);
   final data = _nonEmptyString(decoded['data']);
@@ -178,3 +225,113 @@ ShareEnvelope? parseShareEnvelope(String text) {
 
 String? _nonEmptyString(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
+
+/// Thrown when none of the given secrets opens a share code.
+class ShareDecryptException implements Exception {
+  const ShareDecryptException();
+}
+
+/// Opens a share code with the first of [secrets] that works, like the
+/// server's `decryptBundle`, which tries every friend's secret. Secrets are
+/// also tried trimmed, as the server does.
+Future<ShareBundle> decryptShareBundle(
+  ShareEnvelope envelope, {
+  required Iterable<String> secrets,
+}) async {
+  final algorithm = AesGcm.with256bits();
+  final box = SecretBox(
+    base64Decode(envelope.data),
+    nonce: base64Decode(envelope.iv),
+    mac: Mac(base64Decode(envelope.tag)),
+  );
+  final candidates = {
+    for (final secret in secrets) ...[secret, secret.trim()],
+  }.where((secret) => secret.isNotEmpty);
+  for (final secret in candidates) {
+    final key = await Sha256().hash(utf8.encode(secret));
+    try {
+      final plain = await algorithm.decrypt(
+        box,
+        secretKey: SecretKey(key.bytes),
+      );
+      final decoded = jsonDecode(utf8.decode(plain));
+      if (decoded is Map) {
+        return ShareBundle.fromJson(decoded.cast<String, Object?>());
+      }
+    } on SecretBoxAuthenticationError {
+      continue;
+    } on FormatException {
+      continue;
+    }
+  }
+  throw const ShareDecryptException();
+}
+
+/// What a pasted MyTV bundle turned out to be, like the web's
+/// `parseImportBundle` followed by its switch on `type`.
+sealed class ImportedBundle {
+  const ImportedBundle();
+}
+
+class FriendInviteBundle extends ImportedBundle {
+  const FriendInviteBundle({
+    required this.name,
+    required this.profileId,
+    required this.secret,
+  });
+
+  final String name;
+  final String profileId;
+  final String secret;
+}
+
+class ShareCodeBundle extends ImportedBundle {
+  const ShareCodeBundle(this.envelope);
+
+  final ShareEnvelope envelope;
+}
+
+/// A backup file, which is restored elsewhere rather than imported here.
+class BackupBundle extends ImportedBundle {
+  const BackupBundle();
+}
+
+/// Not a MyTV bundle, or a bundle this screen has no use for.
+class UnreadableBundle extends ImportedBundle {
+  const UnreadableBundle();
+}
+
+/// Reads pasted text, which may wrap the bundle in the sender's message. A
+/// bundle may also be bare JSON, as the web accepts.
+ImportedBundle readImportedBundle(String text) {
+  final shareCode = parseShareEnvelope(text);
+  if (shareCode != null) return ShareCodeBundle(shareCode);
+
+  final Object? decoded;
+  try {
+    final match = _envelopePattern.firstMatch(text);
+    final json = match == null
+        ? text.trim()
+        : utf8.decode(
+            base64Decode(match.group(1)!.replaceAll(RegExp(r'\s+'), '')),
+          );
+    decoded = jsonDecode(json);
+  } on FormatException {
+    return const UnreadableBundle();
+  }
+  if (decoded is! Map) return const UnreadableBundle();
+  final bareCode = _envelopeFromJson(decoded.cast<String, Object?>());
+  if (bareCode != null) return ShareCodeBundle(bareCode);
+  final type = decoded['type'];
+  if (type == 'mytv-friend-invite') {
+    return FriendInviteBundle(
+      name: _nonEmptyString(decoded['name']) ?? '',
+      profileId: _nonEmptyString(decoded['profileId']) ?? '',
+      secret: _nonEmptyString(decoded['secret']) ?? '',
+    );
+  }
+  if (type is String && type.startsWith('mytv-backup')) {
+    return const BackupBundle();
+  }
+  return const UnreadableBundle();
+}

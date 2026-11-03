@@ -13,12 +13,27 @@ import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { fillRecommendationDetails, recommendationPayload } from "../services/recommendationDetails";
 
 const router = Router();
 
 router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
-  const recs = db.prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC").all(req.profileId);
-  res.json(recs);
+  const recs = db
+    .prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC")
+    .all(req.profileId) as RecommendationRow[];
+  res.json(recs.map(recommendationPayload));
+});
+
+// Fills in a recommendation's stored TMDB details, for a card that has
+// none yet. The scheduled refresh keeps them current after that.
+router.post("/api/recommendations/:id/details", authMiddleware, async (req: AuthedRequest, res) => {
+  const activeProfileId = req.profileId || "default";
+  const rec = selectRecommendationForSync(req.params.id, activeProfileId);
+  if (!rec) return res.status(404).json({ error: "Recommendation not found" });
+  if (rec.tmdbId == null) return res.status(400).json({ error: "Recommendation has no TMDB id" });
+  const tmdbData = await fillRecommendationDetails(rec.id, activeProfileId, rec.tmdbId);
+  if (!tmdbData) return res.status(502).json({ error: "TMDB details unavailable" });
+  res.json({ tmdbData });
 });
 
 router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
@@ -137,7 +152,9 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   let totalEpisodes = null;
 
   if (rec.tmdbId) {
-    const details = await fetchShowDetails(rec.tmdbId);
+    // Fresh details have episode dates; the stored ones are the fallback
+    // when TMDB can't be reached.
+    const details = (await fetchShowDetails(rec.tmdbId)) ?? parseJsonColumn(rec.tmdbData);
     if (details) {
       tmdbDataStr = JSON.stringify(details);
       nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
@@ -252,10 +269,10 @@ function selectRecommendationForSync(id: string, profileId: string): Recommendat
 }
 
 function recommendationSyncPayload(row: RecommendationRow): Record<string, unknown> {
-  return { ...row };
+  return recommendationPayload(row);
 }
 
-function parseJsonColumn(value: string | null): unknown {
+function parseJsonColumn(value: string | null): any {
   if (!value) return null;
   try {
     return JSON.parse(value);

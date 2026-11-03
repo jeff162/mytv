@@ -18,7 +18,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_tombstones; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts;",
+    "DELETE FROM sync_tombstones; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM received_recommendations;",
   );
 });
 
@@ -948,4 +948,85 @@ test("delete tombstones prevent stale show resurrection", () => {
     .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
     .get("show-deleted", "profile-1") as Record<string, unknown> | undefined;
   assert.equal(row, undefined);
+});
+
+// Receipts are only ever created, so a replayed create changes nothing.
+test("received creates apply once and other actions are refused", () => {
+  const context = { accountId: "local", profileId: "profile-1" };
+  const create = (operationId: string, title: string) =>
+    applySyncOperation(
+      {
+        operationId,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType: "received",
+        entityId: "receipt-1",
+        action: "create",
+        payload: {
+          id: "receipt-1",
+          profileId: "profile-1",
+          tmdbId: 95396,
+          contactId: "contact-alice",
+          friendProfileId: "alice-profile",
+          title,
+          receivedAt: 1782864000000,
+        },
+        createdAt: 1782864000000,
+      },
+      context,
+    );
+
+  assert.equal(create("op-1", "Severance").status, "applied");
+  create("op-2", "Replayed");
+  const rows = db.prepare("SELECT title, friendProfileId, receivedAt FROM received_recommendations").all();
+  assert.deepEqual(rows, [{ title: "Severance", friendProfileId: "alice-profile", receivedAt: 1782864000000 }]);
+
+  const update = applySyncOperation(
+    {
+      operationId: "op-3",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "received",
+      entityId: "receipt-1",
+      action: "delete",
+      payload: { id: "receipt-1" },
+      createdAt: 1782864000001,
+    },
+    context,
+  );
+  assert.equal(update.status, "skipped");
+  assert.equal((db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as { count: number }).count, 1);
+});
+
+test("a pushed recommendation create keeps its TMDB details", () => {
+  const result = applySyncOperation(
+    {
+      operationId: "op-rec-details",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "recommendation",
+      entityId: "rec-details",
+      action: "create",
+      payload: {
+        id: "rec-details",
+        profileId: "profile-1",
+        title: "Severance",
+        tmdbId: 95396,
+        tmdbData: { id: 95396, first_air_date: "2022-02-18", number_of_seasons: 2 },
+        updatedAt: 1782032400000,
+      },
+      createdAt: 1782032400000,
+    },
+    { accountId: "local", profileId: "profile-1" },
+  );
+
+  assert.equal(result.status, "applied");
+  const row = db.prepare("SELECT tmdbData FROM recommendations WHERE id = 'rec-details'").get() as {
+    tmdbData: string | null;
+  };
+  assert.deepEqual(JSON.parse(row.tmdbData!), {
+    id: 95396,
+    first_air_date: "2022-02-18",
+    number_of_seasons: 2,
+  });
 });

@@ -12,7 +12,7 @@ frontend, but it should not be required for the installed app to open or manage 
   local queued edits should be surfaced for user review instead of discarded.
 - Step 5b: broader entity-specific conflict rules outside shows/sources, and splitting `lib/main.dart`
   into smaller units.
-- Step 6: pending share inbox rows should move off server-only transport assumptions.
+- Step 6: the Flutter client track (parity passes in `docs/flutter-parity.md`).
 - Explicit watched/unwatched episode operations, once [watched-episodes.md](watched-episodes.md) lands.
 
 ## Intended product shape
@@ -133,8 +133,9 @@ frontend, but it should not be required for the installed app to open or manage 
    server and reconciled on the client so rejected local duplicates do not linger.
 
 6. Build a Flutter native client track (iOS, Android, Windows, Linux) as the primary installed client
-   runtime and run parity testing there. Pending share inbox rows should move off server-only transport
-   assumptions as Flutter data ownership hardens.
+   runtime and run parity testing there. The household inbox stays on the server, because a send can
+   only arrive through it: Flutter lists it while connected and accepts on the server, and what an
+   accept creates reaches devices through the sync log like any other server change.
 
 The goal is not to make the household server disappear. It remains a good simple sync hub, especially for
 multiple independent household users who each have multiple devices. The important change is that the

@@ -1,7 +1,7 @@
-# Flutter Home and Library Parity
+# Flutter Parity
 
-This document is the working parity contract for the Flutter Home and Library
-conversion. The server/web version is the product reference for show-management
+This document is the working parity contract for porting the web pages to
+Flutter: Home, Library and Recs so far, with Settings next. The server/web version is the product reference for show-management
 behavior and interaction shape. Flutter may differ internally for local storage,
 sync, platform controls, and layout constraints, but visible behavior should
 match the server version unless the difference is explicitly marked here.
@@ -27,12 +27,12 @@ passes should close rows in this file rather than relying on memory.
 
 ## Definition of Done
 
-Home and Library parity is not complete until:
+A page's parity is not complete until:
 
 - Every row below is `matched`, `intentional`, or `deferred` with a reason.
 - Each `intentional` or `deferred` row explains why it is acceptable.
-- Shared workflows use the same Flutter component from Home and Library instead
-  of page-specific dialog variants.
+- Shared workflows use the same Flutter component from every page that offers
+  them instead of page-specific dialog variants.
 - Show-management logic is verified from server/web behavior cases, not from the
   current Flutter implementation.
 - The current profile shows the same active, caught-up, suspended, and archived
@@ -49,6 +49,8 @@ Primary server/web references:
 - `src/components/ServicePicker.tsx`
 - `src/lib/utils.ts`
 - `src/lib/LibraryContext.tsx`
+- `src/components/RecList.tsx`, `src/components/ContactSheet.tsx` and
+  `src/lib/RecsContext.tsx` for Recs
 
 Primary Flutter surfaces:
 
@@ -57,12 +59,14 @@ Primary Flutter surfaces:
 - `clients/flutter/lib/src/shows/show_dialogs.dart`
 - `clients/flutter/lib/src/shows/show_payload_helper.dart`
 - `clients/flutter/lib/src/shows/show_mutation_service.dart`
+- `clients/flutter/lib/src/home/recs_tab_content.dart` and
+  `clients/flutter/lib/src/recommendations/` for Recs
 
 ## Watch Now Page
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Recs and Settings still use the app bar until their own passes. |
+| Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Recs uses it too; Settings still uses the app bar until its own pass. |
 | Server/offline banner | Only appears when a server is configured; shows online/offline state above the page header. | partial | Implemented globally, but should be checked on Home, Library, Recs, and Settings. |
 | New Releases section | Shows eligible archived/caught-up/watching items with newly available episodes. | partial | Flutter has a New Releases section, but eligibility must be checked against the server helper rules, including future-dated episodes. |
 | Available Now section | Shows watchable active items, sorted like the server version. | partial | Recent sort work exists, but needs fixture-level comparison with the server list. |
@@ -104,6 +108,32 @@ Primary Flutter surfaces:
 | Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
 | Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet: Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents; Household sends to other profiles on the server. | intentional | Ported as one shared sheet (`share_sheet.dart`). Flutter builds Friends codes on the device, so they work offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. The web's optional Tag Friends step is `deferred` until [sent history](backlog/sent-history.md) is designed. Importing codes is left for the Recs pass. |
 
+## Recs Page
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Header | Profile circle, "Recommendations" title, "What friends are watching" subtitle; Friend Network, Share, Import (with a red count of pending household recommendations) and Add buttons. | matched | Shared `PageHeader` with the web's Friend Network, Share, Import and Add buttons (`PageIconButton`), and the red count on Import. |
+| List order | Newest first by when the recommendation was created. | matched | Flutter sorts by last change (`updatedAt`). Neither client can edit a recommendation, so that is the creation time. |
+| Empty state | Users icon in an indigo circle, "No recommendations", italic hint to swap codes with friends. | matched | Copy, icon tile and placement are ported. |
+| Friend Network | A sheet opened from the header: this profile's connection info, then "Your Friends" with Add Friend, inline rename and tap-twice delete. Add Friend suggests recommender names that are not friends yet, refuses the profile itself and a friend already added with the same secret, and replaces a friend whose secret changed. | matched | Ported as `friend_network_sheet.dart`, with widget tests for the add rules and the suggestions. The sheet's Import button belongs to the Import code row. |
+| Friend Network header | The web sheet's header also has the profile button. | intentional | Left out: switching profile under the open sheet would leave it listing the previous profile's friends. |
+| Friend invite | "Generate invite msg" copies an armored invite with the profile's name, id and share secret; the id and secret can also be copied on their own. | matched | Built on the device from the stored share secret (`buildFriendInvite`), so it works offline. Disabled until the profile has a secret, as on the web. |
+| Add recommendation | The Add button opens a form in the page under the header and turns solid to close it. Title with show suggestions (from three characters, 400 ms after typing stops, up to five); picking one fills in the title only. "Recommended by" offers friends' names, then optional service and notes. No message after saving. | matched | Ported as `add_recommendation_form.dart`, with widget tests for the search timing, picking a suggestion and saving. With no TMDB key there are no suggestions. |
+| Share | The header Share button opens the share flow with no shows picked; the user picks them inside it from a list of the library. | matched | Opens the same Share sheet as Library share mode (`share_sheet.dart`), listing every library show with none picked, as the web does. |
+| Import code | Import panel: paste from the clipboard or by hand. A friend invite opens Friend Network to add the friend; a backup file is refused; a recommendation code shows how many are new, sent before and duplicate, and asks before importing; a code from an unknown friend offers to add them first. Friend Network's Import does the same with a preview card. | matched | Flutter opens and imports codes on the device (`ShareImportService`, `import_recommendation_panel.dart`), so it works offline; both clients follow the rules under _Importing a share code_ in architecture.md, and the import service and the server route test the same case. Intentional difference: a pasted backup is pointed at the web app, because Flutter cannot restore backups yet. |
+| Household inbox | Recommendations sent from other profiles on the server wait in the import panel with Accept / Decline: sender, date, up to two shows and "+N more". Accept imports them with the share-code rules. A red dot on the Recs tab marks sends that arrived since Recs was last opened. | intentional | Ported as `household_inbox_panel.dart`, with the bottom bar's dot. Intentional difference: Flutter lists the inbox only while connected (`HouseholdInbox`), and Accept and Decline run on the server, because a send can only arrive through it; the recommendations an accept creates come down through sync. Widget and unit tests in `recs_tab_content_test.dart` and `household_inbox_test.dart`; the server test is in `routeEdits.test.ts`. |
+
+## Rec Cards
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Card visual treatment | Poster (speech-bubble placeholder), title, indigo service and recommender line ("Anonymous" when blank), quoted notes up to two lines. White card with a border and no shadow. | matched | Ported from the web `RecCard`. The poster comes from the recommendation's stored poster or TMDB data through `ShowPayloadHelper.posterUrl`. |
+| Show details line | Year, season count and TMDB rating, read from the TMDB details stored with the recommendation. A card with a TMDB id and no stored details asks the server to fetch them once. | matched | Read from the details stored in the recommendation's data, with the server's rules. A card with none fetches them on the device (`RecommendationDetailsFiller`), which tries a failed fetch again only after a few minutes; the daily TMDB refresh keeps them current (see [architecture](architecture.md#tmdb-data-is-stored-not-looked-up)). Separators sit only between the parts shown; the web shows a leading dot when the year is missing. Recommendations added by hand carry no TMDB id in either client, so they have no line (see [backlog](backlog/misc.md#keep-the-picked-show-when-adding-a-recommendation)). |
+| Already in library | A show with the same TMDB id, or the same title ignoring case, marks the card Already Watched (archived) or Already Watching and hides Accept. | matched | Widget test in `recs_tab_content_test.dart`. |
+| Accept | One tap. The server creates a watching show with the recommendation's TMDB details and poster, puts "Recommended by …" and the notes in its comments, adds the service to Sources if missing, and deletes the recommendation. The page stays put and an undo toast can reverse it. | matched | Flutter does the same on the device (`RecommendationMutationService.acceptRecommendation`), waiting a few seconds for fresh TMDB details and otherwise starting from the stored ones; the TMDB refresh adds the rest later. The server also falls back to the stored details. Undo deletes the show and puts the recommendation back under a new id, because the server refuses a create for a deleted id; an added source stays, as on the web. Tests in `recommendation_mutation_service_test.dart` follow the server route. |
+| Delete | Tap the trash icon twice within 3 s; no message afterwards. | matched | Same tap-twice button as the web, with a widget test for confirm and expiry. |
+| Edit | The web has no edit. | matched | Flutter's Edit was removed to match the web. The server's update route stays for devices that already queued edits. |
+
 ## Update Progress Workflow
 
 | Area | Server behavior | Flutter status | Notes |
@@ -131,7 +161,7 @@ Primary Flutter surfaces:
 | --- | --- | --- | --- |
 | Search-as-type | Adding a show searches as the user types when enabled. | partial | Flutter was corrected earlier, but both Home and Recs entry points need verification. |
 | Manual fallback | Manual entry exists when search is disabled or no match is chosen. | partial | Need parity check with server copy and save behavior. |
-| Source selection | Adding a show uses source/service options like the server version. | partial | Needs the same ServicePicker decision as update progress. |
+| Source selection | Adding a show uses source/service options like the server version, and a service not yet in Sources is added on save. | partial | The service is added to Sources like the web. The picker still needs the same ServicePicker decision as update progress. |
 | Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | partial | Flutter matches by TMDB id like the web, with a widget test. Manual entry (no TMDB match) does not check for duplicates in either client. |
 
 ## Logic Cases To Verify
@@ -167,13 +197,20 @@ These cases should drive tests and manual comparison:
 1. Continue adding server-derived tests for update-progress save payloads where
    new edge cases appear. Newly aired season, same-season new release,
    future-dated episode, and missing-metadata manual fallback cases are covered.
-2. External share and the native share sheet: done. Importing codes and
-   sending friend invites wait for the Recs pass
-   ([backlog](backlog/misc.md#flutter-share-import-codes-and-friend-invites)).
-3. Recs and Settings visual passes follow the Watch Now and Library approach:
-   build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
-   `PageAddButton` in `lib/src/theme/` and `lib/src/home/`), drop the app bar
-   row for the tab in `main.dart` (`usesPageHeader`), and deliver in small
-   pieces the user can try. A headless widget-test render at phone size with
-   real fonts (Roboto from the Flutter SDK's `material_fonts`) is a quick way
-   to compare against `docs/screenshots/` before the user runs the app.
+2. External share, the native share sheet, friend invites and importing
+   codes: done.
+3. Recs pass, including the household inbox: done.
+4. Settings visual pass, following the same approach: build from the shared
+   pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`, `PageIconButton`,
+   `MessageBox`, `TapTwiceDeleteButton` in `lib/src/theme/` and
+   `lib/src/home/`), drop the app bar row for the tab in `main.dart`
+   (`usesPageHeader`), and deliver in small pieces the user can try.
+   - A headless widget-test render at phone size is a quick way to compare
+     against `docs/screenshots/` before the user runs the app. Load Roboto and
+     MaterialIcons from the Flutter SDK's `material_fonts`; monospace text
+     renders as boxes there, which is only the test.
+   - Use the web's Tailwind shadows as `BoxShadow`s (`myTvShadowSm` and
+     friends), not Material `elevation`, which renders much heavier.
+   - Widget tests in dialogs and sheets should `ensureVisible` before tapping:
+     a tap on something scrolled out of view misses silently and can make a
+     "nothing happened" test pass.

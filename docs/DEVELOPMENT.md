@@ -178,7 +178,7 @@ npm run lint
 
 For behavioral work spanning the web and Flutter clients, also follow the
 manual cases in [sync-scenarios.md](./sync-scenarios.md) and the parity matrix
-in [flutter-home-library-parity.md](./flutter-home-library-parity.md).
+in [flutter-parity.md](./flutter-parity.md).
 
 ### Local data and reset boundaries
 

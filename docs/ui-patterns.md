@@ -54,7 +54,7 @@ When a destructive action must happen in-place (no toast, e.g. inside a dense gr
 2. A `setTimeout` clears the confirm state after `~3s` if the user walks away.
 3. Second tap inside the window actually performs the action.
 
-State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation.
+State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button.
 
 ### Tile-grid select / deselect
 

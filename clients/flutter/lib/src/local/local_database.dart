@@ -16,7 +16,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 5;
+  static const int _schemaVersion = 6;
   Database? _db;
   Future<void>? _initializing;
 
@@ -71,6 +71,9 @@ class LocalDatabase {
         }
         if (oldVersion < 5) {
           await _migrateToVersion5(db);
+        }
+        if (oldVersion < 6) {
+          await _createReceivedRecommendations(db);
         }
       },
     );
@@ -385,6 +388,8 @@ class LocalDatabase {
       'CREATE INDEX IF NOT EXISTS idx_queue_profile_entity ON sync_queue (profileId, entityType, entityId, appliedAt)',
     );
 
+    await _createReceivedRecommendations(db);
+
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
         key TEXT PRIMARY KEY,
@@ -392,6 +397,24 @@ class LocalDatabase {
         updatedAt INTEGER NOT NULL
       )
     ''');
+  }
+
+  /// Version 6: the received record (see [LocalReceivedRecommendation]).
+  Future<void> _createReceivedRecommendations(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS received_recommendations (
+        id TEXT PRIMARY KEY,
+        profileId TEXT NOT NULL,
+        contactId TEXT NOT NULL,
+        friendProfileId TEXT NOT NULL,
+        receivedAt INTEGER NOT NULL,
+        tmdbId INTEGER,
+        title TEXT
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_received_profile ON received_recommendations (profileId, friendProfileId)',
+    );
   }
 
   Future<Database> _requireDb() async {
@@ -447,6 +470,41 @@ class LocalDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.replace);
   }
 
+  /// Stores TMDB details in a recommendation's data and changes nothing
+  /// else, `updatedAt` included, because they are cache data rather than a
+  /// user edit. Returns false when the recommendation is gone.
+  Future<bool> storeRecommendationTmdbData({
+    required String id,
+    required Map<String, Object?> tmdbData,
+  }) async {
+    final db = await _requireDb();
+    return db.transaction((txn) async {
+      final rows = await txn.query(
+        'recommendations',
+        columns: ['rawJson'],
+        where: 'id = ?',
+        whereArgs: [id],
+        limit: 1,
+      );
+      if (rows.isEmpty) return false;
+      final rawJson = rows.first['rawJson'] as String?;
+      final decoded = rawJson == null || rawJson.isEmpty
+          ? null
+          : jsonDecode(rawJson);
+      final payload = <String, Object?>{
+        if (decoded is Map) ...decoded.cast<String, Object?>(),
+        'tmdbData': tmdbData,
+      };
+      await txn.update(
+        'recommendations',
+        {'rawJson': jsonEncode(payload)},
+        where: 'id = ?',
+        whereArgs: [id],
+      );
+      return true;
+    });
+  }
+
   Future<void> upsertContact(LocalContact contact) async {
     final db = await _requireDb();
     await db.insert('contacts', {
@@ -458,6 +516,32 @@ class LocalDatabase {
       'updatedAt': contact.updatedAt,
       'rawJson': contact.rawJson,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  /// Adds a receipt. One already stored (a replayed sync, or a seed after
+  /// the operation arrived) is left alone: receipts never change.
+  Future<void> insertReceivedRecommendation(
+    LocalReceivedRecommendation received,
+  ) async {
+    final db = await _requireDb();
+    await db.insert(
+      'received_recommendations',
+      received.toRow(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<List<LocalReceivedRecommendation>> getReceivedRecommendations({
+    required String profileId,
+    required String friendProfileId,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'received_recommendations',
+      where: 'profileId = ? AND friendProfileId = ?',
+      whereArgs: [profileId, friendProfileId],
+    );
+    return rows.map(LocalReceivedRecommendation.fromRow).toList();
   }
 
   Future<void> deleteEntity({required String table, required String id}) async {
@@ -804,6 +888,7 @@ class LocalDatabase {
       await txn.delete('sources');
       await txn.delete('recommendations');
       await txn.delete('contacts');
+      await txn.delete('received_recommendations');
       await txn.delete('sync_queue');
       await txn.delete('app_settings');
     });

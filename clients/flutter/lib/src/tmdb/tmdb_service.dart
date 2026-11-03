@@ -107,6 +107,18 @@ class TmdbService {
         .toList();
   }
 
+  /// TMDB's `/tv/{id}` details in one request, as a recommendation stores
+  /// them. Much lighter than [fetchShowBundle], which also fetches
+  /// providers and episode dates.
+  Future<Map<String, Object?>> fetchShowDetails(int tmdbId) async {
+    final apiKey = await _requireApiKey();
+    final details = await _getJson(
+      '/tv/$tmdbId',
+      queryParameters: {'api_key': apiKey, 'language': 'en-US'},
+    );
+    return Map<String, Object?>.from(details);
+  }
+
   Future<TmdbShowBundle> fetchShowBundle(
     int tmdbId, {
     int? currentSeason,

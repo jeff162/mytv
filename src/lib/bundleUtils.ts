@@ -27,3 +27,24 @@ export const parseImportBundle = (text: string) => {
     return null;
   }
 };
+
+/**
+ * The counts in an import preview, as phrases ("2 new", "1 sent before",
+ * "1 duplicate"), leaving out the empty ones. Re-sent shows are imported
+ * again; duplicates are skipped.
+ */
+export const importPreviewParts = (preview: {
+  newCount?: number;
+  receivedBeforeCount?: number;
+  duplicateCount?: number;
+}): string[] => {
+  const parts: string[] = [];
+  if ((preview.newCount ?? 0) > 0) parts.push(`${preview.newCount} new`);
+  if ((preview.receivedBeforeCount ?? 0) > 0) parts.push(`${preview.receivedBeforeCount} sent before`);
+  if ((preview.duplicateCount ?? 0) > 0) parts.push(`${preview.duplicateCount} duplicate`);
+  return parts;
+};
+
+/** Joins phrases as "a", "a and b", or "a, b and c". */
+export const joinPhrases = (parts: string[]): string =>
+  parts.length <= 1 ? (parts[0] ?? '') : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;

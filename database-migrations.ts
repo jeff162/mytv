@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 21;
+export const LATEST_SCHEMA_VERSION = 23;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -171,6 +171,7 @@ export function buildBaseSchema(db: Database.Database): void {
       service TEXT,
       tmdbId INTEGER,
       posterUrl TEXT,
+      tmdbData TEXT,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
@@ -212,7 +213,9 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT NOT NULL,
       tmdbId INTEGER,
       contactId TEXT NOT NULL,
-      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      friendProfileId TEXT,
+      title TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sent_recommendations (
@@ -289,6 +292,7 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
     CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
+    CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
     CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
     CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
@@ -1113,6 +1117,35 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         insertOperation.run(operationId, contact.userId, contact.profileId, contact.id, payload, now, now);
         insertTombstone.run(contact.userId, contact.profileId, contact.id, now, operationId);
       }
+    },
+    22: (db) => {
+      // The received record ("this friend sent me this show") is matched
+      // by the friend's profile id, which travels in every share code,
+      // rather than the contact row id, which changes when a friend is
+      // re-added with a new secret. The title lets shows without a TMDB
+      // id match too. Rows whose contact is gone keep a null friend id
+      // and simply never match.
+      console.log("[DB] Migration v22: Keying received recommendations by friend profile");
+      addColumnIfMissing(db, "received_recommendations", "friendProfileId", "TEXT");
+      addColumnIfMissing(db, "received_recommendations", "title", "TEXT");
+      db.prepare(`
+        UPDATE received_recommendations
+        SET friendProfileId = (
+          SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
+        )
+        WHERE friendProfileId IS NULL
+      `).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId)",
+      ).run();
+    },
+    23: (db) => {
+      // A recommendation keeps the TMDB details it was last shown with
+      // (year, seasons, rating), like a show's tmdbData, instead of each
+      // client asking TMDB every time a card appears. Existing rows start
+      // empty and fill the first time their card is shown.
+      console.log("[DB] Migration v23: Storing TMDB details on recommendations");
+      addColumnIfMissing(db, "recommendations", "tmdbData", "TEXT");
     },
   };
 

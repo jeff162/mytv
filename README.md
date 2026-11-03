@@ -45,7 +45,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 
 The Flutter native client lives in [clients/flutter](./clients/flutter).
 
-- Current status: the local-first foundation and profile sync are working. The app runs standalone on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it. The Home, Library, Recommendations, and Settings tabs exist; matching the web app's polish is ongoing and tracked in the [parity checklist](./docs/flutter-home-library-parity.md).
+- Current status: the local-first foundation and profile sync are working. The app runs standalone on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it. The Home, Library, Recommendations, and Settings tabs exist; matching the web app's polish is ongoing and tracked in the [parity checklist](./docs/flutter-parity.md).
 - More detail: [Project Overview](./docs/PROJECT_OVERVIEW.md) (status and design) and [clients/flutter/README.md](./clients/flutter/README.md) (client layout)
 
 Once Flutter SDK is installed locally:

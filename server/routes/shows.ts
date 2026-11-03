@@ -9,6 +9,7 @@ import { db } from '../db';
 import { authMiddleware, type AuthedRequest } from '../auth';
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from '../updateClause';
 import { cleanupCachedImage } from '../imageCache';
+import { refreshRecommendationDetails } from '../services/recommendationDetails';
 import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from '../services/tmdb';
 import { recordServerSyncOperation } from '../services/syncLog';
 import type { ShowRow } from '../db/types';
@@ -17,7 +18,8 @@ import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from '../showProgress';
 
 const router = Router();
 
-// Re-fetch TMDB metadata for every show in the active profile.
+// Re-fetch TMDB metadata for every show and recommendation in the
+// active profile.
 // Iterates serially — TMDB rate-limits aggressively, and serial
 // requests keep us under their per-second cap without bookkeeping.
 router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res) => {
@@ -64,7 +66,10 @@ router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res
     }
   }
 
-  res.json({ success: true, updatedCount });
+  // Recommendations keep TMDB details too, for their cards' details line.
+  const updatedRecommendations = await refreshRecommendationDetails(req.profileId!);
+
+  res.json({ success: true, updatedCount, updatedRecommendations });
 });
 
 router.get('/api/shows', authMiddleware, (req: AuthedRequest, res) => {

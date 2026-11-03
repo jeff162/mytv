@@ -87,8 +87,58 @@ class PageHeader extends StatelessWidget {
   }
 }
 
+/// The small square icon buttons the web puts at the right of a page header
+/// (`p-1.5 rounded-lg`). Each page picks the colors its web counterpart uses.
+class PageIconButton extends StatelessWidget {
+  const PageIconButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.background = MyTvColors.indigo50,
+    this.foreground = MyTvColors.indigo600,
+    this.iconSize = 18,
+    this.shadow = false,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final Color background;
+  final Color foreground;
+  final double iconSize;
+
+  /// Tailwind `shadow-sm`, which the web gives only to some of these buttons.
+  final bool shadow;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(8),
+          boxShadow: shadow ? myTvShadowSm : null,
+        ),
+        child: Material(
+          color: background,
+          borderRadius: BorderRadius.circular(8),
+          child: InkWell(
+            onTap: onPressed,
+            borderRadius: BorderRadius.circular(8),
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(icon, size: iconSize, color: foreground),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The small square indigo "+" button the web uses for page-level add
-/// actions.
+/// actions on Watch Now and Library.
 class PageAddButton extends StatelessWidget {
   const PageAddButton({super.key, required this.onPressed, this.tooltip});
 
@@ -97,26 +147,14 @@ class PageAddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip ?? 'Add',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: myTvShadowSm,
-        ),
-        child: Material(
-          color: MyTvColors.indigo600,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(8),
-            child: const Padding(
-              padding: EdgeInsets.all(6),
-              child: Icon(Icons.add, size: 20, color: Colors.white),
-            ),
-          ),
-        ),
-      ),
+    return PageIconButton(
+      icon: Icons.add,
+      tooltip: tooltip ?? 'Add',
+      onPressed: onPressed,
+      background: MyTvColors.indigo600,
+      foreground: Colors.white,
+      iconSize: 20,
+      shadow: true,
     );
   }
 }

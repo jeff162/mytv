@@ -23,6 +23,7 @@ class MyTvColors {
   static const zinc300 = Color(0xFFD4D4D8);
   static const zinc400 = Color(0xFFA1A1AA);
   static const zinc500 = Color(0xFF71717A);
+  static const zinc600 = Color(0xFF52525B);
   static const zinc700 = Color(0xFF3F3F46);
   static const zinc800 = Color(0xFF27272A);
   static const zinc900 = Color(0xFF18181B);
@@ -35,8 +36,11 @@ class MyTvColors {
   static const amber600 = Color(0xFFD97706);
   static const amber700 = Color(0xFFB45309);
 
+  static const green50 = Color(0xFFF0FDF4);
   static const green100 = Color(0xFFDCFCE7);
+  static const green200 = Color(0xFFBBF7D0);
   static const green500 = Color(0xFF22C55E);
+  static const green600 = Color(0xFF16A34A);
   static const green700 = Color(0xFF15803D);
 
   static const blue100 = Color(0xFFDBEAFE);
@@ -46,6 +50,7 @@ class MyTvColors {
   static const yellow500 = Color(0xFFEAB308);
 
   static const red50 = Color(0xFFFEF2F2);
+  static const red200 = Color(0xFFFECACA);
   static const red500 = Color(0xFFEF4444);
   static const red600 = Color(0xFFDC2626);
 }

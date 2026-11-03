@@ -38,13 +38,24 @@ class SchedulerService {
     await database.setSetting(key: _queueKey, value: json);
   }
 
-  /// Get or create a task by id
+  /// Get or create a task by id. A stored task takes the given interval, so
+  /// a changed interval reaches devices that already have the task; when it
+  /// last ran is kept.
   Future<ScheduledTask> ensureTask(String id, Duration interval) async {
     final tasks = await loadTasks();
-    final existing = tasks.firstWhereOrNull((t) => t.id == id);
+    final index = tasks.indexWhere((t) => t.id == id);
 
-    if (existing != null) {
-      return existing;
+    if (index >= 0) {
+      final existing = tasks[index];
+      if (existing.interval == interval) return existing;
+      final updated = ScheduledTask(
+        id: id,
+        interval: interval,
+        lastRunAt: existing.lastRunAt,
+      );
+      tasks[index] = updated;
+      await saveTasks(tasks);
+      return updated;
     }
 
     final newTask = ScheduledTask(id: id, interval: interval);
@@ -102,7 +113,9 @@ class SchedulerService {
   Future<void> ensureStandardTasks() async {
     await ensureTask('sync', Duration(minutes: 30));
     await ensureTask('date-rollover', Duration(hours: 24));
-    await ensureTask('tmdb-refresh', Duration(hours: 6));
+    // TMDB details (air dates, seasons, ratings) change slowly, so once a
+    // day is enough.
+    await ensureTask('tmdb-refresh', Duration(hours: 24));
   }
 }
 

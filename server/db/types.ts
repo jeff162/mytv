@@ -84,6 +84,8 @@ export interface RecommendationRow {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
+  // JSON text of TMDB's `/tv/:id` response; see services/recommendationDetails.ts.
+  tmdbData: string | null;
   createdAt: number;
   updatedAt: number;
 }
@@ -182,6 +184,10 @@ export interface ReceivedRecommendationRow {
   tmdbId: number | null;
   contactId: string;
   receivedAt: number;
+  /** The sender's profile id, from the share code. Null on rows whose
+   * contact was gone when schema 22 filled this in. */
+  friendProfileId: string | null;
+  title: string | null;
 }
 
 export interface SentRecommendationRow {

@@ -36,6 +36,7 @@ import type {
   SourceUpdate,
   TmdbSearchSuggestion,
   TmdbSeasonDetails,
+  TmdbShowData,
   TmdbShowDetails,
 } from './types';
 
@@ -320,6 +321,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(input),
     });
+  },
+  // Asks the server to fetch and store a recommendation's TMDB details.
+  // Not queued offline: the card simply tries again next time.
+  async fillRecommendationDetails(id: string): Promise<{ tmdbData: TmdbShowData }> {
+    return fetchWithAuth(`/api/recommendations/${id}/details`, { method: 'POST' }, { queueOffline: false });
   },
   async deleteRecommendation(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/recommendations/${id}`, {

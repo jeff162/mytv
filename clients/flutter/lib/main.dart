@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
-import 'src/contacts/contact_dialogs.dart';
+import 'src/contacts/friend_network_sheet.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/device/device_identity_service.dart';
 import 'src/discovery/server_discovery_service.dart';
@@ -21,7 +21,10 @@ import 'src/home/watch_now_tab_content.dart';
 import 'src/legal/mytv_legal.dart';
 import 'src/local/local_database.dart';
 import 'src/local/local_models.dart';
-import 'src/recommendations/recommendation_dialogs.dart';
+import 'src/recommendations/add_recommendation_form.dart';
+import 'src/recommendations/household_inbox.dart';
+import 'src/recommendations/share_import_service.dart';
+import 'src/recommendations/recommendation_details_filler.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
 import 'src/recommendations/share_bundle.dart';
 import 'src/recommendations/share_sheet.dart';
@@ -85,6 +88,11 @@ class _HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   static const _watchedSyncDebounceDelay = Duration(milliseconds: 500);
 
+  /// How long Accept waits for a recommendation's TMDB details before
+  /// creating the show without them. The web waits on the server the same
+  /// way; past this the TMDB refresh fills the details in later.
+  static const _acceptTmdbWait = Duration(seconds: 5);
+
   final _serverUrlController = TextEditingController();
   final _deviceNameController = TextEditingController();
   final _tmdbApiKeyController = TextEditingController();
@@ -98,12 +106,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final ServerConnectionService _serverConnectionService;
   late final ShowMutationService _showMutationService;
   late final RecommendationMutationService _recommendationMutationService;
+  late final ShareImportService _shareImportService;
   late final ContactMutationService _contactMutationService;
   late final SourceMutationService _sourceMutationService;
   late final SessionProfileService _sessionProfileService;
   late final SyncOrchestrator _syncOrchestrator;
   late final OpportunisticSyncService _opportunisticSyncService;
   late final TmdbService _tmdbService;
+  late final RecommendationDetailsFiller _recommendationDetails;
+  late final HouseholdInbox _householdInbox;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
@@ -178,6 +189,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       synchronize: _performSyncNow,
     );
     _tmdbService = TmdbService(secureSettings: _secureSettingsService);
+    _recommendationDetails = RecommendationDetailsFiller(
+      fill: (recommendation) => _recommendationMutationService.fillTmdbDetails(
+        recommendation,
+        _tmdbService.fetchShowDetails,
+      ),
+      onFilled: _refreshSnapshot,
+    );
     _showMutationService = ShowMutationService(
       database: LocalDatabase.instance,
       tmdbService: _tmdbService,
@@ -185,6 +203,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
     _recommendationMutationService = RecommendationMutationService(
       database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _shareImportService = ShareImportService(
+      database: LocalDatabase.instance,
+      recommendations: _recommendationMutationService,
       profileIdProvider: _getStoredActiveProfileId,
     );
     _contactMutationService = ContactMutationService(
@@ -195,6 +218,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       database: LocalDatabase.instance,
       profileIdProvider: _getStoredActiveProfileId,
     );
+    _householdInbox = HouseholdInbox(
+      fetch: () => _withSyncClient((client) => client.fetchHouseholdInbox()),
+      accept: (id) =>
+          _withSyncClient((client) => client.acceptHouseholdInboxItem(id)),
+      decline: (id) =>
+          _withSyncClient((client) => client.declineHouseholdInboxItem(id)),
+      readSetting: LocalDatabase.instance.getSetting,
+      writeSetting: (key, value) =>
+          LocalDatabase.instance.setSetting(key: key, value: value),
+    )..addListener(_onHouseholdInboxChanged);
     _sessionProfileService = SessionProfileService(
       bootstrapServiceProvider: () => _bootstrapService!,
     );
@@ -243,6 +276,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     final data = await _loadSnapshot();
     _announceProfilesKeptOnDevice(data);
+    unawaited(_refreshHouseholdInbox(data));
     return data;
   }
 
@@ -320,8 +354,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!await _hasStoredActiveProfile()) {
       return;
     }
-    final updatedCount = await _showMutationService
-        .refreshTmdbMetadataForActiveProfile();
+    final updatedCount =
+        await _showMutationService.refreshTmdbMetadataForActiveProfile() +
+        (await _tmdbService.isConfigured()
+            ? await _recommendationMutationService.refreshTmdbDetails(
+                _tmdbService.fetchShowDetails,
+              )
+            : 0);
 
     if (updatedCount <= 0) {
       return;
@@ -374,6 +413,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _syncOrchestrator.synchronizeNow();
     if (_homeSnapshotService != null) {
       _refreshSnapshot();
+      // A failed reload is reported by the screen.
+      unawaited(_snapshotFuture.then(_refreshHouseholdInbox, onError: (_) {}));
     }
   }
 
@@ -418,6 +459,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _toasts.dispose();
+    _householdInbox.dispose();
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
     _bootstrapService?.dispose();
@@ -460,6 +502,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final data = await load();
       _announceProfilesKeptOnDevice(data);
+      if (data.session.activeProfileId != _householdInbox.profileId) {
+        unawaited(_refreshHouseholdInbox(data));
+      }
       if (generation == _reloadGeneration) {
         final remaining = _reloadSpinner.remainingVisible;
         if (remaining > Duration.zero) {
@@ -515,6 +560,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (request == null) return;
+    // Like the web's Add Show, a service not yet in Sources is added.
+    await _maybeCreateServiceSource(request.service, data.sources);
     await _createLocalShow(
       title: request.title,
       service: request.service,
@@ -792,189 +839,180 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _showMessage('Source deleted locally and queued for sync.');
   }
 
-  Future<void> _showCreateRecommendationDialog() async {
-    final request = await showCreateRecommendationDialog(
-      context: context,
-      searchShows: _tmdbService.searchShows,
-      fetchShowBundle: _tmdbService.fetchShowBundle,
-    );
-
-    if (request == null) return;
-    await _createLocalRecommendation(
-      title: request.title,
-      recommender: request.recommender,
-      service: request.service,
-      notes: request.notes,
-    );
-
-    if (mounted) {
-      _showMessage('Recommendation created locally and queued for sync.');
+  /// Saves from the Recs add form. Like the web there is no message on
+  /// success. Returns whether it was saved.
+  Future<bool> _saveRecommendation(RecommendationDraft draft) async {
+    try {
+      await _recommendationMutationService.createRecommendation(
+        title: draft.title,
+        recommender: draft.recommender,
+        service: draft.service,
+        notes: draft.notes,
+      );
+    } catch (e) {
+      _showMessage('Failed to add recommendation.');
+      return false;
     }
-  }
-
-  Future<void> _createLocalRecommendation({
-    required String title,
-    required String? recommender,
-    required String? service,
-    required String? notes,
-  }) async {
-    await _recommendationMutationService.createRecommendation(
-      title: title,
-      recommender: recommender,
-      service: service,
-      notes: notes,
-    );
-
     _refreshSnapshot();
     _requestOpportunisticSync();
+    return true;
   }
 
-  Future<void> _confirmDeleteRecommendation(
-    LocalRecommendation recommendation,
-  ) async {
-    final confirmed = await confirmDeleteRecommendationDialog(
-      context: context,
-      recommendation: recommendation,
-    );
+  /// Show suggestions for the Recs add form. With no TMDB key there are
+  /// none, and the title is typed by hand.
+  Future<List<TmdbSearchResult>> _searchShowsIfConfigured(String query) async {
+    if (!await _tmdbService.isConfigured()) return const [];
+    return _tmdbService.searchShows(query);
+  }
 
-    if (!confirmed) return;
+  /// The card's tap-twice button is the confirmation, and like the web there
+  /// is no message afterwards.
+  Future<void> _deleteRecommendation(LocalRecommendation recommendation) async {
     await _recommendationMutationService.deleteRecommendation(recommendation);
 
     _refreshSnapshot();
     _requestOpportunisticSync();
-    _showMessage('Recommendation deleted locally and queued for sync.');
   }
 
-  Future<void> _acceptRecommendation(LocalRecommendation recommendation) async {
-    await _recommendationMutationService.acceptRecommendation(recommendation);
-
-    _refreshSnapshot(
-      updateState: () {
-        _selectedTabIndex = 1;
-        _libraryBucketIndex = 0;
-      },
-    );
-    _requestOpportunisticSync();
-    _showMessage('Accepted "${recommendation.title}" into Library.');
-  }
-
-  Future<void> _showCreateContactDialog() async {
-    final request = await showCreateContactDialog(context: context);
-
-    if (request == null) return;
-    await _createLocalContact(
-      name: request.name,
-      friendProfileId: request.friendProfileId,
-      secret: request.secret,
-    );
+  /// Accepts like the web: the show is created, the page stays on Recs, and
+  /// an undo toast can put the recommendation back. Returns whether it was
+  /// accepted.
+  Future<bool> _acceptRecommendation(LocalRecommendation recommendation) async {
+    final LocalShow show;
+    try {
+      final data = await _snapshotFuture;
+      final tmdbBundle = await _fetchTmdbBundleForAccept(recommendation);
+      await _maybeCreateServiceSource(recommendation.service, data.sources);
+      show = await _recommendationMutationService.acceptRecommendation(
+        recommendation,
+        tmdbBundle: tmdbBundle,
+      );
+    } catch (e) {
+      _showMessage('Failed to accept recommendation.');
+      return false;
+    } finally {
+      _refreshSnapshot();
+      _requestOpportunisticSync();
+    }
 
     if (mounted) {
-      _showMessage('Contact created locally and queued for sync.');
+      _toasts.undo(
+        'Accepted: ${recommendation.title}',
+        () => unawaited(_undoAcceptRecommendation(recommendation, show)),
+      );
     }
+    return true;
   }
 
-  Future<void> _showEditContactDialog(LocalContact contact) async {
-    final request = await showEditContactDialog(
-      context: context,
-      contact: contact,
-    );
-
-    if (request == null) return;
-    await _updateLocalContact(
-      contact,
-      name: request.name,
-      friendProfileId: request.friendProfileId,
-      secret: request.secret,
-    );
-
-    if (mounted) {
-      _showMessage('Contact updated locally and queued for sync.');
-    }
-  }
-
-  Future<void> _createLocalContact({
-    required String name,
-    required String? friendProfileId,
-    required String? secret,
-  }) async {
-    await _contactMutationService.createContact(
-      name: name,
-      friendProfileId: friendProfileId,
-      secret: secret,
-    );
-
-    _refreshSnapshot();
-    _requestOpportunisticSync();
-  }
-
-  Future<void> _updateLocalContact(
-    LocalContact contact, {
-    required String name,
-    required String? friendProfileId,
-    required String? secret,
-  }) async {
-    await _contactMutationService.updateContact(
-      contact,
-      name: name,
-      friendProfileId: friendProfileId,
-      secret: secret,
-    );
-
-    _refreshSnapshot();
-    _requestOpportunisticSync();
-  }
-
-  Future<void> _confirmDeleteContact(LocalContact contact) async {
-    final confirmed = await confirmDeleteContactDialog(
-      context: context,
-      contact: contact,
-    );
-
-    if (!confirmed) return;
-    await _contactMutationService.deleteContact(contact);
-
-    _refreshSnapshot();
-    _requestOpportunisticSync();
-    _showMessage('Contact deleted locally and queued for sync.');
-  }
-
-  Future<void> _showEditRecommendationDialog(
+  Future<TmdbShowBundle?> _fetchTmdbBundleForAccept(
     LocalRecommendation recommendation,
   ) async {
-    final request = await showEditRecommendationDialog(
-      context: context,
-      recommendation: recommendation,
+    final tmdbId = ShowPayloadHelper.asIntValue(
+      ShowPayloadHelper.decodeObjectMap(recommendation.rawJson)['tmdbId'],
     );
-
-    if (request == null) return;
-    await _updateLocalRecommendation(
-      recommendation,
-      title: request.title,
-      recommender: request.recommender,
-      service: request.service,
-      notes: request.notes,
-    );
-
-    if (mounted) {
-      _showMessage('Recommendation updated locally and queued for sync.');
+    if (tmdbId == null || !await _tmdbService.isConfigured()) return null;
+    try {
+      return await _tmdbService
+          .fetchShowBundle(tmdbId)
+          .timeout(_acceptTmdbWait);
+    } catch (_) {
+      return null;
     }
   }
 
-  Future<void> _updateLocalRecommendation(
-    LocalRecommendation recommendation, {
-    required String title,
-    required String? recommender,
-    required String? service,
-    required String? notes,
-  }) async {
-    await _recommendationMutationService.updateRecommendation(
-      recommendation,
-      title: title,
-      recommender: recommender,
-      service: service,
-      notes: notes,
-    );
+  /// Like the web's undo, a service added to Sources by the accept stays.
+  Future<void> _undoAcceptRecommendation(
+    LocalRecommendation recommendation,
+    LocalShow show,
+  ) async {
+    try {
+      await _showMutationService.deleteShow(show);
+      await _recommendationMutationService.restoreRecommendation(
+        recommendation,
+      );
+    } catch (e) {
+      _showMessage(
+        'Could not undo. Recommendation may need to be re-added manually.',
+      );
+    } finally {
+      _refreshSnapshot();
+      _requestOpportunisticSync();
+    }
+  }
 
+  /// Imports a friend's code on the device, then refreshes and syncs.
+  /// Returns how many recommendations were added.
+  Future<int> _importShareCode(ShareImportPreview preview) async {
+    final count = await _shareImportService.import(preview);
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+    return count;
+  }
+
+  Future<void> _showFriendNetworkSheet(
+    SessionBootstrapResult session, [
+    FriendDraft? draft,
+  ]) {
+    final profileId = _activeProfileId ?? session.activeProfileId;
+    final profileName = session.profiles
+        .where((profile) => profile.id == profileId)
+        .map((profile) => profile.name.trim())
+        .firstOrNull;
+
+    return showFriendNetworkSheet(
+      context: context,
+      profileId: profileId,
+      // The web's invite falls back to the same name.
+      profileName: profileName == null || profileName.isEmpty
+          ? 'A Friend'
+          : profileName,
+      loadShareSecret: () async => profileId == null
+          ? null
+          : await ProfileShareSecretStore(
+              LocalDatabase.instance,
+            ).read(profileId),
+      loadData: () async {
+        if (profileId == null) {
+          return (
+            contacts: const <LocalContact>[],
+            recommendations: const <LocalRecommendation>[],
+          );
+        }
+        return (
+          contacts: await LocalDatabase.instance.getContacts(
+            profileId: profileId,
+          ),
+          recommendations: await LocalDatabase.instance.getRecommendations(
+            profileId: profileId,
+          ),
+        );
+      },
+      onAddFriend: (draft) => _afterLocalChange(
+        _contactMutationService.createContact(
+          name: draft.name,
+          friendProfileId: draft.friendProfileId,
+          secret: draft.secret,
+        ),
+      ),
+      onRenameFriend: (contact, name) => _afterLocalChange(
+        _contactMutationService.updateContact(
+          contact,
+          name: name,
+          friendProfileId: contact.friendProfileId,
+          secret: contact.secret,
+        ),
+      ),
+      onDeleteFriend: (contact) =>
+          _afterLocalChange(_contactMutationService.deleteContact(contact)),
+      checkShareCode: _shareImportService.check,
+      importShareCode: _importShareCode,
+      initialDraft: draft,
+    );
+  }
+
+  /// Waits for a local write, then refreshes the screen and queues a sync.
+  Future<void> _afterLocalChange(Future<void> change) async {
+    await change;
     _refreshSnapshot();
     _requestOpportunisticSync();
   }
@@ -1548,7 +1586,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         // header (profile, title, actions) and edge-to-edge section headers,
         // so they get no app bar title row and no outer padding. The rest
         // keep the app bar until their visual pass.
-        final usesPageHeader = _selectedTabIndex <= 1;
+        final usesPageHeader = _selectedTabIndex <= 2;
         final showAppBarRow = !usesPageHeader;
 
         return Scaffold(
@@ -1587,24 +1625,40 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 // Share mode belongs to the Library page, as on the web.
                 _libraryShareSelection = null;
               });
+              if (index == _recsTabIndex) {
+                // As on the web, opening Recs clears its dot even if the
+                // sends waiting there are left alone.
+                unawaited(_householdInbox.markSeen());
+                unawaited(_refreshHouseholdInbox(data));
+              }
             },
-            destinations: const [
-              NavigationDestination(
+            destinations: [
+              const NavigationDestination(
                 icon: Icon(Icons.home_outlined),
                 selectedIcon: Icon(Icons.home),
                 label: 'Home',
               ),
-              NavigationDestination(
+              const NavigationDestination(
                 icon: Icon(Icons.video_library_outlined),
                 selectedIcon: Icon(Icons.video_library),
                 label: 'Library',
               ),
               NavigationDestination(
-                icon: Icon(Icons.tips_and_updates_outlined),
-                selectedIcon: Icon(Icons.tips_and_updates),
+                // The web's red dot for household sends that arrived since
+                // Recs was last opened.
+                icon: Badge(
+                  isLabelVisible: _householdInbox.unseenCount > 0,
+                  backgroundColor: MyTvColors.red500,
+                  child: const Icon(Icons.tips_and_updates_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: _householdInbox.unseenCount > 0,
+                  backgroundColor: MyTvColors.red500,
+                  child: const Icon(Icons.tips_and_updates),
+                ),
                 label: 'Recs',
               ),
-              NavigationDestination(
+              const NavigationDestination(
                 icon: Icon(Icons.settings_outlined),
                 selectedIcon: Icon(Icons.settings),
                 label: 'Settings',
@@ -1842,12 +1896,31 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final data = await _snapshotFuture;
     if (!mounted) return;
 
-    final session = data.session;
-    final activeProfileId = session.activeProfileId;
-    final deviceOnlyIds = session.deviceOnlyProfileIds;
     final shows = data.shows
         .where((show) => selection.contains(show.id))
         .toList();
+    await _openShareSheet(data, shows: shows, selected: selection);
+    if (!mounted) return;
+    setState(() => _libraryShareSelection = null);
+  }
+
+  /// The Recs header's Share, like the web's: every library show is listed
+  /// and none is picked yet.
+  Future<void> _shareFromRecs() async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+    await _openShareSheet(data, shows: data.shows, selected: const {});
+  }
+
+  /// Opens the Share sheet listing [shows], with [selected] ticked.
+  Future<void> _openShareSheet(
+    HomeSnapshot data, {
+    required List<LocalShow> shows,
+    required Set<String> selected,
+  }) async {
+    final session = data.session;
+    final activeProfileId = session.activeProfileId;
+    final deviceOnlyIds = session.deviceOnlyProfileIds;
     final recipients =
         session.profiles
             .where((profile) => profile.id != activeProfileId)
@@ -1873,6 +1946,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await showShareSheet(
       context: context,
       shows: shows,
+      selectedShowIds: selected,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
       householdRecipients: recipients,
@@ -1880,8 +1954,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
       onSendHousehold: _sendHouseholdShare,
     );
-    if (!mounted) return;
-    setState(() => _libraryShareSelection = null);
   }
 
   /// Builds the share code on this device with the profile's share secret,
@@ -1944,6 +2016,72 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  static const _recsTabIndex = 2;
+
+  void _onHouseholdInboxChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// Loads the household inbox for the profile [data] shows. It is only
+  /// there while connected to the server, for a profile the server has.
+  Future<void> _refreshHouseholdInbox(HomeSnapshot data) {
+    final session = data.session;
+    final profileId = session.activeProfileId;
+    return _householdInbox.refresh(
+      profileId: profileId,
+      available:
+          data.config.serverBaseUrl.trim().isNotEmpty &&
+          session.instanceId.isNotEmpty &&
+          !session.deviceOnlyProfileIds.contains(profileId),
+    );
+  }
+
+  /// Accepting happens on the server, which creates the recommendations;
+  /// a sync then brings them to this device.
+  Future<void> _acceptHouseholdInboxItem(HouseholdInboxItem item) async {
+    final int? count;
+    try {
+      count = await _householdInbox.acceptItem(item);
+    } catch (e) {
+      _showMessage('Failed to accept pending recommendation.');
+      return;
+    }
+    if (count == null) return;
+    _showMessage('Accepted $count recommendation${count == 1 ? '' : 's'}!');
+    try {
+      await _synchronizeNow();
+    } catch (e) {
+      // They arrive with the next sync.
+      debugPrint('Sync after household accept failed: $e');
+    }
+    _refreshSnapshot();
+  }
+
+  Future<void> _declineHouseholdInboxItem(HouseholdInboxItem item) async {
+    try {
+      if (await _householdInbox.declineItem(item)) {
+        _showMessage('Declined recommendation');
+      }
+    } catch (e) {
+      _showMessage(
+        'Failed to decline: ${e is SyncClientException ? e.message : e}',
+      );
+    }
+  }
+
+  /// Runs [action] with a client for the household server, closing it
+  /// afterwards.
+  Future<T> _withSyncClient<T>(
+    Future<T> Function(SyncClient client) action,
+  ) async {
+    final client = await _buildSyncClient();
+    try {
+      return await action(client);
+    } finally {
+      client.dispose();
+    }
+  }
+
   Future<SyncClient> _buildSyncClient() async {
     final config = await _serverConnectionService.requestConfig();
     final deviceId = await _deviceIdFuture;
@@ -1968,14 +2106,24 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return RecsTabContent(
       recommendations: data.recommendations,
       shows: data.shows,
-      contacts: data.contacts,
-      onAddRecommendation: _showCreateRecommendationDialog,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      // The web lists friends by name, as the server returns them.
+      friendNames: [for (final contact in data.contacts) contact.name]..sort(),
+      searchShows: _searchShowsIfConfigured,
+      onSaveRecommendation: _saveRecommendation,
       onAcceptRecommendation: _acceptRecommendation,
-      onEditRecommendation: _showEditRecommendationDialog,
-      onDeleteRecommendation: _confirmDeleteRecommendation,
-      onAddContact: _showCreateContactDialog,
-      onEditContact: _showEditContactDialog,
-      onDeleteContact: _confirmDeleteContact,
+      onDeleteRecommendation: _deleteRecommendation,
+      onMissingDetails: _recommendationDetails.request,
+      onShare: _shareFromRecs,
+      onOpenFriendNetwork: ([draft]) =>
+          _showFriendNetworkSheet(data.session, draft),
+      checkShareCode: _shareImportService.check,
+      importShareCode: _importShareCode,
+      householdInbox: _householdInbox.items,
+      onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),
+      onDeclineInboxItem: (item) => unawaited(_declineHouseholdInboxItem(item)),
+      profileButton: _buildProfileChooser(data.session, compact: true),
     );
   }
 

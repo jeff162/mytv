@@ -9,12 +9,12 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { encryptBundle, parseEnvelope, decryptBundle, type ShareBundleData } from "../services/share";
 import { getProfileShareSecret } from "../shareSecret";
+import { classifyIncomingShow, findLibraryShowId, importIncomingShows } from "../services/shareImport";
 import type {
   ContactRow,
   PendingRecommendationRow,
   PendingRecommendationWithSenderRow,
   ProfileRow,
-  RecommendationRow,
   ShowRow,
 } from "../db/types";
 
@@ -88,8 +88,8 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
     const enriched = pending.map(item => {
       const showIds: string[] = JSON.parse(item.recommendationIds);
       const placeholders = showIds.map(() => '?').join(',');
-      const shows = db.prepare(`SELECT id, title, posterUrl, service FROM shows WHERE id IN (${placeholders})`)
-        .all(...showIds);
+      const shows = db.prepare(`SELECT id, title, posterUrl, service FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
+        .all(...showIds, item.senderProfileId);
       return { ...item, shows };
     });
 
@@ -99,57 +99,52 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
+// Accepting imports the shows the way a share code from the sender would
+// be imported (see services/shareImport.ts), in one transaction with the
+// status change, so a failure leaves the item pending and nothing imported.
 router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
-    
-    // Get the pending recommendation
-    const pending = db.prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
-      .get(id, req.profileId) as PendingRecommendationRow | undefined;
-    if (!pending) {
-      return res.status(404).json({ error: "Pending recommendation not found" });
-    }
+    const profileId = req.profileId!;
 
-    // Get sender's profile name
-    const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as Pick<ProfileRow, 'name'> | undefined;
-    if (!sender) {
-      return res.status(400).json({ error: "Sender profile not found" });
-    }
-
-    // Mark as accepted
-    db.prepare("UPDATE pending_recommendations SET status = 'accepted' WHERE id = ?").run(id);
-
-    // Import the shows as recommendations for the recipient
-    const showIds = JSON.parse(pending.recommendationIds);
-    let importedCount = 0;
-    const insertRecRecommender = db.prepare(`
-      INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId)
-      VALUES (?, ?)
-    `);
-
-    for (const showId of showIds) {
-      const show = db.prepare("SELECT * FROM shows WHERE id = ?").get(showId) as ShowRow | undefined;
-      if (!show) {
-        continue;
+    const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
+      const pending = db.prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
+        .get(id, profileId) as PendingRecommendationRow | undefined;
+      if (!pending) {
+        return { status: 404, body: { error: "Pending recommendation not found" } };
       }
-
-      const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))")
-        .get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-      if (existing) {
-        insertRecRecommender.run(existing.id, pending.senderProfileId);
-        continue;
+      const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as Pick<ProfileRow, 'name'> | undefined;
+      if (!sender) {
+        return { status: 400, body: { error: "Sender profile not found" } };
       }
+      db.prepare("UPDATE pending_recommendations SET status = 'accepted' WHERE id = ?").run(id);
 
-      const newId = crypto.randomUUID();
-      db.prepare(`
-        INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(newId, req.accountId, req.profileId, show.title, `Local: ${sender.name}`, null, show.service, show.tmdbId, show.posterUrl);
-      insertRecRecommender.run(newId, pending.senderProfileId);
-      importedCount++;
-    }
+      // Shows the sender has deleted since sending are left out.
+      const showIds: string[] = JSON.parse(pending.recommendationIds);
+      const findShow = db.prepare("SELECT title, service, tmdbId, posterUrl FROM shows WHERE id = ? AND profileId = ?");
+      const shows = showIds
+        .map((showId) => findShow.get(showId, pending.senderProfileId) as Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl'> | undefined)
+        .filter((show): show is Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl'> => show != null);
 
-    res.json({ success: true, importedCount });
+      // A sender who is also a friend is credited under the friend's name,
+      // as a share code from them would be.
+      const contact = db.prepare("SELECT id, name FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+        .get(profileId, pending.senderProfileId) as Pick<ContactRow, 'id' | 'name'> | undefined;
+
+      const importedCount = importIncomingShows({
+        accountId: req.accountId || "local",
+        profileId,
+        senderProfileId: pending.senderProfileId,
+        contactId: contact?.id ?? null,
+        recommender: contact?.name ?? sender.name,
+        shows,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+      return { status: 200, body: { success: true, importedCount } };
+    })();
+
+    res.status(outcome.status).json(outcome.body);
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -270,84 +265,57 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       return res.status(401).json({ error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})` });
     }
     const { shows } = result.bundle;
+    const kinds = shows.map((show) => classifyIncomingShow(req.profileId!, envelope.senderId, show));
 
     if (isDryRun) {
-      let newCount = 0;
-      let duplicateCount = 0;
-      let watchingCount = 0;
-      for (const show of shows) {
-        const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-        const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
-        const alreadyReceived = db.prepare("SELECT id FROM received_recommendations WHERE profileId = ? AND tmdbId = ? AND contactId = ?").get(req.profileId, show.tmdbId, contact.id) as { id: string } | undefined;
-        if (existingRec || existingShow || alreadyReceived) {
-          duplicateCount++;
-          if (existingShow) watchingCount++;
-        } else {
-          newCount++;
-        }
-      }
       return res.json({
         success: true,
         preview: true,
         showsCount: shows.length,
-        newCount,
-        duplicateCount,
-        watchingCount,
+        // Shows the import adds: brand new ones, plus ones this friend sent
+        // before (a deliberate re-send, so it comes through again).
+        newCount: kinds.filter((kind) => kind === "new").length,
+        receivedBeforeCount: kinds.filter((kind) => kind === "receivedBefore").length,
+        // Shows already in the recommendations or library, which it skips.
+        duplicateCount: kinds.filter((kind) => kind === "duplicate").length,
+        watchingCount: shows.filter((show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId!, show)).length,
         shows: shows.map((s) => ({ title: s.title, posterUrl: s.posterUrl })),
         from: contact.name,
       });
     }
 
-    let importedCount = 0;
-    const insertRec = db.prepare(`
-      INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const insertReceived = db.prepare(`
-      INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    const insertRecRecommender = db.prepare(`
-      INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId)
-      VALUES (?, ?)
-    `);
-    const insertShowRecommender = db.prepare(`
-      INSERT OR IGNORE INTO show_recommenders (showId, contactId)
-      VALUES (?, ?)
-    `);
-
-    for (const show of shows) {
-      // Always record as received
-      insertReceived.run(crypto.randomUUID(), req.accountId, req.profileId, show.tmdbId, contact.id);
-
-      const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-      const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
-
-      if (existingRec) {
-        // Add recommender to existing recommendation
-        insertRecRecommender.run(existingRec.id, contact.id);
-        continue;
-      }
-
-      if (existingShow) {
-        // Add recommender to existing show
-        insertShowRecommender.run(existingShow.id, contact.id);
-        continue;
-      }
-
-      // Create new recommendation. The bundle shape has no `notes`
-      // field, so we always pass null for that column.
-      const recId = crypto.randomUUID();
-      insertRec.run(recId, req.accountId, req.profileId, show.title, contact.name, null, show.service ?? null, show.tmdbId ?? null, show.posterUrl ?? null);
-      insertRecRecommender.run(recId, contact.id);
-      importedCount++;
-    }
+    const importedCount = db.transaction(() =>
+      importIncomingShows({
+        accountId: req.accountId || "local",
+        profileId: req.profileId!,
+        senderProfileId: envelope.senderId,
+        contactId: contact.id,
+        recommender: contact.name,
+        shows,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      }),
+    )();
 
     res.json({ success: true, count: importedCount, from: contact.name });
   } catch (e: any) {
     console.error("Import error:", e);
     res.status(400).json({ error: "Invalid share bundle: " + e.message });
   }
+});
+
+/**
+ * The received record for the active profile: every show a friend has sent,
+ * keyed by the friend's profile id. Devices seed and repair their copy from
+ * it; new rows reach them through the sync log.
+ */
+router.get("/api/share/received", authMiddleware, (req: AuthedRequest, res) => {
+  const rows = db
+    .prepare(
+      "SELECT id, profileId, tmdbId, contactId, receivedAt, friendProfileId, title FROM received_recommendations WHERE profileId = ? ORDER BY receivedAt",
+    )
+    .all(req.profileId);
+  res.json(rows);
 });
 
 export default router;

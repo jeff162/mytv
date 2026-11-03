@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { formatDate, getNextEpisodeString, getWatchProgress, getWatchedProgressUpdate, hasAiredByDate, hasNewContent, todayCalendarDate } from '../../src/lib/utils';
+import { formatDate, getNextEpisodeString, getRecommendationDetails, getWatchProgress, getWatchedProgressUpdate, hasAiredByDate, hasNewContent, todayCalendarDate } from '../../src/lib/utils';
 import type { Show } from '../../src/lib/types';
 
 const baseShow: Show = {
@@ -129,4 +129,18 @@ test('calendar dates compare against the local day', () => {
     assert.equal(hasAiredByDate('2026-11-01', lateEvening), false);
     assert.equal(hasAiredByDate('2026-10-31', lateEvening), true);
   });
+});
+
+test('a recommendation card reads year, seasons and rating from stored TMDB details', () => {
+  assert.deepEqual(
+    getRecommendationDetails(JSON.stringify({ first_air_date: '2022-02-18', number_of_seasons: 2, vote_average: 8.66 })),
+    { year: '2022', seasonsCount: 2, rating: 87 },
+  );
+  // TMDB with no air date, seasons or votes leaves each part out.
+  assert.deepEqual(getRecommendationDetails({ first_air_date: '', number_of_seasons: 0, vote_average: 0 }), {
+    year: undefined,
+    seasonsCount: undefined,
+    rating: undefined,
+  });
+  assert.equal(getRecommendationDetails(null), null);
 });

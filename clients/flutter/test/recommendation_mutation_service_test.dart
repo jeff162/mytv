@@ -1,0 +1,223 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
+import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
+
+import 'support/test_database.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  late LocalDatabase database;
+
+  setUpAll(() async {
+    database = await initializeTestDatabase();
+  });
+
+  // Each test uses its own profile, so rows from other tests do not mix in.
+  Future<(RecommendationMutationService, LocalRecommendation)> seed({
+    String? recommender = 'Sally',
+    String? notes = 'Watch it with subtitles',
+    Map<String, Object?>? tmdbData,
+  }) async {
+    final profileId = 'profile-${DateTime.now().microsecondsSinceEpoch}';
+    final recommendation = LocalRecommendation(
+      id: 'rec-$profileId',
+      profileId: profileId,
+      title: 'The White Lotus',
+      updatedAt: 1782864000000,
+      recommender: recommender,
+      service: 'HBO Max',
+      notes: notes,
+      rawJson: jsonEncode({
+        'tmdbId': 111803,
+        'posterUrl': 'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+        'tmdbData': ?tmdbData,
+      }),
+    );
+    await database.upsertRecommendation(recommendation);
+    return (
+      RecommendationMutationService(
+        database: database,
+        profileIdProvider: () async => profileId,
+      ),
+      recommendation,
+    );
+  }
+
+  Map<String, Object?> payloadOf(LocalShow show) =>
+      ShowPayloadHelper.decodeObjectMap(show.rawJson);
+
+  // Cases come from the server's POST /api/recommendations/:id/accept.
+  test('accept creates a watching show from the recommendation and its TMDB '
+      'details, then deletes the recommendation', () async {
+    final (service, recommendation) = await seed();
+    final bundle = TmdbShowBundle(
+      tmdbId: 111803,
+      rawDetails: const {
+        'name': 'The White Lotus (TMDB name)',
+        'number_of_seasons': 3,
+        'number_of_episodes': 22,
+        'next_episode_to_air': {'air_date': '2027-02-15'},
+        'last_episode_to_air': {'air_date': '2025-04-06'},
+      },
+      suggestedService: 'Max',
+      posterUrl: 'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
+    );
+
+    final show = await service.acceptRecommendation(
+      recommendation,
+      tmdbBundle: bundle,
+    );
+
+    final stored = (await database.getShows(
+      profileId: recommendation.profileId,
+    )).single;
+    final payload = payloadOf(stored);
+    expect(stored.id, show.id);
+    expect(stored.title, 'The White Lotus');
+    expect(stored.service, 'HBO Max');
+    expect(stored.status, 'watching');
+    expect(stored.isArchived, isFalse);
+    expect(payload['currentSeason'], 1);
+    expect(payload['currentEpisode'], 0);
+    expect(payload['tmdbId'], 111803);
+    // The server keeps the recommendation's poster over TMDB's.
+    expect(
+      payload['posterUrl'],
+      'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+    );
+    expect(payload['totalSeasons'], 3);
+    expect(payload['totalEpisodes'], 22);
+    expect(payload['nextEpisodeReleaseDate'], '2027-02-15');
+    expect(payload['lastAiredDate'], '2025-04-06');
+    expect(payload['tmdbData'], isNotNull);
+    expect(
+      payload['comments'],
+      'Recommended by Sally\n\n"Watch it with subtitles"',
+    );
+
+    expect(
+      await database.getRecommendations(profileId: recommendation.profileId),
+      isEmpty,
+    );
+    final queued = await database.getQueuedOperations(
+      profileId: recommendation.profileId,
+    );
+    expect(
+      queued.map((op) => (op.entityType, op.action, op.entityId)),
+      containsAll([
+        ('show', 'create', show.id),
+        ('recommendation', 'delete', recommendation.id),
+      ]),
+    );
+  });
+
+  test('accept without TMDB details keeps the TMDB id for a later refresh, '
+      'and leaves comments empty with no recommender', () async {
+    final (service, recommendation) = await seed(recommender: null);
+
+    final show = await service.acceptRecommendation(recommendation);
+
+    final payload = payloadOf(show);
+    expect(payload['tmdbId'], 111803);
+    expect(payload['tmdbData'], isNull);
+    expect(payload.containsKey('comments'), isFalse);
+  });
+
+  test('accept offline starts the show from the stored TMDB details', () async {
+    final (service, recommendation) = await seed(
+      tmdbData: {
+        'number_of_seasons': 3,
+        'number_of_episodes': 22,
+        'last_episode_to_air': {'air_date': '2025-04-06'},
+      },
+    );
+
+    final payload = payloadOf(
+      await service.acceptRecommendation(recommendation),
+    );
+    expect(payload['tmdbId'], 111803);
+    expect(payload['totalSeasons'], 3);
+    expect(payload['lastAiredDate'], '2025-04-06');
+    expect(
+      payload['posterUrl'],
+      'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+    );
+  });
+
+  test('stored TMDB details are cache data: filling and refreshing them '
+      'leaves updatedAt and the sync queue alone', () async {
+    final (service, recommendation) = await seed();
+    var vote = 7.6;
+    Future<Map<String, Object?>> fetch(int tmdbId) async {
+      expect(tmdbId, 111803);
+      return {'number_of_seasons': 3, 'vote_average': vote};
+    }
+
+    expect(await service.fillTmdbDetails(recommendation, fetch), isTrue);
+    Future<LocalRecommendation> stored() async =>
+        (await database.getRecommendations(
+          profileId: recommendation.profileId,
+        )).single;
+    expect((await stored()).tmdbData, {
+      'number_of_seasons': 3,
+      'vote_average': 7.6,
+    });
+    expect((await stored()).updatedAt, recommendation.updatedAt);
+    expect((await stored()).recommender, 'Sally');
+
+    vote = 8.1;
+    expect(await service.refreshTmdbDetails(fetch), 1);
+    expect((await stored()).tmdbData?['vote_average'], 8.1);
+
+    // When TMDB cannot answer, the refresh keeps what was stored.
+    expect(
+      await service.refreshTmdbDetails((_) async => throw Exception('offline')),
+      0,
+    );
+    expect((await stored()).tmdbData?['vote_average'], 8.1);
+    expect((await stored()).updatedAt, recommendation.updatedAt);
+    expect(
+      await database.getQueuedOperations(profileId: recommendation.profileId),
+      isEmpty,
+    );
+  });
+
+  test('restore after accept puts the recommendation back under a new id '
+      'with its TMDB id, poster and details', () async {
+    final (service, recommendation) = await seed(
+      tmdbData: {'number_of_seasons': 3},
+    );
+    await service.acceptRecommendation(recommendation);
+
+    await service.restoreRecommendation(recommendation);
+
+    final restored = (await database.getRecommendations(
+      profileId: recommendation.profileId,
+    )).single;
+    expect(restored.id, isNot(recommendation.id));
+    expect(restored.title, recommendation.title);
+    expect(restored.recommender, recommendation.recommender);
+    expect(restored.service, recommendation.service);
+    expect(restored.notes, recommendation.notes);
+    final raw = ShowPayloadHelper.decodeObjectMap(restored.rawJson);
+    expect(raw['tmdbId'], 111803);
+    expect(raw['posterUrl'], 'https://image.tmdb.org/t/p/w500/rec-poster.jpg');
+    expect(restored.tmdbData, {'number_of_seasons': 3});
+
+    final queued = await database.getQueuedOperations(
+      profileId: recommendation.profileId,
+    );
+    final create = queued.lastWhere(
+      (op) => op.entityType == 'recommendation' && op.action == 'create',
+    );
+    expect(create.entityId, restored.id);
+    expect(jsonDecode(create.payloadJson!), containsPair('tmdbId', 111803));
+  });
+}

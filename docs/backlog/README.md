@@ -11,6 +11,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | --- | --- |
 | [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built; stale-device UX and broader conflict rules remain. |
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
+| [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, sent, household inbox) are for, then show, sync or drop each. |
 | [sent-history.md](sent-history.md) | Remember which shows were sent to whom, and use that in the share flow so the same show is not sent twice. |
 
 ## Smaller items

@@ -21,6 +21,7 @@ void main() {
 
   Future<void> openSheet(
     WidgetTester tester, {
+    Set<String>? selected,
     List<ShareRecipient> householdRecipients = const [],
     String? householdUnavailableMessage,
     Future<ShareCode> Function(List<LocalShow> shows)? onCreateCode,
@@ -37,6 +38,7 @@ void main() {
             onPressed: () => showShareSheet(
               context: context,
               shows: shows,
+              selectedShowIds: selected ?? {for (final show in shows) show.id},
               sources: const [],
               posterUrlForPath: (_) => null,
               householdRecipients: householdRecipients,
@@ -135,6 +137,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(called, isFalse);
+  });
+
+  // The Recs header's Share opens with every library show listed and none
+  // picked, as on the web.
+  testWidgets('opened with nothing picked, it sends only what is picked', (
+    tester,
+  ) async {
+    List<LocalShow>? sharedShows;
+    await openSheet(
+      tester,
+      selected: const {},
+      onCreateCode: (picked) async {
+        sharedShows = picked;
+        throw const ShareSheetError('stop here');
+      },
+    );
+    expect(find.text('SELECT SHOWS (0)'), findsOneWidget);
+
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.pumpAndSettle();
+    expect(sharedShows, isNull);
+
+    await tester.tap(find.text('Beta'));
+    await tester.pump();
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.pumpAndSettle();
+    expect(sharedShows?.map((show) => show.id), ['show-2']);
   });
 
   testWidgets('a failure is shown inside the sheet', (tester) async {
