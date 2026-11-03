@@ -29,10 +29,11 @@ fail on such a server.
 
 ### Flutter sync transport policy controls
 
-Flutter runs opportunistic debounced sync after local mutations and on app resume, with automatic offline
-backoff and manual sync bypass. The remaining transport-policy layer is product/platform work: decide
-whether to expose a "Sync over cellular" setting, add network-change hooks where the platform allows them
-without heavy permissions, and surface clearer user feedback when automatic sync is backing off.
+Flutter runs opportunistic debounced sync after local mutations, on tab switches while offline and on app
+resume, with a fixed retry gap after offline failures and manual sync bypass. The remaining
+transport-policy layer is product/platform work: decide whether to expose a "Sync over cellular" setting,
+add network-change hooks where the platform allows them without heavy permissions, and surface clearer
+user feedback while the server cannot be reached.
 
 ### Device/profile/server settings ownership cleanup
 

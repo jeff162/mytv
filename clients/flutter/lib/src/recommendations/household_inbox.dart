@@ -242,6 +242,23 @@ class HouseholdInbox extends ChangeNotifier {
     if (!offline) await _save();
   }
 
+  /// Whether the inbox is out of step with [access] for [profileId], so a
+  /// [refresh] is due: another profile, an inbox that should be gone, one
+  /// still offering actions while offline, or one still offline once the
+  /// server is back. Lets every reload of the app's data keep the inbox in
+  /// step without fetching it each time.
+  bool needsRefresh({
+    required String? profileId,
+    required HouseholdInboxAccess access,
+  }) {
+    if (profileId != _profileId) return true;
+    return switch (access) {
+      HouseholdInboxAccess.none => _items.isNotEmpty || _offline,
+      HouseholdInboxAccess.offline => !_offline,
+      HouseholdInboxAccess.online => _offline,
+    };
+  }
+
   /// Called on opening the Recs page.
   Future<void> markSeen() async {
     final profileId = _profileId;

@@ -170,8 +170,9 @@ profile, but each device remains a real, editable local database.
    since the local cursor, reconciles against the canonical server snapshot,
    persists the cursor, and acknowledges the durable cursor to the server.
 4. When unreachable, the local action remains usable and the queued operation
-   remains durable. Automatic attempts back off from 30 seconds through longer
-   intervals up to 30 minutes. Manual sync bypasses the cooldown.
+   remains durable. Later requests (a change, a tab switch, the app coming
+   back) wait out a fixed retry gap before trying again. Manual sync ignores
+   the gap.
 
 The current approach intentionally does not maintain a WebSocket or permanent
 server connection. It gives near-real-time household Wi-Fi behavior after
@@ -273,7 +274,7 @@ the device returning later.
   tools have not been built.
 - **Sync UX:** The correctness path exists, but stale-device/rejected-edit
   recovery needs a clearer review/reconcile experience. Transport policy work
-  remains: cellular preference, network-change triggers, and clearer backoff
+  remains: cellular preference, network-change triggers, and clearer offline
   feedback.
 - **Conflict coverage:** The core show and source rules are in place. Broader
   entity-specific behavior should continue to be defined from real user
@@ -388,8 +389,8 @@ User actions should feel immediate because SQLite updates locally before any
 network request. Sync follows soon afterward, rather than holding a permanent
 connection open. The short first watched-action debounce exists so ordinary
 single episode updates reach a reachable household server promptly; additional
-nearby actions can be batched. Offline backoff prevents repeated failed network
-work, while a manual sync stays available when the user wants an explicit
+nearby actions can be batched. A fixed retry gap spaces out failed attempts
+while offline, while a manual sync stays available when the user wants an explicit
 attempt.
 
 When sync fixes local data, the UI must refresh from the repaired local

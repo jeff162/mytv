@@ -87,8 +87,9 @@ name or IP address.
 **Status:** Accepted
 
 Local mutations queue durable operations and request a short debounced sync.
-App resume and scheduled tasks use the same path; offline failures back off,
-while manual sync bypasses the cooldown. This provides prompt household-LAN
+App resume, tab switches while offline and scheduled tasks use the same path;
+after an offline failure, requests wait out a fixed retry gap, while manual
+sync ignores it. This provides prompt household-LAN
 sync without a permanent connection or location/network permissions. Cellular
 policy and network-change triggers remain future additions to this mechanism.
 

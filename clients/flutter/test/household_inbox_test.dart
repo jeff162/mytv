@@ -98,6 +98,36 @@ void main() {
     expect(failing.offline, isFalse);
   });
 
+  // The inbox follows the app going offline and back, so Accept is never
+  // offered while the banner says offline, and returns with the server.
+  test('the inbox follows the app between online and offline', () async {
+    final household = inbox();
+    await household.refresh(profileId: 'bob', access: online);
+    expect(household.needsRefresh(profileId: 'bob', access: online), isFalse);
+
+    const offline = HouseholdInboxAccess.offline;
+    expect(household.needsRefresh(profileId: 'bob', access: offline), isTrue);
+    serverDown = true;
+    await household.refresh(profileId: 'bob', access: offline);
+    expect(household.offline, isTrue);
+    expect(ids(household), ['a', 'b']);
+    expect(household.needsRefresh(profileId: 'bob', access: offline), isFalse);
+
+    serverDown = false;
+    expect(household.needsRefresh(profileId: 'bob', access: online), isTrue);
+    await household.refresh(profileId: 'bob', access: online);
+    expect(household.offline, isFalse);
+
+    expect(household.needsRefresh(profileId: 'carol', access: online), isTrue);
+    expect(
+      household.needsRefresh(
+        profileId: 'bob',
+        access: HouseholdInboxAccess.none,
+      ),
+      isTrue,
+    );
+  });
+
   test('without a server there is no inbox', () async {
     final household = inbox();
     await household.refresh(profileId: 'bob', access: online);

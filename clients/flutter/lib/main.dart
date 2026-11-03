@@ -402,7 +402,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _synchronizeNow() async {
     await _opportunisticSyncService.runNow(
-      bypassBackoff: true,
+      bypassRetryGap: true,
       suppressOfflineErrors: false,
     );
   }
@@ -411,7 +411,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (!await _hasStoredActiveProfile()) {
       return;
     }
-    await _syncOrchestrator.synchronizeNow();
+    try {
+      await _syncOrchestrator.synchronizeNow();
+    } catch (error) {
+      if (TaskErrorPolicy.isLikelyOfflineError(error)) _markServerUnreachable();
+      rethrow;
+    }
     if (_homeSnapshotService != null) {
       _refreshSnapshot();
       // A failed reload is reported by the screen.
@@ -503,7 +508,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final data = await load();
       _announceProfilesKeptOnDevice(data);
-      if (data.session.activeProfileId != _householdInbox.profileId) {
+      // The inbox follows the reload's online state, so it goes offline and
+      // back with the banner.
+      final access = _householdInboxAccess(data);
+      if (_householdInbox.needsRefresh(
+        profileId: data.session.activeProfileId,
+        access: access,
+      )) {
         unawaited(_refreshHouseholdInbox(data));
       }
       if (generation == _reloadGeneration) {
@@ -1626,6 +1637,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 // Share mode belongs to the Library page, as on the web.
                 _libraryShareSelection = null;
               });
+              // Offline, a tab switch tries the server again (within the
+              // sync service's retry gap), so the app reconnects soon after
+              // the server is back without waiting for an edit.
+              if (data.config.serverBaseUrl.trim().isNotEmpty &&
+                  (data.session.instanceId.isEmpty ||
+                      _opportunisticSyncService.nextAllowedAttemptAt != null)) {
+                _requestOpportunisticSync();
+              }
               if (index == _recsTabIndex) {
                 // As on the web, opening Recs clears its dot even if the
                 // sends waiting there are left alone.
@@ -2019,6 +2038,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         showIds: [for (final show in shows) show.id],
         recipientProfileIds: recipientIds,
       );
+    } catch (error) {
+      if (!TaskErrorPolicy.isLikelyOfflineError(error)) rethrow;
+      // Now known to be offline: show it in the banner, and say so in the
+      // sheet, which stays open with the picks kept.
+      _markServerUnreachable();
+      throw const ShareSheetError(
+        "Can't reach the MyTV server. Share again when you're connected.",
+      );
     } finally {
       client?.dispose();
     }
@@ -2040,18 +2067,32 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// only with a server, for a profile the server has; while the server
   /// cannot be reached it shows the copy from the last load.
   Future<void> _refreshHouseholdInbox(HomeSnapshot data) {
+    return _householdInbox.refresh(
+      profileId: data.session.activeProfileId,
+      access: _householdInboxAccess(data),
+    );
+  }
+
+  HouseholdInboxAccess _householdInboxAccess(HomeSnapshot data) {
     final session = data.session;
     final profileId = session.activeProfileId;
-    return _householdInbox.refresh(
-      profileId: profileId,
-      access:
-          data.config.serverBaseUrl.trim().isEmpty ||
-              session.deviceOnlyProfileIds.contains(profileId)
-          ? HouseholdInboxAccess.none
-          : session.instanceId.isEmpty
-          ? HouseholdInboxAccess.offline
-          : HouseholdInboxAccess.online,
-    );
+    if (data.config.serverBaseUrl.trim().isEmpty ||
+        session.deviceOnlyProfileIds.contains(profileId)) {
+      return HouseholdInboxAccess.none;
+    }
+    return session.instanceId.isEmpty
+        ? HouseholdInboxAccess.offline
+        : HouseholdInboxAccess.online;
+  }
+
+  /// Called when anything finds the server unreachable. Reloads without
+  /// contacting the server, so the banner and the inbox switch to offline
+  /// together; the next sync that gets through switches them back.
+  void _markServerUnreachable() {
+    if (_homeSnapshotService == null) return;
+    // Already shown as offline: nothing to switch.
+    if (_lastSnapshot?.session.instanceId.isEmpty ?? false) return;
+    _refreshSnapshot(offline: true);
   }
 
   /// Accepting happens on the server, which creates the recommendations;
@@ -2093,12 +2134,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         reason: error is SyncClientException ? error.message : '$error',
       ),
     );
-    // A refusal usually means the send was handled elsewhere, so reload
-    // the list. Unreachable, the inbox already shows it is offline.
-    final data = _lastSnapshot;
-    if (error is! HouseholdInboxUnreachable && data != null) {
-      unawaited(_refreshHouseholdInbox(data));
+    // Unreachable, the whole app goes offline. A refusal usually means the
+    // send was handled elsewhere, so reload the list.
+    if (error is HouseholdInboxUnreachable) {
+      _markServerUnreachable();
+      return;
     }
+    final data = _lastSnapshot;
+    if (data != null) unawaited(_refreshHouseholdInbox(data));
   }
 
   /// Runs [action] with a client for the household server, closing it

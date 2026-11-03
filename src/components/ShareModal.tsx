@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { X, Send, Check, Copy, Share2, User, Users, ChevronLeft } from "lucide-react";
-import { api } from "../lib/api";
+import { api, ServerUnreachableError } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { useLibrary } from "../lib/LibraryContext";
 import { useRecs } from "../lib/RecsContext";
@@ -115,7 +115,12 @@ export const ShareModal = ({
         );
         onClose();
       } catch (e: any) {
-        toast.error("Failed to share: " + e.message);
+        // The sheet stays open with every choice kept, to try again.
+        toast.error(
+          e instanceof ServerUnreachableError
+            ? "Can't reach the MyTV server. Share again when you're connected."
+            : "Failed to share: " + e.message,
+        );
       } finally {
         setLoading(false);
       }

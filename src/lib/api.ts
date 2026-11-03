@@ -397,11 +397,13 @@ export const api = {
     });
   },
 
+  // Refused rather than queued offline: a queued send would report success
+  // now and could fail on replay with nobody told.
   async sendLocalRecommendations(showIds: string[], recipientProfileIds: string[]): Promise<{ success: true; sentTo: number }> {
     return fetchWithAuth('/api/share/send-local', {
       method: 'POST',
       body: JSON.stringify({ showIds, recipientProfileIds })
-    });
+    }, { queueOffline: false });
   },
 
   async getPendingRecommendations(): Promise<any[]> {

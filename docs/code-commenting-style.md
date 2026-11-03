@@ -99,8 +99,8 @@ Good, system-level (Dart):
 // Opportunistic sync:
 // - Local mutations request a debounced sync; the first watched action uses a
 //   shorter delay so single updates reach the server promptly.
-// - Failures that look like "server unreachable" back off progressively;
-//   manual sync bypasses the cooldown.
+// - After a failure that looks like "server unreachable", requests wait out
+//   a fixed gap; manual sync ignores it.
 // - At most one sync runs at a time; a request during a run schedules one
 //   follow-up rather than queueing many.
 ```
