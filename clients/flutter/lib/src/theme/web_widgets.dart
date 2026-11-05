@@ -297,6 +297,7 @@ class UtilitySection extends StatelessWidget {
     this.description,
     this.iconBackground = MyTvColors.indigo50,
     this.iconColor = MyTvColors.indigo600,
+    this.titleColor = MyTvColors.zinc800,
   });
 
   final IconData icon;
@@ -304,6 +305,9 @@ class UtilitySection extends StatelessWidget {
   final String? description;
   final Color iconBackground;
   final Color iconColor;
+
+  /// Red for the web's Danger Zone.
+  final Color titleColor;
   final List<Widget> children;
 
   @override
@@ -326,10 +330,10 @@ class UtilitySection extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc800,
+                  color: titleColor,
                 ),
               ),
             ),

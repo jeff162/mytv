@@ -266,8 +266,9 @@ the device returning later.
   (`test/fixtures/show-parity.json`) holds both clients to the same
   show-classification results and Library section membership and ordering; it
   should grow as edge cases are found.
-- **Settings utilities:** Flutter's Manage Data is a placeholder for the web's
-  import/export workflows.
+- **Settings utilities:** Flutter's Manage Data exports backups and restores
+  them with Merge & Update; Replace and Import as Recommendations are not
+  ported yet.
 - **Profile/device management:** Profile identity and client registration are
   implemented, but the server-side Manage Devices UI and profile merge/recovery
   tools have not been built.

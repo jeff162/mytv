@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 /// Whether this device has a share sheet worth opening.
@@ -46,4 +50,53 @@ Future<bool> shareTextNatively(
     debugPrint('Native share failed: $error');
     return false;
   }
+}
+
+/// Where [shareOrSaveFile] put the file.
+sealed class FileDelivery {
+  const FileDelivery();
+}
+
+/// The share sheet opened; the user picks where it goes.
+class FileShared extends FileDelivery {
+  const FileShared();
+}
+
+/// Saved straight to [path], where there is no share sheet (Linux).
+class FileSaved extends FileDelivery {
+  const FileSaved(this.path);
+
+  final String path;
+}
+
+/// Hands a text file to the share sheet where there is one, as the web
+/// hands an export to the browser's, so it can be saved to Files, Drive or
+/// a message. Elsewhere it is saved to the Downloads folder (or the
+/// documents folder when there is none). Throws if neither works.
+Future<FileDelivery> shareOrSaveFile({
+  required String fileName,
+  required String contents,
+  required String mimeType,
+  required BuildContext anchor,
+}) async {
+  final bytes = Uint8List.fromList(utf8.encode(contents));
+  if (nativeShareAvailable) {
+    final box = anchor.findRenderObject();
+    final origin = box is RenderBox && box.hasSize
+        ? box.localToGlobal(Offset.zero) & box.size
+        : null;
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile.fromData(bytes, name: fileName, mimeType: mimeType)],
+        fileNameOverrides: [fileName],
+        sharePositionOrigin: origin,
+      ),
+    );
+    return const FileShared();
+  }
+  final directory =
+      await getDownloadsDirectory() ?? await getApplicationDocumentsDirectory();
+  final file = File('${directory.path}${Platform.pathSeparator}$fileName');
+  await file.writeAsBytes(bytes, flush: true);
+  return FileSaved(file.path);
 }

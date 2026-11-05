@@ -123,7 +123,7 @@ Primary Flutter surfaces:
 | Friend invite | "Generate invite msg" copies an armored invite with the profile's name, id and share secret; the id and secret can also be copied on their own. | matched | Built on the device from the stored share secret (`buildFriendInvite`), so it works offline. Disabled until the profile has a secret, as on the web. |
 | Add recommendation | The Add button opens a form in the page under the header and turns solid to close it. Title with show suggestions (from three characters, 400 ms after typing stops, up to five); picking one fills in the title only. "Recommended by" offers friends' names, then optional service and notes. No message after saving. | matched | Ported as `add_recommendation_form.dart`, with widget tests for the search timing, picking a suggestion and saving. With no TMDB key there are no suggestions. |
 | Share | The header Share button opens the share flow with no shows picked; the user picks them inside it from a list of the library. | matched | Opens the same Share sheet as Library share mode (`share_sheet.dart`), listing every library show with none picked, as the web does. |
-| Import code | Import panel: paste from the clipboard or by hand. A friend invite opens Friend Network to add the friend; a backup file is refused; a recommendation code shows how many are new, sent before and duplicate, and asks before importing; a code from an unknown friend offers to add them first. Friend Network's Import does the same with a preview card. | matched | Flutter opens and imports codes on the device (`ShareImportService`, `import_recommendation_panel.dart`), so it works offline; both clients follow the rules under _Importing a share code_ in architecture.md, and the import service and the server route test the same case. Intentional difference: a pasted backup is pointed at the web app, because Flutter cannot restore backups yet. |
+| Import code | Import panel: paste from the clipboard or by hand. A friend invite opens Friend Network to add the friend; a backup file is refused; a recommendation code shows how many are new, sent before and duplicate, and asks before importing; a code from an unknown friend offers to add them first. Friend Network's Import does the same with a preview card. | matched | Flutter opens and imports codes on the device (`ShareImportService`, `import_recommendation_panel.dart`), so it works offline; both clients follow the rules under _Importing a share code_ in architecture.md, and the import service and the server route test the same case. Intentional difference: a pasted backup is pointed at Manage Data, which restores from a file. |
 | Household inbox | Recommendations sent from other profiles on the server wait in the import panel with Accept / Decline: sender, date, and one row per show; a send of more than four lists three and "+N more", which opens the rest. A show the profile already has is dimmed with the recommendation card's badge (or "Already in Recs"). Accept imports with the share-code rules, and its message counts what it skipped. A red dot on the Recs tab marks sends that arrived since Recs was last opened. | intentional | Ported as `household_inbox_panel.dart`, with the bottom bar's dot. Intentional difference: Accept and Decline run on the server, because a send can only arrive through it; the recommendations an accept creates come down through sync. Offline, both clients still list the sends last loaded (Flutter keeps a copy per profile, `HouseholdInbox`) with the count and dot, but Accept and Decline are disabled with a note, and one sent as the connection drops is refused with a message, not queued. Widget and unit tests in `recs_tab_content_test.dart` and `household_inbox_test.dart`; the server test is in `routeEdits.test.ts`. |
 
 ## Rec Cards
@@ -144,9 +144,9 @@ Primary Flutter surfaces:
 | Header | Profile circle, "Settings" title, the profile name as subtitle, and a small white Refresh button that fetches the latest air dates for the library, disabled with a spinner while it runs. | matched | Shared `PageHeader` with `PageIconButton.outlined`, which Library's Manage Sources button also uses. Flutter refreshes from TMDB on the device, so without a TMDB key it says so instead of refreshing. A refresh counts as the day's scheduled one, as the web's does. |
 | App Settings card | White card with an icon tile, label and indigo switch for Search for Matches and Household Sources, helper text below. | matched | Ported from the web classes. Intentional difference: the whole row toggles, not just the switch, because the switch alone is a small target on a phone. |
 | Household Sources | An account-wide setting. Switching asks first in a centered dialog (Cancel / Enable or Disable, spinner while saving, stays open on failure with a message); no message after. | intentional | Same dialog and behavior. Flutter's switch is a per-device opt-in, available only while connected to a server with household sources on (see [architecture](architecture.md)), so its helper text and dialog copy describe the device: turning it on merges this profile's sources on the device into the shared list, and turning it off keeps the device's current sources but stops sharing changes. After turning it on, Flutter reports how many sources the merge uploaded and downloaded, which the web has no equivalent for. |
-| Local Configuration | The web has no equivalent. | intentional | Device name, server connection, TMDB key and sync controls belong to the installed app. The page follows the web's Manage Data layout (`UtilityPage` in `settings_widgets.dart`), as does Flutter's Manage Data placeholder. |
+| Local Configuration | The web has no equivalent. | intentional | Device name, server connection, TMDB key and sync controls belong to the installed app. The page follows the web's Manage Data layout (`UtilityPage` in `lib/src/theme/web_widgets.dart`). |
 | Manage Sources | Opens the Sources page. | matched | The same page as Library's button; its own rows are under Sources Page. |
-| Manage Data | Opens the import/export manager. | missing | Flutter shows a placeholder with Clear Device Data (see [backlog](backlog/misc.md#flutter-settings-utility-parity)). |
+| Manage Data | Opens the import/export manager. | matched | Opens Flutter's Manage Data page; its own rows are under Manage Data Page. |
 | About | A grey About pill at the foot of the page opens the About dialog: app icon, server name and host, name, version and build, copyright and license, the TMDB notice with a link, View on GitHub, Close. | intentional | Ported, showing the server name only while connected and the configured server's host where the web shows its own. Links open in the device's browser (`url_launcher`), with a message if none can. Intentional difference: a View licenses button under View on GitHub, because Flutter must show its bundled packages' licenses. |
 
 ## Sources Page
@@ -159,6 +159,15 @@ Primary Flutter surfaces:
 | Add Custom Source | The dashed button opens a form in the page: Streaming / OTA, name, optional network, and a note to link it afterwards with Edit. A name already in the list is refused with a message and the form stays open. No message after adding. | matched | Ported in `sources_page.dart`, with widget tests. |
 | Edit | The pencil opens a sheet (low on phones): name, Streaming / OTA, network, and Standalone / Same as / Provided by with a picker of the other sources. Save Changes waits for a pick; an empty name is refused; a failed save keeps the sheet open with a message. | matched | `source_edit_sheet.dart`, with widget tests. Flutter keeps the source's on/off state from the current row when saving, in case it changed while the sheet was open. |
 | Restore on turning on | Turning a source on restores the archived caught-up shows that depend on it (directly, through an alias, or as a channel it carries) with something new since it was suspended, and lists them with their New Season / New Episodes badge in a "Source Reactivated" summary that closes only from its buttons. | matched | Both clients use one rule (`src/lib/sourceReactivation.ts`, `lib/src/sources/source_reactivation.dart`) held to the fixture's `reactivation` section; the summary is `source_reactivated_dialog.dart`. |
+
+## Manage Data Page
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Page shape | Header with back chevron, "Manage Data", "Import, export, or delete your data"; an Import & Export section and a red Danger Zone. | matched | `manage_data_page.dart` on the shared `UtilityPage`, rebuilt from current data while open. |
+| Export | Export Options: Profile Backup, Shows-Only Backup, Full Server Backup, Export as Recommendations; the file goes to the share sheet where there is one, else downloads. | intentional | Same choices and file names. Intentional difference: Profile and Shows-Only backups are built on the device from its own data (`backup_export.dart`), so they work offline and for a profile the server has never seen; the shared fixture `test/fixtures/backup-export.json` holds them to the server's format, which the server imports. Full Server Backup is the server's own file and needs a connection. Linux, which has no share sheet, saves to Downloads. |
+| Import | Pick a file; friend invites and recommendation files are routed elsewhere; backups are checked (format, other install) and imported with Replace, Merge or as recommendations. | partial | Flutter reads the file on the device (`backup_import.dart`): a friend invite opens Friend Network, a recommendation file is pointed at the Recs page, and a backup must pass the server's format and integrity checks. Merge & Update restores a profile or shows-only backup into the active profile on the device, by the server's rules, held to the same result by the shared fixture `test/fixtures/backup-merge.json`; each change is queued for sync like any edit, so it reaches the server. The Import Strategy dialog shows Replace and Import as Recommendations turned off. Replace waits until deletions reach other devices (see [backlog](backlog/misc.md#a-server-restore-or-delete-does-not-reach-devices)). Intentional differences: a Full Server Backup is pointed at the web app; there is no other-install warning, because a device merge does not take the backup's install id as the server's does; the profile's name, picture and share secret are left alone, as a change here would not reach the server; and the message afterwards counts what was added and updated. |
+| Danger Zone | Delete All My Data deletes this profile's data on the server; tap twice within 3 s. | intentional | Flutter offers Clear Device Data (this device only) with the same tap-twice button, because a deletion on the server does not yet reach other devices. |
 
 ## Update Progress Workflow
 
@@ -216,6 +225,9 @@ These cases should drive tests and manual comparison:
 - Suspended-source shows move to the same suspended section/grouping.
 - Turning a source back on restores the same shows in both clients (covered
   by the fixture's `reactivation` section).
+- A Merge & Update restore gives the same library in both clients (covered by
+  `test/fixtures/backup-merge.json`, read by `server/tests/backupImport.test.ts`
+  and `clients/flutter/test/backup_import_test.dart`).
 - Service/source display uses the same effective source rules in both clients.
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync.
@@ -228,18 +240,93 @@ These cases should drive tests and manual comparison:
 2. External share, the native share sheet, friend invites and importing
    codes: done.
 3. Recs pass, including the household inbox: done.
-4. Settings visual pass: done, apart from Manage Data, which waits for the
-   import/export port.
-5. Sources pass: done. Later passes build from the shared pieces (`MyTvColors`,
-   `SurfaceCard`, `PageHeader`, `PageIconButton`, `MessageBox`,
-   `TapTwiceDeleteButton` in `lib/src/theme/` and `lib/src/home/`), and
-   deliver in small pieces the user can try.
-   - A headless widget-test render at phone size is a quick way to compare
-     against `docs/screenshots/` before the user runs the app. Load Roboto and
-     MaterialIcons from the Flutter SDK's `material_fonts`; monospace text
-     renders as boxes there, which is only the test.
-   - Use the web's Tailwind shadows as `BoxShadow`s (`myTvShadowSm` and
-     friends), not Material `elevation`, which renders much heavier.
-   - Widget tests in dialogs and sheets should `ensureVisible` before tapping:
-     a tap on something scrolled out of view misses silently and can make a
-     "nothing happened" test pass.
+4. Settings visual pass: done.
+5. Sources pass: done.
+6. Manage Data: export, Merge & Update restore and the Danger Zone are done.
+   Next, in this order:
+   1. **Import as Recommendations**, the third option in the Import Strategy
+      dialog (`showImportStrategyDialog` in `manage_data_page.dart`, shown
+      turned off today). The server's rules are the `recommendations` strategy
+      in `POST /api/import` (`server/routes/dataIO.ts`): each backup show with a
+      TMDB id that is not already in the library becomes a recommendation
+      (title, the recommender name, the show's comments as notes, service, TMDB
+      id, poster); if a recommendation with that TMDB id exists, the name is
+      added to its recommender list instead, unless already there. Shows
+      without a TMDB id are skipped. The web asks for an optional Recommender
+      Name, defaulting to "Imported Data". Two things to check first: whether
+      sync accepts a recommendation update that changes `recommender`
+      (`applyRecommendationOperation` in `server/services/syncApplier.ts`), and
+      the server's quirk that a recommendation with an empty recommender is
+      left unchanged; decide with the user whether to copy the quirk. Add the
+      cases to a shared fixture (a new section in `backup-merge.json`, or its
+      own file) read by both `server/tests/backupImport.test.ts` and
+      `clients/flutter/test/backup_import_test.dart`.
+   2. **Replace, and restoring through the server.** Both wait on the backlog
+      item [A server restore or delete does not reach devices](backlog/misc.md#a-server-restore-or-delete-does-not-reach-devices):
+      decide how deletions reach other devices (sync operations or a forced
+      snapshot) before porting Replace.
+7. The remaining `partial` rows: Update Progress, Add Show, and Archive.
+
+### Manage Data: where things are
+
+- Export: `lib/src/backup/backup_export.dart` builds Profile and Shows-Only
+  backups on the device; `SyncClient.getFullBackup` fetches the Full Server
+  Backup; `lib/src/device/native_share.dart` (`shareOrSaveFile`) delivers the
+  file.
+- Import: `lib/src/backup/backup_import.dart`. `readImportFile` sorts the picked
+  file and runs the format and integrity checks; `mergeBackupIntoProfile`
+  applies the Merge rules and queues each change for sync, sources after the
+  sources they link to. `_importData` in `lib/main.dart` ties them to the page
+  and the file picker (`file_selector`).
+- Page and dialogs: `lib/src/settings/manage_data_page.dart`. Export Options
+  and Import Strategy share `_OptionsDialog` and `_OptionCard`.
+- Shared fixtures: `test/fixtures/backup-export.json` (the file a device export
+  must produce, which the server must import) and
+  `test/fixtures/backup-merge.json` (target data plus a backup, and the result
+  a merge must give). Their backups carry an integrity hash, so after editing
+  one, recompute the hash with the server's own function, from the repo root:
+
+  ```sh
+  DB_NAME=$(mktemp -d)/rehash.db node --import tsx --input-type=module -e '
+    const fs = await import("node:fs");
+    const { computeIntegrityHash } = await import("./server/routes/dataIO.ts");
+    const f = JSON.parse(fs.readFileSync("test/fixtures/backup-merge.json", "utf8"));
+    const { integrityHash, ...rest } = f.backup;
+    console.log(computeIntegrityHash(rest));
+    process.exit(0);'
+  ```
+
+  In `backup-export.json` the hashed files are `expected.profile` and
+  `expected.showsOnly`, and its `hashVectors` hold awkward values (Unicode,
+  whole-number decimals) with their server hashes.
+
+### Working notes for later passes
+
+- Build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
+  `PageIconButton`, `MessageBox`, `TapTwiceDeleteButton` in `lib/src/theme/`
+  and `lib/src/home/`; `UtilityPage`, `UtilitySection`, `WideButton`,
+  `WebDialogCard` in `lib/src/theme/web_widgets.dart`;
+  `myTvInputDecoration` for text fields), and deliver in small pieces the user
+  can try.
+- A page pushed over the home screen opens through `_pushLivePage` in
+  `lib/main.dart`, so it is rebuilt from current data while open (see
+  [ui-patterns](ui-patterns.md#pages-over-the-home-screen-flutter)). Messages
+  show above pushed pages through `ToastLayer`.
+- An explicit `style` on a `DropdownButtonFormField`, or a `textStyle` on a
+  `TextButton` / `FilledButton`, replaces the theme's font rather than merging
+  with it. Start from the theme's style (`labelLarge`, `titleMedium`) and
+  `copyWith`.
+- A headless widget-test render at phone size is a quick way to compare
+  against `docs/screenshots/` before the user runs the app. Load Roboto and
+  MaterialIcons from the Flutter SDK's `material_fonts`; monospace text
+  renders as boxes there, which is only the test. An animated border can look
+  stale in a render taken one frame after a rebuild.
+- Use the web's Tailwind shadows as `BoxShadow`s (`myTvShadowSm` and
+  friends), not Material `elevation`, which renders much heavier.
+- Widget tests in dialogs and sheets should `ensureVisible` before tapping:
+  a tap on something scrolled out of view misses silently and can make a
+  "nothing happened" test pass. Items of a lazily built list need
+  `scrollUntilVisible` first.
+- A shared fixture in `test/fixtures/` read by both a server test and a
+  Flutter test is how a rule is held the same in both clients. Add one with
+  any rule ported from the web.

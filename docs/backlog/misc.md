@@ -5,6 +5,15 @@ worth writing down, move it to its own file and list it in [README.md](README.md
 
 ## Sync and profiles
 
+### A server restore or delete does not reach devices
+
+The server's backup import (`POST /api/import`) and Delete All My Data (`DELETE /api/data`) change its tables
+directly and log no sync operations. A device's normal sync only adds and updates rows from the server's
+current data, so it keeps rows the server deleted; a profile import also gives restored rows new ids, so a
+device can end up holding both the old and the restored copy. Fixing it means either logging the changes as
+sync operations or marking every device for an authoritative snapshot (as `snapshotRequired` does for a stale
+device). This blocks Flutter's Replace restore and a Flutter Delete All My Data.
+
 ### Linking or merging two copies of the same person
 
 A device-local profile and a server profile for the same person (a phone's "Jamie" and the server's
@@ -100,8 +109,8 @@ for profile placement drift; the parity doc's remaining `partial` rows list what
 
 The Flutter Settings tab has the same top-level shape as the server version — app settings plus utility
 entry points — and the device/server diagnostic controls live under **Local Configuration**. **Manage
-Sources** opens the Sources page, shared with Library. **Manage Data** is still a placeholder holding device reset; it needs
-a native equivalent of the web's import/export manager.
+Sources** opens the Sources page, shared with Library. **Manage Data** exports and restores with Merge &
+Update; Replace and Import as Recommendations are not ported yet (see the parity doc's Manage Data rows).
 
 ### Flutter visual leftovers from the Watch Now pass
 
@@ -131,6 +140,13 @@ change in each client, deferred to keep the Recs pass a straight port of the web
 ### Update Progress asks TMDB each time it opens
 
 The web's Update Progress dialog fetches the show's season list from TMDB (`GET /api/tmdb/show/:id`) every time it opens, though the show's stored `tmdbData` probably already holds it. Reading the stored seasons would follow the rule in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up) and let the dialog work offline. Check what Flutter's equivalent does at the same time. The episode list per season is a separate fetch and may need storing too.
+
+### Restoring a backup twice duplicates shows without a TMDB id
+
+Merge & Update matches shows by TMDB id, in both the server's import and Flutter's device restore, so a show
+entered by hand never matches and is added again each time the same backup is merged. Matching such shows by
+id (a backup restored into the profile it came from keeps them) or by title would fix it; change both clients
+and `test/fixtures/backup-merge.json` together.
 
 ### No duplicate check for manually entered shows
 

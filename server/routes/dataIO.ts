@@ -35,6 +35,9 @@
 //     if a same-named row already exists in the target the target
 //     wins entirely (including suspendedAt). Sources only present
 //     in the backup are inserted with their suspendedAt preserved.
+//   - Either way, "Same as" / "Provided by" links follow their
+//     source to the id it has after the import; a link to a source
+//     the backup lacks is dropped.
 //
 // `/api/export/recommendations` re-uses the share-bundle envelope
 // (encrypted with the user's shared secret) — same wire format as
@@ -97,7 +100,7 @@ function canonicalJson(value: unknown): string {
   return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
 }
 
-function computeIntegrityHash(payloadWithoutHash: object): string {
+export function computeIntegrityHash(payloadWithoutHash: object): string {
   return crypto.createHash("sha256").update(canonicalJson(payloadWithoutHash)).digest("hex");
 }
 
@@ -508,26 +511,44 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       //     backup's suspendedAt/isActive preserved.
       // Replace mode falls through the conflict check (the scope was
       // emptied above) and just inserts everything.
+      //
+      // Inserted sources get new ids, so "Same as" / "Provided by"
+      // links are remapped: to the new id, or to the target's source
+      // when the backup's one was skipped for it.
+      const sourceIds = new Map<string, string>();
+      const sourcesToInsert: Array<{ src: any; id: string }> = [];
+      // A second same-named source in the backup merges into the first.
+      const plannedByName = new Map<string, string>();
       for (const src of sources) {
         if (strategy === "additive") {
           const existing = db
             .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
             .get(sourceScopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined;
-          if (existing) continue; // target wins entirely
+          const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
+          if (existingId) {
+            if (src.id) sourceIds.set(src.id, existingId);
+            continue; // target wins entirely
+          }
         }
+        const id = crypto.randomUUID();
+        if (src.id) sourceIds.set(src.id, id);
+        plannedByName.set(src.name.toLowerCase(), id);
+        sourcesToInsert.push({ src, id });
+      }
 
+      for (const { src, id } of sourcesToInsert) {
         db.prepare(
           "INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
-          crypto.randomUUID(),
+          id,
           accountId,
           sourceScopeId,
           src.name,
           src.type,
           src.isActive,
           src.networkName,
-          src.aliasForSourceId || null,
-          src.providedBySourceId || null,
+          remapSourceLink(src.aliasForSourceId, sourceIds),
+          remapSourceLink(src.providedBySourceId, sourceIds),
           src.suspendedAt || null,
           src.detailsVersion || 1,
           src.availabilityVersion || 1,
@@ -890,14 +911,34 @@ function importFullBackup(
       insertShowRaw(show);
     }
 
+    // Sources keep their ids here, but one skipped for a same-named
+    // source already on the target has that source's id instead, and
+    // links to it must follow.
+    const sourceIds = new Map<string, string>();
+    const sourcesToInsert: any[] = [];
+    const plannedByName = new Map<string, string>();
     for (const src of sources) {
+      const nameKey = `${src.profileId}\u0000${String(src.name || "").toLowerCase()}`;
       const existing = db
         .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
         .get(src.profileId, String(src.name || "").toLowerCase()) as
         | Pick<SourceRow, "id">
         | undefined;
-      if (existing) continue; // target wins on source conflict (mirrors per-profile additive)
-      insertSourceRaw(src);
+      const existingId = existing?.id ?? plannedByName.get(nameKey);
+      if (existingId) {
+        if (src.id) sourceIds.set(src.id, existingId);
+        continue; // target wins on source conflict (mirrors per-profile additive)
+      }
+      if (src.id) sourceIds.set(src.id, src.id);
+      plannedByName.set(nameKey, src.id);
+      sourcesToInsert.push(src);
+    }
+    for (const src of sourcesToInsert) {
+      insertSourceRaw({
+        ...src,
+        aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
+        providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
+      });
     }
 
     for (const rec of recommendations) {
@@ -1029,6 +1070,13 @@ function insertShowRaw(s: any): void {
     s.createdAt ?? Date.now(),
     s.updatedAt ?? Date.now(),
   );
+}
+
+// Where a "Same as" / "Provided by" link points after an import, given
+// each backup source id's id on this server. A link to a source the
+// backup does not hold is dropped rather than left pointing at nothing.
+function remapSourceLink(link: unknown, sourceIds: Map<string, string>): string | null {
+  return typeof link === "string" && link ? (sourceIds.get(link) ?? null) : null;
 }
 
 function insertSourceRaw(s: any): void {

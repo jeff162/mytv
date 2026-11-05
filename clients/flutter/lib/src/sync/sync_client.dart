@@ -82,6 +82,23 @@ class SyncClient {
     return secret;
   }
 
+  /// The server's backup of every profile (`mytv-backup-full`), as the
+  /// file's text. It is passed on untouched, so its integrity hash holds.
+  Future<String> getFullBackup() async {
+    final response = await _httpClient.get(
+      _uri('/api/export', {'type': 'full'}),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    if (payload['type'] != 'mytv-backup-full') {
+      throw SyncClientException(
+        'The server did not return a full backup',
+        response.statusCode,
+      );
+    }
+    return response.body;
+  }
+
   Future<void> updateCursor({required int cursor}) async {
     final response = await _httpClient.patch(
       _uri('/api/sync/devices/$deviceId/cursor'),

@@ -1,0 +1,179 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mytv_flutter/src/backup/backup_export.dart';
+import 'package:mytv_flutter/src/settings/manage_data_page.dart';
+
+Widget _page({
+  bool serverConnected = true,
+  void Function(ExportChoice)? onExport,
+  VoidCallback? onImport,
+  VoidCallback? onReset,
+}) {
+  return MaterialApp(
+    home: ManageDataPage(
+      exporting: false,
+      importing: false,
+      serverConnected: serverConnected,
+      isResettingDevice: false,
+      savingConfig: false,
+      onExport: (choice, _) => onExport?.call(choice),
+      onImport: (_) => onImport?.call(),
+      onResetDeviceData: onReset ?? () {},
+    ),
+  );
+}
+
+void _useTallView(WidgetTester tester) {
+  tester.view.physicalSize = const Size(500, 1400);
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+}
+
+void main() {
+  testWidgets('Export Data asks what to export, then exports it', (
+    tester,
+  ) async {
+    _useTallView(tester);
+    final exported = <ExportChoice>[];
+    await tester.pumpWidget(_page(onExport: exported.add));
+
+    await tester.tap(find.text('Export Data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(exported, isEmpty);
+
+    await tester.tap(find.text('Export Data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shows-Only Backup'));
+    await tester.pump();
+    await tester.tap(find.text('Export Now'));
+    await tester.pumpAndSettle();
+
+    expect(exported, [ExportChoice.showsOnly]);
+  });
+
+  testWidgets('Full Server Backup cannot be picked without a server', (
+    tester,
+  ) async {
+    _useTallView(tester);
+    final exported = <ExportChoice>[];
+    await tester.pumpWidget(
+      _page(serverConnected: false, onExport: exported.add),
+    );
+
+    await tester.tap(find.text('Export Data'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Full Server Backup'));
+    await tester.pump();
+    await tester.tap(find.text('Export Now'));
+    await tester.pumpAndSettle();
+
+    expect(exported, [ExportChoice.profile]);
+  });
+
+  testWidgets('Import Data starts an import', (tester) async {
+    _useTallView(tester);
+    var imports = 0;
+    await tester.pumpWidget(_page(onImport: () => imports++));
+
+    await tester.tap(find.text('Import Data'));
+    await tester.pump();
+
+    expect(imports, 1);
+  });
+
+  testWidgets('Import Strategy offers only Merge & Update on the device', (
+    tester,
+  ) async {
+    _useTallView(tester);
+    final answers = <bool>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () async => answers.add(
+              await showImportStrategyDialog(context: context, showCount: 4),
+            ),
+            child: const Text('open'),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    expect(find.text('Import Strategy'), findsOneWidget);
+    expect(find.textContaining('4 shows', findRichText: true), findsOneWidget);
+    for (final title in [
+      'Replace (Erase & Import)',
+      'Import as Recommendations',
+    ]) {
+      final card = tester
+          .widgetList<Semantics>(
+            find.ancestor(
+              of: find.text(title),
+              matching: find.byType(Semantics),
+            ),
+          )
+          .firstWhere((widget) => widget.properties.enabled != null);
+      expect(card.properties.enabled, isFalse, reason: title);
+    }
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Import Now'));
+    await tester.pumpAndSettle();
+
+    expect(answers, [false, true]);
+  });
+
+  testWidgets('Clear Device Data needs a second tap within 3 seconds', (
+    tester,
+  ) async {
+    _useTallView(tester);
+    var resets = 0;
+    await tester.pumpWidget(_page(onReset: () => resets++));
+
+    await tester.tap(find.text('Clear Device Data'));
+    await tester.pump();
+    expect(resets, 0);
+    expect(find.text('Tap again to confirm'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 4));
+    await tester.tap(find.text('Clear Device Data'));
+    await tester.pump();
+    expect(resets, 0);
+
+    await tester.tap(find.text('Tap again to confirm'));
+    await tester.pump();
+    expect(resets, 1);
+  });
+
+  test('backup file names follow the web', () {
+    final now = DateTime(2026, 3, 7);
+    expect(
+      backupFileName(
+        mdnsName: 'mytv',
+        scope: 'Jamie & Co',
+        showsOnly: false,
+        now: now,
+      ),
+      'mytv-backup-mytv-Jamie-Co-complete-2026-03-07.json',
+    );
+    expect(
+      backupFileName(mdnsName: null, scope: '!!', showsOnly: true, now: now),
+      'mytv-backup-mytv-showsonly-2026-03-07.json',
+    );
+    expect(
+      recommendationsFileName(now),
+      'mytv-recommendations-2026-03-07.json',
+    );
+  });
+}

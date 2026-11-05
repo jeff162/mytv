@@ -170,6 +170,24 @@ Future<String> encryptShareBundle(
   required String senderId,
   @visibleForTesting List<int>? iv,
 }) async {
+  final envelope = await encryptShareEnvelope(
+    bundle,
+    secret: secret,
+    senderId: senderId,
+    iv: iv,
+  );
+  final armored = base64Encode(utf8.encode(jsonEncode(envelope.toJson())));
+  return '$_beginMarker\n$armored\n$_endMarker';
+}
+
+/// Encrypts [bundle] into the envelope a code armors. Manage Data's Export
+/// as Recommendations saves the envelope itself as a file, as the web does.
+Future<ShareEnvelope> encryptShareEnvelope(
+  ShareBundle bundle, {
+  required String secret,
+  required String senderId,
+  @visibleForTesting List<int>? iv,
+}) async {
   final key = await Sha256().hash(utf8.encode(secret));
   final algorithm = AesGcm.with256bits();
   final nonce = iv ?? algorithm.newNonce();
@@ -178,15 +196,13 @@ Future<String> encryptShareBundle(
     secretKey: SecretKey(key.bytes),
     nonce: nonce,
   );
-  final envelope = ShareEnvelope(
+  return ShareEnvelope(
     senderId: senderId,
     senderName: bundle.senderName,
     iv: base64Encode(nonce),
     data: base64Encode(box.cipherText),
     tag: base64Encode(box.mac.bytes),
   );
-  final armored = base64Encode(utf8.encode(jsonEncode(envelope.toJson())));
-  return '$_beginMarker\n$armored\n$_endMarker';
 }
 
 /// Finds a share code in pasted text, which may be surrounded by the

@@ -16,7 +16,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int _schemaVersion = 6;
+  static const int schemaVersion = 6;
   Database? _db;
   Future<void>? _initializing;
 
@@ -52,7 +52,7 @@ class LocalDatabase {
     final path = p.join(dbDir, 'mytv_flutter_local.db');
     _db = await openDatabase(
       path,
-      version: _schemaVersion,
+      version: schemaVersion,
       onCreate: (db, version) async {
         await _createSchema(db);
       },

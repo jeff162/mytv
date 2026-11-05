@@ -12,8 +12,7 @@ import 'share_import_service.dart';
 /// What a backup pasted into an import box is told. Flutter cannot restore
 /// backups yet, so it points at the web app.
 const backupImportMessage =
-    'This is a backup file. Restore it from Settings > Manage Data in the web '
-    'app.';
+    'This is a backup file. Restore it from Settings > Manage Data.';
 
 const secretMismatchMessage =
     'Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch.';

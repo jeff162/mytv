@@ -1,0 +1,316 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:mytv_flutter/src/backup/backup_export.dart';
+import 'package:mytv_flutter/src/backup/backup_import.dart';
+import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+
+import 'support/test_database.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  final fixture = _loadFixture('backup-merge.json');
+  final target = fixture['target'] as Map<String, dynamic>;
+  final backup = (fixture['backup'] as Map).cast<String, Object?>();
+  final expected = fixture['expected'] as Map<String, dynamic>;
+
+  late LocalDatabase database;
+
+  setUpAll(() async {
+    database = await initializeTestDatabase();
+  });
+
+  // Each test uses its own profile, so rows from other tests do not mix in.
+  Future<String> seedTarget() async {
+    final profileId = 'merge-${DateTime.now().microsecondsSinceEpoch}';
+    for (final row in (target['shows'] as List).cast<Map>()) {
+      await database.upsertShow(
+        LocalShow(
+          id: '${row['id']}-$profileId',
+          profileId: profileId,
+          title: row['title'] as String,
+          status: row['status'] as String,
+          updatedAt: row['updatedAt'] as int,
+          service: row['service'] as String?,
+          isArchived: row['isArchived'] == 1,
+          rawJson: jsonEncode({...row, 'profileId': profileId}),
+        ),
+      );
+    }
+    for (final row in (target['sources'] as List).cast<Map>()) {
+      await database.upsertSource(
+        LocalSource(
+          id: '${row['id']}-$profileId',
+          profileId: profileId,
+          name: row['name'] as String,
+          type: row['type'] as String,
+          isActive: row['isActive'] == 1,
+          updatedAt: row['updatedAt'] as int,
+        ),
+      );
+    }
+    for (final row in (target['recommendations'] as List).cast<Map>()) {
+      await database.upsertRecommendation(
+        LocalRecommendation(
+          id: '${row['id']}-$profileId',
+          profileId: profileId,
+          title: row['title'] as String,
+          updatedAt: row['updatedAt'] as int,
+          recommender: row['recommender'] as String?,
+          notes: row['notes'] as String?,
+          rawJson: jsonEncode({...row, 'profileId': profileId}),
+        ),
+      );
+    }
+    for (final row in (target['contacts'] as List).cast<Map>()) {
+      await database.upsertContact(
+        LocalContact(
+          id: '${row['id']}-$profileId',
+          profileId: profileId,
+          name: row['name'] as String,
+          updatedAt: row['updatedAt'] as int,
+          friendProfileId: row['friendProfileId'] as String?,
+          secret: row['secret'] as String?,
+        ),
+      );
+    }
+    return profileId;
+  }
+
+  int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
+
+  test('a merge follows the shared merge fixture', () async {
+    final profileId = await seedTarget();
+
+    await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: backup,
+    );
+
+    final shows = [
+      for (final show in await database.getShows(profileId: profileId))
+        serverShowRow(show, 'local'),
+    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+    expect([
+      for (final show in shows)
+        {
+          for (final key in (expected['shows'] as List).first.keys as Iterable)
+            key: show[key],
+        },
+    ], expected['shows']);
+
+    final sources = await database.getSources(profileId: profileId);
+    String? nameOf(String? id) => id == null
+        ? null
+        : sources
+                  .where((source) => source.id == id)
+                  .map((source) => source.name)
+                  .firstOrNull ??
+              'missing $id';
+    expect(
+      [
+        for (final source in sources)
+          {
+            'name': source.name,
+            'type': source.type,
+            'isActive': source.isActive ? 1 : 0,
+            'suspendedAt': source.suspendedAt,
+            'sameAs': nameOf(source.aliasForSourceId),
+            'providedBy': nameOf(source.providedBySourceId),
+          },
+      ]..sort((a, b) => byName(a['name'] as String, b['name'] as String)),
+      expected['sources'],
+    );
+
+    final recommendations = [
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        serverRecommendationRow(rec, 'local'),
+    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+    expect([
+      for (final rec in recommendations)
+        {
+          'title': rec['title'],
+          'tmdbId': rec['tmdbId'],
+          'recommender': rec['recommender'],
+          'notes': rec['notes'],
+        },
+    ], expected['recommendations']);
+
+    final contacts = await database.getContacts(profileId: profileId)
+      ..sort((a, b) => byName(a.name, b.name));
+    expect([
+      for (final contact in contacts)
+        {
+          'name': contact.name,
+          'friendProfileId': contact.friendProfileId,
+          'secret': contact.secret,
+        },
+    ], expected['contacts']);
+  });
+
+  test('merged changes are queued for sync, linked sources last', () async {
+    final profileId = await seedTarget();
+
+    final result = await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: backup,
+    );
+
+    expect(result.showsAdded, 2);
+    expect(result.showsUpdated, 1);
+    expect(result.sourcesAdded, 5);
+    expect(result.recommendationsAdded, 1);
+    expect(result.friendsAdded, 1);
+
+    final queued = await database.getQueuedOperations(profileId: profileId);
+    final sourceNames = [
+      for (final op in queued.where((op) => op.entityType == 'source'))
+        (jsonDecode(op.payloadJson!) as Map)['name'],
+    ];
+    expect(sourceNames.indexOf('FX'), greaterThan(sourceNames.indexOf('Hulu')));
+
+    final severanceUpdate = queued.singleWhere(
+      (op) => op.entityType == 'show' && op.action == 'update',
+    );
+    final payload = jsonDecode(severanceUpdate.payloadJson!) as Map;
+    expect(payload['title'], 'Severance');
+    expect(payload['baseVersions'], {'progress': 1});
+    expect(payload['progressVersion'], 2);
+    expect(queued.where((op) => op.action == 'create').length, 2 + 5 + 1 + 1);
+  });
+
+  test(
+    'merging the same backup twice adds nothing new with a TMDB id',
+    () async {
+      final profileId = await seedTarget();
+      await mergeBackupIntoProfile(
+        database: database,
+        profileId: profileId,
+        backup: backup,
+      );
+
+      final again = await mergeBackupIntoProfile(
+        database: database,
+        profileId: profileId,
+        backup: backup,
+      );
+
+      expect(again.showsUpdated, 0);
+      expect(again.sourcesAdded, 0);
+      expect(again.recommendationsAdded, 0);
+      expect(again.friendsAdded, 0);
+      // As on the server, a show without a TMDB id never matches.
+      expect(again.showsAdded, 1);
+    },
+  );
+
+  group('readImportFile', () {
+    test('accepts a backup the server would accept', () async {
+      final file = await readImportFile(jsonEncode(backup));
+      expect(file, isA<BackupImportFile>());
+      expect((file as BackupImportFile).showCount, 4);
+    });
+
+    test('accepts the backups this device exports', () async {
+      final exported = _loadFixture('backup-export.json');
+      final profile = (exported['expected'] as Map)['profile'];
+      expect(
+        await readImportFile(jsonEncode(profile)),
+        isA<BackupImportFile>(),
+      );
+    });
+
+    Future<String?> refusal(Map<String, Object?> changed) async {
+      final file = await readImportFile(jsonEncode(changed));
+      return file is RefusedImportFile ? file.message : null;
+    }
+
+    test('refuses a changed file', () async {
+      expect(
+        await refusal({...backup, 'exportedAt': 1}),
+        contains('integrity check failed'),
+      );
+      expect(
+        await refusal({...backup}..remove('integrityHash')),
+        contains('missing its integrity hash'),
+      );
+    });
+
+    test('refuses other format versions', () async {
+      expect(
+        await refusal({...backup, 'backupFormat': 2}),
+        contains('newer version'),
+      );
+      expect(
+        await refusal({...backup}..remove('backupFormat')),
+        contains('older version'),
+      );
+    });
+
+    test('sends a full server backup to the web app', () async {
+      final payload = <String, Object?>{
+        'type': 'mytv-backup-full',
+        'backupFormat': 1,
+        'profiles': <Object?>[],
+      };
+      final full = {
+        ...payload,
+        'integrityHash': await backupIntegrityHash(payload),
+      };
+      expect(await refusal(full), contains('restores on the server'));
+    });
+
+    test('routes friend invites and recommendation files', () async {
+      final invite = await readImportFile(
+        jsonEncode({
+          'type': 'mytv-friend-invite',
+          'name': 'Sid',
+          'profileId': 'sid-profile',
+          'secret': 'SIDSECRT',
+        }),
+      );
+      expect(invite, isA<FriendInviteImportFile>());
+      expect((invite as FriendInviteImportFile).secret, 'SIDSECRT');
+
+      final code = await encryptShareBundle(
+        const ShareBundle(
+          senderName: 'Alice',
+          shows: [ShareBundleShow(title: 'Severance')],
+          timestamp: 1,
+        ),
+        senderId: 'alice-profile',
+        secret: 'ALICEKEY',
+      );
+      final recs = await readImportFile(code);
+      expect((recs as RefusedImportFile).message, contains('Recs page'));
+    });
+
+    test('refuses a file that is not a backup', () async {
+      expect(
+        ((await readImportFile('hello')) as RefusedImportFile).message,
+        "This file isn't a MyTV backup.",
+      );
+    });
+  });
+}
+
+Map<String, dynamic> _loadFixture(String name) {
+  var directory = Directory.current;
+  while (true) {
+    final file = File('${directory.path}/test/fixtures/$name');
+    if (file.existsSync()) {
+      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    }
+    final parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Unable to find test/fixtures/$name');
+    }
+    directory = parent;
+  }
+}

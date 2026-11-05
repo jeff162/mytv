@@ -2,7 +2,9 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:async';
+import 'dart:convert';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -11,7 +13,10 @@ import 'src/config/client_config.dart';
 import 'src/config/config_precedence_service.dart';
 import 'src/contacts/friend_network_sheet.dart';
 import 'src/contacts/contact_mutation_service.dart';
+import 'src/backup/backup_export.dart';
+import 'src/backup/backup_import.dart';
 import 'src/device/device_identity_service.dart';
+import 'src/device/native_share.dart';
 import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
@@ -157,6 +162,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _isResettingDevice = false;
   bool _isSyncing = false;
   bool _refreshingShowData = false;
+  bool _exporting = false;
+  bool _importing = false;
   bool _showRefreshSpinner = false;
   bool _evaluatingScheduledTasks = false;
   bool _discoveringServers = false;
@@ -914,11 +921,212 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   void _openManageData() {
     _pushLivePage(
-      (_) => ManageDataPage(
+      (data) => ManageDataPage(
+        exporting: _exporting,
+        importing: _importing,
+        serverConnected: data.session.instanceId.isNotEmpty,
         isResettingDevice: _isResettingDevice,
         savingConfig: _savingConfig,
-        onResetDeviceData: _resetDeviceData,
+        onExport: (choice, anchor) => unawaited(_exportData(choice, anchor)),
+        onImport: (anchor) => unawaited(_importData(anchor)),
+        onResetDeviceData: () => unawaited(_resetDeviceData()),
       ),
+    );
+  }
+
+  /// Manage Data's Export. Backups of this profile are built on the device
+  /// from its own data, so they work offline and for a profile the server
+  /// has never seen; Full Server Backup is the server's own file.
+  Future<void> _exportData(ExportChoice choice, BuildContext anchor) async {
+    final data = _lastSnapshot;
+    if (_exporting || data == null) return;
+    final session = data.session;
+    final profileId = _activeProfileId ?? session.activeProfileId;
+    final profile = _sessionProfileService.activeProfileFor(session, profileId);
+    if (profileId == null || profile == null) return;
+
+    setState(() => _exporting = true);
+    try {
+      final now = DateTime.now();
+      final mdnsName = session.instanceId.isEmpty ? null : session.mdnsName;
+      final secret = await ProfileShareSecretStore(
+        LocalDatabase.instance,
+      ).read(profileId);
+      const pretty = JsonEncoder.withIndent('  ');
+      final (String fileName, String contents) = switch (choice) {
+        ExportChoice.profile || ExportChoice.showsOnly => (
+          backupFileName(
+            mdnsName: mdnsName,
+            scope: profile.name,
+            showsOnly: choice == ExportChoice.showsOnly,
+            now: now,
+          ),
+          pretty.convert(
+            await buildDeviceBackup(
+              choice == ExportChoice.profile
+                  ? DeviceBackupKind.profile
+                  : DeviceBackupKind.showsOnly,
+              DeviceBackupInput(
+                session: session,
+                profile: profile,
+                shareSecret: secret,
+                shows: await LocalDatabase.instance.getShows(
+                  profileId: profileId,
+                ),
+                sources: await LocalDatabase.instance.getSources(
+                  profileId: profileId,
+                ),
+                recommendations: await LocalDatabase.instance
+                    .getRecommendations(profileId: profileId),
+                contacts: await LocalDatabase.instance.getContacts(
+                  profileId: profileId,
+                ),
+                schemaVersion: LocalDatabase.schemaVersion,
+                exportedAt: now.millisecondsSinceEpoch,
+              ),
+            ),
+          ),
+        ),
+        ExportChoice.full => (
+          backupFileName(
+            mdnsName: mdnsName,
+            scope: 'full',
+            showsOnly: false,
+            now: now,
+          ),
+          await _withSyncClient((client) => client.getFullBackup()),
+        ),
+        ExportChoice.recommendations => (
+          recommendationsFileName(now),
+          pretty.convert(
+            (await _recommendationsEnvelope(
+              profileId: profileId,
+              senderName: profile.name,
+              secret: secret,
+              shows: data.shows,
+            )).toJson(),
+          ),
+        ),
+      };
+      if (!anchor.mounted) return;
+      final delivery = await shareOrSaveFile(
+        fileName: fileName,
+        contents: contents,
+        mimeType: 'application/json',
+        anchor: anchor,
+      );
+      if (delivery case FileSaved(:final path)) {
+        _showMessage('Saved to $path');
+      }
+    } on ShareSheetError catch (e) {
+      _showMessage(e.message);
+    } catch (e) {
+      debugPrint('Export failed: $e');
+      _showMessage('Failed to export data: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  /// Manage Data's Import, as the web's: a friend invite opens the Friend
+  /// Network, and a profile backup is merged into this profile on the device
+  /// and queued for sync like any edit.
+  Future<void> _importData(BuildContext anchor) async {
+    final data = _lastSnapshot;
+    if (_importing || data == null) return;
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    if (profileId == null) return;
+
+    final ImportFile file;
+    try {
+      final picked = await openFile();
+      if (picked == null) return;
+      file = await readImportFile(await picked.readAsString());
+    } catch (e) {
+      debugPrint('Import failed: $e');
+      _showMessage('Failed to read file: $e');
+      return;
+    }
+    switch (file) {
+      case RefusedImportFile(:final message):
+        _showMessage(message);
+      case FriendInviteImportFile(
+        :final name,
+        profileId: final friendId,
+        :final secret,
+      ):
+        await _showFriendNetworkSheet(
+          data.session,
+          FriendDraft(name: name, friendProfileId: friendId, secret: secret),
+        );
+      case BackupImportFile(:final backup, :final showCount):
+        if (!anchor.mounted) return;
+        final confirmed = await showImportStrategyDialog(
+          context: anchor,
+          showCount: showCount,
+        );
+        if (!confirmed || !mounted) return;
+        setState(() => _importing = true);
+        try {
+          final result = await mergeBackupIntoProfile(
+            database: LocalDatabase.instance,
+            profileId: profileId,
+            backup: backup,
+          );
+          _refreshSnapshot();
+          _requestOpportunisticSync();
+          _showMessage(_importSummary(result));
+        } catch (e) {
+          debugPrint('Import failed: $e');
+          _showMessage('Failed to import file: $e');
+        } finally {
+          if (mounted) setState(() => _importing = false);
+        }
+    }
+  }
+
+  static String _importSummary(BackupMergeResult result) {
+    String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+    final parts = [
+      if (result.showsAdded > 0)
+        '${count(result.showsAdded, 'show', 'shows')} added',
+      if (result.showsUpdated > 0)
+        '${count(result.showsUpdated, 'show', 'shows')} updated',
+      if (result.sourcesAdded > 0)
+        '${count(result.sourcesAdded, 'source', 'sources')} added',
+      if (result.recommendationsAdded > 0)
+        '${count(result.recommendationsAdded, 'recommendation', 'recommendations')} added',
+      if (result.friendsAdded > 0)
+        '${count(result.friendsAdded, 'friend', 'friends')} added',
+    ];
+    return parts.isEmpty
+        ? 'Import complete. Nothing in the backup was new.'
+        : 'Import complete: ${parts.join(', ')}.';
+  }
+
+  /// Every show as one share code for friends, as the web's Export as
+  /// Recommendations.
+  Future<ShareEnvelope> _recommendationsEnvelope({
+    required String profileId,
+    required String senderName,
+    required String? secret,
+    required List<LocalShow> shows,
+  }) {
+    if (secret == null) {
+      throw const ShareSheetError(
+        'This profile has no share secret yet, so it cannot create share '
+        'codes. Sync with your household server and try again.',
+      );
+    }
+    final name = senderName.trim();
+    return encryptShareEnvelope(
+      ShareBundle(
+        senderName: name.isEmpty ? 'A Friend' : name,
+        shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ),
+      secret: secret,
+      senderId: profileId,
     );
   }
 
@@ -1413,13 +1621,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _showMessage('TMDB API key removed from this device.');
   }
 
+  /// From Manage Data's Danger Zone, whose tap-twice button is the
+  /// confirmation, as the web's Delete All My Data.
   Future<void> _resetDeviceData() async {
-    final confirmed = await confirmResetDeviceDataDialog(context: context);
-
-    if (!confirmed) {
-      return;
-    }
-
     setState(() {
       _isResettingDevice = true;
     });
@@ -1447,6 +1651,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
       _refreshSnapshot();
       unawaited(_refreshDiscoveredServers());
+      // The pages over the home screen belong to the profile just cleared.
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
       _showMessage('Device data reset complete.');
     } finally {
       if (mounted) {
