@@ -1,60 +1,64 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
-import '../discovery/server_discovery_service.dart';
+import '../generated/app_metadata.dart';
 import '../home/home_snapshot.dart';
+import '../home/page_header.dart';
 import '../legal/mytv_legal.dart';
-import '../session/session_models.dart';
+import '../theme/mytv_theme.dart';
+import '../theme/web_widgets.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({
     super.key,
     required this.data,
-    required this.serverUrlController,
-    required this.deviceNameController,
-    required this.tmdbApiKeyController,
-    required this.tmdbWatchRegionController,
-    required this.discoveredServers,
-    required this.discoveringServers,
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
-    required this.savingConfig,
-    required this.isResettingDevice,
-    required this.isSyncing,
     required this.onUseHouseholdSourcesChanged,
     required this.onSearchForMatchesWhenAddingShowsChanged,
-    required this.onServerSelected,
-    required this.onRefreshServers,
-    required this.onSaveConfig,
-    required this.onClearTmdbApiKey,
-    required this.onFetchTmdbKeyFromServer,
-    required this.onResetDeviceData,
-    required this.onManualSync,
+    required this.onOpenLocalConfiguration,
+    required this.onOpenManageData,
+    required this.profileName,
+    required this.refreshingShowData,
+    required this.showRefreshSpinner,
+    required this.onRefreshShowData,
+    required this.onManageSources,
+    required this.onOpenLink,
+    this.profileButton,
   });
 
   final HomeSnapshot data;
-  final TextEditingController serverUrlController;
-  final TextEditingController deviceNameController;
-  final TextEditingController tmdbApiKeyController;
-  final TextEditingController tmdbWatchRegionController;
-  final List<DiscoveredServer> discoveredServers;
-  final bool discoveringServers;
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
-  final bool savingConfig;
-  final bool isResettingDevice;
-  final bool isSyncing;
-  final ValueChanged<bool> onUseHouseholdSourcesChanged;
+
+  /// Called after the user confirms; resolves to whether the change was
+  /// saved, and reports any failure itself.
+  final Future<bool> Function(bool value) onUseHouseholdSourcesChanged;
   final ValueChanged<bool> onSearchForMatchesWhenAddingShowsChanged;
-  final ValueChanged<DiscoveredServer> onServerSelected;
-  final VoidCallback onRefreshServers;
-  final VoidCallback onSaveConfig;
-  final VoidCallback onClearTmdbApiKey;
-  final VoidCallback onFetchTmdbKeyFromServer;
-  final VoidCallback onResetDeviceData;
-  final VoidCallback onManualSync;
+
+  /// The utility pages are opened by the home screen, which rebuilds them
+  /// as its state changes; a page built here would keep the values it was
+  /// opened with.
+  final VoidCallback onOpenLocalConfiguration;
+  final VoidCallback onOpenManageData;
+
+  /// The header subtitle, as on the web.
+  final String profileName;
+
+  /// While true the Refresh button is disabled; [showRefreshSpinner] turns
+  /// its icon into a spinner once the refresh has run long enough to need
+  /// one (see `ReloadSpinnerTiming`).
+  final bool refreshingShowData;
+  final bool showRefreshSpinner;
+  final VoidCallback onRefreshShowData;
+  final VoidCallback onManageSources;
+
+  /// Opens a web link in the browser, reporting a failure itself.
+  final Future<void> Function(Uri url) onOpenLink;
+  final Widget? profileButton;
 
   @override
   Widget build(BuildContext context) {
@@ -64,511 +68,443 @@ class SettingsTab extends StatelessWidget {
         !usingLocalProfiles && session.accountSettings.householdSources;
 
     return ListView(
-      padding: const EdgeInsets.only(bottom: 32),
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
       children: [
+        PageHeader(
+          title: 'Settings',
+          subtitle: profileName,
+          leading: profileButton,
+          trailing: PageIconButton.outlined(
+            icon: Icons.refresh,
+            tooltip: 'Refresh Watchlist data',
+            onPressed: refreshingShowData ? null : onRefreshShowData,
+            busy: showRefreshSpinner,
+          ),
+        ),
         const _SectionTitle('App Settings'),
         _SettingsGroup(
           children: [
-            SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              secondary: const Icon(Icons.auto_awesome),
-              title: const Text('Search for Matches When Adding Shows'),
+            _ToggleRow(
+              icon: Icons.auto_awesome,
+              iconBackground: MyTvColors.indigo50,
+              iconColor: MyTvColors.indigo600,
+              label: 'Search for Matches When Adding Shows',
               value: searchForMatchesWhenAddingShows,
               onChanged: onSearchForMatchesWhenAddingShowsChanged,
             ),
-            const Divider(height: 1),
-            SwitchListTile(
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12),
-              secondary: const Icon(Icons.home_outlined),
-              title: const Text('Household Sources'),
-              subtitle: householdSourcesAvailable
-                  ? const Text('Use the shared household source list here.')
-                  : const Text(
-                      'Available when connected to a household server.',
-                    ),
+            _ToggleRow(
+              icon: Icons.home_outlined,
+              iconBackground: MyTvColors.zinc100,
+              iconColor: MyTvColors.zinc600,
+              label: 'Household Sources',
+              // The web always has a server; Flutter offers the switch only
+              // while connected to one with household sources turned on.
+              note: householdSourcesAvailable
+                  ? null
+                  : 'Available when connected to a household server.',
               value: householdSourcesAvailable && useHouseholdSources,
               onChanged: householdSourcesAvailable
-                  ? onUseHouseholdSourcesChanged
+                  ? (value) => _confirmHouseholdSources(context, value)
                   : null,
             ),
           ],
         ),
-        const SizedBox(height: 12),
-        Text(
-          'Disabling show search will use manual entry by default. Household Sources shares one source list across the household when both the server and this device opt in.',
-          style: Theme.of(context).textTheme.bodySmall,
+        const Padding(
+          padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
+          child: Text(
+            'Disabling show search will use manual entry by default. Household Sources shares one source list across the household when both the server and this device opt in.',
+            style: TextStyle(
+              fontSize: 10,
+              height: 1.625,
+              color: MyTvColors.zinc400,
+            ),
+          ),
         ),
-        const SizedBox(height: 28),
+        const SizedBox(height: 32),
         const _SectionTitle('Utilities'),
-        _UtilityButton(
+        WideButton(
           icon: Icons.wifi_tethering,
           label: 'Local Configuration',
-          onTap: () => _pushUtility(
-            context,
-            _NetworkConfigurationPage(
-              data: data,
-              serverUrlController: serverUrlController,
-              deviceNameController: deviceNameController,
-              tmdbApiKeyController: tmdbApiKeyController,
-              tmdbWatchRegionController: tmdbWatchRegionController,
-              discoveredServers: discoveredServers,
-              discoveringServers: discoveringServers,
-              savingConfig: savingConfig,
-              isResettingDevice: isResettingDevice,
-              isSyncing: isSyncing,
-              onServerSelected: onServerSelected,
-              onRefreshServers: onRefreshServers,
-              onSaveConfig: onSaveConfig,
-              onClearTmdbApiKey: onClearTmdbApiKey,
-              onFetchTmdbKeyFromServer: onFetchTmdbKeyFromServer,
-              onResetDeviceData: onResetDeviceData,
-              onManualSync: onManualSync,
-            ),
-          ),
+          onPressed: onOpenLocalConfiguration,
         ),
         const SizedBox(height: 12),
-        _UtilityButton(
+        WideButton(
           icon: Icons.sensors,
           label: 'Manage Sources',
-          onTap: () => _pushUtility(
-            context,
-            _SimpleUtilityPage(
-              title: 'Manage Sources',
-              icon: Icons.sensors,
-              children: [
-                Text(
-                  'Sources are currently managed from the Library tab in the Flutter app.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 12),
-                Text('Sources: ${data.counts.sources}'),
-                const SizedBox(height: 8),
-                Text(
-                  'This utility page is reserved for matching the server version source manager.',
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
-              ],
-            ),
-          ),
+          onPressed: onManageSources,
         ),
         const SizedBox(height: 12),
-        _UtilityButton(
+        WideButton(
           icon: Icons.storage_outlined,
           label: 'Manage Data',
-          onTap: () => _pushUtility(
-            context,
-            _SimpleUtilityPage(
-              title: 'Manage Data',
-              icon: Icons.storage_outlined,
-              children: [
-                Text(
-                  'Import and export tools from the server version still need their Flutter equivalents.',
-                  style: Theme.of(context).textTheme.bodyMedium,
-                ),
-                const SizedBox(height: 16),
-                FilledButton.tonalIcon(
-                  onPressed: (savingConfig || isResettingDevice)
-                      ? null
-                      : onResetDeviceData,
-                  icon: const Icon(Icons.restart_alt),
-                  label: Text(
-                    isResettingDevice ? 'Clearing...' : 'Clear Device Data',
-                  ),
-                ),
-              ],
-            ),
-          ),
+          onPressed: onOpenManageData,
         ),
-        const SizedBox(height: 28),
-        Center(
-          child: TextButton.icon(
-            onPressed: () => _showMyTvAboutDialog(context, session),
-            icon: const Icon(Icons.info_outline),
-            label: const Text('About'),
-          ),
-        ),
+        const SizedBox(height: 48),
+        Center(child: _AboutPill(onTap: () => _showMyTvAboutDialog(context))),
       ],
     );
   }
 
-  void _pushUtility(BuildContext context, Widget page) {
-    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
-  }
-
-  Future<void> _showMyTvAboutDialog(
-    BuildContext context,
-    SessionBootstrapResult session,
-  ) {
+  /// Asks before switching, as the web does, because turning household
+  /// sources on merges this device's sources into the shared list.
+  Future<void> _confirmHouseholdSources(BuildContext context, bool enable) {
     return showDialog<void>(
       context: context,
-      builder: (context) => _MyTvAboutDialog(session: session),
+      barrierColor: Colors.black54,
+      builder: (context) => _HouseholdSourcesConfirmDialog(
+        enable: enable,
+        profileName: profileName,
+        onConfirm: () => onUseHouseholdSourcesChanged(enable),
+      ),
+    );
+  }
+
+  Future<void> _showMyTvAboutDialog(BuildContext context) {
+    final session = data.session;
+    return showDialog<void>(
+      context: context,
+      barrierColor: Colors.black38,
+      builder: (context) => _MyTvAboutDialog(
+        serverName: session.instanceId.isNotEmpty ? session.serverName : null,
+        serverHost: Uri.tryParse(data.config.serverBaseUrl.trim())?.authority,
+        onOpenLink: onOpenLink,
+      ),
     );
   }
 }
 
-class _MyTvAboutDialog extends StatelessWidget {
-  const _MyTvAboutDialog({required this.session});
+class _HouseholdSourcesConfirmDialog extends StatefulWidget {
+  const _HouseholdSourcesConfirmDialog({
+    required this.enable,
+    required this.profileName,
+    required this.onConfirm,
+  });
 
-  final SessionBootstrapResult session;
+  final bool enable;
+  final String profileName;
+  final Future<bool> Function() onConfirm;
+
+  @override
+  State<_HouseholdSourcesConfirmDialog> createState() =>
+      _HouseholdSourcesConfirmDialogState();
+}
+
+class _HouseholdSourcesConfirmDialogState
+    extends State<_HouseholdSourcesConfirmDialog> {
+  bool _saving = false;
+
+  Future<void> _confirm() async {
+    setState(() => _saving = true);
+    final saved = await widget.onConfirm();
+    if (!mounted) return;
+    // On failure the dialog stays open to try again, as on the web.
+    if (saved) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _saving = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colorScheme = theme.colorScheme;
+    final enable = widget.enable;
+    // Flutter's switch is per device (see docs/architecture.md), so the
+    // copy describes what happens to this device's sources rather than the
+    // web's account-wide switch.
+    final title = enable
+        ? 'Switch to Household Sources?'
+        : 'Switch back to device sources?';
+    final body = enable
+        ? '${widget.profileName}\'s sources on this device will be merged '
+              'with the list shared by every profile on this server. A source '
+              'with the same name takes the household version, household '
+              'sources missing here are added, and sources only on this '
+              'device are added to the shared list for everyone.'
+        : 'This device keeps the sources it has now, but changes to them '
+              'stay on this device and are no longer shared with the '
+              'household. Sources already added to the shared list stay '
+              'there.';
 
-    return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 390),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 24, 24, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              DecoratedBox(
-                decoration: BoxDecoration(
-                  color: colorScheme.primary,
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [
-                    BoxShadow(
-                      color: colorScheme.primary.withValues(alpha: 0.25),
-                      blurRadius: 14,
-                      offset: const Offset(0, 8),
-                    ),
-                  ],
-                ),
-                child: const Padding(
-                  padding: EdgeInsets.all(14),
-                  child: Icon(Icons.tv_outlined, color: Colors.white, size: 30),
-                ),
+    return PopScope(
+      canPop: !_saving,
+      child: WebDialogCard(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              margin: const EdgeInsets.only(bottom: 16),
+              decoration: BoxDecoration(
+                color: MyTvColors.indigo50,
+                borderRadius: BorderRadius.circular(16),
               ),
-              const SizedBox(height: 18),
-              Text(
-                'MyTV Tracker',
-                style: theme.textTheme.titleLarge?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+              child: const Icon(
+                Icons.home_outlined,
+                size: 22,
+                color: MyTvColors.indigo600,
               ),
-              const SizedBox(height: 4),
-              Text(
-                'Flutter version',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w700,
-                ),
+            ),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: MyTvColors.zinc900,
               ),
-              const SizedBox(height: 2),
-              Text(
-                myTvDisplayVersion,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1,
-                ),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              body,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.625,
+                color: MyTvColors.zinc500,
               ),
-              const SizedBox(height: 2),
-              // Shown even without a stamp, so a launch that skipped the npm
-              // wrapper reads as unstamped rather than as a missing line.
-              SelectableText(
-                myTvBuildStamp.isNotEmpty
-                    ? 'Build $myTvBuildStamp'
-                    : 'Build: unstamped (dev)',
-                style: theme.textTheme.labelSmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
+            ),
+            const SizedBox(height: 24),
+            Row(
+              spacing: 8,
+              children: [
+                Expanded(
+                  child: DialogButton(
+                    label: 'Cancel',
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                  ),
                 ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 22),
-              Text(
-                '© 2026 Jeffrey Orlin',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
+                Expanded(
+                  child: DialogButton(
+                    label: enable ? 'Enable' : 'Disable',
+                    primary: true,
+                    busy: _saving,
+                    onPressed: _saving ? null : _confirm,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Licensed under $myTvLicenseName',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 18),
-              Text.rich(
-                TextSpan(
-                  text: 'This product uses the ',
-                  children: [
-                    TextSpan(
-                      text: 'TMDB',
-                      style: TextStyle(
-                        decoration: TextDecoration.underline,
-                        color: colorScheme.primary,
-                      ),
-                    ),
-                    const TextSpan(
-                      text: ' API but is not endorsed or certified by TMDB.',
-                    ),
-                  ],
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 22),
-              FilledButton.tonalIcon(
-                onPressed: () => showLicensePage(
-                  context: context,
-                  applicationName: 'MyTV Tracker',
-                  applicationVersion: myTvDisplayVersion,
-                  applicationLegalese: myTvApplicationLegalese,
-                ),
-                icon: const Icon(Icons.article_outlined),
-                label: const Text('View licenses'),
-              ),
-              const SizedBox(height: 14),
-              TextButton(
-                onPressed: () => Navigator.of(context).pop(),
-                child: const Text('Close'),
-              ),
-            ],
-          ),
+              ],
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _NetworkConfigurationPage extends StatelessWidget {
-  const _NetworkConfigurationPage({
-    required this.data,
-    required this.serverUrlController,
-    required this.deviceNameController,
-    required this.tmdbApiKeyController,
-    required this.tmdbWatchRegionController,
-    required this.discoveredServers,
-    required this.discoveringServers,
-    required this.savingConfig,
-    required this.isResettingDevice,
-    required this.isSyncing,
-    required this.onServerSelected,
-    required this.onRefreshServers,
-    required this.onSaveConfig,
-    required this.onClearTmdbApiKey,
-    required this.onFetchTmdbKeyFromServer,
-    required this.onResetDeviceData,
-    required this.onManualSync,
+/// Ported from the web's About dialog, plus View licenses, because Flutter
+/// must show its bundled packages' licenses.
+class _MyTvAboutDialog extends StatefulWidget {
+  const _MyTvAboutDialog({
+    required this.onOpenLink,
+    this.serverName,
+    this.serverHost,
   });
 
-  final HomeSnapshot data;
-  final TextEditingController serverUrlController;
-  final TextEditingController deviceNameController;
-  final TextEditingController tmdbApiKeyController;
-  final TextEditingController tmdbWatchRegionController;
-  final List<DiscoveredServer> discoveredServers;
-  final bool discoveringServers;
-  final bool savingConfig;
-  final bool isResettingDevice;
-  final bool isSyncing;
-  final ValueChanged<DiscoveredServer> onServerSelected;
-  final VoidCallback onRefreshServers;
-  final VoidCallback onSaveConfig;
-  final VoidCallback onClearTmdbApiKey;
-  final VoidCallback onFetchTmdbKeyFromServer;
-  final VoidCallback onResetDeviceData;
-  final VoidCallback onManualSync;
+  final Future<void> Function(Uri url) onOpenLink;
+
+  /// Shown only while connected, as the web always is.
+  final String? serverName;
+
+  /// The configured server's host and port, where the web shows its own.
+  final String? serverHost;
+
+  @override
+  State<_MyTvAboutDialog> createState() => _MyTvAboutDialogState();
+}
+
+class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
+  static final _tmdbUrl = Uri.parse('https://www.themoviedb.org/');
+
+  late final TapGestureRecognizer _tmdbLink = TapGestureRecognizer()
+    ..onTap = () => widget.onOpenLink(_tmdbUrl);
+
+  @override
+  void dispose() {
+    _tmdbLink.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    final counts = data.counts;
-    final session = data.session;
-    final sourcesMode = session.instanceId.isEmpty
-        ? 'Local device sources'
-        : (data.useHouseholdSources
-              ? 'Household shared sources'
-              : 'Server per-profile sources');
+    final serverName = widget.serverName;
+    final serverHost = widget.serverHost;
+    final repoUrl = Uri.tryParse(myTvRepoUrl);
+    const smallGrey = TextStyle(fontSize: 12, color: MyTvColors.zinc500);
 
-    return Scaffold(
-      appBar: AppBar(title: const Text('Local Configuration')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+    return WebDialogCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          DecoratedBox(
+          Container(
+            width: 56,
+            height: 56,
+            margin: const EdgeInsets.only(bottom: 16),
             decoration: BoxDecoration(
-              border: Border.all(color: Theme.of(context).dividerColor),
-              borderRadius: BorderRadius.circular(8),
+              color: MyTvColors.indigo600,
+              borderRadius: BorderRadius.circular(16),
+              // Tailwind `shadow-lg shadow-indigo-200`.
+              boxShadow: const [
+                BoxShadow(
+                  color: MyTvColors.indigo200,
+                  offset: Offset(0, 10),
+                  blurRadius: 15,
+                  spreadRadius: -3,
+                ),
+                BoxShadow(
+                  color: MyTvColors.indigo200,
+                  offset: Offset(0, 4),
+                  blurRadius: 6,
+                  spreadRadius: -4,
+                ),
+              ],
             ),
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+            child: const Icon(Icons.tv, size: 28, color: Colors.white),
+          ),
+          if (serverName != null && serverName.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+              child: Text(
+                serverName,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: MyTvColors.zinc700,
+                ),
+              ),
+            ),
+          if (serverHost != null && serverHost.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: SelectableText(
+                serverHost,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontFamily: 'monospace',
+                  color: MyTvColors.zinc500,
+                ),
+              ),
+            ),
+          const SizedBox(height: 12),
+          const Text(
+            'MyTV Tracker',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w900,
+              letterSpacing: -0.45,
+              color: MyTvColors.zinc900,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            myTvDisplayVersion.toUpperCase(),
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              letterSpacing: 1.2,
+              color: MyTvColors.zinc400,
+            ),
+          ),
+          const SizedBox(height: 4),
+          // Shown even without a stamp, so a launch that skipped the npm
+          // wrapper reads as unstamped rather than as a missing line.
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: SelectableText(
+              myTvBuildStamp.isNotEmpty
+                  ? 'Build $myTvBuildStamp'
+                  : 'Build: unstamped (dev)',
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 11,
+                fontFamily: 'monospace',
+                color: MyTvColors.zinc400,
+              ),
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Text('© 2026 Jeffrey Orlin', style: smallGrey),
+          const SizedBox(height: 4),
+          const Text(
+            'Licensed under $myTvLicenseName',
+            textAlign: TextAlign.center,
+            style: smallGrey,
+          ),
+          const SizedBox(height: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Text.rich(
+              TextSpan(
+                text: 'This product uses the ',
                 children: [
-                  const Text(
-                    'Debug Status',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                  TextSpan(
+                    text: 'TMDB',
+                    style: const TextStyle(
+                      decoration: TextDecoration.underline,
+                    ),
+                    recognizer: _tmdbLink,
+                    mouseCursor: SystemMouseCursors.click,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
+                  const TextSpan(
+                    text: ' API but is not endorsed or certified by TMDB.',
                   ),
-                  const SizedBox(height: 12),
-                  Text('Shows: ${counts.shows}'),
-                  Text('Sources: ${counts.sources}'),
-                  Text('Source mode: $sourcesMode'),
-                  Text('Recommendations: ${counts.recommendations}'),
-                  Text('Contacts: ${counts.contacts}'),
-                  Text('Queued Operations: ${counts.queuedOperations}'),
-                  const SizedBox(height: 16),
-                  const Text(
-                    'Session Bootstrap',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 8),
-                  Text('Account: ${session.accountId}'),
-                  if (session.instanceId.isNotEmpty)
-                    Text('Server: ${session.serverName}'),
-                  if (session.instanceId.isNotEmpty)
-                    Text('Server instance: ${session.instanceId}'),
-                  if (session.mdnsName != null && session.mdnsName!.isNotEmpty)
-                    Text('mDNS name: ${session.mdnsName}'),
                 ],
+              ),
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                fontSize: 10,
+                height: 1.625,
+                color: MyTvColors.zinc400,
               ),
             ),
           ),
           const SizedBox(height: 24),
-          const Text(
-            'Configuration',
-            style: TextStyle(fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: deviceNameController,
-            decoration: const InputDecoration(
-              labelText: 'Device Name',
-              hintText: 'Kitchen tablet',
-              border: OutlineInputBorder(),
+          if (repoUrl != null && myTvRepoUrl.isNotEmpty) ...[
+            _AboutLinkButton(
+              icon: Icons.open_in_new,
+              label: 'View on GitHub',
+              onTap: () => widget.onOpenLink(repoUrl),
             ),
-          ),
-          const SizedBox(height: 16),
-          _ServerConfiguration(
-            session: session,
-            serverUrlController: serverUrlController,
-            discoveredServers: discoveredServers,
-            discoveringServers: discoveringServers,
-            savingConfig: savingConfig,
-            onServerSelected: onServerSelected,
-            onRefreshServers: onRefreshServers,
-            onSaveConfig: onSaveConfig,
-          ),
-          const SizedBox(height: 12),
-          _TmdbApiKeyField(
-            controller: tmdbApiKeyController,
-            savingConfig: savingConfig,
-            canFetchFromServer: session.canProvideTmdbKey,
-            onClearTmdbApiKey: onClearTmdbApiKey,
-            onFetchFromServer: onFetchTmdbKeyFromServer,
-          ),
-          const SizedBox(height: 8),
-          TextField(
-            controller: tmdbWatchRegionController,
-            decoration: const InputDecoration(
-              labelText: 'TMDB Watch Region',
-              hintText: 'US',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: savingConfig ? null : onSaveConfig,
-            child: Text(savingConfig ? 'Saving...' : 'Save Settings'),
-          ),
-          const SizedBox(height: 24),
-          const Text('Sync', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text(
-            'Scheduled tasks (sync, date-rollover, TMDB refresh) run automatically when the app is opened.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-          const SizedBox(height: 8),
-          ElevatedButton(
-            onPressed: isSyncing ? null : onManualSync,
-            child: Text(isSyncing ? 'Syncing...' : 'Manual Sync'),
-          ),
-          if (data.rejectedSyncReport != null) ...[
-            const SizedBox(height: 12),
-            _RejectedSyncReportNotice(report: data.rejectedSyncReport!),
+            const SizedBox(height: 8),
           ],
+          _AboutLinkButton(
+            icon: Icons.article_outlined,
+            label: 'View licenses',
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: 'MyTV Tracker',
+              applicationVersion: myTvDisplayVersion,
+              applicationLegalese: myTvApplicationLegalese,
+            ),
+          ),
+          const SizedBox(height: 20),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            style: TextButton.styleFrom(
+              foregroundColor: MyTvColors.zinc400,
+              minimumSize: Size.zero,
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+            ),
+            child: const Text(
+              'CLOSE',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+              ),
+            ),
+          ),
         ],
       ),
     );
   }
 }
 
-class _RejectedSyncReportNotice extends StatelessWidget {
-  const _RejectedSyncReportNotice({required this.report});
-
-  final RejectedSyncReport report;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final countLabel = report.count == 1
-        ? '1 local change'
-        : '${report.count} local changes';
-    final verb = report.count == 1 ? 'was' : 'were';
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colorScheme.errorContainer.withValues(alpha: 0.35),
-        border: Border.all(color: colorScheme.error.withValues(alpha: 0.35)),
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(Icons.sync_problem, color: colorScheme.error),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Text(
-                    'Local changes not applied',
-                    style: TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    '$countLabel $verb rejected during sync. The local database was refreshed from the server.',
-                  ),
-                  if (report.detail != null && report.detail!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(report.detail!),
-                  ],
-                  if (report.at case final at?) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      'Last rejection: ${_formatLocalDateTime(context, at)}',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
-                  const SizedBox(height: 4),
-                  Text(
-                    report.reason,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
+/// The web's settings card: white, `rounded-2xl`, a zinc-200 border and
+/// zinc-100 lines between rows.
 class _SettingsGroup extends StatelessWidget {
   const _SettingsGroup({required this.children});
 
@@ -576,12 +512,147 @@ class _SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DecoratedBox(
+    return Container(
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        border: Border.all(color: Theme.of(context).dividerColor),
-        borderRadius: BorderRadius.circular(8),
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: MyTvColors.zinc200),
       ),
-      child: Column(children: children),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Column(
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) const Divider(height: 1, color: MyTvColors.zinc100),
+              children[i],
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A settings row with an icon tile, a label and the web's toggle. The
+/// whole row toggles, which is easier to hit on a phone than the web's
+/// switch alone.
+class _ToggleRow extends StatelessWidget {
+  const _ToggleRow({
+    required this.icon,
+    required this.iconBackground,
+    required this.iconColor,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.note,
+  });
+
+  final IconData icon;
+  final Color iconBackground;
+  final Color iconColor;
+  final String label;
+
+  /// A short line under the label, for why the toggle is unavailable.
+  final String? note;
+  final bool value;
+
+  /// Null disables the row.
+  final ValueChanged<bool>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final onChanged = this.onChanged;
+    final note = this.note;
+    return MergeSemantics(
+      child: Semantics(
+        toggled: value,
+        enabled: onChanged != null,
+        child: InkWell(
+          onTap: onChanged == null ? null : () => onChanged(!value),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: iconBackground,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(icon, size: 18, color: iconColor),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        label,
+                        style: const TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: MyTvColors.zinc700,
+                        ),
+                      ),
+                      if (note != null) ...[
+                        const SizedBox(height: 2),
+                        Text(
+                          note,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: MyTvColors.zinc400,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                _Toggle(value: value, enabled: onChanged != null),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The web's switch (`w-12 h-6`): indigo when on, zinc when off, with a
+/// small white knob. Taps go to the row around it.
+class _Toggle extends StatelessWidget {
+  const _Toggle({required this.value, required this.enabled});
+
+  final bool value;
+  final bool enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 150),
+        width: 48,
+        height: 24,
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(
+          color: value ? MyTvColors.indigo600 : MyTvColors.zinc200,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: AnimatedAlign(
+          duration: const Duration(milliseconds: 150),
+          alignment: value ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            width: 16,
+            height: 16,
+            decoration: const BoxDecoration(
+              color: Colors.white,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
@@ -594,20 +665,60 @@ class _SectionTitle extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
       child: Text(
         label.toUpperCase(),
-        style: Theme.of(context).textTheme.labelMedium?.copyWith(
-          fontWeight: FontWeight.bold,
-          letterSpacing: 1.5,
+        style: const TextStyle(
+          fontSize: 12,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 1.2,
+          color: MyTvColors.zinc400,
         ),
       ),
     );
   }
 }
 
-class _UtilityButton extends StatelessWidget {
-  const _UtilityButton({
+/// The web's small grey About pill at the foot of the page.
+class _AboutPill extends StatelessWidget {
+  const _AboutPill({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: MyTvColors.zinc100,
+      shape: const StadiumBorder(),
+      child: InkWell(
+        onTap: onTap,
+        customBorder: const StadiumBorder(),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.info_outline, size: 12, color: MyTvColors.zinc500),
+              SizedBox(width: 8),
+              Text(
+                'About',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: MyTvColors.zinc500,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The web About dialog's grey View on GitHub button.
+class _AboutLinkButton extends StatelessWidget {
+  const _AboutLinkButton({
     required this.icon,
     required this.label,
     required this.onTap,
@@ -619,274 +730,31 @@ class _UtilityButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon),
-      label: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 18),
-        child: Text(label, style: const TextStyle(fontWeight: FontWeight.bold)),
-      ),
-    );
-  }
-}
-
-class _SimpleUtilityPage extends StatelessWidget {
-  const _SimpleUtilityPage({
-    required this.title,
-    required this.icon,
-    required this.children,
-  });
-
-  final String title;
-  final IconData icon;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Icon(icon, size: 36),
-          const SizedBox(height: 16),
-          ...children,
-        ],
-      ),
-    );
-  }
-}
-
-class _TmdbApiKeyField extends StatefulWidget {
-  const _TmdbApiKeyField({
-    required this.controller,
-    required this.savingConfig,
-    required this.canFetchFromServer,
-    required this.onClearTmdbApiKey,
-    required this.onFetchFromServer,
-  });
-
-  final TextEditingController controller;
-  final bool savingConfig;
-  final bool canFetchFromServer;
-  final VoidCallback onClearTmdbApiKey;
-  final VoidCallback onFetchFromServer;
-
-  @override
-  State<_TmdbApiKeyField> createState() => _TmdbApiKeyFieldState();
-}
-
-class _TmdbApiKeyFieldState extends State<_TmdbApiKeyField> {
-  bool _showApiKey = false;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.controller.addListener(_handleControllerChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _TmdbApiKeyField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.controller == widget.controller) return;
-    oldWidget.controller.removeListener(_handleControllerChanged);
-    widget.controller.addListener(_handleControllerChanged);
-  }
-
-  @override
-  void dispose() {
-    widget.controller.removeListener(_handleControllerChanged);
-    super.dispose();
-  }
-
-  void _handleControllerChanged() {
-    setState(() {});
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final hasKey = widget.controller.text.trim().isNotEmpty;
-
-    return TextField(
-      controller: widget.controller,
-      obscureText: !_showApiKey,
-      decoration: InputDecoration(
-        labelText: 'TMDB API Key (optional)',
-        border: const OutlineInputBorder(),
-        suffixIcon: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              onPressed: hasKey
-                  ? () {
-                      setState(() {
-                        _showApiKey = !_showApiKey;
-                      });
-                    }
-                  : null,
-              icon: Icon(_showApiKey ? Icons.visibility_off : Icons.visibility),
-              tooltip: _showApiKey ? 'Hide TMDB API key' : 'Show TMDB API key',
-            ),
-            if (hasKey)
-              IconButton(
-                onPressed: widget.savingConfig
-                    ? null
-                    : widget.onClearTmdbApiKey,
-                icon: const Icon(Icons.delete_outline),
-                tooltip: 'Remove stored TMDB key',
-              ),
-            if (widget.canFetchFromServer)
-              IconButton(
-                onPressed: widget.savingConfig
-                    ? null
-                    : widget.onFetchFromServer,
-                icon: const Icon(Icons.cloud_download_outlined),
-                tooltip: hasKey
-                    ? 'Replace TMDB key from server'
-                    : 'Fetch TMDB key from server',
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ServerConfiguration extends StatelessWidget {
-  const _ServerConfiguration({
-    required this.session,
-    required this.serverUrlController,
-    required this.discoveredServers,
-    required this.discoveringServers,
-    required this.savingConfig,
-    required this.onServerSelected,
-    required this.onRefreshServers,
-    required this.onSaveConfig,
-  });
-
-  final SessionBootstrapResult session;
-  final TextEditingController serverUrlController;
-  final List<DiscoveredServer> discoveredServers;
-  final bool discoveringServers;
-  final bool savingConfig;
-  final ValueChanged<DiscoveredServer> onServerSelected;
-  final VoidCallback onRefreshServers;
-  final VoidCallback onSaveConfig;
-
-  @override
-  Widget build(BuildContext context) {
-    final configuredUrl = serverUrlController.text.trim();
-    final connected = session.instanceId.isNotEmpty;
-    final serverLabel = connected
-        ? 'Connected to: ${session.serverName}'
-        : configuredUrl.isEmpty
-        ? 'No server configured'
-        : 'Configured server: $configuredUrl';
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(serverLabel),
-        if (connected && configuredUrl.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 2),
-            child: Text(
-              configuredUrl,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-          ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                discoveringServers
-                    ? 'Looking for MyTV servers on this network...'
-                    : discoveredServers.isEmpty
-                    ? 'No MyTV servers discovered yet.'
-                    : 'Discovered MyTV servers',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-            IconButton(
-              onPressed: discoveringServers ? null : onRefreshServers,
-              icon: const Icon(Icons.refresh),
-              tooltip: 'Scan for servers',
-            ),
-          ],
-        ),
-        for (final server in discoveredServers)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: OutlinedButton.icon(
-              onPressed: savingConfig ? null : () => onServerSelected(server),
-              icon: const Icon(Icons.dns_outlined),
-              label: Align(
-                alignment: Alignment.centerLeft,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(server.serverName),
-                    Text(
-                      server.displayHost,
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                  ],
+    return Material(
+      color: MyTvColors.zinc100,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 8,
+            children: [
+              Icon(icon, size: 14, color: MyTvColors.zinc700),
+              Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: MyTvColors.zinc700,
                 ),
               ),
-            ),
-          ),
-        OutlinedButton.icon(
-          onPressed: savingConfig
-              ? null
-              : () => _showManualServerDialog(context),
-          icon: const Icon(Icons.edit_location_alt_outlined),
-          label: Text(
-            configuredUrl.isEmpty ? 'Enter Server Address' : 'Change Manually',
+            ],
           ),
         ),
-      ],
+      ),
     );
   }
-
-  Future<void> _showManualServerDialog(BuildContext context) async {
-    final shouldSave = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Server Address'),
-          content: TextField(
-            controller: serverUrlController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Server Address',
-              hintText: 'http://mytv.local:3000',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(savingConfig ? 'Saving...' : 'Save'),
-            ),
-          ],
-        );
-      },
-    );
-
-    if (shouldSave == true) {
-      onSaveConfig();
-    }
-  }
-}
-
-String _formatLocalDateTime(BuildContext context, int epochMs) {
-  final local = DateTime.fromMillisecondsSinceEpoch(epochMs);
-  final localizations = MaterialLocalizations.of(context);
-  return '${localizations.formatMediumDate(local)} '
-      '${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(local))}';
 }

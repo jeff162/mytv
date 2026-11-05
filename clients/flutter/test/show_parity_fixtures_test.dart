@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/library_ordering.dart';
+import 'package:mytv_flutter/src/sources/source_reactivation.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 
 void main() {
@@ -114,37 +115,8 @@ void main() {
   test('show parity fixture: library membership and ordering', () {
     final library = fixture['library'] as Map<String, dynamic>;
     final expected = library['expected'] as Map<String, dynamic>;
-    final sources = (library['sources'] as List<dynamic>)
-        .cast<Map<String, dynamic>>()
-        .map(
-          (source) => LocalSource(
-            id: source['id'] as String,
-            profileId: 'profile',
-            name: source['name'] as String,
-            type: 'streaming',
-            isActive: source['isActive'] == true,
-            updatedAt: 1577836800000,
-            aliasForSourceId: source['aliasForSourceId'] as String?,
-            providedBySourceId: source['providedBySourceId'] as String?,
-            suspendedAt: (source['suspendedAt'] as num?)?.toInt(),
-          ),
-        )
-        .toList();
-    final shows = (library['shows'] as List<dynamic>)
-        .cast<Map<String, dynamic>>()
-        .map(
-          (show) => LocalShow(
-            id: show['id'] as String,
-            profileId: 'profile',
-            title: show['title'] as String,
-            status: show['status'] as String,
-            updatedAt: 1577836800000,
-            service: show['service'] as String?,
-            isArchived: show['isArchived'] == true,
-            rawJson: jsonEncode(show),
-          ),
-        )
-        .toList();
+    final sources = _sources(library['sources'] as List<dynamic>);
+    final shows = _shows(library['shows'] as List<dynamic>);
     List<String> ids(List<LocalShow> list) =>
         list.map((show) => show.id).toList();
 
@@ -162,6 +134,76 @@ void main() {
       'completed': ids(archived.completed),
     }, expected['archived']);
   });
+
+  test(
+    'show parity fixture: shows restored when a source is turned back on',
+    () {
+      final reactivation = fixture['reactivation'] as Map<String, dynamic>;
+      final sources = _sources(reactivation['sources'] as List<dynamic>);
+      final source = sources.singleWhere(
+        (candidate) => candidate.id == reactivation['reactivate'],
+      );
+      final shows = _shows(reactivation['shows'] as List<dynamic>);
+
+      final restored = [
+        for (final (:show, :badge) in showsToRestoreOnReactivation(
+          shows,
+          sources,
+          source,
+        ))
+          {
+            'id': show.id,
+            'badge': badge.type,
+            if (badge.type == 'season')
+              'season': badge.season
+            else
+              'count': badge.count,
+          },
+      ];
+
+      expect(
+        restored,
+        (reactivation['expected'] as Map<String, dynamic>)['restored'],
+      );
+    },
+  );
+}
+
+List<LocalSource> _sources(List<dynamic> fixtureSources) {
+  return fixtureSources
+      .cast<Map<String, dynamic>>()
+      .map(
+        (source) => LocalSource(
+          id: source['id'] as String,
+          profileId: 'profile',
+          name: source['name'] as String,
+          type: 'streaming',
+          isActive: source['isActive'] == true,
+          updatedAt: 1577836800000,
+          aliasForSourceId: source['aliasForSourceId'] as String?,
+          providedBySourceId: source['providedBySourceId'] as String?,
+          suspendedAt: (source['suspendedAt'] as num?)?.toInt(),
+        ),
+      )
+      .toList();
+}
+
+List<LocalShow> _shows(List<dynamic> fixtureShows) {
+  return fixtureShows
+      .cast<Map<String, dynamic>>()
+      .map(
+        (show) => LocalShow(
+          id: show['id'] as String,
+          profileId: 'profile',
+          title: show['title'] as String,
+          status: show['status'] as String,
+          updatedAt: 1577836800000,
+          service: show['service'] as String?,
+          isArchived: show['isArchived'] == true,
+          rawJson: jsonEncode(show),
+        ),
+      )
+      .toList();
 }
 
 Map<String, dynamic> _loadFixture() {

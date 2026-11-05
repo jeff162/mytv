@@ -92,18 +92,16 @@ while, then wants to keep that list as everyone's per-profile baseline before tu
 The Flutter port of each page should be tracked against the explicit matrix in
 `docs/flutter-parity.md`. The server/web version remains the reference for show-management
 behavior and interaction shape; Flutter differences are acceptable only when they are documented as
-intentional platform/local-first differences. Watch Now, Library and Recs have had their visual passes.
-The immediate next targets are the Settings visual pass (see the parity doc's "Next Implementation
-Order"), sync investigation for profile placement drift, and Library source-manager parity.
+intentional platform/local-first differences. Watch Now, Library and Recs have had their visual passes,
+and so have Settings (apart from Manage Data) and Sources. The immediate next target is sync investigation
+for profile placement drift; the parity doc's remaining `partial` rows list what else is open.
 
 ### Flutter Settings utility parity
 
 The Flutter Settings tab has the same top-level shape as the server version — app settings plus utility
-entry points — and the device/server diagnostic controls live under **Local Configuration**. The remaining
-parity work is to replace the temporary **Manage Sources** and **Manage Data** utility pages with full
-native equivalents of the server-side source manager and import/export manager. Source CRUD already exists
-in the Library tab, and device reset exists in Manage Data, but the dedicated manager workflows still need
-to be ported intentionally instead of duplicated casually.
+entry points — and the device/server diagnostic controls live under **Local Configuration**. **Manage
+Sources** opens the Sources page, shared with Library. **Manage Data** is still a placeholder holding device reset; it needs
+a native equivalent of the web's import/export manager.
 
 ### Flutter visual leftovers from the Watch Now pass
 

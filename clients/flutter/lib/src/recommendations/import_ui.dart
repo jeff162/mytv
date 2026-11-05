@@ -49,17 +49,9 @@ Future<bool> confirmAddUnknownSender(
 
 /// The paste box's look on the web: white, a light indigo border, rounded.
 InputDecoration importTextBoxDecoration(String hint) {
-  OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
-    borderRadius: BorderRadius.circular(12),
-    borderSide: BorderSide(color: color, width: width),
-  );
-  return InputDecoration(
-    hintText: hint,
-    hintStyle: const TextStyle(color: MyTvColors.zinc400),
-    filled: true,
-    fillColor: Colors.white,
-    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-    enabledBorder: border(MyTvColors.indigo100, 1),
-    focusedBorder: border(MyTvColors.indigo500, 2),
+  return myTvInputDecoration(
+    hint: hint,
+    borderColor: MyTvColors.indigo100,
+    isDense: false,
   );
 }

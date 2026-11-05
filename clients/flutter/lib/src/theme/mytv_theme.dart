@@ -29,10 +29,15 @@ class MyTvColors {
   static const zinc900 = Color(0xFF18181B);
 
   static const emerald50 = Color(0xFFECFDF5);
+  static const emerald100 = Color(0xFFD1FAE5);
+  static const emerald300 = Color(0xFF6EE7B7);
+  static const emerald500 = Color(0xFF10B981);
   static const emerald600 = Color(0xFF059669);
+  static const emerald700 = Color(0xFF047857);
 
   static const amber50 = Color(0xFFFFFBEB);
   static const amber100 = Color(0xFFFEF3C7);
+  static const amber400 = Color(0xFFFBBF24);
   static const amber600 = Color(0xFFD97706);
   static const amber700 = Color(0xFFB45309);
 
@@ -60,6 +65,49 @@ class MyTvColors {
 const myTvShadowSm = <BoxShadow>[
   BoxShadow(color: Color(0x0D000000), offset: Offset(0, 1), blurRadius: 2),
 ];
+
+/// Tailwind `shadow-2xl`, for the web's centered dialogs.
+const myTvShadow2xl = <BoxShadow>[
+  BoxShadow(
+    color: Color(0x40000000),
+    offset: Offset(0, 25),
+    blurRadius: 50,
+    spreadRadius: -12,
+  ),
+];
+
+/// The web's text field, with a border that turns indigo while
+/// focused. The defaults are the common `bg-white border-zinc-200
+/// rounded-xl px-4 py-3`; callers pass their web field's colors, radius and
+/// padding.
+InputDecoration myTvInputDecoration({
+  String? hint,
+  Widget? suffixIcon,
+  Color borderColor = MyTvColors.zinc200,
+  Color fillColor = Colors.white,
+  double radius = 12,
+  EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
+    horizontal: 16,
+    vertical: 12,
+  ),
+  bool isDense = true,
+}) {
+  OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
+    borderRadius: BorderRadius.circular(radius),
+    borderSide: BorderSide(color: color, width: width),
+  );
+  return InputDecoration(
+    isDense: isDense,
+    hintText: hint,
+    hintStyle: const TextStyle(color: MyTvColors.zinc400),
+    filled: true,
+    fillColor: fillColor,
+    contentPadding: contentPadding,
+    enabledBorder: border(borderColor, 1),
+    focusedBorder: border(MyTvColors.indigo500, 2),
+    suffixIcon: suffixIcon,
+  );
+}
 
 /// The web's standard white card: `bg-white rounded-2xl shadow-sm border
 /// border-zinc-100`.

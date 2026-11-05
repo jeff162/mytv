@@ -1,7 +1,7 @@
 # Flutter Parity
 
 This document is the working parity contract for porting the web pages to
-Flutter: Home, Library and Recs so far, with Settings next. The server/web version is the product reference for show-management
+Flutter: Home, Library, Recs and Settings. The server/web version is the product reference for show-management
 behavior and interaction shape. Flutter may differ internally for local storage,
 sync, platform controls, and layout constraints, but visible behavior should
 match the server version unless the difference is explicitly marked here.
@@ -51,6 +51,7 @@ Primary server/web references:
 - `src/lib/LibraryContext.tsx`
 - `src/components/RecList.tsx`, `src/components/ContactSheet.tsx` and
   `src/lib/RecsContext.tsx` for Recs
+- `src/components/SourceManager.tsx` and `src/lib/sourceGraph.ts` for Sources
 
 Primary Flutter surfaces:
 
@@ -61,12 +62,14 @@ Primary Flutter surfaces:
 - `clients/flutter/lib/src/shows/show_mutation_service.dart`
 - `clients/flutter/lib/src/home/recs_tab_content.dart` and
   `clients/flutter/lib/src/recommendations/` for Recs
+- `clients/flutter/lib/src/sources/sources_page.dart` and
+  `source_helper.dart` for Sources
 
 ## Watch Now Page
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Recs uses it too; Settings still uses the app bar until its own pass. |
+| Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Every page uses it, so the app bar holds only the server banner. |
 | Server/offline banner | Only appears when a server is configured; shows online/offline state above the page header. | partial | Implemented globally, but should be checked on Home, Library, Recs, and Settings. |
 | New Releases section | Shows eligible archived/caught-up/watching items with newly available episodes. | partial | Flutter has a New Releases section, but eligibility must be checked against the server helper rules, including future-dated episodes. |
 | Available Now section | Shows watchable active items, sorted like the server version. | partial | Recent sort work exists, but needs fixture-level comparison with the server list. |
@@ -80,7 +83,7 @@ Primary Flutter surfaces:
 | Card visual treatment | Poster, title, service badge, progress text, remaining count, and card spacing match server tone. | matched | Ported from the web Tailwind classes via `MyTvColors`/`SurfaceCard`, including pinned section headers, the carrier/alias service name, and the new-release card (which, like the web, shows no service badge). Posters come from TMDB through a disk cache (`poster_image.dart`). |
 | New badge | Newly available content displays the same badge/placement rules. | partial | Needs comparison with server card state. |
 | Watched button | Marks the next episode watched, updates the row without a full-screen flash, and queues sync. | partial | Flutter behavior was improved, but needs fixture comparison for episode progression and completed/caught-up transitions. |
-| Undo notifications | Multiple watched actions stack notifications from the top of the screen; each has its own undo and dismiss; undoing one restarts the undo window on the rest; undo reverses the change with no further message. | matched | Undo writes the pre-click progress onto the current row (`ShowMutationService.undoWatchedProgress`) so it carries the server's current progress version and is not rejected as stale once the Watched change has synced. Flutter's shared `ToastController`/`ToastStack` ports the web `ToastContext` (position, styling, 5 s undo / 3 s message, timer restart), with widget tests for order and restart. All Flutter messages, including the former snackbars, use it. |
+| Undo notifications | Multiple watched actions stack notifications from the top of the screen; each has its own undo and dismiss; undoing one restarts the undo window on the rest; undo reverses the change with no further message. | matched | Undo writes the pre-click progress onto the current row (`ShowMutationService.undoWatchedProgress`) so it carries the server's current progress version and is not rejected as stale once the Watched change has synced. Flutter's shared `ToastController`/`ToastStack` ports the web `ToastContext` (position, styling, 5 s undo / 3 s message, timer restart), with widget tests for order and restart. `ToastLayer` draws them above the navigator, so messages show over pages and dialogs too. All Flutter messages, including the former snackbars, use it. |
 | Edit/progress action | The card opens the update-progress workflow, not a raw edit-show form. | matched | Home now routes the card affordance through the same update-progress dialog used by Library. |
 | Start watching | New release start action follows server semantics for transitioning archived/caught-up content back into active watching. | partial | Needs direct comparison against web behavior. |
 
@@ -93,7 +96,7 @@ Primary Flutter surfaces:
 | Active list ordering | Alphabetical order by title, case-insensitive and accent-aware. | matched | Covered by the shared fixture. Flutter folds accents to approximate the web's `localeCompare`, because Dart has no built-in collation and a plain compare puts accented titles after Z. |
 | Archive list ordering | "Finished Early" by most recently watched, then "Completed" alphabetically. | matched | Covered by the shared fixture. Early-archived shows do not surface "new episodes" badges, matching the server helper. Ties in last-watched time have no defined order in either client, and an archived row whose status is neither `archived` nor `completed` appears in neither group (see TODO). |
 | Suspended grouping | Groups by the carrier or alias-root name shown on the card; groups alphabetical, watching first within a group. | matched | Covered by the shared fixture, including a carrier (provided-by) and an alias source. Group names sort case-insensitively in both clients. |
-| Source manager access | Server Library exposes source management in the Library context. | partial | Flutter now opens source CRUD from a Library utility control instead of rendering sources inline. The modal still needs visual comparison with the server source manager. |
+| Source manager access | The Manage Sources button beside the title opens the Sources page. | matched | Opens the same Sources page as Settings; its own rows are under Sources Page. |
 | Empty states | Copy and placement match server sections. | matched | Copy, icon tiles (Active and Archive; Suspended has none, like the web) and centered italic placement are ported. |
 
 ## Library Cards
@@ -133,6 +136,29 @@ Primary Flutter surfaces:
 | Accept | One tap. The server creates a watching show with the recommendation's TMDB details and poster, puts "Recommended by …" and the notes in its comments, adds the service to Sources if missing, and deletes the recommendation. The page stays put and an undo toast can reverse it. | matched | Flutter does the same on the device (`RecommendationMutationService.acceptRecommendation`), waiting a few seconds for fresh TMDB details and otherwise starting from the stored ones; the TMDB refresh adds the rest later. The server also falls back to the stored details. Undo deletes the show and puts the recommendation back under a new id, because the server refuses a create for a deleted id; an added source stays, as on the web. Tests in `recommendation_mutation_service_test.dart` follow the server route. |
 | Delete | Tap the trash icon twice within 3 s; no message afterwards. | matched | Same tap-twice button as the web, with a widget test for confirm and expiry. |
 | Edit | The web has no edit. | matched | Flutter's Edit was removed to match the web. The server's update route stays for devices that already queued edits. |
+
+## Settings Page
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Header | Profile circle, "Settings" title, the profile name as subtitle, and a small white Refresh button that fetches the latest air dates for the library, disabled with a spinner while it runs. | matched | Shared `PageHeader` with `PageIconButton.outlined`, which Library's Manage Sources button also uses. Flutter refreshes from TMDB on the device, so without a TMDB key it says so instead of refreshing. A refresh counts as the day's scheduled one, as the web's does. |
+| App Settings card | White card with an icon tile, label and indigo switch for Search for Matches and Household Sources, helper text below. | matched | Ported from the web classes. Intentional difference: the whole row toggles, not just the switch, because the switch alone is a small target on a phone. |
+| Household Sources | An account-wide setting. Switching asks first in a centered dialog (Cancel / Enable or Disable, spinner while saving, stays open on failure with a message); no message after. | intentional | Same dialog and behavior. Flutter's switch is a per-device opt-in, available only while connected to a server with household sources on (see [architecture](architecture.md)), so its helper text and dialog copy describe the device: turning it on merges this profile's sources on the device into the shared list, and turning it off keeps the device's current sources but stops sharing changes. After turning it on, Flutter reports how many sources the merge uploaded and downloaded, which the web has no equivalent for. |
+| Local Configuration | The web has no equivalent. | intentional | Device name, server connection, TMDB key and sync controls belong to the installed app. The page follows the web's Manage Data layout (`UtilityPage` in `settings_widgets.dart`), as does Flutter's Manage Data placeholder. |
+| Manage Sources | Opens the Sources page. | matched | The same page as Library's button; its own rows are under Sources Page. |
+| Manage Data | Opens the import/export manager. | missing | Flutter shows a placeholder with Clear Device Data (see [backlog](backlog/misc.md#flutter-settings-utility-parity)). |
+| About | A grey About pill at the foot of the page opens the About dialog: app icon, server name and host, name, version and build, copyright and license, the TMDB notice with a link, View on GitHub, Close. | intentional | Ported, showing the server name only while connected and the configured server's host where the web shows its own. Links open in the device's browser (`url_launcher`), with a message if none can. Intentional difference: a View licenses button under View on GitHub, because Flutter must show its bundled packages' licenses. |
+
+## Sources Page
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Page shape | Full screen: white header bar with a back chevron, "Sources", the tap / edit / trash hint, and an In Use / A-Z switch. | matched | `SourcesPage` on the shared `UtilityPage`. Like the other pages over the home screen, it is rebuilt from current data while open (see [ui-patterns](ui-patterns.md#pages-over-the-home-screen-flutter)). |
+| Tiles and groups | One tile per source plus each major service not added yet. In Use groups them Active, Mapped (every aliased or carried source), Suspended, Available, with counts; A-Z lists them flat. Active tiles are white with an emerald border and dot, suspended ones grey and faded, available ones show a plus. A tile shows "Same as …", "Via …" or the network. | matched | The major services are one list (`SourceHelper.majorServices`), also used by the show dialogs' service suggestions. Whether a source can be watched follows the web's `getEffectiveActive`. |
+| Tile actions | Tap an available service to add it; tap a suspended source to turn it on (a carried channel off only because of its provider turns the provider on); tap an active source twice within 3 s to suspend it (an alias suspends the source it names). The trash deletes on a second tap. No messages. Suspending records the time and turning on clears it. | matched | Widget tests in `sources_page_test.dart`. Before this, Flutter's Disable left the suspended time unset, which the Library's suspended grouping and new-episode checks read. |
+| Add Custom Source | The dashed button opens a form in the page: Streaming / OTA, name, optional network, and a note to link it afterwards with Edit. A name already in the list is refused with a message and the form stays open. No message after adding. | matched | Ported in `sources_page.dart`, with widget tests. |
+| Edit | The pencil opens a sheet (low on phones): name, Streaming / OTA, network, and Standalone / Same as / Provided by with a picker of the other sources. Save Changes waits for a pick; an empty name is refused; a failed save keeps the sheet open with a message. | matched | `source_edit_sheet.dart`, with widget tests. Flutter keeps the source's on/off state from the current row when saving, in case it changed while the sheet was open. |
+| Restore on turning on | Turning a source on restores the archived caught-up shows that depend on it (directly, through an alias, or as a channel it carries) with something new since it was suspended, and lists them with their New Season / New Episodes badge in a "Source Reactivated" summary that closes only from its buttons. | matched | Both clients use one rule (`src/lib/sourceReactivation.ts`, `lib/src/sources/source_reactivation.dart`) held to the fixture's `reactivation` section; the summary is `source_reactivated_dialog.dart`. |
 
 ## Update Progress Workflow
 
@@ -188,6 +214,8 @@ These cases should drive tests and manual comparison:
 - Shows archived early do not surface "new episode" badges just because newer
   episodes exist.
 - Suspended-source shows move to the same suspended section/grouping.
+- Turning a source back on restores the same shows in both clients (covered
+  by the fixture's `reactivation` section).
 - Service/source display uses the same effective source rules in both clients.
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync.
@@ -200,11 +228,12 @@ These cases should drive tests and manual comparison:
 2. External share, the native share sheet, friend invites and importing
    codes: done.
 3. Recs pass, including the household inbox: done.
-4. Settings visual pass, following the same approach: build from the shared
-   pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`, `PageIconButton`,
-   `MessageBox`, `TapTwiceDeleteButton` in `lib/src/theme/` and
-   `lib/src/home/`), drop the app bar row for the tab in `main.dart`
-   (`usesPageHeader`), and deliver in small pieces the user can try.
+4. Settings visual pass: done, apart from Manage Data, which waits for the
+   import/export port.
+5. Sources pass: done. Later passes build from the shared pieces (`MyTvColors`,
+   `SurfaceCard`, `PageHeader`, `PageIconButton`, `MessageBox`,
+   `TapTwiceDeleteButton` in `lib/src/theme/` and `lib/src/home/`), and
+   deliver in small pieces the user can try.
    - A headless widget-test render at phone size is a quick way to compare
      against `docs/screenshots/` before the user runs the app. Load Roboto and
      MaterialIcons from the Flutter SDK's `material_fonts`; monospace text

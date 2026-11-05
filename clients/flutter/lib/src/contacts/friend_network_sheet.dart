@@ -832,17 +832,14 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 fontWeight: FontWeight.w700,
                 color: MyTvColors.zinc900,
               ),
-              decoration: InputDecoration(
-                isDense: true,
-                hintText: "Friend's name",
-                filled: true,
-                fillColor: Colors.white,
+              decoration: myTvInputDecoration(
+                hint: "Friend's name",
+                borderColor: MyTvColors.indigo200,
+                radius: 8,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 8,
                   vertical: 6,
                 ),
-                enabledBorder: _inputBorder(MyTvColors.indigo200),
-                focusedBorder: _inputBorder(MyTvColors.indigo500, width: 2),
               ),
             ),
           ),
@@ -862,13 +859,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       ],
     );
   }
-}
-
-OutlineInputBorder _inputBorder(Color color, {double width = 1}) {
-  return OutlineInputBorder(
-    borderRadius: BorderRadius.circular(8),
-    borderSide: BorderSide(color: color, width: width),
-  );
 }
 
 /// The web's `bg-indigo-600 shadow-lg shadow-indigo-500/20` button, faded
@@ -1387,15 +1377,10 @@ class _FormField extends StatelessWidget {
         letterSpacing: spaced ? 1.6 : null,
         color: MyTvColors.zinc900,
       ),
-      decoration: InputDecoration(
-        isDense: true,
-        hintText: hint,
-        hintStyle: const TextStyle(color: MyTvColors.zinc400),
-        filled: true,
-        fillColor: Colors.white,
+      decoration: myTvInputDecoration(
+        hint: hint,
+        radius: 8,
         contentPadding: const EdgeInsets.all(8),
-        enabledBorder: _inputBorder(MyTvColors.zinc200),
-        focusedBorder: _inputBorder(MyTvColors.indigo500, width: 2),
       ),
     );
   }

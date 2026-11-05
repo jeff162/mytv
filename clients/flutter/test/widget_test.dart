@@ -5,6 +5,6 @@ import 'package:mytv_flutter/main.dart';
 
 void main() {
   test('app widget can be constructed', () {
-    expect(const MyTvApp(), isA<StatelessWidget>());
+    expect(const MyTvApp(), isA<StatefulWidget>());
   });
 }

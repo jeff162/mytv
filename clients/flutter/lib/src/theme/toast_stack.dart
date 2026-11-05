@@ -86,6 +86,41 @@ class ToastEntry {
   final VoidCallback? onUndo;
 }
 
+/// Puts [controller]'s toasts above [child], the app's navigator, so they
+/// show over every page and dialog. It has its own [Overlay] because the
+/// toasts' buttons have tooltips and the navigator's overlay is below.
+class ToastLayer extends StatefulWidget {
+  const ToastLayer({super.key, required this.controller, required this.child});
+
+  final ToastController controller;
+  final Widget child;
+
+  @override
+  State<ToastLayer> createState() => _ToastLayerState();
+}
+
+class _ToastLayerState extends State<ToastLayer> {
+  late final OverlayEntry _app = OverlayEntry(builder: (_) => widget.child);
+
+  // A Stack with only the positioned toasts lets taps through elsewhere.
+  late final OverlayEntry _toasts = OverlayEntry(
+    builder: (_) =>
+        Stack(children: [ToastStack(controller: widget.controller)]),
+  );
+
+  @override
+  void didUpdateWidget(ToastLayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _app.markNeedsBuild();
+    _toasts.markNeedsBuild();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Overlay(initialEntries: [_app, _toasts]);
+  }
+}
+
 /// Renders [controller]'s toasts pinned to the top centre. Must be placed in
 /// a [Stack] that covers the screen.
 class ToastStack extends StatelessWidget {

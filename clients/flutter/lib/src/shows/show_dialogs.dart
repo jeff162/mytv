@@ -20,17 +20,8 @@ const _showStatusOptions = <String>[
   'completed',
 ];
 
-const _popularServices = <String>[
-  'Netflix',
-  'Disney+',
-  'Prime Video',
-  'Hulu',
-  'Apple TV+',
-  'Max',
-  'Paramount+',
-  'Peacock',
-  'YouTube TV',
-  'Over the Air',
+final _popularServices = [
+  for (final service in SourceHelper.majorServices) service.name,
 ];
 
 class CreateShowRequest {

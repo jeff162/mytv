@@ -17,6 +17,10 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 - **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container.
 - **Search Suggestions:** If an input has a dropdown that hides on blur (like TMDB search), attach `onMouseDown={(e) => e.preventDefault()}` to the dropdown container. This prevents the input's blur event from firing and hiding the suggestions before a click registers.
 
+### Pages over the home screen (Flutter)
+
+A Flutter page or dialog pushed over the home screen does not rebuild when the home screen's state changes: it keeps the values it was given when it opened, so a list, a busy flag or a spinner on it goes stale. Open such pages with `_pushLivePage` in `main.dart`, which rebuilds the page from the current snapshot and state after every home-screen rebuild. A tab widget therefore takes an `onOpen…` callback rather than pushing the page itself. Local Configuration, Manage Data and Sources follow this.
+
 ## Transience and Feedback
 
 - Tag, status, and state indicators share uniform, subtle color treatments (e.g., `bg-green-100 text-green-700` for watching). Use these visual cues consistently across all UI elements.
@@ -54,7 +58,7 @@ When a destructive action must happen in-place (no toast, e.g. inside a dense gr
 2. A `setTimeout` clears the confirm state after `~3s` if the user walks away.
 3. Second tap inside the window actually performs the action.
 
-State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button.
+State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button. The Sources page (`clients/flutter/lib/src/sources/sources_page.dart`) keeps its own, because its delete and suspend confirmations share one state, so arming one cancels the other.
 
 ### Tile-grid select / deselect
 

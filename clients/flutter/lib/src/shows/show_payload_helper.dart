@@ -6,6 +6,10 @@ import 'dart:convert';
 import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
 
+/// A show's new-release badge: `season` with the new season's number, or
+/// `episode` with how many new episodes.
+typedef NewReleaseBadge = ({String type, int? season, int? count});
+
 class ShowPayloadHelper {
   const ShowPayloadHelper._();
 
@@ -341,6 +345,27 @@ class ShowPayloadHelper {
     }
 
     return true;
+  }
+
+  /// What is new past the show's position, as the web's
+  /// `getNewReleaseBadge`: a new season, or how many new episodes in the
+  /// current one. Null when nothing has aired past it.
+  static NewReleaseBadge? newReleaseBadge(Map<String, Object?> payload) {
+    final latest = latestAiredEpisode(extractTmdbData(payload));
+    if (latest == null) return null;
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
+    if (latest.season > currentSeason) {
+      return (type: 'season', season: latest.season, count: null);
+    }
+    if (latest.episode > currentEpisode) {
+      return (
+        type: 'episode',
+        season: null,
+        count: latest.episode - currentEpisode,
+      );
+    }
+    return null;
   }
 
   static ({int seasonNumber, String? airDate, String status})? upcomingSeason(

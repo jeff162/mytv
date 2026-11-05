@@ -266,8 +266,7 @@ the device returning later.
   (`test/fixtures/show-parity.json`) holds both clients to the same
   show-classification results and Library section membership and ordering; it
   should grow as edge cases are found.
-- **Settings utilities:** Flutter's Manage Sources and Manage Data entries are
-  temporary compared with the web app's full source-management and
+- **Settings utilities:** Flutter's Manage Data is a placeholder for the web's
   import/export workflows.
 - **Profile/device management:** Profile identity and client registration are
   implemented, but the server-side Manage Devices UI and profile merge/recovery

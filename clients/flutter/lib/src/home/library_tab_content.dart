@@ -24,8 +24,6 @@ class LibraryTabContent extends StatelessWidget {
     required this.onToggleNewFilter,
     required this.visibleShows,
     required this.showsEmptyMessage,
-    required this.sourcesSectionTitle,
-    required this.sourcesEmptyMessage,
     required this.sources,
     required this.posterUrlForPath,
     required this.onAddShow,
@@ -35,10 +33,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onRestoreShow,
     required this.onShareShow,
     required this.onDeleteShow,
-    required this.onAddSource,
-    required this.onEditSource,
-    required this.onToggleSourceActive,
-    required this.onDeleteSource,
+    required this.onManageSources,
     required this.shareSelection,
     required this.onCancelShare,
     required this.onShareSelected,
@@ -56,8 +51,6 @@ class LibraryTabContent extends StatelessWidget {
   final VoidCallback onToggleNewFilter;
   final List<LocalShow> visibleShows;
   final String showsEmptyMessage;
-  final String sourcesSectionTitle;
-  final String sourcesEmptyMessage;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
@@ -67,10 +60,7 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onRestoreShow;
   final ValueChanged<LocalShow> onShareShow;
   final ValueChanged<LocalShow> onDeleteShow;
-  final VoidCallback onAddSource;
-  final ValueChanged<LocalSource> onEditSource;
-  final ValueChanged<LocalSource> onToggleSourceActive;
-  final ValueChanged<LocalSource> onDeleteSource;
+  final VoidCallback onManageSources;
 
   /// Share mode, as on the web: null when off; otherwise the ids of the
   /// shows picked so far. In share mode a card's Share link selects or
@@ -109,8 +99,10 @@ class LibraryTabContent extends StatelessWidget {
                       title: 'My Library',
                       subtitle: _bucketSubtitles[selectedBucketIndex],
                       leading: profileButton,
-                      titleAction: _ManageSourcesButton(
-                        onPressed: () => _showSourceManager(context),
+                      titleAction: PageIconButton.outlined(
+                        icon: Icons.sensors,
+                        tooltip: 'Manage Sources',
+                        onPressed: onManageSources,
                       ),
                       trailing: PageAddButton(
                         tooltip: 'Add show',
@@ -265,147 +257,6 @@ class LibraryTabContent extends StatelessWidget {
       ),
     );
   }
-
-  Future<void> _showSourceManager(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          title: Row(
-            children: [
-              Expanded(child: Text(sourcesSectionTitle)),
-              IconButton(
-                tooltip: 'Add Source',
-                onPressed: () {
-                  Navigator.of(dialogContext).pop();
-                  onAddSource();
-                },
-                icon: const Icon(Icons.add),
-              ),
-            ],
-          ),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: sources.isEmpty
-                ? Text(sourcesEmptyMessage)
-                : SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: sources
-                          .map(
-                            (source) => _buildSourceCard(dialogContext, source),
-                          )
-                          .toList(),
-                    ),
-                  ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () {
-                Navigator.of(dialogContext).pop();
-              },
-              child: const Text('Close'),
-            ),
-          ],
-        );
-      },
-    );
-  }
-
-  Widget _buildSourceCard(BuildContext context, LocalSource source) {
-    final subtitle = SourceHelper.buildSubtitle(source);
-
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFFE7EEF8),
-                borderRadius: BorderRadius.circular(999),
-              ),
-              child: Text(
-                source.type.toUpperCase(),
-                style: const TextStyle(
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                  color: Color(0xFF4B5D73),
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Text(
-                    source.name,
-                    style: const TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: source.isActive
-                        ? const Color(0xFFE8F4EC)
-                        : const Color(0xFFF2E8E8),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    source.isActive ? 'ACTIVE' : 'INACTIVE',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w700,
-                      color: source.isActive
-                          ? const Color(0xFF2F6F46)
-                          : const Color(0xFF7A4A4A),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(subtitle, style: Theme.of(context).textTheme.bodySmall),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                OutlinedButton(
-                  onPressed: () {
-                    onEditSource(source);
-                  },
-                  child: const Text('Edit'),
-                ),
-                OutlinedButton(
-                  onPressed: () {
-                    onToggleSourceActive(source);
-                  },
-                  child: Text(source.isActive ? 'Disable' : 'Enable'),
-                ),
-                FilledButton.tonal(
-                  onPressed: () {
-                    onDeleteSource(source);
-                  },
-                  child: const Text('Delete'),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
 
 /// The web's centered empty-list message, with an optional icon tile.
@@ -444,39 +295,6 @@ class _EmptyState extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-/// The web's small white Manage Sources button beside the Library title.
-class _ManageSourcesButton extends StatelessWidget {
-  const _ManageSourcesButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: 'Manage Sources',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: MyTvColors.zinc100),
-          boxShadow: myTvShadowSm,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(8),
-            child: const Padding(
-              padding: EdgeInsets.all(6),
-              child: Icon(Icons.sensors, size: 14, color: MyTvColors.zinc400),
-            ),
-          ),
-        ),
       ),
     );
   }

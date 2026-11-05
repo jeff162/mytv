@@ -86,4 +86,47 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('toasts show over a page pushed on top, and taps pass through', (
+    tester,
+  ) async {
+    final controller = ToastController();
+    addTearDown(controller.dispose);
+    final navigatorKey = GlobalKey<NavigatorState>();
+    var pageTaps = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: navigatorKey,
+        builder: (context, child) =>
+            ToastLayer(controller: controller, child: child!),
+        home: const Scaffold(body: Text('Home')),
+      ),
+    );
+
+    navigatorKey.currentState!.push(
+      MaterialPageRoute<void>(
+        builder: (_) => Scaffold(
+          body: Center(
+            child: TextButton(
+              onPressed: () => pageTaps++,
+              child: const Text('Page button'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    controller.show('Saved');
+    await tester.pumpAndSettle();
+    expect(find.text('Saved'), findsOneWidget);
+    expect(tester.getTopLeft(find.text('Saved')).dy, lessThan(100));
+
+    await tester.tap(find.text('Page button'));
+    expect(pageTaps, 1);
+
+    await tester.tap(find.byTooltip('Dismiss'));
+    await tester.pumpAndSettle();
+    expect(find.text('Saved'), findsNothing);
+  });
 }

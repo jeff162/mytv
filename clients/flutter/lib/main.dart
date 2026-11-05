@@ -4,6 +4,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'src/auth/auth_service.dart';
 import 'src/config/client_config.dart';
@@ -39,11 +40,16 @@ import 'src/theme/toast_stack.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
-import 'src/sources/source_dialogs.dart';
+import 'src/sources/source_edit_sheet.dart';
 import 'src/sources/source_helper.dart';
+import 'src/sources/source_reactivated_dialog.dart';
+import 'src/sources/source_reactivation.dart';
+import 'src/sources/sources_page.dart';
 import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_dialogs.dart';
 import 'src/settings/device_settings_service.dart';
+import 'src/settings/local_configuration_page.dart';
+import 'src/settings/manage_data_page.dart';
 import 'src/settings/settings_tab.dart';
 import 'src/session/local_profile_dialogs.dart';
 import 'src/session/profile_setup_content.dart';
@@ -65,21 +71,40 @@ void main() {
   runApp(const MyTvApp());
 }
 
-class MyTvApp extends StatelessWidget {
+class MyTvApp extends StatefulWidget {
   const MyTvApp({super.key});
+
+  @override
+  State<MyTvApp> createState() => _MyTvAppState();
+}
+
+class _MyTvAppState extends State<MyTvApp> {
+  final ToastController _toasts = ToastController();
+
+  @override
+  void dispose() {
+    _toasts.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'MyTV',
       theme: buildMyTvTheme(),
-      home: const _HomeScreen(),
+      // Toasts sit above the navigator, so a message shows over every
+      // screen, page and dialog, not only the home screen.
+      builder: (context, child) =>
+          ToastLayer(controller: _toasts, child: child!),
+      home: _HomeScreen(toasts: _toasts),
     );
   }
 }
 
 class _HomeScreen extends StatefulWidget {
-  const _HomeScreen();
+  const _HomeScreen({required this.toasts});
+
+  final ToastController toasts;
 
   @override
   State<_HomeScreen> createState() => _HomeScreenState();
@@ -131,6 +156,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _savingConfig = false;
   bool _isResettingDevice = false;
   bool _isSyncing = false;
+  bool _refreshingShowData = false;
+  bool _showRefreshSpinner = false;
   bool _evaluatingScheduledTasks = false;
   bool _discoveringServers = false;
   int _selectedTabIndex = 0;
@@ -139,7 +166,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Set<String>? _libraryShareSelection;
   bool _hasHydratedUiFromSnapshot = false;
   List<DiscoveredServer> _discoveredServers = const [];
-  final ToastController _toasts = ToastController();
+  ToastController get _toasts => widget.toasts;
+
+  /// Bumped after each rebuild of the home screen, so a page pushed over
+  /// it rebuilds from current state rather than keeping the values it was
+  /// opened with (see [_pushLivePage]).
+  final ValueNotifier<int> _homeRebuilt = ValueNotifier(0);
+  bool _homeRebuiltPending = false;
 
   void _hydrateUiFromSnapshot(HomeSnapshot data) {
     if (_hasHydratedUiFromSnapshot) {
@@ -370,6 +403,50 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _refreshSnapshot();
   }
 
+  /// The Settings header's Refresh, as on the web: fetches the latest TMDB
+  /// details (air dates) for the library now, and counts as the day's
+  /// scheduled refresh.
+  Future<void> _refreshShowDataNow() async {
+    if (_refreshingShowData) return;
+    // Without a key the refresh does nothing, so saying it worked would be
+    // wrong. The web refreshes through the server, which has its own key.
+    if (!await _tmdbService.isConfigured()) {
+      _showMessage(
+        'Add a TMDB API key in Local Configuration to refresh show data.',
+      );
+      return;
+    }
+
+    final spinner = ReloadSpinnerTiming()..start();
+    setState(() => _refreshingShowData = true);
+    final spinnerTimer = Timer(spinner.showAfter, () {
+      if (!mounted || !_refreshingShowData) return;
+      spinner.markShown();
+      setState(() => _showRefreshSpinner = true);
+    });
+
+    String message;
+    try {
+      await _handleTmdbRefreshTask();
+      await _schedulerService.markTaskComplete('tmdb-refresh');
+      message = 'Watchlist updated with latest air dates!';
+    } catch (e) {
+      message = TaskErrorPolicy.isLikelyOfflineError(e)
+          ? 'You are currently offline. Cannot refresh.'
+          : 'Refresh failed. Check your internet connection.';
+    }
+
+    spinnerTimer.cancel();
+    final remaining = spinner.remainingVisible;
+    if (remaining > Duration.zero) await Future<void>.delayed(remaining);
+    if (!mounted) return;
+    setState(() {
+      _refreshingShowData = false;
+      _showRefreshSpinner = false;
+    });
+    _showMessage(message);
+  }
+
   Future<String?> _getStoredActiveProfileId() async {
     return LocalDatabase.instance.getSetting('session.activeProfileId');
   }
@@ -464,7 +541,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _toasts.dispose();
+    _homeRebuilt.dispose();
     _householdInbox.dispose();
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
@@ -731,47 +808,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _requestOpportunisticSync();
   }
 
-  Future<void> _showCreateSourceDialog() async {
-    final request = await showCreateSourceDialog(context: context);
-
-    if (request == null) return;
-    await _createLocalSource(
-      name: request.name,
-      type: request.type,
-      networkName: request.networkName,
-      aliasForSourceId: request.aliasForSourceId,
-      providedBySourceId: request.providedBySourceId,
-      suspendedAt: request.suspendedAt,
-    );
-
-    if (mounted) {
-      _showMessage('Source created locally and queued for sync.');
-    }
-  }
-
-  Future<void> _showEditSourceDialog(LocalSource source) async {
-    final request = await showEditSourceDialog(
-      context: context,
-      source: source,
-    );
-
-    if (request == null) return;
-    await _updateLocalSource(
-      source,
-      name: request.name,
-      type: request.type,
-      networkName: request.networkName,
-      aliasForSourceId: request.aliasForSourceId,
-      providedBySourceId: request.providedBySourceId,
-      suspendedAt: request.suspendedAt,
-      isActive: source.isActive,
-    );
-
-    if (mounted) {
-      _showMessage('Source updated locally and queued for sync.');
-    }
-  }
-
   Future<void> _createLocalSource({
     required String name,
     required String type,
@@ -818,37 +854,194 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _requestOpportunisticSync();
   }
 
-  Future<void> _toggleSourceActive(LocalSource source) async {
-    await _updateLocalSource(
-      source,
-      name: source.name,
-      type: source.type,
-      networkName: source.networkName,
-      aliasForSourceId: source.aliasForSourceId,
-      providedBySourceId: source.providedBySourceId,
-      suspendedAt: source.suspendedAt,
-      isActive: !source.isActive,
-    );
+  /// Opens a web link in the device's browser, saying so if it cannot.
+  Future<void> _openLink(Uri url) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('Opening $url failed: $e');
+    }
+    if (!opened) _showMessage('Could not open $url');
+  }
 
-    _showMessage(
-      source.isActive
-          ? 'Source disabled locally and queued for sync.'
-          : 'Source enabled locally and queued for sync.',
+  /// Runs after the home screen builds; at most one bump per frame.
+  void _signalHomeRebuilt() {
+    if (_homeRebuiltPending) return;
+    _homeRebuiltPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _homeRebuiltPending = false;
+      if (mounted) _homeRebuilt.value++;
+    });
+  }
+
+  /// Pushes a full-screen page built from the home screen's current state,
+  /// rebuilt each time that state changes.
+  void _pushLivePage(Widget Function(HomeSnapshot data) build) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ValueListenableBuilder<int>(
+            valueListenable: _homeRebuilt,
+            builder: (_, _, _) => build(_lastSnapshot!),
+          ),
+        ),
+      ),
     );
   }
 
-  Future<void> _confirmDeleteSource(LocalSource source) async {
-    final confirmed = await confirmDeleteSourceDialog(
-      context: context,
-      source: source,
+  void _openLocalConfiguration() {
+    _pushLivePage(
+      (data) => LocalConfigurationPage(
+        data: data,
+        serverUrlController: _serverUrlController,
+        deviceNameController: _deviceNameController,
+        tmdbApiKeyController: _tmdbApiKeyController,
+        tmdbWatchRegionController: _tmdbWatchRegionController,
+        discoveredServers: _discoveredServers,
+        discoveringServers: _discoveringServers,
+        savingConfig: _savingConfig,
+        isSyncing: _isSyncing,
+        onServerSelected: _connectToDiscoveredServer,
+        onRefreshServers: _refreshDiscoveredServers,
+        onSaveConfig: _saveConfig,
+        onClearTmdbApiKey: _clearTmdbApiKey,
+        onFetchTmdbKeyFromServer: _fetchTmdbKeyFromServer,
+        onManualSync: _performManualSync,
+      ),
     );
+  }
 
-    if (!confirmed) return;
+  void _openManageData() {
+    _pushLivePage(
+      (_) => ManageDataPage(
+        isResettingDevice: _isResettingDevice,
+        savingConfig: _savingConfig,
+        onResetDeviceData: _resetDeviceData,
+      ),
+    );
+  }
+
+  /// Opened from Library's Manage Sources button and from Settings.
+  void _openSourcesPage() {
+    _pushLivePage(
+      (data) => SourcesPage(
+        sources: data.sources,
+        onAddService: (name, type) => unawaited(_addSource(name, type)),
+        onActivate: (source) => unawaited(_setSourceActive(source, true)),
+        onSuspend: (source) => unawaited(_setSourceActive(source, false)),
+        onDelete: (source) => unawaited(_deleteSource(source)),
+        onSaveEdit: _saveSourceEdit,
+        onAddCustom: (name, type, networkName) =>
+            unawaited(_addSource(name, type, networkName: networkName)),
+        onNotice: _showMessage,
+      ),
+    );
+  }
+
+  /// From a major service's tile or the Add Custom Source form on the
+  /// Sources page. No message on success, as on the web.
+  Future<void> _addSource(
+    String name,
+    String type, {
+    String? networkName,
+  }) async {
+    try {
+      await _createLocalSource(
+        name: name,
+        type: type,
+        networkName: networkName,
+        aliasForSourceId: null,
+        providedBySourceId: null,
+        suspendedAt: null,
+      );
+    } catch (e) {
+      debugPrint('Adding source $name failed: $e');
+      _showMessage('Failed to add source. Try again.');
+    }
+  }
+
+  /// Suspending records when, which the Library's suspended groups and the
+  /// new-episode checks read; turning a source back on clears it. Turning
+  /// one on also restores archived caught-up shows on it with something new
+  /// since it was suspended, and lists them in a summary. All as on the
+  /// web, with no message otherwise.
+  Future<void> _setSourceActive(LocalSource source, bool active) async {
+    final data = _lastSnapshot;
+    final restores = active && data != null
+        ? showsToRestoreOnReactivation(data.shows, data.sources, source)
+        : const <({LocalShow show, NewReleaseBadge badge})>[];
+    try {
+      await _updateLocalSource(
+        source,
+        name: source.name,
+        type: source.type,
+        networkName: source.networkName,
+        aliasForSourceId: source.aliasForSourceId,
+        providedBySourceId: source.providedBySourceId,
+        suspendedAt: active ? null : DateTime.now().millisecondsSinceEpoch,
+        isActive: active,
+      );
+      for (final (:show, badge: _) in restores) {
+        await _updateLocalShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'watching',
+          isArchived: false,
+        );
+      }
+    } catch (e) {
+      debugPrint('Updating source ${source.name} failed: $e');
+      _showMessage('Unable to update source status. Try again.');
+      return;
+    }
+    if (restores.isEmpty || !mounted) return;
+    await showSourceReactivatedDialog(
+      context: context,
+      sourceName: source.name,
+      shows: [
+        for (final (:show, :badge) in restores)
+          (title: show.title, badgeLabel: restoreBadgeLabel(show, badge)),
+      ],
+    );
+  }
+
+  /// The Sources page's Edit sheet. Availability is read from the current
+  /// row, in case it changed while the sheet was open. Returns whether it
+  /// saved; on failure the sheet stays open, as on the web.
+  Future<bool> _saveSourceEdit(LocalSource source, SourceEdit edit) async {
+    final current =
+        SourceHelper.sourceById(
+          _lastSnapshot?.sources ?? const [],
+          source.id,
+        ) ??
+        source;
+    try {
+      await _updateLocalSource(
+        current,
+        name: edit.name,
+        type: edit.type,
+        networkName: edit.networkName,
+        aliasForSourceId: edit.aliasForSourceId,
+        providedBySourceId: edit.providedBySourceId,
+        suspendedAt: current.suspendedAt,
+        isActive: current.isActive,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Saving source ${source.name} failed: $e');
+      _showMessage('Unable to save source changes. Try again.');
+      return false;
+    }
+  }
+
+  /// The tile's tap-twice trash is the confirmation; no message afterwards,
+  /// as on the web.
+  Future<void> _deleteSource(LocalSource source) async {
     await _sourceMutationService.deleteSource(source);
-
     _refreshSnapshot();
     _requestOpportunisticSync();
-    _showMessage('Source deleted locally and queued for sync.');
   }
 
   /// Saves from the Recs add form. Like the web there is no message on
@@ -1500,19 +1693,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    const tabTitles = <String>['Watch Now', 'Library', 'Recs', 'Settings'];
-
-    // Toasts sit above every screen state (startup, profile setup, tabs) so
-    // messages raised from any of them are visible, as SnackBars were.
-    return Stack(
-      children: [
-        Positioned.fill(child: _buildHomeBody(tabTitles)),
-        ToastStack(controller: _toasts),
-      ],
-    );
-  }
-
-  Widget _buildHomeBody(List<String> tabTitles) {
     return FutureBuilder<HomeSnapshot>(
       future: _snapshotFuture,
       initialData: _lastSnapshot,
@@ -1534,6 +1714,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
         final data = snapshot.data!;
         _lastSnapshot = data;
+        _signalHomeRebuilt();
         _scheduleUiHydration(data);
         var needsSetup = _needsProfileSetup(data);
         if (snapshot.connectionState == ConnectionState.waiting &&
@@ -1594,41 +1775,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         }
 
         final hasServerBanner = data.config.serverBaseUrl.trim().isNotEmpty;
-        // Tabs that have been ported to the web look draw their own in-page
-        // header (profile, title, actions) and edge-to-edge section headers,
-        // so they get no app bar title row and no outer padding. The rest
-        // keep the app bar until their visual pass.
-        final usesPageHeader = _selectedTabIndex <= 2;
-        final showAppBarRow = !usesPageHeader;
 
+        // Every tab draws its own in-page header (profile, title, actions),
+        // as on the web, so the app bar holds only the server banner.
         return Scaffold(
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(
-              (showAppBarRow ? kToolbarHeight : 0) +
-                  (hasServerBanner ? ServerStatusBanner.height : 0),
+              hasServerBanner ? ServerStatusBanner.height : 0,
             ),
             child: SafeArea(
               bottom: false,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  ServerStatusBanner(
-                    serverBaseUrl: data.config.serverBaseUrl,
-                    online: data.session.instanceId.isNotEmpty,
-                  ),
-                  if (showAppBarRow)
-                    AppBar(
-                      primary: false,
-                      leading: _buildProfileChooser(data.session),
-                      title: Text(tabTitles[_selectedTabIndex]),
-                    ),
-                ],
+              child: ServerStatusBanner(
+                serverBaseUrl: data.config.serverBaseUrl,
+                online: data.session.instanceId.isNotEmpty,
               ),
             ),
           ),
-          body: usesPageHeader
-              ? body
-              : Padding(padding: const EdgeInsets.all(16), child: body),
+          body: body,
           bottomNavigationBar: NavigationBar(
             selectedIndex: _selectedTabIndex,
             onDestinationSelected: (index) {
@@ -1700,47 +1863,36 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
       onUpdateProgress: _showUpdateProgressDialog,
-      profileButton: _buildProfileChooser(data.session, compact: true),
+      profileButton: _buildProfileChooser(data.session),
     );
   }
 
-  Widget _buildProfileChooser(
-    SessionBootstrapResult session, {
-    bool compact = false,
-  }) {
-    final activeProfile = _sessionProfileService.activeProfileFor(
-      session,
-      _activeProfileId ?? session.activeProfileId,
-    );
-    final label = activeProfile?.name ?? 'Profile';
+  /// The page header's profile circle, which opens the profile chooser.
+  Widget _buildProfileChooser(SessionBootstrapResult session) {
+    final label = _activeProfileName(session) ?? 'Profile';
 
-    final avatar = CircleAvatar(
-      radius: compact ? 16 : null,
-      backgroundColor: compact ? MyTvColors.zinc100 : null,
-      foregroundColor: compact ? MyTvColors.zinc500 : null,
-      child: Text(
-        _profileInitials(label),
-        style: TextStyle(
-          fontWeight: FontWeight.bold,
-          fontSize: compact ? 13 : null,
+    return Tooltip(
+      message: 'Switch profile',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => _showProfileChooser(session),
+        child: CircleAvatar(
+          radius: 16,
+          backgroundColor: MyTvColors.zinc100,
+          foregroundColor: MyTvColors.zinc500,
+          child: Text(
+            _profileInitials(label),
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+          ),
         ),
       ),
     );
-    if (compact) {
-      return Tooltip(
-        message: 'Switch profile',
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () => _showProfileChooser(session),
-          child: avatar,
-        ),
-      );
-    }
-    return IconButton(
-      tooltip: 'Switch profile',
-      onPressed: () => _showProfileChooser(session),
-      icon: avatar,
-    );
+  }
+
+  String? _activeProfileName(SessionBootstrapResult session) {
+    return _sessionProfileService
+        .activeProfileFor(session, _activeProfileId ?? session.activeProfileId)
+        ?.name;
   }
 
   String _profileInitials(String name) {
@@ -1838,8 +1990,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               .where((show) => _hasUnacknowledgedContent(show, data.sources))
               .toList()
         : selectedShows;
-    final usingHouseholdSources = data.useHouseholdSources;
-
     return LibraryTabContent(
       hasSuspendedShows: suspendedShows.isNotEmpty,
       newCounts: newCounts,
@@ -1862,12 +2012,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           : (_libraryBucketIndex == 1
                 ? 'No suspended shows found.'
                 : 'Archive is empty.'),
-      sourcesSectionTitle: usingHouseholdSources
-          ? 'Household Sources'
-          : 'Local Sources',
-      sourcesEmptyMessage: usingHouseholdSources
-          ? 'No household sources yet. Add one to share it through this server.'
-          : 'No local sources yet. Add one here to test source syncing and editing.',
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
@@ -1882,11 +2026,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       // The card's delete rail is the confirmation, and the web shows no
       // message afterwards.
       onDeleteShow: _deleteLocalShow,
-      onAddSource: _showCreateSourceDialog,
-      onEditSource: _showEditSourceDialog,
-      onToggleSourceActive: _toggleSourceActive,
-      onDeleteSource: _confirmDeleteSource,
-      profileButton: _buildProfileChooser(data.session, compact: true),
+      onManageSources: _openSourcesPage,
+      profileButton: _buildProfileChooser(data.session),
     );
   }
 
@@ -2199,58 +2340,59 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       householdInboxOffline: _householdInbox.offline,
       onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),
       onDeclineInboxItem: (item) => unawaited(_declineHouseholdInboxItem(item)),
-      profileButton: _buildProfileChooser(data.session, compact: true),
+      profileButton: _buildProfileChooser(data.session),
     );
   }
 
   Widget _buildSettingsTab(HomeSnapshot data) {
     return SettingsTab(
       data: data,
-      serverUrlController: _serverUrlController,
-      deviceNameController: _deviceNameController,
-      tmdbApiKeyController: _tmdbApiKeyController,
-      tmdbWatchRegionController: _tmdbWatchRegionController,
-      discoveredServers: _discoveredServers,
-      discoveringServers: _discoveringServers,
       useHouseholdSources: data.useHouseholdSources,
       searchForMatchesWhenAddingShows: data.searchForMatchesWhenAddingShows,
-      savingConfig: _savingConfig,
-      isResettingDevice: _isResettingDevice,
-      isSyncing: _isSyncing,
       onUseHouseholdSourcesChanged: _setUseHouseholdSources,
       onSearchForMatchesWhenAddingShowsChanged:
           _setSearchForMatchesWhenAddingShows,
-      onServerSelected: _connectToDiscoveredServer,
-      onRefreshServers: _refreshDiscoveredServers,
-      onSaveConfig: _saveConfig,
-      onClearTmdbApiKey: _clearTmdbApiKey,
-      onFetchTmdbKeyFromServer: _fetchTmdbKeyFromServer,
-      onResetDeviceData: _resetDeviceData,
-      onManualSync: _performManualSync,
+      onOpenLocalConfiguration: _openLocalConfiguration,
+      onOpenManageData: _openManageData,
+      profileButton: _buildProfileChooser(data.session),
+      profileName: _activeProfileName(data.session) ?? 'User',
+      refreshingShowData: _refreshingShowData,
+      showRefreshSpinner: _showRefreshSpinner,
+      onRefreshShowData: () => unawaited(_refreshShowDataNow()),
+      onManageSources: _openSourcesPage,
+      onOpenLink: _openLink,
     );
   }
 
-  Future<void> _setUseHouseholdSources(bool value) async {
+  /// Runs after the Settings confirmation. Returns whether it was saved;
+  /// on failure it says so and the confirmation stays open, as on the web.
+  Future<bool> _setUseHouseholdSources(bool value) async {
     HouseholdSourceMergeResult? mergeResult;
-    if (value) {
-      mergeResult = await _syncOrchestrator.mergeHouseholdSourcesOnOptIn();
+    try {
+      if (value) {
+        mergeResult = await _syncOrchestrator.mergeHouseholdSourcesOnOptIn();
+      }
+      await LocalDatabase.instance.setSetting(
+        key: HomeSnapshotService.useHouseholdSourcesKey,
+        value: value ? 'true' : 'false',
+      );
+    } catch (e) {
+      debugPrint('Household sources change failed: $e');
+      _showMessage('Failed to update household sources. Try again.');
+      return false;
     }
-
-    await LocalDatabase.instance.setSetting(
-      key: HomeSnapshotService.useHouseholdSourcesKey,
-      value: value ? 'true' : 'false',
-    );
     _refreshSnapshot();
-    if (!value) {
-      _showMessage('Household sources disabled on this device.');
-      return;
-    }
 
-    final uploaded = mergeResult?.uploaded ?? 0;
-    final downloaded = mergeResult?.downloaded ?? 0;
-    _showMessage(
-      'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
-    );
+    // The web shows nothing afterwards. Flutter reports what the merge
+    // moved, because only Flutter merges a device's own sources.
+    if (mergeResult != null) {
+      final uploaded = mergeResult.uploaded;
+      final downloaded = mergeResult.downloaded;
+      _showMessage(
+        'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
+      );
+    }
+    return true;
   }
 
   Future<void> _setSearchForMatchesWhenAddingShows(bool value) async {

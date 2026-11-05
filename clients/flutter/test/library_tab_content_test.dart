@@ -19,6 +19,7 @@ void main() {
     Set<String>? shareSelection,
     VoidCallback? onCancelShare,
     VoidCallback? onShareSelected,
+    VoidCallback? onManageSources,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -31,8 +32,6 @@ void main() {
           onToggleNewFilter: () {},
           visibleShows: shows,
           showsEmptyMessage: 'No shows',
-          sourcesSectionTitle: 'Local Sources',
-          sourcesEmptyMessage: 'No sources',
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',
           onAddShow: () {},
@@ -42,10 +41,7 @@ void main() {
           onRestoreShow: onRestoreShow ?? (_) {},
           onShareShow: onShareShow ?? (_) {},
           onDeleteShow: onDeleteShow ?? (_) {},
-          onAddSource: () {},
-          onEditSource: (_) {},
-          onToggleSourceActive: (_) {},
-          onDeleteSource: (_) {},
+          onManageSources: onManageSources ?? () {},
           shareSelection: shareSelection,
           onCancelShare: onCancelShare ?? () {},
           onShareSelected: onShareSelected ?? () {},
@@ -266,26 +262,15 @@ void main() {
   testWidgets('source management opens from the library utility control', (
     tester,
   ) async {
-    final sources = [
-      LocalSource(
-        id: 'netflix',
-        profileId: 'profile-1',
-        name: 'Netflix',
-        type: 'streaming',
-        isActive: true,
-        updatedAt: 1782864000000,
-      ),
-    ];
-
-    await tester.pumpWidget(buildLibrary(shows: const [], sources: sources));
-
-    expect(find.text('Netflix'), findsNothing);
+    var opened = false;
+    await tester.pumpWidget(
+      buildLibrary(shows: const [], onManageSources: () => opened = true),
+    );
 
     await tester.tap(find.byTooltip('Manage Sources'));
-    await tester.pumpAndSettle();
+    await tester.pump();
 
-    expect(find.text('Local Sources'), findsOneWidget);
-    expect(find.text('Netflix'), findsOneWidget);
+    expect(opened, isTrue);
   });
 
   testWidgets('library cards expose a share action', (tester) async {

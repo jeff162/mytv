@@ -9,9 +9,10 @@ import { Plus, Trash2, Tv, Clapperboard, X, ChevronLeft, ArrowUpDown, Pencil } f
 import PageHeader from './PageHeader';
 import { useLibrary } from '../lib/LibraryContext';
 import { useToast } from '../lib/ToastContext';
-import { cn, getNewReleaseBadge, hasNewContentSince, getSeasonLabel } from '../lib/utils';
+import { cn, getSeasonLabel } from '../lib/utils';
 import type { Source, SourceType } from '../lib/types';
-import { doesSourceDependOnSource, getEffectiveActive, getEffectiveSource, getRelationshipLabel } from '../lib/sourceGraph';
+import { getEffectiveActive, getEffectiveSource, getRelationshipLabel } from '../lib/sourceGraph';
+import { getShowsToRestoreOnReactivation } from '../lib/sourceReactivation';
 
 export const MAJOR_SERVICES: Array<{ name: string; type: 'streaming' | 'ota' }> = [
   { name: 'Netflix', type: 'streaming' },
@@ -152,20 +153,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
   };
 
   const activate = async (source: Source) => {
-    const currentSuspendedAt = source.suspendedAt || source.updatedAt || null;
-    const pendingRestores = shows
-      .filter((show) => {
-        const directServiceName = show.service?.toLowerCase();
-        const directSource = directServiceName
-          ? sources.find((candidate) => candidate.name.toLowerCase() === directServiceName)
-          : null;
-        if (!directSource) return false;
-        if (!doesSourceDependOnSource(directSource, source.id, sources)) return false;
-        if (!(show.isArchived === 1 && show.status === 'caught-up')) return false;
-        const badge = getNewReleaseBadge(show);
-        return !!badge && hasNewContentSince(show, currentSuspendedAt);
-      })
-      .map((show) => ({ show, badge: getNewReleaseBadge(show)! }));
+    const pendingRestores = getShowsToRestoreOnReactivation(shows, sources, source);
 
     try {
       await updateSource(source.id, { isActive: 1, suspendedAt: null });

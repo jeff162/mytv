@@ -97,38 +97,72 @@ class PageIconButton extends StatelessWidget {
     required this.onPressed,
     this.background = MyTvColors.indigo50,
     this.foreground = MyTvColors.indigo600,
+    this.border,
     this.iconSize = 18,
     this.shadow = false,
+    this.busy = false,
   });
+
+  /// The web's white bordered variant, used for Library's Manage Sources and
+  /// Settings' Refresh.
+  const PageIconButton.outlined({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.busy = false,
+  }) : background = Colors.white,
+       foreground = MyTvColors.zinc400,
+       border = MyTvColors.zinc100,
+       iconSize = 14,
+       shadow = true;
 
   final IconData icon;
   final String tooltip;
-  final VoidCallback onPressed;
+
+  /// Null disables the button.
+  final VoidCallback? onPressed;
   final Color background;
   final Color foreground;
+  final Color? border;
   final double iconSize;
 
   /// Tailwind `shadow-sm`, which the web gives only to some of these buttons.
   final bool shadow;
 
+  /// Shows a spinner in place of the icon, as the web's `Loader2` does.
+  final bool busy;
+
   @override
   Widget build(BuildContext context) {
+    final border = this.border;
     return Tooltip(
       message: tooltip,
       child: DecoratedBox(
+        // The color sits on the box, not the Material, so it does not paint
+        // over the border.
         decoration: BoxDecoration(
+          color: background,
           borderRadius: BorderRadius.circular(8),
+          border: border == null ? null : Border.all(color: border),
           boxShadow: shadow ? myTvShadowSm : null,
         ),
         child: Material(
-          color: background,
-          borderRadius: BorderRadius.circular(8),
+          type: MaterialType.transparency,
           child: InkWell(
             onTap: onPressed,
             borderRadius: BorderRadius.circular(8),
             child: Padding(
               padding: const EdgeInsets.all(6),
-              child: Icon(icon, size: iconSize, color: foreground),
+              child: busy
+                  ? SizedBox.square(
+                      dimension: iconSize,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: foreground,
+                      ),
+                    )
+                  : Icon(icon, size: iconSize, color: foreground),
             ),
           ),
         ),

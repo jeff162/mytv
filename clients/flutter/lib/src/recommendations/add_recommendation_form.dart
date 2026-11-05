@@ -378,12 +378,6 @@ class _FormInput extends StatelessWidget {
   final bool multiline;
   final ValueChanged<String>? onChanged;
 
-  static OutlineInputBorder _border(Color color, double width) =>
-      OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: color, width: width),
-      );
-
   @override
   Widget build(BuildContext context) {
     return Semantics(
@@ -398,18 +392,12 @@ class _FormInput extends StatelessWidget {
         textAlignVertical: multiline ? TextAlignVertical.top : null,
         keyboardType: multiline ? TextInputType.multiline : null,
         style: const TextStyle(fontSize: 16, color: MyTvColors.zinc900),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: hint,
-          hintStyle: const TextStyle(color: MyTvColors.zinc400),
-          filled: true,
-          fillColor: Colors.white,
+        decoration: myTvInputDecoration(
+          hint: hint,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
             vertical: 8,
           ),
-          enabledBorder: _border(MyTvColors.zinc200, 1),
-          focusedBorder: _border(MyTvColors.indigo500, 2),
         ),
       ),
     );
