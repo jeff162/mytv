@@ -39,6 +39,7 @@ import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/server/server_connection_service.dart';
 import 'src/server/server_status_banner.dart';
+import 'src/server/sync_reset_dialog.dart';
 import 'src/shows/library_ordering.dart';
 import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
@@ -66,6 +67,7 @@ import 'src/sync/local_sync_service.dart';
 import 'src/sync/opportunistic_sync_service.dart';
 import 'src/sync/sync_client.dart';
 import 'src/sync/sync_orchestrator.dart';
+import 'src/sync/sync_types.dart';
 import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_key_provisioning_service.dart';
 import 'src/tmdb/tmdb_service.dart';
@@ -223,6 +225,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       deviceIdProvider: () => _deviceIdFuture,
       profileIdProvider: _getStoredActiveProfileId,
       onProfileRemovedFromServer: _handleProfileRemovedFromServer,
+      onResetPending: _handleSyncResetPending,
       serverConnectionService: _serverConnectionService,
     );
     _opportunisticSyncService = OpportunisticSyncService(
@@ -482,6 +485,83 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       "${profile.name} is no longer on $serverName, so it's kept on this "
       'device only. You can add it again from its edit dialog.',
     );
+  }
+
+  /// Only one reset prompt at a time: syncs that run while it is open find
+  /// the same reset and would ask again.
+  bool _resetPromptOpen = false;
+
+  void _handleSyncResetPending(PendingSyncReset reset) {
+    if (reset.profileId != _activeProfileId) return;
+    final prompt = switch (reset.kind) {
+      SyncResetKind.profileRestored => SyncResetPrompt.profileRestored,
+      SyncResetKind.householdSourcesRestored =>
+        SyncResetPrompt.householdSourcesRestored,
+      SyncResetKind.deviceAway => SyncResetPrompt.deviceAway,
+    };
+    unawaited(_showSyncResetPrompt(prompt, reset.unsyncedChanges));
+  }
+
+  /// Offers the server's copy again for a profile whose copy here was kept
+  /// after a reset.
+  Future<void> _offerReloadOfKeptProfile() async {
+    final profileId = _activeProfileId;
+    if (profileId == null) return;
+    final counts = await LocalDatabase.instance.getCounts(profileId: profileId);
+    await _showSyncResetPrompt(
+      SyncResetPrompt.keptOnDevice,
+      counts.queuedOperations,
+    );
+  }
+
+  Future<void> _showSyncResetPrompt(
+    SyncResetPrompt prompt,
+    int unsyncedChanges,
+  ) async {
+    if (!mounted || _resetPromptOpen) return;
+    _resetPromptOpen = true;
+    try {
+      await showSyncResetDialog(
+        context: context,
+        prompt: prompt,
+        serverName: _lastSnapshot?.session.serverName ?? '',
+        unsyncedChanges: unsyncedChanges,
+        onChoose: (choice) => _resolveSyncReset(prompt, choice),
+      );
+    } finally {
+      _resetPromptOpen = false;
+    }
+  }
+
+  Future<bool> _resolveSyncReset(
+    SyncResetPrompt prompt,
+    SyncResetChoice choice,
+  ) async {
+    try {
+      switch ((prompt, choice)) {
+        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.server):
+          await _syncOrchestrator.reloadHouseholdSourcesFromServer();
+        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.device):
+          await _syncOrchestrator.stopUsingHouseholdSources();
+        case (SyncResetPrompt.keptOnDevice, SyncResetChoice.device):
+          return true;
+        case (_, SyncResetChoice.server):
+          await _syncOrchestrator.reloadProfileFromServer();
+        case (_, SyncResetChoice.device):
+          await _syncOrchestrator.keepDeviceCopy();
+      }
+    } catch (e) {
+      debugPrint('Sync reset failed: $e');
+      if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
+      _showMessage(
+        TaskErrorPolicy.isLikelyOfflineError(e)
+            ? "Couldn't reach the server. Try again."
+            : 'Sync failed: $e',
+      );
+      return false;
+    }
+    _refreshSnapshot();
+    return true;
   }
 
   Future<void> _synchronizeNow() async {
@@ -1061,28 +1141,72 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         );
       case BackupImportFile(:final backup, :final showCount):
         if (!anchor.mounted) return;
-        final confirmed = await showImportStrategyDialog(
+        final strategy = await showImportStrategyDialog(
           context: anchor,
           showCount: showCount,
+          replace: _replaceAvailability(data, profileId),
         );
-        if (!confirmed || !mounted) return;
+        if (strategy == null || !mounted) return;
         setState(() => _importing = true);
         try {
-          final result = await mergeBackupIntoProfile(
-            database: LocalDatabase.instance,
-            profileId: profileId,
-            backup: backup,
-          );
+          final summary = switch (strategy) {
+            ReplaceImportStrategy()
+                when data.session.deviceOnlyProfileIds.contains(profileId) =>
+              _importSummary(
+                await replaceProfileOnDevice(
+                  database: LocalDatabase.instance,
+                  profileId: profileId,
+                  backup: backup,
+                ),
+              ),
+            ReplaceImportStrategy() =>
+              await _syncOrchestrator.replaceProfileOnServer(backup)
+                  ? 'Import complete.'
+                  : 'Nothing was imported. Answer the sync question first, '
+                        'then try again.',
+            MergeImportStrategy() => _importSummary(
+              await mergeBackupIntoProfile(
+                database: LocalDatabase.instance,
+                profileId: profileId,
+                backup: backup,
+              ),
+            ),
+            RecommendationsImportStrategy(:final recommenderName) =>
+              _recommendationImportSummary(
+                await importBackupAsRecommendations(
+                  database: LocalDatabase.instance,
+                  profileId: profileId,
+                  backup: backup,
+                  recommenderName: recommenderName,
+                ),
+              ),
+          };
           _refreshSnapshot();
           _requestOpportunisticSync();
-          _showMessage(_importSummary(result));
+          _showMessage(summary);
         } catch (e) {
           debugPrint('Import failed: $e');
+          if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
           _showMessage('Failed to import file: $e');
         } finally {
           if (mounted) setState(() => _importing = false);
         }
     }
+  }
+
+  /// Replace runs on the server for a profile on one, so its other devices
+  /// learn of it, and on this device for a profile only here.
+  ReplaceAvailability _replaceAvailability(
+    HomeSnapshot data,
+    String profileId,
+  ) {
+    if (data.session.deviceOnlyProfileIds.contains(profileId)) {
+      return ReplaceAvailability.onDevice;
+    }
+    if (data.keptOnDevice) return ReplaceAvailability.notSyncing;
+    return data.session.instanceId.isEmpty
+        ? ReplaceAvailability.needsConnection
+        : ReplaceAvailability.onServer;
   }
 
   static String _importSummary(BackupMergeResult result) {
@@ -1098,6 +1222,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         '${count(result.recommendationsAdded, 'recommendation', 'recommendations')} added',
       if (result.friendsAdded > 0)
         '${count(result.friendsAdded, 'friend', 'friends')} added',
+    ];
+    return parts.isEmpty
+        ? 'Import complete. Nothing in the backup was new.'
+        : 'Import complete: ${parts.join(', ')}.';
+  }
+
+  static String _recommendationImportSummary(
+    RecommendationImportResult result,
+  ) {
+    String count(int n) =>
+        '$n ${n == 1 ? 'recommendation' : 'recommendations'}';
+    final parts = [
+      if (result.added > 0) '${count(result.added)} added',
+      if (result.updated > 0) '${count(result.updated)} updated',
     ];
     return parts.isEmpty
         ? 'Import complete. Nothing in the backup was new.'
@@ -1885,6 +2023,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         );
         return;
       }
+      if (_lastSnapshot?.keptOnDevice ?? false) {
+        await _offerReloadOfKeptProfile();
+        return;
+      }
       await _synchronizeNow();
       _refreshSnapshot();
       _showMessage('Sync completed successfully.');
@@ -1996,6 +2138,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               child: ServerStatusBanner(
                 serverBaseUrl: data.config.serverBaseUrl,
                 online: data.session.instanceId.isNotEmpty,
+                notSyncing: data.keptOnDevice,
+                onTap: data.keptOnDevice
+                    ? () => unawaited(_offerReloadOfKeptProfile())
+                    : null,
               ),
             ),
           ),
@@ -2013,7 +2159,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               // the server is back without waiting for an edit.
               if (data.config.serverBaseUrl.trim().isNotEmpty &&
                   (data.session.instanceId.isEmpty ||
-                      _opportunisticSyncService.nextAllowedAttemptAt != null)) {
+                      _opportunisticSyncService.waitingOutRetryGap)) {
                 _requestOpportunisticSync();
               }
               if (index == _recsTabIndex) {
@@ -2322,6 +2468,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         : deviceOnlyIds.contains(activeProfileId)
         ? 'This profile is only on this device. Add it to '
               '${session.serverName} to share with household profiles.'
+        : data.keptOnDevice
+        ? "This profile isn't syncing with ${session.serverName} on this "
+              'device. Reload it from the server to share with household '
+              'profiles.'
         : null;
 
     return showShareSheet(
@@ -2425,8 +2575,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   HouseholdInboxAccess _householdInboxAccess(HomeSnapshot data) {
     final session = data.session;
     final profileId = session.activeProfileId;
+    // A kept copy does not sync, so what an accept creates would never
+    // arrive here.
     if (data.config.serverBaseUrl.trim().isEmpty ||
-        session.deviceOnlyProfileIds.contains(profileId)) {
+        session.deviceOnlyProfileIds.contains(profileId) ||
+        data.keptOnDevice) {
       return HouseholdInboxAccess.none;
     }
     return session.instanceId.isEmpty

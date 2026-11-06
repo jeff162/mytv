@@ -35,13 +35,21 @@ class OpportunisticSyncService {
   Timer? _timer;
   bool _isRunning = false;
   bool _requestPendingAfterCurrentRun = false;
-  DateTime? _nextAllowedAttemptAt;
+
+  /// The gap is measured on a monotonic clock, because the wall clock can
+  /// step backwards (under WSL by a second or more) and hold requests back
+  /// past the gap's end.
+  final Stopwatch _clock = Stopwatch()..start();
+
+  /// [_clock]'s reading when the gap ends; null when the last run reached
+  /// the server.
+  Duration? _gapEndsAt;
 
   bool get isRunning => _isRunning;
 
-  /// When the next requested attempt may run after an offline failure;
-  /// null when the last run reached the server.
-  DateTime? get nextAllowedAttemptAt => _nextAllowedAttemptAt;
+  /// Whether the last run found the server unreachable, so requests wait
+  /// out [offlineRetryGap].
+  bool get waitingOutRetryGap => _gapEndsAt != null;
 
   void requestSync({Duration? initialDebounceDelay}) {
     if (_isRunning) {
@@ -52,11 +60,11 @@ class OpportunisticSyncService {
       return;
     }
 
-    final nextAllowed = _nextAllowedAttemptAt;
-    if (nextAllowed != null && DateTime.now().isBefore(nextAllowed)) {
+    final remaining = _remainingGap();
+    if (remaining > Duration.zero) {
       // During the gap, any number of requests make one attempt when it
       // ends. If that fails too, a new gap starts with nothing pending.
-      _timer ??= Timer(nextAllowed.difference(DateTime.now()), () {
+      _timer ??= Timer(remaining, () {
         unawaited(_runFromTimer());
       });
       return;
@@ -77,8 +85,8 @@ class OpportunisticSyncService {
   /// rather than left unhandled.
   Future<void> _runFromTimer() async {
     _timer = null;
-    // A timer can fire a moment before the gap ends (the clock can step
-    // back); wait for the end rather than lose the attempt.
+    // A timer can fire a moment before the gap ends; wait for the end
+    // rather than lose the attempt.
     if (!_canAttemptNow()) {
       requestSync();
       return;
@@ -102,7 +110,7 @@ class OpportunisticSyncService {
     _isRunning = true;
     try {
       await _synchronize();
-      _nextAllowedAttemptAt = null;
+      _gapEndsAt = null;
     } catch (error) {
       if (TaskErrorPolicy.isLikelyOfflineError(error)) {
         _recordFailure();
@@ -127,12 +135,14 @@ class OpportunisticSyncService {
     _requestPendingAfterCurrentRun = false;
   }
 
-  bool _canAttemptNow() {
-    final nextAllowed = _nextAllowedAttemptAt;
-    return nextAllowed == null || !DateTime.now().isBefore(nextAllowed);
+  Duration _remainingGap() {
+    final end = _gapEndsAt;
+    return end == null ? Duration.zero : end - _clock.elapsed;
   }
 
+  bool _canAttemptNow() => _remainingGap() <= Duration.zero;
+
   void _recordFailure() {
-    _nextAllowedAttemptAt = DateTime.now().add(offlineRetryGap);
+    _gapEndsAt = _clock.elapsed + offlineRetryGap;
   }
 }

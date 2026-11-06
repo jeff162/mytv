@@ -166,8 +166,8 @@ Primary Flutter surfaces:
 | --- | --- | --- | --- |
 | Page shape | Header with back chevron, "Manage Data", "Import, export, or delete your data"; an Import & Export section and a red Danger Zone. | matched | `manage_data_page.dart` on the shared `UtilityPage`, rebuilt from current data while open. |
 | Export | Export Options: Profile Backup, Shows-Only Backup, Full Server Backup, Export as Recommendations; the file goes to the share sheet where there is one, else downloads. | intentional | Same choices and file names. Intentional difference: Profile and Shows-Only backups are built on the device from its own data (`backup_export.dart`), so they work offline and for a profile the server has never seen; the shared fixture `test/fixtures/backup-export.json` holds them to the server's format, which the server imports. Full Server Backup is the server's own file and needs a connection. Linux, which has no share sheet, saves to Downloads. |
-| Import | Pick a file; friend invites and recommendation files are routed elsewhere; backups are checked (format, other install) and imported with Replace, Merge or as recommendations. | partial | Flutter reads the file on the device (`backup_import.dart`): a friend invite opens Friend Network, a recommendation file is pointed at the Recs page, and a backup must pass the server's format and integrity checks. Merge & Update restores a profile or shows-only backup into the active profile on the device, by the server's rules, held to the same result by the shared fixture `test/fixtures/backup-merge.json`; each change is queued for sync like any edit, so it reaches the server. The Import Strategy dialog shows Replace and Import as Recommendations turned off. Replace waits until deletions reach other devices (see [backlog](backlog/misc.md#a-server-restore-or-delete-does-not-reach-devices)). Intentional differences: a Full Server Backup is pointed at the web app; there is no other-install warning, because a device merge does not take the backup's install id as the server's does; the profile's name, picture and share secret are left alone, as a change here would not reach the server; and the message afterwards counts what was added and updated. |
-| Danger Zone | Delete All My Data deletes this profile's data on the server; tap twice within 3 s. | intentional | Flutter offers Clear Device Data (this device only) with the same tap-twice button, because a deletion on the server does not yet reach other devices. |
+| Import | Pick a file; friend invites and recommendation files are routed elsewhere; backups are checked (format, other install) and imported with Replace, Merge or as recommendations. | intentional | Flutter reads the file on the device (`backup_import.dart`): a friend invite opens Friend Network, a recommendation file is pointed at the Recs page, and a backup must pass the server's format and integrity checks. Merge & Update and Import as Recommendations run on the device by the server's rules, held to the same results by the shared fixtures `test/fixtures/backup-merge.json` and `backup-recommendations.json`; each change is queued for sync like any edit. Replace runs on the server for a profile on one (`SyncOrchestrator.replaceProfileOnServer`): the device syncs first, the server replaces the profile and raises its sync generation, and the device reloads without asking while its other devices are asked (see [architecture](architecture.md)). Offline, or while this device's copy is kept apart after a reset, Replace is shown turned off with the reason. For a profile only on the device, Replace runs there (`replaceProfileOnDevice`), held to the server's result by `expectedReplace` in `backup-merge.json`. Intentional differences: a Full Server Backup is pointed at the web app; there is no other-install warning, as on the web for a profile backup, because a profile import never changes the server's install id; on the device, the profile's name, picture and share secret are left alone, where the server's Replace restores them from a backup of the same profile; and the message afterwards counts what was added and updated. |
+| Danger Zone | Delete All My Data deletes this profile's data on the server; tap twice within 3 s. | intentional | Flutter offers Clear Device Data (this device only) with the same tap-twice button, because the web's version is not ported yet (see [backlog](backlog/misc.md#flutter-delete-all-my-data)). |
 
 ## Update Progress Workflow
 
@@ -228,6 +228,9 @@ These cases should drive tests and manual comparison:
 - A Merge & Update restore gives the same library in both clients (covered by
   `test/fixtures/backup-merge.json`, read by `server/tests/backupImport.test.ts`
   and `clients/flutter/test/backup_import_test.dart`).
+- Import as Recommendations gives the same recommendations in both clients
+  (covered by `test/fixtures/backup-recommendations.json`, read by the same
+  two tests).
 - Service/source display uses the same effective source rules in both clients.
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync.
@@ -242,29 +245,9 @@ These cases should drive tests and manual comparison:
 3. Recs pass, including the household inbox: done.
 4. Settings visual pass: done.
 5. Sources pass: done.
-6. Manage Data: export, Merge & Update restore and the Danger Zone are done.
-   Next, in this order:
-   1. **Import as Recommendations**, the third option in the Import Strategy
-      dialog (`showImportStrategyDialog` in `manage_data_page.dart`, shown
-      turned off today). The server's rules are the `recommendations` strategy
-      in `POST /api/import` (`server/routes/dataIO.ts`): each backup show with a
-      TMDB id that is not already in the library becomes a recommendation
-      (title, the recommender name, the show's comments as notes, service, TMDB
-      id, poster); if a recommendation with that TMDB id exists, the name is
-      added to its recommender list instead, unless already there. Shows
-      without a TMDB id are skipped. The web asks for an optional Recommender
-      Name, defaulting to "Imported Data". Two things to check first: whether
-      sync accepts a recommendation update that changes `recommender`
-      (`applyRecommendationOperation` in `server/services/syncApplier.ts`), and
-      the server's quirk that a recommendation with an empty recommender is
-      left unchanged; decide with the user whether to copy the quirk. Add the
-      cases to a shared fixture (a new section in `backup-merge.json`, or its
-      own file) read by both `server/tests/backupImport.test.ts` and
-      `clients/flutter/test/backup_import_test.dart`.
-   2. **Replace, and restoring through the server.** Both wait on the backlog
-      item [A server restore or delete does not reach devices](backlog/misc.md#a-server-restore-or-delete-does-not-reach-devices):
-      decide how deletions reach other devices (sync operations or a forced
-      snapshot) before porting Replace.
+6. Manage Data: done. Export, Merge & Update, Import as Recommendations,
+   Replace and the Danger Zone are ported; Delete All My Data is in the
+   [backlog](backlog/misc.md#flutter-delete-all-my-data).
 7. The remaining `partial` rows: Update Progress, Add Show, and Archive.
 
 ### Manage Data: where things are
@@ -276,14 +259,19 @@ These cases should drive tests and manual comparison:
 - Import: `lib/src/backup/backup_import.dart`. `readImportFile` sorts the picked
   file and runs the format and integrity checks; `mergeBackupIntoProfile`
   applies the Merge rules and queues each change for sync, sources after the
-  sources they link to. `_importData` in `lib/main.dart` ties them to the page
-  and the file picker (`file_selector`).
+  sources they link to; `importBackupAsRecommendations` applies the
+  `recommendations` strategy; `replaceProfileOnDevice` is Replace for a
+  device-only profile, and `SyncOrchestrator.replaceProfileOnServer` for a
+  profile on the server. `_importData` in `lib/main.dart` ties them to the
+  page and the file picker (`file_selector`).
 - Page and dialogs: `lib/src/settings/manage_data_page.dart`. Export Options
   and Import Strategy share `_OptionsDialog` and `_OptionCard`.
 - Shared fixtures: `test/fixtures/backup-export.json` (the file a device export
   must produce, which the server must import) and
   `test/fixtures/backup-merge.json` (target data plus a backup, and the result
-  a merge must give). Their backups carry an integrity hash, so after editing
+  a merge must give, and in `expectedReplace` what a Replace must give), and
+  `test/fixtures/backup-recommendations.json` (the
+  same for Import as Recommendations). Their backups carry an integrity hash, so after editing
   one, recompute the hash with the server's own function, from the repo root:
 
   ```sh

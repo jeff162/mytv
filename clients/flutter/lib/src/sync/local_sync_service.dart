@@ -17,6 +17,8 @@ class LocalSyncService {
     required this.profileId,
     this.batchSize = 200,
     this.syncSources = true,
+    this.profileGeneration,
+    this.householdSourcesGeneration,
     Uuid? uuid,
   }) : _uuid = uuid ?? const Uuid();
 
@@ -24,35 +26,55 @@ class LocalSyncService {
   final SyncClient syncClient;
   final String profileId;
   final int batchSize;
+
+  /// Whether this device sends and receives the profile's sources. Off
+  /// while it has opted out of household sources, and while a household
+  /// sources reset waits for the user's answer.
   final bool syncSources;
+
+  /// The sync generations this device last synced against, sent with each
+  /// push; see [SyncGenerations]. Null leaves that scope unchecked.
+  final int? profileGeneration;
+  final int? householdSourcesGeneration;
   final Uuid _uuid;
 
+  static const sourceEntityTypes = {'source', 'sources'};
+
   Future<int> pushQueuedOperations() async {
-    final queued = await database.getQueuedOperations(
+    final syncableQueued = await database.getQueuedOperations(
       profileId: profileId,
       limit: batchSize,
+      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
     );
-    if (queued.isEmpty) return 0;
-
-    final syncableQueued = queued.where(_shouldSyncQueuedOperation).toList();
     if (syncableQueued.isEmpty) return 0;
 
     final syncOps = syncableQueued.map(_toSyncOperation).toList();
-    final pushResponse = await syncClient.pushOperations(operations: syncOps);
+    final pushResponse = await syncClient.pushOperations(
+      operations: syncOps,
+      profileGeneration: profileGeneration,
+      householdSourcesGeneration: syncSources
+          ? householdSourcesGeneration
+          : null,
+    );
     final pushedSourceOperations = syncableQueued.any(
       (item) => _isSourceEntity(item.entityType.toLowerCase()),
     );
 
+    // The server keeps nothing from an inactive device's push. Its changes
+    // stay queued until the user picks between them and the server's copy.
     if (pushResponse.deviceInactive) {
-      await _discardRejectedQueuedOperations(
-        syncableQueued,
-        kind: 'inactiveDevicePushRejected',
-        reason: 'device inactive; snapshot required',
-      );
-      return 0;
+      throw const SyncResetPending(SyncResetKind.deviceAway);
     }
 
-    final errorOperationIds = pushResponse.errorOperationIds;
+    // Changes refused for a reset stay queued for the same choice. The
+    // rest of the batch was handled as usual.
+    final resetRefused = <String>{
+      for (final item in syncableQueued)
+        if (_refusedForReset(item, pushResponse)) item.operationId,
+    };
+    final errorOperationIds = pushResponse.errorOperationIds.difference(
+      resetRefused,
+    );
     if (errorOperationIds.isNotEmpty) {
       await _discardRejectedQueuedOperations(
         syncableQueued
@@ -65,10 +87,21 @@ class LocalSyncService {
 
     final appliedIds = syncableQueued
         .map((item) => item.operationId)
-        .where((operationId) => !errorOperationIds.contains(operationId))
+        .where(
+          (operationId) =>
+              !errorOperationIds.contains(operationId) &&
+              !resetRefused.contains(operationId),
+        )
         .toList();
     await database.markOperationsApplied(appliedIds);
     await database.purgeAppliedOperations(profileId: profileId);
+
+    if (pushResponse.profileResetRequired) {
+      throw const SyncResetPending(SyncResetKind.profileRestored);
+    }
+    if (pushResponse.householdSourcesResetRequired && resetRefused.isNotEmpty) {
+      throw const SyncResetPending(SyncResetKind.householdSourcesRestored);
+    }
 
     if (pushResponse.needsReconcilePull) {
       final pullResult = await pullAndApply();
@@ -80,6 +113,23 @@ class LocalSyncService {
     }
 
     return appliedIds.length;
+  }
+
+  /// Drops the profile's queued changes ([entityTypes] only, when given)
+  /// after the user chose the server's copy over them, recording them in
+  /// the rejected-changes report as a refused push is. Returns how many.
+  Future<int> discardQueuedOperations({
+    Set<String>? entityTypes,
+    required String kind,
+    required String reason,
+  }) async {
+    final queued = await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+      entityTypes: entityTypes,
+    );
+    await _discardRejectedQueuedOperations(queued, kind: kind, reason: reason);
+    return queued.length;
   }
 
   Future<void> _discardRejectedQueuedOperations(
@@ -199,6 +249,48 @@ class LocalSyncService {
     }
   }
 
+  /// Replaces this device's copy of the profile's sources with the
+  /// server's, after a household sources reset the user accepted.
+  Future<void> reloadSourcesFromServer() async {
+    await _seedSources(await syncClient.fetchSources(), authoritative: true);
+  }
+
+  /// Applies the server's [rows] as the profile's sources. [authoritative]
+  /// also removes local sources the server does not have, except those with
+  /// a change still queued. Returns how many were applied and removed.
+  Future<(int, int)> _seedSources(
+    List<Map<String, Object?>> rows, {
+    required bool authoritative,
+  }) async {
+    var seeded = 0;
+    final sourceIds = <String>{};
+    for (final row in rows) {
+      final id = _asString(row['id']);
+      if (id == null || id.isEmpty) continue;
+      sourceIds.add(id);
+      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: 'source',
+        entityId: id,
+      );
+      await _applySource(
+        id,
+        row,
+        _rowTimestamp(row),
+        authoritative: authoritative && !hasPendingLocalChange,
+      );
+      seeded++;
+    }
+    final pruned = authoritative
+        ? await database.deleteEntitiesNotIn(
+            table: 'sources',
+            profileId: profileId,
+            retainedIds: sourceIds,
+          )
+        : 0;
+    return (seeded, pruned);
+  }
+
   Future<void> acknowledgePulledCursor({required int cursor}) async {
     await syncClient.updateCursor(cursor: cursor);
   }
@@ -207,7 +299,9 @@ class LocalSyncService {
     bool authoritative = false,
   }) async {
     final shows = await syncClient.fetchShows();
-    final sources = await syncClient.fetchSources();
+    final sources = syncSources
+        ? await syncClient.fetchSources()
+        : const <Map<String, Object?>>[];
     final recommendations = await syncClient.fetchRecommendations();
     final contacts = await syncClient.fetchContacts();
     final received = await syncClient.fetchReceivedRecommendations();
@@ -239,32 +333,10 @@ class LocalSyncService {
           )
         : 0;
 
-    var seededSources = 0;
-    final sourceIds = <String>{};
-    for (final row in sources) {
-      final id = _asString(row['id']);
-      if (id == null || id.isEmpty) continue;
-      sourceIds.add(id);
-      final hasPendingLocalChange = await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: 'source',
-        entityId: id,
-      );
-      await _applySource(
-        id,
-        row,
-        _rowTimestamp(row),
-        authoritative: authoritative && !hasPendingLocalChange,
-      );
-      seededSources++;
-    }
-    final prunedSources = authoritative
-        ? await database.deleteEntitiesNotIn(
-            table: 'sources',
-            profileId: profileId,
-            retainedIds: sourceIds,
-          )
-        : 0;
+    // A device not syncing sources keeps its own list.
+    final (seededSources, prunedSources) = syncSources
+        ? await _seedSources(sources, authoritative: authoritative)
+        : (0, 0);
 
     var seededRecommendations = 0;
     final recommendationIds = <String>{};
@@ -903,8 +975,17 @@ class LocalSyncService {
         action == 'archive-delete';
   }
 
-  bool _shouldSyncQueuedOperation(LocalSyncQueueItem item) {
-    return syncSources || !_isSourceEntity(item.entityType.toLowerCase());
+  /// Whether the server refused [item] because the scope it belongs to was
+  /// reset. A source change belongs to the household list while this
+  /// device shares it ([householdSourcesGeneration] set), and to the
+  /// profile otherwise.
+  bool _refusedForReset(LocalSyncQueueItem item, SyncPushResponse response) {
+    if (!response.errorOperationIds.contains(item.operationId)) return false;
+    final isSource = _isSourceEntity(item.entityType.toLowerCase());
+    final householdScoped = isSource && householdSourcesGeneration != null;
+    return householdScoped
+        ? response.householdSourcesResetRequired
+        : response.profileResetRequired;
   }
 
   bool _isSourceEntity(String entityType) {

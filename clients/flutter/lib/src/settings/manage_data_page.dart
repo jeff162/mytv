@@ -24,10 +24,9 @@ enum ExportChoice {
   recommendations,
 }
 
-/// The web's Manage Data page. Export and Merge & Update restore work on
-/// this device; Replace and Import as Recommendations are not ported yet.
-/// The Danger Zone clears this device rather than the web's Delete All My
-/// Data, because a deletion on the server does not yet reach other devices.
+/// The web's Manage Data page.
+/// The Danger Zone clears this device; the web's Delete All My Data is not
+/// ported yet.
 class ManageDataPage extends StatelessWidget {
   const ManageDataPage({
     super.key,
@@ -278,24 +277,100 @@ class _ExportOptionsDialogState extends State<_ExportOptionsDialog> {
   }
 }
 
-/// The web's Import Strategy dialog for a profile backup. Only Merge &
-/// Update restores on this device so far; the other two are shown, off, so
-/// the choice looks as it does on the web. Returns true to import.
-Future<bool> showImportStrategyDialog({
+/// How Import Data should apply a profile backup.
+sealed class ImportStrategy {
+  const ImportStrategy();
+}
+
+/// Replace (Erase & Import): the backup becomes the profile's data.
+class ReplaceImportStrategy extends ImportStrategy {
+  const ReplaceImportStrategy();
+}
+
+/// Merge & Update: restore into the active profile.
+class MergeImportStrategy extends ImportStrategy {
+  const MergeImportStrategy();
+}
+
+/// Import as Recommendations, from [recommenderName] as typed (blank when
+/// left empty).
+class RecommendationsImportStrategy extends ImportStrategy {
+  const RecommendationsImportStrategy(this.recommenderName);
+
+  final String recommenderName;
+}
+
+/// Where Replace can run for the active profile.
+enum ReplaceAvailability {
+  /// Through the server, which tells the profile's other devices.
+  onServer,
+
+  /// On this device, for a profile only on it.
+  onDevice,
+
+  /// The profile is on a server that cannot be reached now.
+  needsConnection,
+
+  /// The user kept this device's copy apart after a reset; it has to be
+  /// reloaded from the server before the server's copy can be replaced.
+  notSyncing,
+}
+
+/// The web's Import Strategy dialog for a profile backup. Returns null when
+/// cancelled.
+Future<ImportStrategy?> showImportStrategyDialog({
   required BuildContext context,
   required int showCount,
-}) async {
-  final confirmed = await showDialog<bool>(
+  required ReplaceAvailability replace,
+}) {
+  return showDialog<ImportStrategy>(
     context: context,
     barrierColor: Colors.black54,
-    builder: (context) => _OptionsDialog(
+    builder: (context) =>
+        _ImportStrategyDialog(showCount: showCount, replace: replace),
+  );
+}
+
+class _ImportStrategyDialog extends StatefulWidget {
+  const _ImportStrategyDialog({required this.showCount, required this.replace});
+
+  final int showCount;
+  final ReplaceAvailability replace;
+
+  @override
+  State<_ImportStrategyDialog> createState() => _ImportStrategyDialogState();
+}
+
+class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
+  final _recommenderName = TextEditingController();
+  _Choice _choice = _Choice.merge;
+
+  @override
+  void dispose() {
+    _recommenderName.dispose();
+    super.dispose();
+  }
+
+  void _confirm() {
+    Navigator.of(context).pop(switch (_choice) {
+      _Choice.replace => const ReplaceImportStrategy(),
+      _Choice.merge => const MergeImportStrategy(),
+      _Choice.recommendations => RecommendationsImportStrategy(
+        _recommenderName.text,
+      ),
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return _OptionsDialog(
       title: 'Import Strategy',
       intro: Text.rich(
         TextSpan(
           children: [
             const TextSpan(text: 'You are about to import '),
             TextSpan(
-              text: '$showCount',
+              text: '${widget.showCount}',
               style: const TextStyle(
                 fontWeight: FontWeight.w700,
                 color: MyTvColors.indigo600,
@@ -311,35 +386,71 @@ Future<bool> showImportStrategyDialog({
       options: [
         _OptionCard(
           title: 'Replace (Erase & Import)',
-          description:
-              "Erase this profile's existing data and use the backup as the source of truth. Not available on this device yet.",
-          selected: false,
-          enabled: false,
-          onTap: () {},
+          description: switch (widget.replace) {
+            ReplaceAvailability.onServer ||
+            ReplaceAvailability.onDevice => _replaceDescription,
+            ReplaceAvailability.needsConnection =>
+              '$_replaceDescription Needs a connection to the server.',
+            ReplaceAvailability.notSyncing =>
+              "$_replaceDescription This profile isn't syncing here; reload "
+                  'it from the server first.',
+          },
+          selected: _choice == _Choice.replace,
+          enabled:
+              widget.replace == ReplaceAvailability.onServer ||
+              widget.replace == ReplaceAvailability.onDevice,
+          onTap: () => setState(() => _choice = _Choice.replace),
         ),
         _OptionCard(
           title: 'Merge & Update',
           description:
               'Add shows missing from your library. Update existing shows if the backup has more recent watch progress.',
-          selected: true,
+          selected: _choice == _Choice.merge,
           enabled: true,
-          onTap: () {},
+          onTap: () => setState(() => _choice = _Choice.merge),
         ),
         _OptionCard(
           title: 'Import as Recommendations',
           description:
-              "Import shows that don't match your library as recommendations. Not available on this device yet.",
-          selected: false,
-          enabled: false,
-          onTap: () {},
+              "Import shows that don't match your library as recommendations.",
+          selected: _choice == _Choice.recommendations,
+          enabled: true,
+          onTap: () => setState(() => _choice = _Choice.recommendations),
         ),
       ],
+      footer: _choice == _Choice.recommendations
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const FieldLabel('Recommender Name (Optional)'),
+                TextField(
+                  controller: _recommenderName,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted: (_) => _confirm(),
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: MyTvColors.zinc900,
+                  ),
+                  decoration: myTvInputDecoration(
+                    hint: 'e.g. Backup, John Doe',
+                    fillColor: MyTvColors.zinc100,
+                    borderColor: Colors.transparent,
+                  ),
+                ),
+              ],
+            )
+          : null,
       confirmLabel: 'Import Now',
-      onConfirm: () => Navigator.of(context).pop(true),
-    ),
-  );
-  return confirmed ?? false;
+      onConfirm: _confirm,
+    );
+  }
 }
+
+enum _Choice { replace, merge, recommendations }
+
+const _replaceDescription =
+    "Erase this profile's existing data and use the backup as the source of truth.";
 
 const _introStyle = TextStyle(fontSize: 14, color: MyTvColors.zinc500);
 
@@ -352,11 +463,15 @@ class _OptionsDialog extends StatelessWidget {
     required this.options,
     required this.confirmLabel,
     required this.onConfirm,
+    this.footer,
   });
 
   final String title;
   final Widget intro;
   final List<Widget> options;
+
+  /// Shown under the options, such as a field the picked option needs.
+  final Widget? footer;
   final String confirmLabel;
   final VoidCallback onConfirm;
 
@@ -405,6 +520,10 @@ class _OptionsDialog extends StatelessWidget {
                       for (final option in options) ...[
                         option,
                         if (option != options.last) const SizedBox(height: 12),
+                      ],
+                      if (footer case final footer?) ...[
+                        const SizedBox(height: 16),
+                        footer,
                       ],
                     ],
                   ),

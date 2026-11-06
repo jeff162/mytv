@@ -8,10 +8,16 @@ class ServerStatusBanner extends StatelessWidget {
     super.key,
     required this.serverBaseUrl,
     required this.online,
+    this.notSyncing = false,
+    this.onTap,
   });
 
   final String serverBaseUrl;
   final bool online;
+
+  /// The active profile's copy here was kept apart after a reset.
+  final bool notSyncing;
+  final VoidCallback? onTap;
   static const double height = 32;
 
   @override
@@ -21,17 +27,27 @@ class ServerStatusBanner extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
-    return Container(
+    final status = online ? 'online' : 'offline';
+    final banner = Container(
       width: double.infinity,
       height: height,
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
       color: Theme.of(context).colorScheme.surfaceContainerHighest,
       child: Text(
-        '$configuredUrl (${online ? 'online' : 'offline'})',
+        notSyncing
+            ? "$configuredUrl ($status) · This profile isn't syncing"
+            : '$configuredUrl ($status)',
         textAlign: TextAlign.center,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodySmall,
       ),
+    );
+    if (onTap == null) return banner;
+    return Semantics(
+      button: true,
+      child: GestureDetector(onTap: onTap, child: banner),
     );
   }
 }

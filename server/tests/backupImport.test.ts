@@ -21,7 +21,9 @@ test.after(() => {
 });
 
 test.beforeEach(() => {
-  db.exec("DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM network_preferences;");
+  db.exec(
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM network_preferences;",
+  );
 });
 
 test("an exported backup imports when sent as the web app sends it", async () => {
@@ -44,7 +46,11 @@ test("a full server backup round-trips through replace", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
     const shareSecret = () =>
-      (db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as { shareSecret: string }).shareSecret;
+      (
+        db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as {
+          shareSecret: string;
+        }
+      ).shareSecret;
     const secretBefore = shareSecret();
     const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
       headers: { "x-profile-id": profileId },
@@ -56,7 +62,8 @@ test("a full server backup round-trips through replace", async () => {
     const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
 
     assert.equal(response.status, 200, await response.clone().text());
-    const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as { title: string } | undefined;
+    const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as
+      { title: string } | undefined;
     assert.equal(show?.title, "Severance");
     // Friends hold this secret, so a restore must keep it.
     assert.equal(shareSecret(), secretBefore);
@@ -83,7 +90,10 @@ test("the integrity hash does not depend on field order", async () => {
     const reordered = reverseKeys(backup);
     assert.notEqual(JSON.stringify(reordered), JSON.stringify(backup));
 
-    const response = await importBackup(baseUrl, profileId, { backup: reordered, strategy: "additive" });
+    const response = await importBackup(baseUrl, profileId, {
+      backup: reordered,
+      strategy: "additive",
+    });
 
     assert.equal(response.status, 200, await response.clone().text());
   });
@@ -237,7 +247,8 @@ async function withApp(run: (baseUrl: string) => Promise<void>) {
     const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
   });
   const address = server.address();
-  if (!address || typeof address === "string") throw new Error("Expected in-process server address");
+  if (!address || typeof address === "string")
+    throw new Error("Expected in-process server address");
 
   try {
     await run(`http://127.0.0.1:${address.port}`);
@@ -263,8 +274,15 @@ test("a device backup imports into a profile", async () => {
 
     assert.equal(response.status, 200, await response.clone().text());
     const shows = db
-      .prepare("SELECT title, tmdbData, isArchived, rating FROM shows WHERE profileId = ? ORDER BY title")
-      .all(profileId) as Array<{ title: string; tmdbData: string | null; isArchived: number; rating: number | null }>;
+      .prepare(
+        "SELECT title, tmdbData, isArchived, rating FROM shows WHERE profileId = ? ORDER BY title",
+      )
+      .all(profileId) as Array<{
+      title: string;
+      tmdbData: string | null;
+      isArchived: number;
+      rating: number | null;
+    }>;
     assert.deepEqual(
       shows.map((show) => show.title),
       backup.shows.map((show: { title: string }) => show.title).sort(),
@@ -277,7 +295,9 @@ test("a device backup imports into a profile", async () => {
       .get(profileId) as { title: string; tmdbData: string | null };
     assert.equal(recommendation.title, "The Bear");
     assert.equal(JSON.parse(recommendation.tmdbData!).name, "The Bear");
-    const contact = db.prepare("SELECT name, secret FROM contacts WHERE profileId = ?").get(profileId) as {
+    const contact = db
+      .prepare("SELECT name, secret FROM contacts WHERE profileId = ?")
+      .get(profileId) as {
       name: string;
       secret: string;
     };
@@ -295,7 +315,9 @@ test("a device shows-only backup imports", async () => {
     });
 
     assert.equal(response.status, 200, await response.clone().text());
-    const count = db.prepare("SELECT COUNT(*) AS n FROM shows WHERE profileId = ?").get(profileId) as { n: number };
+    const count = db
+      .prepare("SELECT COUNT(*) AS n FROM shows WHERE profileId = ?")
+      .get(profileId) as { n: number };
     assert.equal(count.n, 2);
   });
 });
@@ -306,7 +328,9 @@ test("a device backup has the server's current format and columns", () => {
   // The server exports rows with SELECT *, so a column added to one of
   // these tables must reach the device export too.
   const columns = (table: string) =>
-    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map((c) => c.name).sort();
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
+      .map((c) => c.name)
+      .sort();
   const keys = (row: Record<string, unknown>) => Object.keys(row).sort();
   assert.deepEqual(keys(backup.shows[0]), columns("shows"));
   assert.deepEqual(keys(backup.sources[0]), columns("sources"));
@@ -368,8 +392,15 @@ function usePerProfileSources() {
 
 function sourceLinks(profileId: string) {
   const rows = db
-    .prepare("SELECT id, name, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?")
-    .all(profileId) as Array<{ id: string; name: string; aliasForSourceId: string | null; providedBySourceId: string | null }>;
+    .prepare(
+      "SELECT id, name, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?",
+    )
+    .all(profileId) as Array<{
+    id: string;
+    name: string;
+    aliasForSourceId: string | null;
+    providedBySourceId: string | null;
+  }>;
   const byName = new Map(rows.map((row) => [row.name, row]));
   return { byName, idOf: (name: string) => byName.get(name)?.id };
 }
@@ -379,7 +410,10 @@ test("a profile import keeps source links pointing at the restored sources", asy
     usePerProfileSources();
     const profileId = await createProfile(baseUrl, "Links Replace");
 
-    const response = await importBackup(baseUrl, profileId, { backup: profileBackup(profileId), strategy: "replace" });
+    const response = await importBackup(baseUrl, profileId, {
+      backup: profileBackup(profileId),
+      strategy: "replace",
+    });
 
     assert.equal(response.status, 200, await response.clone().text());
     const { byName, idOf } = sourceLinks(profileId);
@@ -398,7 +432,10 @@ test("a profile merge links restored sources to a same-named source already here
       "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
     ).run(profileId);
 
-    const response = await importBackup(baseUrl, profileId, { backup: profileBackup(profileId), strategy: "additive" });
+    const response = await importBackup(baseUrl, profileId, {
+      backup: profileBackup(profileId),
+      strategy: "additive",
+    });
 
     assert.equal(response.status, 200, await response.clone().text());
     const { byName } = sourceLinks(profileId);
@@ -440,66 +477,152 @@ test("a full-backup merge links restored sources to a same-named source already 
 const mergeFixture = JSON.parse(
   fs.readFileSync(new URL("../../test/fixtures/backup-merge.json", import.meta.url), "utf8"),
 ) as {
-  target: Record<"shows" | "sources" | "recommendations" | "contacts", Array<Record<string, unknown>>>;
+  target: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
   backup: Record<string, unknown>;
-  expected: Record<"shows" | "sources" | "recommendations" | "contacts", Array<Record<string, unknown>>>;
+  expected: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
+  expectedReplace: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
 };
 
 function insertRow(table: string, row: Record<string, unknown>) {
   const columns = Object.keys(row);
-  db.prepare(`INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`).run(
-    ...columns.map((column) => row[column] as never),
-  );
+  db.prepare(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+  ).run(...columns.map((column) => row[column] as never));
 }
 
 const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
   String(a[key]).toLowerCase().localeCompare(String(b[key]).toLowerCase());
 
+// Runs the shared fixture: its target data in a fresh profile, then its
+// backup imported with [strategy]. Returns the rows in the fixture's
+// expected shape.
+async function importMergeFixture(baseUrl: string, strategy: "additive" | "replace") {
+  usePerProfileSources();
+  const profileId = await createProfile(baseUrl, `Merge Fixture ${strategy}`);
+  db.prepare("DELETE FROM contacts").run();
+  for (const table of ["shows", "sources", "recommendations", "contacts"] as const) {
+    for (const row of mergeFixture.target[table]) insertRow(table, { ...row, profileId });
+  }
+
+  const response = await importBackup(baseUrl, profileId, {
+    backup: mergeFixture.backup,
+    strategy,
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+
+  const shows = db
+    .prepare(
+      "SELECT title, tmdbId, currentSeason, currentEpisode, status, isArchived, rating, comments, updatedAt FROM shows WHERE profileId = ?",
+    )
+    .all(profileId) as Array<Record<string, unknown>>;
+  const sources = db
+    .prepare(
+      "SELECT id, name, type, isActive, suspendedAt, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?",
+    )
+    .all(profileId) as Array<Record<string, any>>;
+  const nameOf = (id: string | null) =>
+    id ? (sources.find((s) => s.id === id)?.name ?? `missing ${id}`) : null;
+  const recommendations = db
+    .prepare("SELECT title, tmdbId, recommender, notes FROM recommendations WHERE profileId = ?")
+    .all(profileId) as Array<Record<string, unknown>>;
+  const contacts = db
+    .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
+    .all(profileId) as Array<Record<string, unknown>>;
+  return {
+    shows: shows.sort(byLowerCase("title")),
+    sources: sources
+      .map((s) => ({
+        name: s.name,
+        type: s.type,
+        isActive: s.isActive,
+        suspendedAt: s.suspendedAt,
+        sameAs: nameOf(s.aliasForSourceId),
+        providedBy: nameOf(s.providedBySourceId),
+      }))
+      .sort(byLowerCase("name")),
+    recommendations: recommendations.sort(byLowerCase("title")),
+    contacts: contacts.sort(byLowerCase("name")),
+  };
+}
+
 test("a profile merge follows the shared merge fixture", async () => {
   await withApp(async (baseUrl) => {
-    usePerProfileSources();
-    const profileId = await createProfile(baseUrl, "Merge Fixture");
-    db.prepare("DELETE FROM contacts").run();
-    for (const table of ["shows", "sources", "recommendations", "contacts"] as const) {
-      for (const row of mergeFixture.target[table]) insertRow(table, { ...row, profileId });
+    assert.deepEqual(await importMergeFixture(baseUrl, "additive"), mergeFixture.expected);
+  });
+});
+
+test("a profile Replace follows the shared merge fixture", async () => {
+  await withApp(async (baseUrl) => {
+    assert.deepEqual(await importMergeFixture(baseUrl, "replace"), mergeFixture.expectedReplace);
+  });
+});
+
+// Import as Recommendations, shared with Flutter's device import
+// (clients/flutter/test/backup_import_test.dart).
+const recommendationsFixture = JSON.parse(
+  fs.readFileSync(
+    new URL("../../test/fixtures/backup-recommendations.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  recommenderName: string;
+  target: Record<"shows" | "recommendations", Array<Record<string, unknown>>>;
+  backup: Record<string, unknown>;
+  expected: { recommendations: Array<Record<string, unknown>> };
+};
+
+test("importing as recommendations follows the shared fixture", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Recommendations Fixture");
+    for (const table of ["shows", "recommendations"] as const) {
+      for (const row of recommendationsFixture.target[table])
+        insertRow(table, { ...row, profileId });
     }
 
-    const response = await importBackup(baseUrl, profileId, { backup: mergeFixture.backup, strategy: "additive" });
+    const response = await importBackup(baseUrl, profileId, {
+      backup: recommendationsFixture.backup,
+      strategy: "recommendations",
+      recommenderName: recommendationsFixture.recommenderName,
+    });
 
     assert.equal(response.status, 200, await response.clone().text());
-    const shows = db
+    const recommendations = db
       .prepare(
-        "SELECT title, tmdbId, currentSeason, currentEpisode, status, isArchived, rating, comments, updatedAt FROM shows WHERE profileId = ?",
+        "SELECT title, tmdbId, recommender, notes, service, posterUrl FROM recommendations WHERE profileId = ?",
       )
       .all(profileId) as Array<Record<string, unknown>>;
-    assert.deepEqual(shows.sort(byLowerCase("title")), mergeFixture.expected.shows);
-
-    const sources = db
-      .prepare("SELECT id, name, type, isActive, suspendedAt, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?")
-      .all(profileId) as Array<Record<string, any>>;
-    const nameOf = (id: string | null) => (id ? (sources.find((s) => s.id === id)?.name ?? `missing ${id}`) : null);
     assert.deepEqual(
-      sources
-        .map((s) => ({
-          name: s.name,
-          type: s.type,
-          isActive: s.isActive,
-          suspendedAt: s.suspendedAt,
-          sameAs: nameOf(s.aliasForSourceId),
-          providedBy: nameOf(s.providedBySourceId),
-        }))
-        .sort(byLowerCase("name")),
-      mergeFixture.expected.sources,
+      recommendations.sort(byLowerCase("title")),
+      recommendationsFixture.expected.recommendations,
     );
+    const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
+    assert.deepEqual(shows, [{ title: "Severance" }]);
+  });
+});
 
-    const recommendations = db
-      .prepare("SELECT title, tmdbId, recommender, notes FROM recommendations WHERE profileId = ?")
-      .all(profileId) as Array<Record<string, unknown>>;
-    assert.deepEqual(recommendations.sort(byLowerCase("title")), mergeFixture.expected.recommendations);
+test("a profile import keeps this server's install id", async () => {
+  await withApp(async (baseUrl) => {
+    const { getInstanceId } = await import("../instance");
+    const before = getInstanceId();
+    const profileId = await createProfile(baseUrl, "Other Install");
+    const { integrityHash: _, ...payload } = profileBackup(profileId);
+    const foreign = { ...payload, instanceId: "another-install" };
+    const backup = { ...foreign, integrityHash: computeIntegrityHash(foreign) };
 
-    const contacts = db
-      .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
-      .all(profileId) as Array<Record<string, unknown>>;
-    assert.deepEqual(contacts.sort(byLowerCase("name")), mergeFixture.expected.contacts);
+    for (const strategy of ["replace", "additive", "recommendations"]) {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 200, await response.clone().text());
+    }
+
+    assert.equal(getInstanceId(), before);
   });
 });

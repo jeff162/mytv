@@ -9,6 +9,11 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation } from "../services/syncApplier";
+import {
+  generationScopeForOperation,
+  getSyncGenerations,
+  type SyncGenerations,
+} from "../services/syncGenerations";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 
 interface IncomingSyncOperation {
@@ -39,7 +44,9 @@ router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
     ? db.prepare("SELECT id FROM profiles WHERE id = ?").get(req.profileId)
     : undefined;
   if (!known) {
-    return res.status(404).json({ error: "This profile isn't on this server.", profileNotFound: true });
+    return res
+      .status(404)
+      .json({ error: "This profile isn't on this server.", profileNotFound: true });
   }
   next();
 });
@@ -49,6 +56,10 @@ const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_SYNC_DEVICE_ACTIVE_DAYS = 30;
 const TIMESTAMP_FORMAT_ERROR =
   "timestamps must be epoch milliseconds; this app version is too old for the server";
+const RESET_ERRORS: Record<keyof SyncGenerations, string> = {
+  profile: "profile was reset on the server; reload required",
+  householdSources: "household sources were reset on the server; reload required",
+};
 
 router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
@@ -115,6 +126,18 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
   return res.json({ success: true, device, purgedOperations });
 });
 
+// The profile's current sync generations, read before a device pushes or
+// pulls so it can tell whether the server's data was replaced since its
+// last sync. It does not mark the device as seen: a device away long
+// enough to be inactive must still be found inactive by the push or
+// pull that follows.
+router.get("/api/sync/generations", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before syncing." });
+  }
+  return res.json({ success: true, generations: getSyncGenerations(req.accountId, req.profileId) });
+});
+
 router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
     return res.status(400).json({ error: "A profile must be selected before syncing." });
@@ -156,8 +179,21 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
       cursor,
       deviceInactive: true,
       snapshotRequired: true,
+      generations: getSyncGenerations(accountId, profileId),
     });
   }
+
+  // A device sends the generations it last synced against (see
+  // server/services/syncGenerations.ts). One that differs is holding
+  // data the server replaced, so its changes for that scope are refused
+  // and not stored. A generation left out (a first sync, or an app from
+  // before generations) is not checked.
+  const generations = getSyncGenerations(accountId, profileId);
+  const knownGenerations = parseKnownGenerations(req.body?.generations);
+  const resetRequired = {
+    profile: differsFrom(knownGenerations.profile, generations.profile),
+    householdSources: differsFrom(knownGenerations.householdSources, generations.householdSources),
+  };
 
   if (pushingDeviceId)
     ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
@@ -194,6 +230,13 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
         continue;
       }
       ensureDevice(accountId, profileId, normalized.operation.deviceId, null);
+
+      const scope = generationScopeForOperation(accountId, normalized.operation.entityType);
+      if (resetRequired[scope]) {
+        skipped++;
+        errors.push({ operationId: normalized.operation.operationId, error: RESET_ERRORS[scope] });
+        continue;
+      }
 
       const result = insert.run(
         normalized.operation.operationId,
@@ -267,6 +310,8 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
     cursor,
     deviceInactive: false,
     snapshotRequired: false,
+    generations,
+    resetRequired,
   });
 });
 
@@ -288,7 +333,8 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   const effectiveSince = Math.max(since, deviceCursor);
   const firstRetainedSequence = getFirstRetainedSequence(accountId, profileId);
   const snapshotRequired =
-    deviceInactive || (firstRetainedSequence !== null && effectiveSince < firstRetainedSequence - 1);
+    deviceInactive ||
+    (firstRetainedSequence !== null && effectiveSince < firstRetainedSequence - 1);
 
   const rows = db
     .prepare(
@@ -315,9 +361,7 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   const operations = rows.map(rowToOperation);
   const latestSequence = getLatestSequence(accountId, profileId);
   const hasMore = rows.length === limit;
-  const cursor = hasMore
-    ? rows[rows.length - 1].sequence
-    : latestSequence;
+  const cursor = hasMore ? rows[rows.length - 1].sequence : latestSequence;
 
   if (deviceId) {
     if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
@@ -332,6 +376,7 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
     firstRetainedSequence,
     snapshotRequired,
     deviceInactive,
+    generations: getSyncGenerations(accountId, profileId),
     operations,
   });
 });
@@ -427,6 +472,24 @@ function syncDeviceActiveDays(): number {
   const raw = process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
   const parsed = raw ? Number.parseInt(raw, 10) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_SYNC_DEVICE_ACTIVE_DAYS;
+}
+
+function parseKnownGenerations(value: unknown): Partial<SyncGenerations> {
+  if (!value || typeof value !== "object") return {};
+  const known: Partial<SyncGenerations> = {};
+  for (const key of ["profile", "householdSources"] as const) {
+    const generation = (value as Record<string, unknown>)[key];
+    if (typeof generation === "number" && Number.isInteger(generation) && generation >= 0) {
+      known[key] = generation;
+    }
+  }
+  return known;
+}
+
+// Any difference counts, not only a lower number: a database file
+// restored from an older copy can leave a device ahead of the server.
+function differsFrom(known: number | undefined, current: number): boolean {
+  return known !== undefined && known !== current;
 }
 
 function parseOperations(value: unknown): IncomingSyncOperation[] | null {

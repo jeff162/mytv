@@ -115,7 +115,7 @@ void main() {
         );
 
         await service.runNow();
-        expect(service.nextAllowedAttemptAt, isNotNull);
+        expect(service.waitingOutRetryGap, isTrue);
 
         final manualSync = service.runNow(bypassRetryGap: true);
         await Future<void>.delayed(const Duration(milliseconds: 1));
@@ -146,7 +146,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
 
       expect(runs, 1);
-      expect(service.nextAllowedAttemptAt, isNotNull);
+      expect(service.waitingOutRetryGap, isTrue);
       service.dispose();
     });
 
@@ -168,7 +168,7 @@ void main() {
       await service.runNow(bypassRetryGap: true);
 
       expect(runs, 2);
-      expect(service.nextAllowedAttemptAt, isNull);
+      expect(service.waitingOutRetryGap, isFalse);
       service.dispose();
     });
 
@@ -196,7 +196,7 @@ void main() {
       service.requestSync();
       await Future<void>.delayed(const Duration(milliseconds: 20));
       expect(runs, 5);
-      expect(service.nextAllowedAttemptAt, isNull);
+      expect(service.waitingOutRetryGap, isFalse);
       service.dispose();
     });
 
@@ -230,7 +230,7 @@ void main() {
       service.requestSync();
       await Future<void>.delayed(const Duration(milliseconds: 120));
       expect(runs, 3);
-      expect(service.nextAllowedAttemptAt, isNull);
+      expect(service.waitingOutRetryGap, isFalse);
       service.dispose();
     });
 
@@ -271,7 +271,7 @@ void main() {
         service.runNow(bypassRetryGap: true, suppressOfflineErrors: false),
         throwsA(isA<http.ClientException>()),
       );
-      expect(service.nextAllowedAttemptAt, isNotNull);
+      expect(service.waitingOutRetryGap, isTrue);
       service.dispose();
     });
   });

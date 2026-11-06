@@ -6,6 +6,7 @@ import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
+import '../sync/sync_reset_store.dart';
 import 'home_snapshot.dart';
 
 class HomeSnapshotService {
@@ -58,6 +59,9 @@ class HomeSnapshotService {
     final rejectedSyncReport = await _loadRejectedSyncReport(
       effectiveProfileId,
     );
+    final keptOnDevice = await SyncResetStore(
+      database,
+    ).isKeptOnDevice(effectiveProfileId);
 
     return HomeSnapshot(
       counts: counts,
@@ -73,6 +77,7 @@ class HomeSnapshotService {
       useHouseholdSources: useHouseholdSources,
       searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
       rejectedSyncReport: rejectedSyncReport,
+      keptOnDevice: keptOnDevice,
     );
   }
 

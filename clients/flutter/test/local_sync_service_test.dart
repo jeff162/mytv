@@ -13,6 +13,7 @@ import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
+import 'package:mytv_flutter/src/sync/sync_types.dart';
 
 import 'support/test_database.dart';
 
@@ -197,7 +198,7 @@ void main() {
     );
 
     test(
-      'inactive device push discards queued operations with report',
+      'an inactive device keeps its queued changes for the user to decide',
       () async {
         final suffix = '${DateTime.now().microsecondsSinceEpoch}-inactive-push';
         final profileId = 'profile-$suffix';
@@ -254,28 +255,24 @@ void main() {
           ),
         );
 
-        final pushed = await service.pushQueuedOperations();
+        await expectLater(
+          service.pushQueuedOperations(),
+          throwsA(
+            isA<SyncResetPending>().having(
+              (reset) => reset.kind,
+              'kind',
+              SyncResetKind.deviceAway,
+            ),
+          ),
+        );
 
         final counts = await database.getCounts(profileId: profileId);
-        expect(pushed, 0);
-        expect(counts.queuedOperations, 0);
+        expect(counts.queuedOperations, 1);
         expect(
           await database.getSetting(
             'sync.lastRejectedOperations.$profileId.kind',
           ),
-          'inactiveDevicePushRejected',
-        );
-        expect(
-          await database.getSetting(
-            'sync.lastRejectedOperations.$profileId.count',
-          ),
-          '1',
-        );
-        expect(
-          await database.getSetting(
-            'sync.lastRejectedOperations.$profileId.reason',
-          ),
-          'device inactive; snapshot required',
+          isNull,
         );
       },
     );

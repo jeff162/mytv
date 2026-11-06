@@ -99,6 +99,21 @@ class SyncClient {
     return response.body;
   }
 
+  /// Imports [backup] into the active profile on the server with
+  /// [strategy] (`replace`, `additive` or `recommendations`). The backup is
+  /// sent as read, beside the options, so its integrity hash still holds.
+  Future<void> importBackup({
+    required Map<String, Object?> backup,
+    required String strategy,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/import'),
+      headers: await _headers(),
+      body: jsonEncode({'backup': backup, 'strategy': strategy}),
+    );
+    _expectSuccess(response);
+  }
+
   Future<void> updateCursor({required int cursor}) async {
     final response = await _httpClient.patch(
       _uri('/api/sync/devices/$deviceId/cursor'),
@@ -108,9 +123,34 @@ class SyncClient {
     _expectSuccess(response);
   }
 
+  /// The profile's current sync generations. Reading them does not mark
+  /// this device as seen, so a device away long enough to be inactive is
+  /// still found inactive by the push or pull that follows.
+  Future<SyncGenerations> fetchGenerations() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/generations'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    final generations = SyncGenerations.fromJson(payload['generations']);
+    if (generations == null) {
+      throw SyncClientException(
+        'The server did not return its sync generations',
+        response.statusCode,
+      );
+    }
+    return generations;
+  }
+
+  /// [profileGeneration] and [householdSourcesGeneration] are the
+  /// generations this device last synced against; the server refuses the
+  /// changes for a scope whose generation differs. Left out, that scope is
+  /// not checked.
   Future<SyncPushResponse> pushOperations({
     required List<SyncOperation> operations,
     String? deviceName,
+    int? profileGeneration,
+    int? householdSourcesGeneration,
   }) async {
     final response = await _httpClient.post(
       _uri('/api/sync/push'),
@@ -118,6 +158,10 @@ class SyncClient {
       body: jsonEncode({
         'deviceId': deviceId,
         'deviceName': deviceName,
+        'generations': {
+          'profile': ?profileGeneration,
+          'householdSources': ?householdSourcesGeneration,
+        },
         'operations': operations
             .map((operation) => operation.toJson())
             .toList(),

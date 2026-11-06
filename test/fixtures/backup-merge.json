@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations) or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations) or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first.",
   "target": {
     "shows": [
       {
@@ -506,6 +506,130 @@
         "name": "Sid",
         "friendProfileId": "sid-profile",
         "secret": "SIDSECRT"
+      }
+    ]
+  },
+  "expectedReplace": {
+    "shows": [
+      {
+        "title": "Andor",
+        "tmdbId": 83867,
+        "currentSeason": 2,
+        "currentEpisode": 12,
+        "status": "completed",
+        "isArchived": 1,
+        "rating": 5,
+        "comments": null,
+        "updatedAt": 1500
+      },
+      {
+        "title": "Home Movies Club",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 1200
+      },
+      {
+        "title": "Severance",
+        "tmdbId": 95396,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": 4,
+        "comments": "Great",
+        "updatedAt": 2000
+      },
+      {
+        "title": "The Bear",
+        "tmdbId": 136315,
+        "currentSeason": 3,
+        "currentEpisode": 1,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 3000
+      }
+    ],
+    "sources": [
+      {
+        "name": "FX",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": "Hulu"
+      },
+      {
+        "name": "Hulu",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "netflix",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "NFLX",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": "netflix",
+        "providedBy": null
+      },
+      {
+        "name": "Orphan Channel",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "Peacock",
+        "type": "streaming",
+        "isActive": 0,
+        "suspendedAt": 1100,
+        "sameAs": null,
+        "providedBy": null
+      }
+    ],
+    "recommendations": [
+      {
+        "title": "Shogun",
+        "tmdbId": 126308,
+        "recommender": "Alex",
+        "notes": null
+      },
+      {
+        "title": "Slow Horses",
+        "tmdbId": 95480,
+        "recommender": "Alex",
+        "notes": "Watch it"
+      }
+    ],
+    "contacts": [
+      {
+        "name": "Alex",
+        "friendProfileId": "alex-profile",
+        "secret": "ALEXSECR"
+      },
+      {
+        "name": "sid",
+        "friendProfileId": "other-sid",
+        "secret": "OTHERSAM"
       }
     ]
   }

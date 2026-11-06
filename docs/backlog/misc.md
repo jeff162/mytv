@@ -5,14 +5,25 @@ worth writing down, move it to its own file and list it in [README.md](README.md
 
 ## Sync and profiles
 
-### A server restore or delete does not reach devices
+### Flutter Delete All My Data
 
-The server's backup import (`POST /api/import`) and Delete All My Data (`DELETE /api/data`) change its tables
-directly and log no sync operations. A device's normal sync only adds and updates rows from the server's
-current data, so it keeps rows the server deleted; a profile import also gives restored rows new ids, so a
-device can end up holding both the old and the restored copy. Fixing it means either logging the changes as
-sync operations or marking every device for an authoritative snapshot (as `snapshotRequired` does for a stale
-device). This blocks Flutter's Replace restore and a Flutter Delete All My Data.
+Flutter's Danger Zone offers Clear Device Data only. The web's Delete All My Data (`DELETE /api/data`) can
+now be ported the way Replace was: for a profile on a server, through the server, which raises the sync
+generations so the profile's other devices are asked; for a profile only on the device, on the device.
+
+### A full restore from another system takes that system's id
+
+Importing a full backup from another MyTV install writes that install's `instanceId` into the target
+(`importFullBackup`'s caller in `server/routes/dataIO.ts`), so two systems can hold one id. Decided
+direction: a full Replace from another system gives the target a new id, because its data is now
+another system's; a full Replace from the same system and a full Merge keep the target's id. It needs a
+device-side counterpart, because today Flutter silently records a different id at its saved address
+(`ServerConnectionService.rememberServerIdentity`), starts with fresh sync positions and generations,
+and would mix its old data into the new system's profiles. When the id at the saved address changes,
+a device with synced data for the old id should get the reset prompt for each such profile (reload, or
+keep on the device as with a profile removed from the server); a device with none just switches. The
+web's other-install warning then says the target becomes a new system. Held back until Flutter's Replace
+was done, which it now is; Flutter points full backups at the web app, so it did not block that.
 
 ### Linking or merging two copies of the same person
 
@@ -105,13 +116,6 @@ intentional platform/local-first differences. Watch Now, Library and Recs have h
 and so have Settings (apart from Manage Data) and Sources. The immediate next target is sync investigation
 for profile placement drift; the parity doc's remaining `partial` rows list what else is open.
 
-### Flutter Settings utility parity
-
-The Flutter Settings tab has the same top-level shape as the server version — app settings plus utility
-entry points — and the device/server diagnostic controls live under **Local Configuration**. **Manage
-Sources** opens the Sources page, shared with Library. **Manage Data** exports and restores with Merge &
-Update; Replace and Import as Recommendations are not ported yet (see the parity doc's Manage Data rows).
-
 ### Flutter visual leftovers from the Watch Now pass
 
 (1) Bottom navigation labels are title case; the web shows them uppercase (HOME, LIBRARY, RECS,
@@ -184,6 +188,16 @@ code-review list:
 - `src/lib/utils.ts` — `parseTmdbData` normalization against fixture TMDB blobs.
 - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys
   console.warn path.
+
+### Format the TypeScript side with Prettier, and keep it formatted
+
+Most tracked TypeScript, JavaScript and JSON (85 files in November 2026) is off the repo's `.prettierrc`,
+because nothing enforces it: CI checks only `dart format`. `npm run format` (`prettier --write .`) has no
+`.prettierignore`, so it would also rewrite Flutter build output and the Markdown docs. The plan: add a
+`.prettierignore` (`clients/`, build and release output, `*.md`), format the tracked source in one
+formatting-only commit, list that commit in `.git-blame-ignore-revs`, and add a `prettier --check` step to
+CI. Held back until the Replace / sync-generations project was done, which it now is, because the
+reformat touches nearly every server and web file that project changed.
 
 ### Remaining `npm audit` findings (build tooling only)
 

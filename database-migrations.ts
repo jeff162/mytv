@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 23;
+export const LATEST_SCHEMA_VERSION = 24;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -285,6 +285,14 @@ export function buildBaseSchema(db: Database.Database): void {
       deletedAt INTEGER NOT NULL,
       operationId TEXT,
       PRIMARY KEY (accountId, profileId, entityType, entityId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_generations (
+      accountId TEXT NOT NULL,
+      scopeId TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      PRIMARY KEY (accountId, scopeId)
     );
 
     CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
@@ -1146,6 +1154,23 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // empty and fill the first time their card is shown.
       console.log("[DB] Migration v23: Storing TMDB details on recommendations");
       addColumnIfMissing(db, "recommendations", "tmdbData", "TEXT");
+    },
+    24: (db) => {
+      // A restore or wipe on the server raises the generation of what it
+      // replaced: a profile's data, or the household source list. A
+      // device that synced against an older generation is holding data
+      // the server dropped, so it reloads or keeps its copy apart rather
+      // than syncing on top (server/services/syncGenerations.ts).
+      console.log("[DB] Migration v24: Adding sync generations");
+      db.prepare(`
+        CREATE TABLE IF NOT EXISTS sync_generations (
+          accountId TEXT NOT NULL,
+          scopeId TEXT NOT NULL,
+          generation INTEGER NOT NULL,
+          updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+          PRIMARY KEY (accountId, scopeId)
+        )
+      `).run();
     },
   };
 

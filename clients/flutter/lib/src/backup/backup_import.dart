@@ -183,6 +183,117 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
   );
 }
 
+/// The web's Recommender Name when none is given.
+const defaultImportRecommenderName = 'Imported Data';
+
+/// What Import as Recommendations added or changed, for the message
+/// afterwards.
+class RecommendationImportResult {
+  const RecommendationImportResult({this.added = 0, this.updated = 0});
+
+  final int added;
+
+  /// Recommendations that already existed and gained the recommender.
+  final int updated;
+}
+
+/// Imports [backup]'s shows into [profileId] as recommendations from
+/// [recommenderName], by the server's rules (the `recommendations` branch
+/// of `POST /api/import`), held to the same result by the shared fixture
+/// `test/fixtures/backup-recommendations.json`:
+///
+/// - A show without a TMDB id, or whose TMDB id is in the library, is
+///   skipped.
+/// - A show already recommended (same TMDB id) gets the name added to its
+///   recommender list, unless the list already holds it.
+/// - Anything else becomes a recommendation with the show's comments as
+///   notes.
+///
+/// Each change is queued for sync like any other edit.
+Future<RecommendationImportResult> importBackupAsRecommendations({
+  required LocalDatabase database,
+  required String profileId,
+  required Map<String, Object?> backup,
+  required String recommenderName,
+  Uuid uuid = const Uuid(),
+  int? now,
+}) {
+  final name = recommenderName.trim();
+  final writer = _MergeWriter(
+    database,
+    profileId,
+    uuid,
+    now ?? DateTime.now().millisecondsSinceEpoch,
+  );
+  return writer.importAsRecommendations(
+    _list(backup['shows']),
+    name.isEmpty ? defaultImportRecommenderName : name,
+  );
+}
+
+/// The recommender list (names joined by ", ") with [name] added, or the
+/// list unchanged when it already holds that name, ignoring case. The
+/// server's `withRecommender` in `server/routes/dataIO.ts`.
+String _withRecommender(String? list, String name) {
+  final names = [
+    for (final part in (list ?? '').split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+  if (names.any((n) => n.toLowerCase() == name.toLowerCase())) return list!;
+  return [...names, name].join(', ');
+}
+
+/// Replaces a device-only profile's data with [backup] by the server's
+/// Replace rules (the `replace` branch of `POST /api/import`), held to the
+/// same result by `expectedReplace` in `test/fixtures/backup-merge.json`:
+/// a shows-only backup replaces the shows, a complete one also the
+/// sources, recommendations and friends. Received records and the
+/// profile's name, picture and share secret are left alone.
+///
+/// The profile has never synced, or has stopped, so nothing needs
+/// deleting elsewhere: the removed rows' queued changes are dropped, and
+/// the restored rows are queued like any edit, ready for when the profile
+/// is added to a server. A profile on a server restores through the
+/// server instead (`SyncOrchestrator.replaceProfileOnServer`).
+Future<BackupMergeResult> replaceProfileOnDevice({
+  required LocalDatabase database,
+  required String profileId,
+  required Map<String, Object?> backup,
+  Uuid uuid = const Uuid(),
+  int? now,
+}) async {
+  final showsOnly = backup['type'] == 'mytv-backup-shows';
+  final replaced = {
+    'show': 'shows',
+    if (!showsOnly) ...{
+      'source': 'sources',
+      'recommendation': 'recommendations',
+      'contact': 'contacts',
+    },
+  };
+  final queued = await database.getQueuedOperations(
+    profileId: profileId,
+    limit: null,
+    entityTypes: {...replaced.keys, ...replaced.values},
+  );
+  await database.markOperationsApplied([
+    for (final item in queued) item.operationId,
+  ]);
+  await database.purgeAppliedOperations(profileId: profileId);
+  for (final table in replaced.values) {
+    await database.deleteProfileRows(table: table, profileId: profileId);
+  }
+  // Into an empty profile, the merge rules add every row, folding a second
+  // same-named source into the first as the server's Replace does.
+  return mergeBackupIntoProfile(
+    database: database,
+    profileId: profileId,
+    backup: backup,
+    uuid: uuid,
+    now: now,
+  );
+}
+
 class _MergeWriter {
   _MergeWriter(this.database, this.profileId, this.uuid, this.now);
 
@@ -481,6 +592,120 @@ class _MergeWriter {
       added++;
     }
     return added;
+  }
+
+  Future<RecommendationImportResult> importAsRecommendations(
+    List<Map<String, Object?>> rows,
+    String recommenderName,
+  ) async {
+    final libraryTmdbIds = <int>{
+      for (final show in await database.getShows(profileId: profileId))
+        ?ShowPayloadHelper.extractTmdbIdFromShow(show),
+    };
+    // The first recommendation with each TMDB id, as the server's lookup
+    // takes one.
+    final byTmdbId = <int, LocalRecommendation>{};
+    for (final rec in await database.getRecommendations(profileId: profileId)) {
+      final tmdbId = ShowPayloadHelper.asIntValue(
+        ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
+      );
+      if (tmdbId != null) byTmdbId.putIfAbsent(tmdbId, () => rec);
+    }
+    var added = 0;
+    var updated = 0;
+    for (final row in rows) {
+      final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
+      final title = ShowPayloadHelper.asStringValue(row['title']);
+      if (tmdbId == null || title == null) continue;
+      if (libraryTmdbIds.contains(tmdbId)) continue;
+      final existing = byTmdbId[tmdbId];
+      if (existing != null) {
+        final recommender = _withRecommender(
+          existing.recommender,
+          recommenderName,
+        );
+        if (recommender == existing.recommender) continue;
+        byTmdbId[tmdbId] = await _setRecommender(existing, recommender);
+        updated++;
+        continue;
+      }
+      byTmdbId[tmdbId] = await _addRecommendation(
+        row,
+        title,
+        tmdbId,
+        recommenderName,
+      );
+      added++;
+    }
+    return RecommendationImportResult(added: added, updated: updated);
+  }
+
+  Future<LocalRecommendation> _setRecommender(
+    LocalRecommendation rec,
+    String recommender,
+  ) async {
+    final stored = ShowPayloadHelper.decodeObjectMap(rec.rawJson)
+      ..['recommender'] = recommender
+      ..['updatedAt'] = now;
+    final updatedRec = LocalRecommendation(
+      id: rec.id,
+      profileId: rec.profileId,
+      title: rec.title,
+      updatedAt: now,
+      recommender: recommender,
+      notes: rec.notes,
+      service: rec.service,
+      rawJson: jsonEncode(stored),
+    );
+    await database.upsertRecommendation(updatedRec);
+    // Sync's update needs the title and applies only the fields it is
+    // sent.
+    await _enqueue('recommendation', rec.id, 'update', {
+      'id': rec.id,
+      'profileId': rec.profileId,
+      'title': rec.title,
+      'recommender': recommender,
+      'updatedAt': now,
+    });
+    return updatedRec;
+  }
+
+  /// As the server's import: no TMDB details are copied from the show, so
+  /// the card fetches them as for any new recommendation.
+  Future<LocalRecommendation> _addRecommendation(
+    Map<String, Object?> row,
+    String title,
+    int tmdbId,
+    String recommender,
+  ) async {
+    final id = uuid.v4();
+    final notes = ShowPayloadHelper.asStringValue(row['comments']) ?? '';
+    final service = ShowPayloadHelper.asStringValue(row['service']);
+    final payload = <String, Object?>{
+      'id': id,
+      'profileId': profileId,
+      'title': title,
+      'recommender': recommender,
+      'notes': notes,
+      'service': service,
+      'tmdbId': tmdbId,
+      'posterUrl': ?ShowPayloadHelper.asStringValue(row['posterUrl']),
+      'createdAt': now,
+      'updatedAt': now,
+    };
+    final rec = LocalRecommendation(
+      id: id,
+      profileId: profileId,
+      title: title,
+      updatedAt: now,
+      recommender: recommender,
+      notes: notes,
+      service: service,
+      rawJson: jsonEncode(payload),
+    );
+    await database.upsertRecommendation(rec);
+    await _enqueue('recommendation', id, 'create', payload);
+    return rec;
   }
 
   Future<int> mergeContacts(List<Map<String, Object?>> rows) async {

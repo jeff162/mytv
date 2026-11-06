@@ -144,9 +144,11 @@ server cursor.
 **Action:** Reconnect the old device with queued edits.
 
 **Expected:** The server identifies it as inactive and requires a snapshot
-refresh instead of accepting stale pushes against discarded history. Flutter
-refreshes its canonical copy and presents the rejected/local-discard outcome.
-An inactive device can return; it is not permanently blocked.
+refresh instead of accepting stale pushes against discarded history. With
+queued edits, Flutter keeps them and asks whether to reload from the server
+(dropping them) or keep this device's copy, as for a reset (scenario 15).
+Without any, it refreshes its canonical copy without asking. An inactive
+device can return; it is not permanently blocked.
 
 ### 11. Operation-log retention respects active acknowledgments
 
@@ -197,6 +199,24 @@ after the release time.
 episode is available, it returns to watching/new-release behavior with the
 correct first unwatched episode. This must remain true after sync, not merely
 in one local UI.
+
+### 15. A restore or wipe on the server reaches devices
+
+**Setup:** Two Flutter devices sync one profile. One goes offline and makes
+edits. With household sources on, a second profile has a device of its own.
+
+**Action:** Replace the profile from a backup on the web (or Delete All My
+Data), then bring the offline device back.
+
+**Expected:** Before sending or applying anything, the returning device finds
+the profile's sync generation changed and asks: reload from the server, which
+drops its unsynced edits (the prompt counts them), or keep its copy, which
+stops syncing that profile on this device until the user reloads it from the
+banner or Sync. The online device asks too. The second profile's device is
+asked only about household sources, and its show edits keep syncing while it
+decides; keeping its list turns household sources off on that device. A
+restored database file older than the device's last sync is asked about the
+same way.
 
 ## Useful diagnostics when a scenario fails
 

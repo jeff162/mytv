@@ -104,10 +104,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [importStrategyModal, setImportStrategyModal] = useState(false);
   const [importStrategy, setImportStrategy] = useState<'replace' | 'additive' | 'recommendations'>('additive');
   const [importRecommenderName, setImportRecommenderName] = useState<string>('');
-  // Pre-flight warning for backups whose embedded instanceId doesn't
-  // match this server's. The user can proceed past it; doing so
-  // means the backup's instanceId overwrites this server's on
-  // import (see server/instance.ts for the policy).
+  // Pre-flight warning for a full backup whose embedded instanceId
+  // doesn't match this server's. The user can proceed past it; doing
+  // so means the backup's instanceId overwrites this server's on
+  // import (see server/instance.ts for the policy). A profile backup
+  // never changes the id, so it gets no warning.
   const [guidWarning, setGuidWarning] = useState<{ data: any } | null>(null);
   // Two-tap confirm for the most destructive combo: full backup +
   // replace strategy = server-wide nuke. Reset whenever the modal
@@ -158,12 +159,13 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
           return;
         }
       }
-      // Mismatched instanceId means the backup almost certainly
-      // came from a different MyTV install. Confirm before
-      // proceeding — particularly important for replace mode.
+      // A full backup with a mismatched instanceId came from a
+      // different MyTV install, and importing it takes that install's
+      // id. Confirm before proceeding.
       const localId = serverConfig?.instanceId;
       const incomingId = typeof data.instanceId === 'string' ? data.instanceId : undefined;
-      const mismatched = !!localId && !!incomingId && localId !== incomingId;
+      const mismatched =
+        data.type === 'mytv-backup-full' && !!localId && !!incomingId && localId !== incomingId;
       if (mismatched) {
         setGuidWarning({ data });
       } else {

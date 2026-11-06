@@ -191,3 +191,33 @@ step. Such changes are rare, and the step is usually the simpler of the two.
 Backups from before format versioning are not restored at all; supporting them
 was not worth keeping the old converters. Newer backups are refused because
 older code could silently drop or misread fields it doesn't know.
+
+
+## ADR-016: A server restore reaches devices through generations, not replayed changes
+
+**Status:** Accepted
+
+A restore or wipe on the server (Replace import, Delete All My Data) raises a
+generation number for each scope it replaced: the profile, or the household
+source list. A device that synced against a different generation has its
+queued changes for that scope refused, and asks its user whether to reload from
+the server or keep its own copy apart. A device that has been away long enough
+to be inactive is asked the same when it has unsynced changes.
+
+Logging every deleted and restored row as a sync operation was the
+alternative. It has to cover every table, both source scopes and every restore
+route, with nothing to catch the one left out; it sends each device a delete
+and a create for every row, because a profile import gives restored rows new
+ids; and it still lets stale offline edits through, since a create of a new row
+or a progress edit to a row a full restore kept has no tombstone to stop it. A
+reload is one fetch of the snapshot devices already read on every sync.
+
+A generation, rather than a reset marker in the sync log, because the log is
+purged once active devices acknowledge it, and because the number also tells a
+returning device whether the server's data was replaced or the device was only
+away. The household list has its own generation so that one person's restore
+asks other people's devices only about the shared sources, and their show edits
+keep syncing.
+
+Asking rather than reloading automatically, because the device's copy may be
+the only good one left when the wrong backup was restored on the server.

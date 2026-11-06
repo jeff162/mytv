@@ -578,15 +578,26 @@ class LocalDatabase {
     }, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
+  /// The profile's queued changes, oldest first. [entityTypes] keeps only
+  /// those types; [excludeEntityTypes] leaves those out. Filtering here
+  /// rather than after the [limit] matters: a batch of changes that cannot
+  /// be sent must not hold back the ones behind it.
   Future<List<LocalSyncQueueItem>> getQueuedOperations({
     required String profileId,
-    int limit = 200,
+    int? limit = 200,
+    Set<String>? entityTypes,
+    Set<String> excludeEntityTypes = const {},
   }) async {
     final db = await _requireDb();
+    final (where, whereArgs) = _queueFilter(
+      profileId,
+      entityTypes,
+      excludeEntityTypes,
+    );
     final rows = await db.query(
       'sync_queue',
-      where: 'profileId = ?',
-      whereArgs: [profileId],
+      where: where,
+      whereArgs: whereArgs,
       orderBy: 'createdAt ASC',
       limit: limit,
     );
@@ -604,6 +615,49 @@ class LocalDatabase {
           ),
         )
         .toList();
+  }
+
+  /// How many changes the profile has queued, filtered as
+  /// [getQueuedOperations] filters them.
+  Future<int> countQueuedOperations({
+    required String profileId,
+    Set<String>? entityTypes,
+    Set<String> excludeEntityTypes = const {},
+  }) async {
+    final db = await _requireDb();
+    final (where, whereArgs) = _queueFilter(
+      profileId,
+      entityTypes,
+      excludeEntityTypes,
+    );
+    final rows = await db.rawQuery(
+      'SELECT COUNT(*) AS count FROM sync_queue WHERE $where',
+      whereArgs,
+    );
+    return (rows.first['count'] as int?) ?? 0;
+  }
+
+  (String, List<Object?>) _queueFilter(
+    String profileId,
+    Set<String>? entityTypes,
+    Set<String> excludeEntityTypes,
+  ) {
+    String placeholders(Set<String> values) =>
+        List.filled(values.length, '?').join(', ');
+    final clauses = ['profileId = ?'];
+    final args = <Object?>[profileId];
+    if (entityTypes != null) {
+      if (entityTypes.isEmpty) return ('0', const []);
+      clauses.add('LOWER(entityType) IN (${placeholders(entityTypes)})');
+      args.addAll(entityTypes);
+    }
+    if (excludeEntityTypes.isNotEmpty) {
+      clauses.add(
+        'LOWER(entityType) NOT IN (${placeholders(excludeEntityTypes)})',
+      );
+      args.addAll(excludeEntityTypes);
+    }
+    return (clauses.join(' AND '), args);
   }
 
   Future<void> markOperationsApplied(
@@ -698,6 +752,20 @@ class LocalDatabase {
         ) ??
         0;
     return count > 0;
+  }
+
+  /// Deletes every row of [profileId] in [table]: `shows`, `sources`,
+  /// `recommendations` or `contacts`.
+  Future<int> deleteProfileRows({
+    required String table,
+    required String profileId,
+  }) async {
+    const tables = {'shows', 'sources', 'recommendations', 'contacts'};
+    if (!tables.contains(table)) {
+      throw ArgumentError.value(table, 'table', 'not a profile data table');
+    }
+    final db = await _requireDb();
+    return db.delete(table, where: 'profileId = ?', whereArgs: [profileId]);
   }
 
   Future<int> deleteEntitiesNotIn({
@@ -858,6 +926,11 @@ class LocalDatabase {
       'value': value,
       'updatedAt': DateTime.now().millisecondsSinceEpoch,
     }, conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  Future<void> deleteSetting(String key) async {
+    final db = await _requireDb();
+    await db.delete('app_settings', where: 'key = ?', whereArgs: [key]);
   }
 
   Future<ClientAppConfig> getClientConfig() async {

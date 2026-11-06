@@ -113,6 +113,71 @@ class SyncDevice {
   }
 }
 
+/// The server's sync generations for a profile: numbers it raises when a
+/// restore or wipe replaces the profile's data or the household source list
+/// (`server/services/syncGenerations.ts`). A device that synced against
+/// different numbers is holding data the server replaced.
+class SyncGenerations {
+  const SyncGenerations({
+    required this.profile,
+    required this.householdSources,
+  });
+
+  final int profile;
+  final int householdSources;
+
+  static SyncGenerations? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final profile = json['profile'];
+    final householdSources = json['householdSources'];
+    if (profile is! num || householdSources is! num) return null;
+    return SyncGenerations(
+      profile: profile.toInt(),
+      householdSources: householdSources.toInt(),
+    );
+  }
+}
+
+/// Why a sync stopped to ask the user before going on.
+enum SyncResetKind {
+  /// The profile was restored or wiped on the server.
+  profileRestored,
+
+  /// The household source list was restored or cleared on the server.
+  householdSourcesRestored,
+
+  /// The device was away so long the server no longer keeps the changes it
+  /// missed, and it has changes of its own the server will not take.
+  deviceAway,
+}
+
+/// A reset waiting for the user's answer, with what it would cost them.
+class PendingSyncReset {
+  const PendingSyncReset({
+    required this.profileId,
+    required this.kind,
+    required this.unsyncedChanges,
+  });
+
+  final String profileId;
+  final SyncResetKind kind;
+
+  /// The changes on this device the server's copy would replace: all of
+  /// the profile's, or for a household sources reset its source changes.
+  final int unsyncedChanges;
+}
+
+/// Thrown by a sync that found a reset waiting for the user's answer. The
+/// device's queued changes for the reset scope are kept until then.
+class SyncResetPending implements Exception {
+  const SyncResetPending(this.kind);
+
+  final SyncResetKind kind;
+
+  @override
+  String toString() => 'SyncResetPending($kind)';
+}
+
 class SyncPushResponse {
   const SyncPushResponse({
     required this.success,
@@ -124,7 +189,15 @@ class SyncPushResponse {
     required this.deviceInactive,
     required this.snapshotRequired,
     required this.errors,
+    this.profileResetRequired = false,
+    this.householdSourcesResetRequired = false,
   });
+
+  /// The server refused this push's changes for the profile, or for the
+  /// household source list, because the device sent a generation that is
+  /// no longer current. Those changes were not stored.
+  final bool profileResetRequired;
+  final bool householdSourcesResetRequired;
 
   final bool success;
   final int accepted;
@@ -157,7 +230,12 @@ class SyncPushResponse {
 
   factory SyncPushResponse.fromJson(Map<String, Object?> json) {
     final errorsJson = json['errors'] as List<dynamic>? ?? <dynamic>[];
+    final resetRequired = json['resetRequired'];
+    bool reset(String key) =>
+        resetRequired is Map && resetRequired[key] == true;
     return SyncPushResponse(
+      profileResetRequired: reset('profile'),
+      householdSourcesResetRequired: reset('householdSources'),
       success: (json['success'] as bool?) ?? false,
       accepted: (json['accepted'] as num?)?.toInt() ?? 0,
       applied: (json['applied'] as num?)?.toInt() ?? 0,

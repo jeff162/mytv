@@ -34,8 +34,9 @@ and point out the conflict.
 - When a reply removes a premise, re-derive what rested on it before editing anything.
 - Check a fact before writing it down, because a confident sentence in a doc or comment stops the next
   reader from checking.
-- Fix unambiguous small errors (typos, broken markdown) when found and list them. Rewording or
-  restructuring the user's prose still needs asking.
+- Fix unambiguous small errors (typos, broken markdown, a file being edited that is off its formatter)
+  when found, whoever caused them, and list them. Leaving one for later only means it is found again.
+  Rewording or restructuring the user's prose still needs asking.
 - When asked to clean up a doc, remove or rehome everything identified as not belonging, in the same
   pass. Leaving known junk behind does not make the document more usable.
 - Add text, comments, doc notes or tests only when something goes wrong without them. Unneeded material

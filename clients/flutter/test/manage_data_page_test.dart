@@ -87,51 +87,113 @@ void main() {
     expect(imports, 1);
   });
 
-  testWidgets('Import Strategy offers only Merge & Update on the device', (
-    tester,
-  ) async {
+  testWidgets('Import Strategy returns the picked strategy', (tester) async {
     _useTallView(tester);
-    final answers = <bool>[];
+    final answers = <ImportStrategy?>[];
     await tester.pumpWidget(
       MaterialApp(
         home: Builder(
           builder: (context) => TextButton(
             onPressed: () async => answers.add(
-              await showImportStrategyDialog(context: context, showCount: 4),
+              await showImportStrategyDialog(
+                context: context,
+                showCount: 4,
+                replace: ReplaceAvailability.needsConnection,
+              ),
             ),
             child: const Text('open'),
           ),
         ),
       ),
     );
+    Future<void> open() async {
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+    }
 
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    Future<void> tapCard(String title) async {
+      await tester.ensureVisible(find.text(title));
+      await tester.tap(find.text(title));
+      await tester.pump();
+    }
+
+    await open();
     expect(find.text('Import Strategy'), findsOneWidget);
     expect(find.textContaining('4 shows', findRichText: true), findsOneWidget);
-    for (final title in [
-      'Replace (Erase & Import)',
-      'Import as Recommendations',
-    ]) {
-      final card = tester
-          .widgetList<Semantics>(
-            find.ancestor(
-              of: find.text(title),
-              matching: find.byType(Semantics),
-            ),
-          )
-          .firstWhere((widget) => widget.properties.enabled != null);
-      expect(card.properties.enabled, isFalse, reason: title);
-    }
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('open'));
-    await tester.pumpAndSettle();
+    // Replace cannot be picked without the server; Merge & Update is the
+    // default.
+    await open();
+    await tapCard('Replace (Erase & Import)');
+    expect(find.byType(TextField), findsNothing);
     await tester.tap(find.text('Import Now'));
     await tester.pumpAndSettle();
 
-    expect(answers, [false, true]);
+    // The name is asked for only while importing as recommendations.
+    await open();
+    await tapCard('Import as Recommendations');
+    await tester.enterText(find.byType(TextField), 'Jo');
+    await tester.tap(find.text('Import Now'));
+    await tester.pumpAndSettle();
+
+    await open();
+    await tapCard('Import as Recommendations');
+    await tapCard('Merge & Update');
+    expect(find.byType(TextField), findsNothing);
+    await tester.tap(find.text('Import Now'));
+    await tester.pumpAndSettle();
+
+    expect(answers[0], isNull);
+    expect(answers[1], isA<MergeImportStrategy>());
+    expect(
+      answers[2],
+      isA<RecommendationsImportStrategy>().having(
+        (s) => s.recommenderName,
+        'recommenderName',
+        'Jo',
+      ),
+    );
+    expect(answers[3], isA<MergeImportStrategy>());
+  });
+
+  testWidgets('Replace can be picked where it can run', (tester) async {
+    _useTallView(tester);
+    for (final (replace, picked) in [
+      (ReplaceAvailability.onServer, true),
+      (ReplaceAvailability.onDevice, true),
+      (ReplaceAvailability.needsConnection, false),
+      (ReplaceAvailability.notSyncing, false),
+    ]) {
+      ImportStrategy? answer;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () async => answer = await showImportStrategyDialog(
+                context: context,
+                showCount: 1,
+                replace: replace,
+              ),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Replace (Erase & Import)'));
+      await tester.pump();
+      await tester.tap(find.text('Import Now'));
+      await tester.pumpAndSettle();
+
+      expect(
+        answer,
+        picked ? isA<ReplaceImportStrategy>() : isA<MergeImportStrategy>(),
+        reason: '$replace',
+      );
+    }
   });
 
   testWidgets('Clear Device Data needs a second tap within 3 seconds', (

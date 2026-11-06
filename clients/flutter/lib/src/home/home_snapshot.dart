@@ -20,6 +20,7 @@ class HomeSnapshot {
     required this.useHouseholdSources,
     required this.searchForMatchesWhenAddingShows,
     this.rejectedSyncReport,
+    this.keptOnDevice = false,
   });
 
   final LocalEntityCounts counts;
@@ -35,6 +36,10 @@ class HomeSnapshot {
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
   final RejectedSyncReport? rejectedSyncReport;
+
+  /// The user kept this device's copy of the active profile after a reset,
+  /// so it is not syncing with the server.
+  final bool keptOnDevice;
 }
 
 class RejectedSyncReport {

@@ -83,27 +83,13 @@ void main() {
 
   int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
 
-  test('a merge follows the shared merge fixture', () async {
-    final profileId = await seedTarget();
-
-    await mergeBackupIntoProfile(
-      database: database,
-      profileId: profileId,
-      backup: backup,
-    );
-
+  // The profile's rows in the fixture's expected shape (see the server's
+  // importMergeFixture in server/tests/backupImport.test.ts).
+  Future<Map<String, Object?>> fixtureRows(String profileId) async {
     final shows = [
       for (final show in await database.getShows(profileId: profileId))
         serverShowRow(show, 'local'),
     ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
-    expect([
-      for (final show in shows)
-        {
-          for (final key in (expected['shows'] as List).first.keys as Iterable)
-            key: show[key],
-        },
-    ], expected['shows']);
-
     final sources = await database.getSources(profileId: profileId);
     String? nameOf(String? id) => id == null
         ? null
@@ -112,8 +98,22 @@ void main() {
                   .map((source) => source.name)
                   .firstOrNull ??
               'missing $id';
-    expect(
-      [
+    final recommendations = [
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        serverRecommendationRow(rec, 'local'),
+    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+    final contacts = await database.getContacts(profileId: profileId)
+      ..sort((a, b) => byName(a.name, b.name));
+    return {
+      'shows': [
+        for (final show in shows)
+          {
+            for (final key
+                in (expected['shows'] as List).first.keys as Iterable)
+              key: show[key],
+          },
+      ],
+      'sources': [
         for (final source in sources)
           {
             'name': source.name,
@@ -124,34 +124,92 @@ void main() {
             'providedBy': nameOf(source.providedBySourceId),
           },
       ]..sort((a, b) => byName(a['name'] as String, b['name'] as String)),
-      expected['sources'],
+      'recommendations': [
+        for (final rec in recommendations)
+          {
+            'title': rec['title'],
+            'tmdbId': rec['tmdbId'],
+            'recommender': rec['recommender'],
+            'notes': rec['notes'],
+          },
+      ],
+      'contacts': [
+        for (final contact in contacts)
+          {
+            'name': contact.name,
+            'friendProfileId': contact.friendProfileId,
+            'secret': contact.secret,
+          },
+      ],
+    };
+  }
+
+  test('a merge follows the shared merge fixture', () async {
+    final profileId = await seedTarget();
+
+    await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: backup,
     );
 
-    final recommendations = [
-      for (final rec in await database.getRecommendations(profileId: profileId))
-        serverRecommendationRow(rec, 'local'),
-    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
-    expect([
-      for (final rec in recommendations)
-        {
-          'title': rec['title'],
-          'tmdbId': rec['tmdbId'],
-          'recommender': rec['recommender'],
-          'notes': rec['notes'],
-        },
-    ], expected['recommendations']);
-
-    final contacts = await database.getContacts(profileId: profileId)
-      ..sort((a, b) => byName(a.name, b.name));
-    expect([
-      for (final contact in contacts)
-        {
-          'name': contact.name,
-          'friendProfileId': contact.friendProfileId,
-          'secret': contact.secret,
-        },
-    ], expected['contacts']);
+    expect(await fixtureRows(profileId), expected);
   });
+
+  test('a device Replace follows the shared merge fixture', () async {
+    final profileId = await seedTarget();
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: 'op-old-$profileId',
+        profileId: profileId,
+        entityType: 'show',
+        entityId: 't-severance-$profileId',
+        action: 'update',
+        payloadJson: '{}',
+        createdAt: 1000,
+      ),
+    );
+
+    await replaceProfileOnDevice(
+      database: database,
+      profileId: profileId,
+      backup: backup,
+    );
+
+    expect(await fixtureRows(profileId), fixture['expectedReplace']);
+    // The erased rows' changes are dropped; the restored rows are queued.
+    final queued = await database.getQueuedOperations(profileId: profileId);
+    expect(queued.every((op) => op.action == 'create'), isTrue);
+  });
+
+  test(
+    'a device Replace from a shows-only backup keeps everything else',
+    () async {
+      final profileId = await seedTarget();
+      final showsOnly =
+          (_loadFixture('backup-export.json')['expected'] as Map)['showsOnly']
+              .cast<String, Object?>();
+      final before = await fixtureRows(profileId);
+
+      await replaceProfileOnDevice(
+        database: database,
+        profileId: profileId,
+        backup: showsOnly,
+      );
+
+      final after = await fixtureRows(profileId);
+      expect(
+        [for (final show in after['shows'] as List) (show as Map)['title']],
+        [
+          for (final show in (showsOnly['shows'] as List).cast<Map>())
+            show['title'],
+        ]..sort((a, b) => byName(a as String, b as String)),
+      );
+      for (final kept in ['sources', 'recommendations', 'contacts']) {
+        expect(after[kept], before[kept], reason: kept);
+      }
+    },
+  );
 
   test('merged changes are queued for sync, linked sources last', () async {
     final profileId = await seedTarget();
@@ -209,6 +267,123 @@ void main() {
       expect(again.showsAdded, 1);
     },
   );
+
+  group('import as recommendations', () {
+    final recsFixture = _loadFixture('backup-recommendations.json');
+    final recsTarget = recsFixture['target'] as Map<String, dynamic>;
+    final recsBackup = (recsFixture['backup'] as Map).cast<String, Object?>();
+    final recommenderName = recsFixture['recommenderName'] as String;
+
+    Future<String> seedRecsTarget() async {
+      final profileId = 'recs-${DateTime.now().microsecondsSinceEpoch}';
+      for (final row in (recsTarget['shows'] as List).cast<Map>()) {
+        await database.upsertShow(
+          LocalShow(
+            id: '${row['id']}-$profileId',
+            profileId: profileId,
+            title: row['title'] as String,
+            status: row['status'] as String,
+            updatedAt: row['updatedAt'] as int,
+            service: row['service'] as String?,
+            rawJson: jsonEncode({...row, 'profileId': profileId}),
+          ),
+        );
+      }
+      for (final row in (recsTarget['recommendations'] as List).cast<Map>()) {
+        await database.upsertRecommendation(
+          LocalRecommendation(
+            id: '${row['id']}-$profileId',
+            profileId: profileId,
+            title: row['title'] as String,
+            updatedAt: row['updatedAt'] as int,
+            recommender: row['recommender'] as String?,
+            notes: row['notes'] as String?,
+            service: row['service'] as String?,
+            rawJson: jsonEncode({...row, 'profileId': profileId}),
+          ),
+        );
+      }
+      return profileId;
+    }
+
+    Future<List<Map<String, Object?>>> recommendationRows(
+      String profileId,
+    ) async => [
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        serverRecommendationRow(rec, 'local'),
+    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+
+    test('follows the shared fixture', () async {
+      final profileId = await seedRecsTarget();
+
+      await importBackupAsRecommendations(
+        database: database,
+        profileId: profileId,
+        backup: recsBackup,
+        recommenderName: recommenderName,
+      );
+
+      final expectedRows =
+          (recsFixture['expected'] as Map)['recommendations'] as List;
+      expect([
+        for (final rec in await recommendationRows(profileId))
+          {for (final key in (expectedRows.first as Map).keys) key: rec[key]},
+      ], expectedRows);
+      final shows = await database.getShows(profileId: profileId);
+      expect([for (final show in shows) show.title], ['Severance']);
+    });
+
+    test('queues each change for sync', () async {
+      final profileId = await seedRecsTarget();
+
+      final result = await importBackupAsRecommendations(
+        database: database,
+        profileId: profileId,
+        backup: recsBackup,
+        recommenderName: recommenderName,
+      );
+
+      expect(result.added, 2);
+      expect(result.updated, 3);
+      final queued = await database.getQueuedOperations(profileId: profileId);
+      expect(queued.every((op) => op.entityType == 'recommendation'), isTrue);
+      expect(queued.where((op) => op.action == 'create').length, 2);
+      final updates = {
+        for (final op in queued.where((op) => op.action == 'update'))
+          (jsonDecode(op.payloadJson!) as Map)['title']:
+              (jsonDecode(op.payloadJson!) as Map)['recommender'],
+      };
+      expect(updates, {
+        'Shogun': 'Sid, Jo',
+        'Slow Horses': 'Jo',
+        'The Last of Us': 'Joanna, Jo',
+      });
+
+      final again = await importBackupAsRecommendations(
+        database: database,
+        profileId: profileId,
+        backup: recsBackup,
+        recommenderName: recommenderName,
+      );
+      expect((again.added, again.updated), (0, 0));
+    });
+
+    test('a blank name imports as the web default', () async {
+      final profileId = await seedRecsTarget();
+
+      await importBackupAsRecommendations(
+        database: database,
+        profileId: profileId,
+        backup: recsBackup,
+        recommenderName: '  ',
+      );
+
+      final andor = (await recommendationRows(
+        profileId,
+      )).firstWhere((rec) => rec['title'] == 'Andor');
+      expect(andor['recommender'], defaultImportRecommenderName);
+    });
+  });
 
   group('readImportFile', () {
     test('accepts a backup the server would accept', () async {
