@@ -35,10 +35,11 @@ import React, {
 } from "react";
 import { useToast } from "./ToastContext";
 import { useAuth } from "./AuthContext";
-import { api } from "./api";
+import { api, saveOfflineCopy } from "./api";
 import { getWatchedProgressUpdate } from "./utils";
 import { getEffectiveActive } from "./sourceGraph";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
+import { createLocalEntityId } from "./syncOperations";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
 
 export type { AnnotatedShow };
@@ -95,6 +96,17 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     rawShowsRef.current = typeof next === "function" ? next(rawShowsRef.current) : next;
     setRawShowsState(rawShowsRef.current);
   }, []);
+  // For a change made on this page (an edit, add or delete, or undoing one):
+  // also saved as the offline copy of the list, so a reload while offline
+  // still shows it. Loads from the server use setRawShows, since the request
+  // saves its own answer.
+  const changeShows = useCallback(
+    (next: Show[] | ((prev: Show[]) => Show[])) => {
+      setRawShows(next);
+      saveOfflineCopy("/api/shows", rawShowsRef.current);
+    },
+    [setRawShows],
+  );
   // Show saves go out one at a time so the server sees them in click
   // order; otherwise a later click could arrive first and make the
   // earlier one look stale.
@@ -177,7 +189,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         baseProgressVersion == null
           ? enriched
           : { ...enriched, progressVersion: baseProgressVersion + 1 };
-      setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
+      changeShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
 
       const save = showSaves.current.then(async () => {
         try {
@@ -192,7 +204,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
             return false;
           }
           console.error("updateShow failed, refetching", e);
-          setRawShows(previous);
+          changeShows(previous);
           await refetch();
           return false;
         }
@@ -200,39 +212,66 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       showSaves.current = save.then(() => undefined);
       return save;
     },
-    [refetch, setRawShows, toast],
+    [refetch, changeShows, toast],
   );
 
   const deleteShow = useCallback(
     async (id: string) => {
       const previous = rawShows;
-      setRawShows((prev) => prev.filter((s) => s.id !== id));
+      changeShows((prev) => prev.filter((s) => s.id !== id));
       try {
         await api.deleteShow(id);
       } catch (e) {
         console.error("deleteShow failed, refetching", e);
-        setRawShows(previous);
+        changeShows(previous);
         await refetch();
       }
     },
-    [rawShows, refetch],
+    [rawShows, refetch, changeShows],
   );
 
-  // Adds aren't optimistic — the server assigns the id, and
-  // forecasting it would just complicate temp-id replacement. Refetch
-  // on success picks up the canonical row.
+  // Optimistic like the edits: the id is made here, so the show is listed
+  // at once, offline too, where the add is queued and sent when the server
+  // is back. Online, the refetch swaps in the server's row (same id). The
+  // fields the server fills in are mirrored: no watch time yet, created
+  // now, first progress version.
   const addShow = useCallback(
     async (input: ShowInput): Promise<Show | null> => {
+      const withId = { ...input, id: input.id || createLocalEntityId("show") };
+      const optimistic: Show = {
+        service: null,
+        tmdbId: null,
+        currentSeason: 1,
+        currentEpisode: 0,
+        status: "watching",
+        posterUrl: null,
+        nextEpisodeReleaseDate: null,
+        lastAiredDate: null,
+        totalSeasons: null,
+        totalEpisodes: null,
+        tmdbData: null,
+        isArchived: 0,
+        lastAcknowledgedEpisode: null,
+        rating: null,
+        comments: null,
+        ...withId,
+        lastWatchedAt: null,
+        createdAt: Date.now(),
+        progressVersion: 1,
+      };
+      changeShows((prev) => [optimistic, ...prev]);
       try {
-        const created = await api.addShow(input);
+        const created = await api.addShow(withId);
+        if ((created as { offline?: boolean }).offline) return optimistic;
         await refetch();
         return created as Show;
       } catch (e) {
         console.error("addShow failed", e);
+        changeShows((prev) => prev.filter((s) => s.id !== optimistic.id));
         return null;
       }
     },
-    [refetch],
+    [refetch, changeShows],
   );
 
   const markWatched = useCallback(
@@ -284,6 +323,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   // --- Source mutators (optimistic) ---
 
+  // Like changeShows, for the source list.
+  const changeSources = useCallback((next: Source[]) => {
+    setSources(next);
+    saveOfflineCopy("/api/sources", next);
+  }, []);
+
   const addSource = useCallback(
     async (input: SourceInput): Promise<Source | null> => {
       try {
@@ -301,31 +346,31 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const updateSource = useCallback(
     async (id: string, updates: SourceUpdate) => {
       const previous = sources;
-      setSources((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
+      changeSources(sources.map((s) => (s.id === id ? { ...s, ...updates } : s)));
       try {
         await api.updateSource(id, updates);
       } catch (e) {
         console.error("updateSource failed, refetching", e);
-        setSources(previous);
+        changeSources(previous);
         await refetch();
       }
     },
-    [refetch, sources],
+    [refetch, sources, changeSources],
   );
 
   const deleteSource = useCallback(
     async (id: string) => {
       const previous = sources;
-      setSources((prev) => prev.filter((s) => s.id !== id));
+      changeSources(sources.filter((s) => s.id !== id));
       try {
         await api.deleteSource(id);
       } catch (e) {
         console.error("deleteSource failed, refetching", e);
-        setSources(previous);
+        changeSources(previous);
         await refetch();
       }
     },
-    [refetch, sources],
+    [refetch, sources, changeSources],
   );
 
   const refresh = useCallback(async () => {

@@ -63,6 +63,34 @@ The work splits in two:
 Until then, the web refuses to open a code offline: the Import panel says importing needs a
 connection (a friend invite still works), and a code pasted anyway is refused, not queued.
 
+## A database in the browser
+
+The web app's offline support replays saved HTTP requests and shows the last answer saved for each list
+(see _Progressive Web App_ in [architecture.md](../architecture.md)). Flutter keeps its own database on
+the device and syncs operations with the server. For the PWA to match Flutter's core offline
+([ADR-020](../decisions.md)), the browser likely needs the same shape. Patched so far: adds and edits
+show at once and are written into the saved lists, so a reload offline keeps them. What the current
+model still cannot do:
+
+- **Anything the server works out.** Accepting a recommendation offline removes it but creates no
+  show until the server runs the queued accept; a source added offline is not listed; server-side
+  effects of a request (deleting a source, a restore) are not reflected until the next load.
+- **Conflicts.** A queued request is replayed as is, so the browser learns about a stale-version
+  refusal or another device's change only by reloading, and undo after a sync depends on the replay
+  order.
+- **Room.** The saved lists live in `localStorage`, which browsers cap at a few megabytes per site, and
+  shows carry their TMDB details, so a large library can fill it; a full write is skipped with a
+  warning, leaving the change on screen but not saved.
+
+Direction to explore: keep shows, sources, recommendations and friends per profile in IndexedDB, read
+the pages from it, and record each change there together with a sync operation (the offline queue
+already gives each request an operation id and device id), then push and pull through the server's
+sync routes as Flutter does, rather than replaying REST requests. One sync model for both clients would
+also let the shared fixtures cover the browser's local rules. Open questions: how much of Flutter's
+local rules to port to the browser (or share as data-driven fixtures), how to move from the saved lists
+and queue without losing unsent changes, and whether iOS keeps a Home Screen app's IndexedDB as
+reliably as its `localStorage` (see the first section).
+
 ## TMDB lookups without the server
 
 The web app reaches TMDB only through the server, which holds the key, so with the server unreachable

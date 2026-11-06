@@ -5,7 +5,8 @@ import test from "node:test";
 // UTC machine (like CI) can't hide them being read as local time.
 process.env.TZ = "America/New_York";
 
-const { upgradeStoredTimestamps } = await import("../../src/lib/storageUpgrade");
+const { upgradeSavedAnswers, upgradeStoredTimestamps } =
+  await import("../../src/lib/storageUpgrade");
 
 class MemoryStorage implements Storage {
   private items = new Map<string, string>();
@@ -109,4 +110,33 @@ test("browser storage from before schema 20 is converted once", () => {
   storage.setItem("mytv_last_seen_pending_p1", "not touched again");
   upgradeStoredTimestamps(storage);
   assert.equal(storage.getItem("mytv_last_seen_pending_p1"), "not touched again");
+});
+
+test("saved answers move to the selected profile's keys once", () => {
+  const storage = new MemoryStorage();
+  storage.setItem("mytv_profile_id", "p1");
+  storage.setItem("mytv_fallback_/api/shows", JSON.stringify([{ id: "s1" }]));
+  storage.setItem("mytv_fallback_/api/profiles", JSON.stringify([{ id: "p1" }]));
+  storage.setItem("mytv_fallback_/api/export", JSON.stringify({ big: true }));
+  storage.setItem("mytv_fallback_/api/tmdb/search", JSON.stringify({ results: [] }));
+  // Already saved under the new key: the newer copy is kept.
+  storage.setItem("mytv_fallback_/api/sources", JSON.stringify([{ id: "old" }]));
+  storage.setItem("mytv_fallback_p1:/api/sources", JSON.stringify([{ id: "new" }]));
+
+  upgradeSavedAnswers(storage);
+
+  assert.deepEqual(json(storage, "mytv_fallback_p1:/api/shows"), [{ id: "s1" }]);
+  assert.deepEqual(json(storage, "mytv_fallback_p1:/api/profiles"), [{ id: "p1" }]);
+  assert.deepEqual(json(storage, "mytv_fallback_p1:/api/sources"), [{ id: "new" }]);
+  assert.equal(storage.getItem("mytv_fallback_p1:/api/export"), null);
+  assert.equal(storage.getItem("mytv_fallback_p1:/api/tmdb/search"), null);
+  const leftovers = Array.from({ length: storage.length }, (_, i) => storage.key(i)).filter((key) =>
+    key?.startsWith("mytv_fallback_/"),
+  );
+  assert.deepEqual(leftovers, []);
+
+  // Once only: a later old-style key is left alone.
+  storage.setItem("mytv_fallback_/api/shows", JSON.stringify([]));
+  upgradeSavedAnswers(storage);
+  assert.deepEqual(json(storage, "mytv_fallback_p1:/api/shows"), [{ id: "s1" }]);
 });

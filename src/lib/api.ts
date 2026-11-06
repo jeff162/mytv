@@ -114,6 +114,33 @@ function setServerReachable(reachable: boolean) {
   }
 }
 
+// Saved answers are kept per profile, since most lists differ by profile:
+// a shared key showed one profile's shows to another after switching
+// offline. The query string is left out, so cache-busting `?t=` reads
+// share a copy.
+export const OFFLINE_COPY_PREFIX = "mytv_fallback_";
+
+function offlineCopyKey(profileId: string, url: string) {
+  return `${OFFLINE_COPY_PREFIX}${profileId}:${url.split("?")[0]}`;
+}
+
+// Replaces the saved answer for a list the page has changed itself, such as
+// shows edited or added while offline, so a reload offline still shows the
+// change. Pages call it after each optimistic change and after undoing one.
+export function saveOfflineCopy(path: string, data: unknown) {
+  const profileId = localStorage.getItem("mytv_profile_id") || "";
+  writeOfflineCopy(offlineCopyKey(profileId, path), data);
+}
+
+function writeOfflineCopy(key: string, data: unknown) {
+  try {
+    localStorage.setItem(key, JSON.stringify(data));
+  } catch (e) {
+    // Storage full: the answer or change still shows; a reload offline may not.
+    console.warn(`Could not save the offline copy ${key}`, e);
+  }
+}
+
 function isJsonObject(text: string): boolean {
   try {
     const parsed = JSON.parse(text);
@@ -163,7 +190,7 @@ async function fetchWithAuth(
   if (profileId) headers["x-profile-id"] = profileId;
 
   const isGet = !options.method || options.method === "GET";
-  const fallbackKey = `mytv_fallback_${url.split("?")[0]}`;
+  const fallbackKey = offlineCopyKey(profileId, url);
 
   // What a request gets while the server can't be reached: see above.
   // A read with nothing saved answers empty, or throws for `throwUncached`.
@@ -241,9 +268,7 @@ async function fetchWithAuth(
 
   try {
     const data = JSON.parse(text);
-    if (!onlineOnly && isGet) {
-      localStorage.setItem(fallbackKey, JSON.stringify(data));
-    }
+    if (!onlineOnly && isGet) writeOfflineCopy(fallbackKey, data);
     return data;
   } catch (e) {
     // The two failure modes here used to silently `return []` for GETs:

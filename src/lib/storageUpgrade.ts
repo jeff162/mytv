@@ -124,3 +124,32 @@ export function upgradeStoredTimestamps(storage: Storage = localStorage): void {
 
   storage.setItem(UPGRADE_KEY, "1");
 }
+
+// One-time move of saved answers (`mytv_fallback_<path>`) to per-profile
+// keys (`mytv_fallback_<profileId>:<path>`). The old copies were made by the
+// profile still selected, so they move to its key rather than being
+// dropped, which would leave the first offline start after the upgrade
+// empty. Copies of answers no longer saved (backup exports, which could be
+// large, and searches) are removed. Remove at 1.0, with the upgrade above.
+const FALLBACK_UPGRADE_KEY = "mytv_fallback_by_profile";
+const OLD_FALLBACK_PREFIX = "mytv_fallback_/";
+const NOT_SAVED_ANY_MORE = ["/api/export", "/api/tmdb/search"];
+
+export function upgradeSavedAnswers(storage: Storage = localStorage): void {
+  if (storage.getItem(FALLBACK_UPGRADE_KEY) === "1") return;
+
+  const profileId = storage.getItem("mytv_profile_id") || "";
+  const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
+    (key): key is string => key !== null && key.startsWith(OLD_FALLBACK_PREFIX),
+  );
+  for (const key of keys) {
+    const path = key.slice("mytv_fallback_".length);
+    const value = storage.getItem(key);
+    storage.removeItem(key);
+    if (value === null || NOT_SAVED_ANY_MORE.includes(path)) continue;
+    const newKey = `mytv_fallback_${profileId}:${path}`;
+    if (storage.getItem(newKey) === null) storage.setItem(newKey, value);
+  }
+
+  storage.setItem(FALLBACK_UPGRADE_KEY, "1");
+}
