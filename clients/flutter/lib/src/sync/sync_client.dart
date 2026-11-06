@@ -114,6 +114,16 @@ class SyncClient {
     _expectSuccess(response);
   }
 
+  /// Deletes the active profile's shows, sources, recommendations and
+  /// friends on the server (the web's Delete All My Data).
+  Future<void> deleteProfileData() async {
+    final response = await _httpClient.delete(
+      _uri('/api/data'),
+      headers: await _headers(),
+    );
+    _expectSuccess(response);
+  }
+
   Future<void> updateCursor({required int cursor}) async {
     final response = await _httpClient.patch(
       _uri('/api/sync/devices/$deviceId/cursor'),

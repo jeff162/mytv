@@ -164,6 +164,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _useMdnsDiscovery = true;
   bool _savingConfig = false;
   bool _isResettingDevice = false;
+  bool _isDeletingData = false;
   bool _isSyncing = false;
   bool _refreshingShowData = false;
   bool _exporting = false;
@@ -1066,18 +1067,26 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   void _openManageData() {
-    _pushLivePage(
-      (data) => ManageDataPage(
+    _pushLivePage((data) {
+      // No profile only for the moment between Clear Device Data and this
+      // page closing.
+      final profileId = _activeProfileId ?? data.session.activeProfileId;
+      return ManageDataPage(
         exporting: _exporting,
         importing: _importing,
         serverConnected: data.session.instanceId.isNotEmpty,
+        deleteAvailability: profileId == null
+            ? ProfileResetAvailability.notSyncing
+            : _profileResetAvailability(data, profileId),
+        isDeletingData: _isDeletingData,
         isResettingDevice: _isResettingDevice,
         savingConfig: _savingConfig,
         onExport: (choice, anchor) => unawaited(_exportData(choice, anchor)),
         onImport: (anchor) => unawaited(_importData(anchor)),
+        onDeleteProfileData: () => unawaited(_deleteProfileData()),
         onResetDeviceData: () => unawaited(_resetDeviceData()),
-      ),
-    );
+      );
+    });
   }
 
   /// Manage Data's Export. Backups of this profile are built on the device
@@ -1210,7 +1219,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         final strategy = await showImportStrategyDialog(
           context: anchor,
           showCount: showCount,
-          replace: _replaceAvailability(data, profileId),
+          replace: _profileResetAvailability(data, profileId),
         );
         if (strategy == null || !mounted) return;
         setState(() => _importing = true);
@@ -1260,19 +1269,54 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Replace runs on the server for a profile on one, so its other devices
-  /// learn of it, and on this device for a profile only here.
-  ReplaceAvailability _replaceAvailability(
+  /// Manage Data's Delete All My Data, whose tap-twice button is the
+  /// confirmation. Like Replace, it runs on the server for a profile on
+  /// one and on this device for a profile only here.
+  Future<void> _deleteProfileData() async {
+    final data = _lastSnapshot;
+    if (_isDeletingData || data == null) return;
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    if (profileId == null) return;
+    setState(() => _isDeletingData = true);
+    try {
+      final String message;
+      if (data.session.deviceOnlyProfileIds.contains(profileId)) {
+        await deleteProfileDataOnDevice(
+          database: LocalDatabase.instance,
+          profileId: profileId,
+        );
+        message = 'All your data was deleted.';
+      } else {
+        message = await _syncOrchestrator.deleteProfileDataOnServer()
+            ? 'All your data was deleted.'
+            : 'Nothing was deleted. Answer the sync question first, then '
+                  'try again.';
+      }
+      _refreshSnapshot();
+      _showMessage(message);
+    } catch (e) {
+      debugPrint('Delete data failed: $e');
+      if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
+      _showMessage('Failed to delete data: $e');
+    } finally {
+      if (mounted) setState(() => _isDeletingData = false);
+    }
+  }
+
+  /// Replace and Delete All My Data run on the server for a profile on one,
+  /// so its other devices learn of it, and on this device for a profile
+  /// only here.
+  ProfileResetAvailability _profileResetAvailability(
     HomeSnapshot data,
     String profileId,
   ) {
     if (data.session.deviceOnlyProfileIds.contains(profileId)) {
-      return ReplaceAvailability.onDevice;
+      return ProfileResetAvailability.onDevice;
     }
-    if (data.keptOnDevice) return ReplaceAvailability.notSyncing;
+    if (data.keptOnDevice) return ProfileResetAvailability.notSyncing;
     return data.session.instanceId.isEmpty
-        ? ReplaceAvailability.needsConnection
-        : ReplaceAvailability.onServer;
+        ? ProfileResetAvailability.needsConnection
+        : ProfileResetAvailability.onServer;
   }
 
   static String _importSummary(BackupMergeResult result) {

@@ -40,6 +40,7 @@ class _FakeServer {
 
   /// What `POST /api/import` was sent, and the share secret it leaves.
   final imports = <Map<String, Object?>>[];
+  int dataDeletes = 0;
   String shareSecret = 'JOSECRET';
 
   final shows = <Map<String, Object?>>[];
@@ -102,6 +103,10 @@ class _FakeServer {
           ],
         );
         shareSecret = 'RESTORED';
+        return json({'success': true});
+      case '/api/data' when request.method == 'DELETE':
+        dataDeletes++;
+        replaceProfile();
         return json({'success': true});
       case final path when path.endsWith('/share-secret'):
         return json({'success': true, 'shareSecret': shareSecret});
@@ -483,6 +488,37 @@ void main() {
 
       expect(replaced, isFalse);
       expect(server.imports, isEmpty);
+      expect(prompts.single.kind, SyncResetKind.profileRestored);
+      expect(await localShowIds(), ['offline-edit']);
+    });
+  });
+
+  group('Delete All My Data through the server', () {
+    test('sends queued changes first, then reloads without asking', () async {
+      server.shows.add(_serverShow('on-server', 'On Server'));
+      await orchestrator().synchronizeNow();
+      await addLocalShow('offline-edit');
+
+      final deleted = await orchestrator().deleteProfileDataOnServer();
+
+      expect(deleted, isTrue);
+      expect(server.pushedOperations.single['entityId'], 'offline-edit');
+      expect(server.dataDeletes, 1);
+      expect(await localShowIds(), isEmpty);
+      expect(await queued(), 0);
+      await orchestrator().synchronizeNow();
+      expect(prompts, isEmpty);
+    });
+
+    test('changes nothing while a reset is waiting', () async {
+      await orchestrator().synchronizeNow();
+      await addLocalShow('offline-edit');
+      server.replaceProfile();
+
+      final deleted = await orchestrator().deleteProfileDataOnServer();
+
+      expect(deleted, isFalse);
+      expect(server.dataDeletes, 0);
       expect(prompts.single.kind, SyncResetKind.profileRestored);
       expect(await localShowIds(), ['offline-edit']);
     });

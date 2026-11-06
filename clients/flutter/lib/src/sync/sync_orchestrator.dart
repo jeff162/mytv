@@ -201,7 +201,31 @@ class SyncOrchestrator {
   /// The server's Replace can also restore the profile's share secret, so
   /// it is fetched again. Returns false, having changed nothing, when a
   /// reset was already waiting; the user is asked about that one first.
-  Future<bool> replaceProfileOnServer(Map<String, Object?> backup) async {
+  Future<bool> replaceProfileOnServer(Map<String, Object?> backup) {
+    return _resetProfileOnServer((syncClient, profileId) async {
+      await syncClient.importBackup(backup: backup, strategy: 'replace');
+      await reloadProfileFromServer();
+      await ProfileShareSecretStore(
+        database,
+      ).save(profileId, await syncClient.getShareSecret(profileId: profileId));
+    });
+  }
+
+  /// Delete All My Data for the active profile on the server, in the same
+  /// steps as [replaceProfileOnServer]: sync first, so changes to what the
+  /// delete keeps (such as the profile's name and picture) are sent, then
+  /// delete on the server and reload without asking. Returns false, having
+  /// changed nothing, when a reset was already waiting.
+  Future<bool> deleteProfileDataOnServer() {
+    return _resetProfileOnServer((syncClient, _) async {
+      await syncClient.deleteProfileData();
+      await reloadProfileFromServer();
+    });
+  }
+
+  Future<bool> _resetProfileOnServer(
+    Future<void> Function(SyncClient syncClient, String profileId) reset,
+  ) async {
     final profileId = await _activeProfileId();
     try {
       await _synchronize(profileId);
@@ -209,12 +233,7 @@ class SyncOrchestrator {
       await _reportReset(profileId, reset.kind);
       return false;
     }
-    final syncClient = await _buildSyncClient();
-    await syncClient.importBackup(backup: backup, strategy: 'replace');
-    await reloadProfileFromServer();
-    await ProfileShareSecretStore(
-      database,
-    ).save(profileId, await syncClient.getShareSecret(profileId: profileId));
+    await reset(await _buildSyncClient(), profileId);
     return true;
   }
 

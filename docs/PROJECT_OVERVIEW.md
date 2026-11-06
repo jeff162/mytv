@@ -268,9 +268,9 @@ the device returning later.
   (`test/fixtures/show-parity.json`) holds both clients to the same
   show-classification results and Library section membership and ordering; it
   should grow as edge cases are found.
-- **Settings utilities:** Flutter's Manage Data exports backups and restores
-  them with Replace, Merge & Update or as recommendations; Delete All My Data
-  is not ported yet.
+- **Settings utilities:** Flutter's Manage Data exports backups, restores
+  them with Replace, Merge & Update or as recommendations, and offers Delete
+  All My Data and Clear Device Data.
 - **Profile/device management:** Profile identity and client registration are
   implemented, but the server-side Manage Devices UI and profile merge/recovery
   tools have not been built.

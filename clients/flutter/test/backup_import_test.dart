@@ -211,6 +211,34 @@ void main() {
     },
   );
 
+  test('Delete All My Data on the device empties only this profile', () async {
+    final profileId = await seedTarget();
+    final otherId = await seedTarget();
+    final otherBefore = await fixtureRows(otherId);
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: 'op-old-$profileId',
+        profileId: profileId,
+        entityType: 'show',
+        entityId: 't-severance-$profileId',
+        action: 'update',
+        payloadJson: '{}',
+        createdAt: 1000,
+      ),
+    );
+
+    await deleteProfileDataOnDevice(database: database, profileId: profileId);
+
+    expect(await fixtureRows(profileId), {
+      'shows': [],
+      'sources': [],
+      'recommendations': [],
+      'contacts': [],
+    });
+    expect(await database.getQueuedOperations(profileId: profileId), isEmpty);
+    expect(await fixtureRows(otherId), otherBefore);
+  });
+
   test('merged changes are queued for sync, linked sources last', () async {
     final profileId = await seedTarget();
 

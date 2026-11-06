@@ -262,8 +262,48 @@ Future<BackupMergeResult> replaceProfileOnDevice({
   Uuid uuid = const Uuid(),
   int? now,
 }) async {
-  final showsOnly = backup['type'] == 'mytv-backup-shows';
-  final replaced = {
+  await _eraseProfileData(
+    database: database,
+    profileId: profileId,
+    showsOnly: backup['type'] == 'mytv-backup-shows',
+  );
+  // Into an empty profile, the merge rules add every row, folding a second
+  // same-named source into the first as the server's Replace does.
+  return mergeBackupIntoProfile(
+    database: database,
+    profileId: profileId,
+    backup: backup,
+    uuid: uuid,
+    now: now,
+  );
+}
+
+/// Delete All My Data for a device-only profile, as the server's
+/// `DELETE /api/data`: the profile's shows, sources, recommendations and
+/// friends go, and their queued changes with them. Received records and
+/// the profile's name, picture and share secret are left alone. A profile
+/// on a server deletes through the server instead
+/// (`SyncOrchestrator.deleteProfileDataOnServer`).
+Future<void> deleteProfileDataOnDevice({
+  required LocalDatabase database,
+  required String profileId,
+}) {
+  return _eraseProfileData(
+    database: database,
+    profileId: profileId,
+    showsOnly: false,
+  );
+}
+
+/// The erase step shared by device Replace and Delete All My Data. The
+/// profile is only on this device, so dropping the queued changes for the
+/// removed rows is all the sync side needs.
+Future<void> _eraseProfileData({
+  required LocalDatabase database,
+  required String profileId,
+  required bool showsOnly,
+}) async {
+  final erased = {
     'show': 'shows',
     if (!showsOnly) ...{
       'source': 'sources',
@@ -274,24 +314,15 @@ Future<BackupMergeResult> replaceProfileOnDevice({
   final queued = await database.getQueuedOperations(
     profileId: profileId,
     limit: null,
-    entityTypes: {...replaced.keys, ...replaced.values},
+    entityTypes: {...erased.keys, ...erased.values},
   );
   await database.markOperationsApplied([
     for (final item in queued) item.operationId,
   ]);
   await database.purgeAppliedOperations(profileId: profileId);
-  for (final table in replaced.values) {
+  for (final table in erased.values) {
     await database.deleteProfileRows(table: table, profileId: profileId);
   }
-  // Into an empty profile, the merge rules add every row, folding a second
-  // same-named source into the first as the server's Replace does.
-  return mergeBackupIntoProfile(
-    database: database,
-    profileId: profileId,
-    backup: backup,
-    uuid: uuid,
-    now: now,
-  );
 }
 
 class _MergeWriter {

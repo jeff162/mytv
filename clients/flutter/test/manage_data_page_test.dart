@@ -8,6 +8,9 @@ Widget _page({
   bool serverConnected = true,
   void Function(ExportChoice)? onExport,
   VoidCallback? onImport,
+  ProfileResetAvailability deleteAvailability =
+      ProfileResetAvailability.onServer,
+  VoidCallback? onDelete,
   VoidCallback? onReset,
 }) {
   return MaterialApp(
@@ -15,10 +18,13 @@ Widget _page({
       exporting: false,
       importing: false,
       serverConnected: serverConnected,
+      deleteAvailability: deleteAvailability,
+      isDeletingData: false,
       isResettingDevice: false,
       savingConfig: false,
       onExport: (choice, _) => onExport?.call(choice),
       onImport: (_) => onImport?.call(),
+      onDeleteProfileData: onDelete ?? () {},
       onResetDeviceData: onReset ?? () {},
     ),
   );
@@ -98,7 +104,7 @@ void main() {
               await showImportStrategyDialog(
                 context: context,
                 showCount: 4,
-                replace: ReplaceAvailability.needsConnection,
+                replace: ProfileResetAvailability.needsConnection,
               ),
             ),
             child: const Text('open'),
@@ -161,10 +167,10 @@ void main() {
   testWidgets('Replace can be picked where it can run', (tester) async {
     _useTallView(tester);
     for (final (replace, picked) in [
-      (ReplaceAvailability.onServer, true),
-      (ReplaceAvailability.onDevice, true),
-      (ReplaceAvailability.needsConnection, false),
-      (ReplaceAvailability.notSyncing, false),
+      (ProfileResetAvailability.onServer, true),
+      (ProfileResetAvailability.onDevice, true),
+      (ProfileResetAvailability.needsConnection, false),
+      (ProfileResetAvailability.notSyncing, false),
     ]) {
       ImportStrategy? answer;
       await tester.pumpWidget(
@@ -216,6 +222,49 @@ void main() {
     await tester.tap(find.text('Tap again to confirm'));
     await tester.pump();
     expect(resets, 1);
+  });
+
+  testWidgets('Delete All My Data needs a second tap', (tester) async {
+    _useTallView(tester);
+    var deletes = 0;
+    var resets = 0;
+    await tester.pumpWidget(
+      _page(onDelete: () => deletes++, onReset: () => resets++),
+    );
+
+    await tester.tap(find.text('Delete All My Data'));
+    await tester.pump();
+    expect(deletes, 0);
+
+    await tester.tap(find.text('Tap again to confirm'));
+    await tester.pump();
+    expect(deletes, 1);
+    expect(resets, 0);
+  });
+
+  testWidgets('Delete All My Data runs only where Replace can', (tester) async {
+    _useTallView(tester);
+    for (final (availability, runs) in [
+      (ProfileResetAvailability.onServer, true),
+      (ProfileResetAvailability.onDevice, true),
+      (ProfileResetAvailability.needsConnection, false),
+      (ProfileResetAvailability.notSyncing, false),
+    ]) {
+      var deletes = 0;
+      await tester.pumpWidget(
+        _page(deleteAvailability: availability, onDelete: () => deletes++),
+      );
+
+      await tester.tap(find.text('Delete All My Data'));
+      await tester.pump();
+      final confirm = find.text('Tap again to confirm');
+      await tester.tap(
+        confirm.evaluate().isEmpty ? find.text('Delete All My Data') : confirm,
+      );
+      await tester.pump();
+
+      expect(deletes, runs ? 1 : 0, reason: '$availability');
+    }
   });
 
   test('backup file names follow the web', () {

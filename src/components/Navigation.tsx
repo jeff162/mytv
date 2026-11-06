@@ -50,7 +50,7 @@ export default function Navigation({
                   <div className="absolute -top-1 -right-1 w-2 h-2 bg-red-500 rounded-full"></div>
                 )}
               </div>
-              <span className="text-[10px] font-medium uppercase tracking-wider">{tab.label}</span>
+              <span className="text-[10px] font-medium tracking-wider">{tab.label}</span>
             </button>
           );
         })}

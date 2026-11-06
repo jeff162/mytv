@@ -383,9 +383,9 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
             </div>
             <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-              Permanently delete this profile's data (shows, sources, recommendations, network
-              preferences, friends). Other profiles on this server are unaffected. This cannot be
-              undone unless you have an exported backup.
+              Permanently delete this profile's data (shows, sources, recommendations, friends).
+              Other profiles on this server are unaffected. This cannot be undone unless you have an
+              exported backup.
             </p>
 
             <button
@@ -674,8 +674,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                       Profile Backup
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
-                      This profile's shows, sources, settings, friends, and network preferences.
-                      Ideal for moving this profile to a new device or restoring after data loss.
+                      This profile's shows, sources, settings, and friends. Ideal for moving this
+                      profile to a new device or restoring after data loss.
                     </div>
                   </div>
                 </label>

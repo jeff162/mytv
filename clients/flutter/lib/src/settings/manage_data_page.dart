@@ -24,19 +24,22 @@ enum ExportChoice {
   recommendations,
 }
 
-/// The web's Manage Data page.
-/// The Danger Zone clears this device; the web's Delete All My Data is not
-/// ported yet.
+/// The web's Manage Data page. Its Danger Zone adds Clear Device Data
+/// after the web's Delete All My Data, because a device can hold profiles
+/// that are on no server, and nothing else removes them.
 class ManageDataPage extends StatelessWidget {
   const ManageDataPage({
     super.key,
     required this.exporting,
     required this.importing,
     required this.serverConnected,
+    required this.deleteAvailability,
+    required this.isDeletingData,
     required this.isResettingDevice,
     required this.savingConfig,
     required this.onExport,
     required this.onImport,
+    required this.onDeleteProfileData,
     required this.onResetDeviceData,
   });
 
@@ -45,6 +48,10 @@ class ManageDataPage extends StatelessWidget {
 
   /// Full Server Backup needs the server.
   final bool serverConnected;
+
+  /// Where Delete All My Data can run, by the same rules as Replace.
+  final ProfileResetAvailability deleteAvailability;
+  final bool isDeletingData;
   final bool isResettingDevice;
   final bool savingConfig;
 
@@ -53,10 +60,22 @@ class ManageDataPage extends StatelessWidget {
 
   /// Picks a file and restores it; [anchor] is where its dialogs open.
   final void Function(BuildContext anchor) onImport;
+  final VoidCallback onDeleteProfileData;
   final VoidCallback onResetDeviceData;
+
+  /// One wipe at a time, and none while settings are being saved.
+  bool get busy => isDeletingData || isResettingDevice || savingConfig;
 
   @override
   Widget build(BuildContext context) {
+    final deleteNote = switch (deleteAvailability) {
+      ProfileResetAvailability.onServer ||
+      ProfileResetAvailability.onDevice => null,
+      ProfileResetAvailability.needsConnection =>
+        'Needs a connection to the server.',
+      ProfileResetAvailability.notSyncing =>
+        "This profile isn't syncing here; reload it from the server first.",
+    };
     return UtilityPage(
       title: 'Manage Data',
       subtitle: 'Import, export, or delete your data',
@@ -101,13 +120,29 @@ class ManageDataPage extends StatelessWidget {
           iconBackground: MyTvColors.red50,
           iconColor: MyTvColors.red600,
           description:
-              'Clear everything this app keeps on this device: profiles, shows, sources, recommendations, friends, settings, the TMDB key, and changes not yet synced. Your household server is not affected.',
+              "Permanently delete this profile's data (shows, sources, recommendations, friends). Other profiles are unaffected. This cannot be undone unless you have an exported backup.",
           children: [
-            _ClearDeviceButton(
-              busy: isResettingDevice,
-              onConfirmed: (savingConfig || isResettingDevice)
+            _TapTwiceButton(
+              label: 'Delete All My Data',
+              busy: isDeletingData,
+              onConfirmed: busy || deleteNote != null
                   ? null
-                  : onResetDeviceData,
+                  : onDeleteProfileData,
+            ),
+            if (deleteNote != null) ...[
+              const SizedBox(height: 8),
+              Text(deleteNote, style: _noteStyle),
+            ],
+            const SizedBox(height: 24),
+            const Text(
+              'Clear everything this app keeps on this device: profiles, shows, sources, recommendations, friends, settings, the TMDB key, and changes not yet synced. Your household server is not affected.',
+              style: _descriptionStyle,
+            ),
+            const SizedBox(height: 16),
+            _TapTwiceButton(
+              label: 'Clear Device Data',
+              busy: isResettingDevice,
+              onConfirmed: busy ? null : onResetDeviceData,
             ),
           ],
         ),
@@ -118,17 +153,22 @@ class ManageDataPage extends StatelessWidget {
 
 /// The web's red Delete All My Data button: the first tap asks, a second
 /// within 3 s confirms.
-class _ClearDeviceButton extends StatefulWidget {
-  const _ClearDeviceButton({required this.busy, required this.onConfirmed});
+class _TapTwiceButton extends StatefulWidget {
+  const _TapTwiceButton({
+    required this.label,
+    required this.busy,
+    required this.onConfirmed,
+  });
 
+  final String label;
   final bool busy;
   final VoidCallback? onConfirmed;
 
   @override
-  State<_ClearDeviceButton> createState() => _ClearDeviceButtonState();
+  State<_TapTwiceButton> createState() => _TapTwiceButtonState();
 }
 
-class _ClearDeviceButtonState extends State<_ClearDeviceButton> {
+class _TapTwiceButtonState extends State<_TapTwiceButton> {
   bool _confirming = false;
   Timer? _timer;
 
@@ -186,7 +226,7 @@ class _ClearDeviceButtonState extends State<_ClearDeviceButton> {
                 else
                   Icon(Icons.delete_outline, size: 18, color: foreground),
                 Text(
-                  _confirming ? 'Tap again to confirm' : 'Clear Device Data',
+                  _confirming ? 'Tap again to confirm' : widget.label,
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
@@ -300,8 +340,8 @@ class RecommendationsImportStrategy extends ImportStrategy {
   final String recommenderName;
 }
 
-/// Where Replace can run for the active profile.
-enum ReplaceAvailability {
+/// Where Replace or Delete All My Data can run for the active profile.
+enum ProfileResetAvailability {
   /// Through the server, which tells the profile's other devices.
   onServer,
 
@@ -321,7 +361,7 @@ enum ReplaceAvailability {
 Future<ImportStrategy?> showImportStrategyDialog({
   required BuildContext context,
   required int showCount,
-  required ReplaceAvailability replace,
+  required ProfileResetAvailability replace,
 }) {
   return showDialog<ImportStrategy>(
     context: context,
@@ -335,7 +375,7 @@ class _ImportStrategyDialog extends StatefulWidget {
   const _ImportStrategyDialog({required this.showCount, required this.replace});
 
   final int showCount;
-  final ReplaceAvailability replace;
+  final ProfileResetAvailability replace;
 
   @override
   State<_ImportStrategyDialog> createState() => _ImportStrategyDialogState();
@@ -387,18 +427,18 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
         _OptionCard(
           title: 'Replace (Erase & Import)',
           description: switch (widget.replace) {
-            ReplaceAvailability.onServer ||
-            ReplaceAvailability.onDevice => _replaceDescription,
-            ReplaceAvailability.needsConnection =>
+            ProfileResetAvailability.onServer ||
+            ProfileResetAvailability.onDevice => _replaceDescription,
+            ProfileResetAvailability.needsConnection =>
               '$_replaceDescription Needs a connection to the server.',
-            ReplaceAvailability.notSyncing =>
+            ProfileResetAvailability.notSyncing =>
               "$_replaceDescription This profile isn't syncing here; reload "
                   'it from the server first.',
           },
           selected: _choice == _Choice.replace,
           enabled:
-              widget.replace == ReplaceAvailability.onServer ||
-              widget.replace == ReplaceAvailability.onDevice,
+              widget.replace == ProfileResetAvailability.onServer ||
+              widget.replace == ProfileResetAvailability.onDevice,
           onTap: () => setState(() => _choice = _Choice.replace),
         ),
         _OptionCard(
@@ -453,6 +493,15 @@ const _replaceDescription =
     "Erase this profile's existing data and use the backup as the source of truth.";
 
 const _introStyle = TextStyle(fontSize: 14, color: MyTvColors.zinc500);
+
+// UtilitySection's description, for the Danger Zone's second action.
+const _descriptionStyle = TextStyle(
+  fontSize: 14,
+  height: 1.625,
+  color: MyTvColors.zinc500,
+);
+
+const _noteStyle = TextStyle(fontSize: 13, color: MyTvColors.zinc500);
 
 /// The web's choice dialog: a title, a line of explanation, radio cards,
 /// and a grey footer with Cancel and the confirm button.

@@ -5,12 +5,6 @@ worth writing down, move it to its own file and list it in [README.md](README.md
 
 ## Sync and profiles
 
-### Flutter Delete All My Data
-
-Flutter's Danger Zone offers Clear Device Data only. The web's Delete All My Data (`DELETE /api/data`) can
-now be ported the way Replace was: for a profile on a server, through the server, which raises the sync
-generations so the profile's other devices are asked; for a profile only on the device, on the device.
-
 ### Linking or merging two copies of the same person
 
 A device-local profile and a server profile for the same person (a phone's "Jamie" and the server's
@@ -93,12 +87,11 @@ while, then wants to keep that list as everyone's per-profile baseline before tu
 
 ## Flutter parity and polish
 
-### Flutter visual leftovers from the Watch Now pass
+### Flutter dark mode
 
-(1) Bottom navigation labels are title case; the web shows them uppercase (HOME, LIBRARY, RECS,
-SETTINGS). (2) The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` and
-`MyTvColors` are the place to add a dark variant, and the hard-coded colors in ported widgets would need to
-move to theme lookups first.
+The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` and `MyTvColors` are the
+place to add a dark variant, and the hard-coded colors in ported widgets would need to move to theme
+lookups first.
 
 ## Shows and library
 

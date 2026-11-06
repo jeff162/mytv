@@ -357,8 +357,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
       // Replace makes the backup the truth for what it carries, and
       // touches nothing else: a shows-only backup replaces the shows, a
-      // complete one also the profile's sources, recommendations,
-      // friends and network preferences. Account settings are left
+      // complete one also the profile's sources, recommendations and
+      // friends. Account settings are left
       // alone, as they are for every profile. Devices learn of it
       // through the raised sync generations.
       if (strategy === "replace") {
