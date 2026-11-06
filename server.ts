@@ -63,6 +63,15 @@ async function startServer() {
         "Remove AUTHORIZATION_REQUIRED from your environment to start.",
     );
   }
+  // The device join password was removed (ADR-011) for the same reason: an
+  // operator who set it believes new devices are kept out.
+  if (process.env.MYTV_DEVICE_JOIN_PASSWORD?.trim()) {
+    throw new Error(
+      "MYTV_DEVICE_JOIN_PASSWORD is no longer supported: any device on the household " +
+        "network can join, as it can already use the web app. " +
+        "Remove MYTV_DEVICE_JOIN_PASSWORD from your environment to start.",
+    );
+  }
 
   startMdnsAdvertising(PORT);
 

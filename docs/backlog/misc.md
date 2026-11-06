@@ -20,13 +20,6 @@ the profile finds out only when its next sync is refused; Flutter then keeps the
 with its data (`SyncOrchestrator._keepOnDeviceOnly`). Decide whether the delete should also clear those
 tables, and whether devices should learn of it directly rather than through a refused sync.
 
-### Flutter cannot send the device join password
-
-A server with `MYTV_DEVICE_JOIN_PASSWORD` set refuses device-origin profile creation and new sync devices
-without the password (`server/deviceJoinAuth.ts`), and Flutter has no way to enter or send it. So
-creating a server profile from Flutter, adding a device profile to the server, or syncing a new device all
-fail on such a server.
-
 ### Flutter sync transport policy controls
 
 Flutter runs opportunistic debounced sync after local mutations, on tab switches while offline and on app

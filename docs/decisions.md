@@ -105,14 +105,21 @@ derived from web behavior rather than from an existing Flutter implementation.
 The sync scenario catalog supplements focused unit and route tests with
 end-to-end expectations.
 
-## ADR-011: Lightweight household enrollment is sufficient for now
+## ADR-011: Devices join without enrollment
 
 **Status:** Accepted, revisit for internet-facing deployment
 
-An unset `MYTV_DEVICE_JOIN_PASSWORD` permits household-LAN device enrollment.
-When set, it supplies a simple shared password for new native devices. This is
-not intended as strong public-internet security or a per-device approval model.
-There is no separate login mode (ADR-013).
+Any device that can reach the household server can create a profile on it and
+sync. The network is the trust boundary (ADR-013).
+
+This replaces an optional shared password (`MYTV_DEVICE_JOIN_PASSWORD`) that a
+device had to send to create a profile or sync for the first time. It kept
+nothing out: every other route, including all of the web app's, was open to
+the same network, so anyone refused could use the web app instead. An approval
+step was considered and loses the same way, since anyone on the network could
+approve themselves. Making either mean something needs a login, which ADR-013
+rejects. The server refuses to start with the old setting, because an operator
+who set it expects new devices to be kept out.
 
 ## ADR-012: Source availability is preferred over premature feature breadth
 

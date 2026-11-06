@@ -241,9 +241,6 @@ MDNS_NAME=mytv
 # Optional: friendly name shown to native/device clients during discovery.
 MYTV_SERVER_NAME=MyTV
 
-# Optional: require a shared password before new native/device clients join.
-MYTV_DEVICE_JOIN_PASSWORD=
-
 # Optional: let native/device clients copy the server TMDB key into local settings.
 # Unset/empty defaults to false.
 # PROVIDE_TMDB_KEY_TO_CLIENTS=true

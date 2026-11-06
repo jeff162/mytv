@@ -32,7 +32,6 @@ test.beforeEach(() => {
   db.prepare(
     "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
   ).run();
-  delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
 
@@ -137,85 +136,6 @@ test("profiles allow duplicate display names and preserve origin metadata", asyn
     assert.equal(rows.length, 2);
     assert.deepEqual(new Set(rows.map((row) => row.originKind)), new Set(["server", "device"]));
   } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-test("device-origin profile creation requires join password when configured", async () => {
-  process.env.MYTV_DEVICE_JOIN_PASSWORD = "household-secret";
-  const { server, baseUrl } = await startApp([profilesRoutes]);
-  try {
-    const rejectedResponse = await fetch(`${baseUrl}/api/profiles`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        name: "Tablet profile",
-        originKind: "device",
-        originDeviceId: "device-1",
-      }),
-    });
-    assert.equal(rejectedResponse.status, 403);
-
-    const webProfileResponse = await fetch(`${baseUrl}/api/profiles`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Web profile" }),
-    });
-    assert.equal(webProfileResponse.status, 200);
-
-    const acceptedResponse = await fetch(`${baseUrl}/api/profiles`, {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-device-join-password": "household-secret",
-      },
-      body: JSON.stringify({
-        name: "Tablet profile",
-        originKind: "device",
-        originDeviceId: "device-1",
-      }),
-    });
-    assert.equal(acceptedResponse.status, 200);
-  } finally {
-    delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-test("new sync devices require join password when configured", async () => {
-  process.env.MYTV_DEVICE_JOIN_PASSWORD = "household-secret";
-  const { server, baseUrl } = await startApp([syncRoutes]);
-  try {
-    const rejectedResponse = await fetch(`${baseUrl}/api/sync/devices`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deviceId: "phone-1", name: "Phone" }),
-    });
-    assert.equal(rejectedResponse.status, 403);
-
-    const acceptedResponse = await fetch(`${baseUrl}/api/sync/devices`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        deviceId: "phone-1",
-        name: "Phone",
-        deviceJoinPassword: "household-secret",
-      }),
-    });
-    assert.equal(acceptedResponse.status, 200);
-
-    const existingDeviceResponse = await fetch(`${baseUrl}/api/sync/devices`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ deviceId: "phone-1", name: "Renamed phone" }),
-    });
-    assert.equal(existingDeviceResponse.status, 200);
-  } finally {
-    delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );

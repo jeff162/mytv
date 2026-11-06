@@ -105,10 +105,8 @@ different server. An IP address learned through discovery is useful for the
 current connection but should not replace a stable hostname in saved
 configuration.
 
-`MYTV_DEVICE_JOIN_PASSWORD` is an optional, simple shared-password gate for
-new device enrollment. Unset means household-LAN open join. It is intentionally
-not a full device-approval or internet-facing security scheme, and there is no
-login: the household network is the trust boundary (ADR-013).
+Any device on the household network can join: there is no login or
+enrollment step, and the network is the trust boundary (ADR-011, ADR-013).
 
 ### TMDB configuration
 

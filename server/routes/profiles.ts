@@ -7,7 +7,6 @@ import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import { cleanupCachedImage } from "../imageCache";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 import { isShareSecret, newShareSecret } from "../shareSecret";
@@ -62,7 +61,6 @@ router.post("/api/profiles", (req, res) => {
 
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const normalizedOriginKind = originKind === "device" ? "device" : "server";
-  if (normalizedOriginKind === "device" && !requireDeviceJoinPassword(req, res)) return;
 
   const normalizedOriginDeviceId =
     normalizedOriginKind === "device" && typeof originDeviceId === "string" && originDeviceId

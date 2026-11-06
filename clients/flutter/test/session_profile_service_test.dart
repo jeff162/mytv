@@ -80,7 +80,7 @@ void main() {
   test('a server that refuses the profile is an error', () async {
     final service = serviceAnswering(
       (request) async =>
-          http.Response('{"error":"Device join password is required."}', 403),
+          http.Response('{"error":"Profile name is required."}', 400),
     );
 
     await expectLater(

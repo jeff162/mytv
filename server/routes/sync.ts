@@ -3,10 +3,9 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router, type Response } from "express";
+import { Router } from "express";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import { requireDeviceJoinPassword } from "../deviceJoinAuth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
 import { applySyncOperation } from "../services/syncApplier";
 import {
@@ -71,7 +70,6 @@ router.post("/api/sync/devices", authMiddleware, (req: AuthedRequest, res) => {
   const profileId = req.profileId;
   const deviceId = asString(req.body?.deviceId);
   if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
-  if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
 
   ensureDevice(accountId, profileId, deviceId, asString(req.body?.name));
 
@@ -108,7 +106,6 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
   const deviceId = req.params.deviceId;
   const cursor = parseNonNegativeInt(req.body?.cursor, -1);
   if (cursor < 0) return res.status(400).json({ error: "cursor must be a non-negative number." });
-  if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
 
   ensureDevice(accountId, profileId, deviceId, null);
   db.prepare(
@@ -156,9 +153,6 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
     const deviceId = asString(operation.deviceId);
     if (deviceId) incomingDeviceIds.add(deviceId);
   });
-  for (const deviceId of incomingDeviceIds) {
-    if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
-  }
 
   const inactiveDeviceId = Array.from(incomingDeviceIds).find((deviceId) => {
     const device = getDevice(accountId, profileId, deviceId);
@@ -364,7 +358,6 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   const cursor = hasMore ? rows[rows.length - 1].sequence : latestSequence;
 
   if (deviceId) {
-    if (!authorizeUnknownDevice(req, res, accountId, profileId, deviceId)) return;
     ensureDevice(accountId, profileId, deviceId, null);
   }
 
@@ -388,17 +381,6 @@ function isRejectedSyncOperation(reason: string | undefined): boolean {
       reason.startsWith("invalid source relationship:") ||
       reason === "duplicate source name")
   );
-}
-
-function authorizeUnknownDevice(
-  req: AuthedRequest,
-  res: Response,
-  accountId: string,
-  profileId: string,
-  deviceId: string,
-): boolean {
-  if (getDevice(accountId, profileId, deviceId)) return true;
-  return requireDeviceJoinPassword(req, res);
 }
 
 function ensureDevice(accountId: string, profileId: string, deviceId: string, name: string | null) {
