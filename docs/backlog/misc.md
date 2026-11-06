@@ -129,7 +129,7 @@ change in each client, deferred to keep the Recs pass a straight port of the web
 
 ### Update Progress asks TMDB each time it opens
 
-The web's Update Progress dialog fetches the show's season list from TMDB (`GET /api/tmdb/show/:id`) every time it opens, though the show's stored `tmdbData` probably already holds it. Reading the stored seasons would follow the rule in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up) and let the dialog work offline. Check what Flutter's equivalent does at the same time. The episode list per season is a separate fetch and may need storing too.
+The web's Update Progress dialog fetches the show's season list from TMDB (`GET /api/tmdb/show/:id`) every time it opens, though the show's stored `tmdbData` probably already holds it. Reading the stored seasons would follow the rule in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up) and let the dialog work offline. Flutter already reads the stored seasons, and fetches a season's episodes only when the stored data has just a count; the web could do the same.
 
 ### Restoring a backup twice duplicates shows without a TMDB id
 
@@ -143,6 +143,14 @@ and `test/fixtures/backup-merge.json` together.
 Add Show marks and blocks search results already in the library (by TMDB id) in both clients, but a show
 entered by hand, skipping search, is never checked against existing titles. Decide whether to warn on a
 title match, since manual titles may legitimately repeat.
+
+### Web Add Show adds the first match for a picked suggestion
+
+On the web, picking a search suggestion in Add Show searches its title again (`POST /api/search`) and takes
+TMDB's first result, so a show sharing its title with another (a remake, a foreign original) can be added in
+place of the one picked. Flutter opens the picked show by its TMDB id. The fix is to fetch the suggestion by
+its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
+Found during the Flutter Add Show port and left out to keep that work to Flutter.
 
 ### Library archive edge cases
 

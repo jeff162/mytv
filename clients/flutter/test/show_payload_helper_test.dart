@@ -261,32 +261,6 @@ void main() {
       expect(updates['status'], 'caught-up');
     });
 
-    test('fully watched excludes returning shows', () {
-      final returningPayload = {
-        'currentSeason': 3,
-        'currentEpisode': 8,
-        'tmdbData': {
-          'status': 'Returning Series',
-          'seasons': [
-            {'season_number': 3, 'episode_count': 8},
-          ],
-        },
-      };
-      final endedPayload = {
-        'currentSeason': 3,
-        'currentEpisode': 8,
-        'tmdbData': {
-          'status': 'Ended',
-          'seasons': [
-            {'season_number': 3, 'episode_count': 8},
-          ],
-        },
-      };
-
-      expect(ShowPayloadHelper.isFullyWatched(returningPayload), isFalse);
-      expect(ShowPayloadHelper.isFullyWatched(endedPayload), isTrue);
-    });
-
     test('announced season does not become new watchable content yet', () {
       final payload = {
         'currentSeason': 3,

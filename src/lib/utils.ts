@@ -436,19 +436,17 @@ export function getWatchedProgressUpdate(
   };
 }
 
+// Whether every episode that has aired has been watched, which is what
+// archiving calls Completed. Archiving a show with unwatched episodes is
+// Finished Early, and those shows never surface new episodes (see
+// hasNewContent); a completed show does, even a returning series, because
+// its user watched everything there was. Announced seasons with no aired
+// episodes do not count. Without TMDB season data, reaching the last
+// season counts. Mirrored by `ShowPayloadHelper.isFullyWatched` in Flutter.
 export function isFullyWatched(show: Show) {
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons && data.seasons.length > 0) {
-    if (data.status === "Returning Series" || data.status === "In Production") return false;
-    const numberedSeasons = data.seasons.filter((s) => (s.season_number ?? 0) > 0);
-    if (numberedSeasons.length === 0) return false;
-    const maxSeason = Math.max(...numberedSeasons.map((s) => s.season_number ?? 0));
-    if (show.currentSeason < maxSeason) return false;
-    const lastSeason = data.seasons.find((s) => s.season_number === maxSeason);
-    const lastEpCount = lastSeason?.episode_count ?? 0;
-    if (!lastSeason || lastEpCount === 0) return false;
-    if (show.currentEpisode < lastEpCount) return false;
-    return true;
+    return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);
   }
 
   if (!show.totalSeasons) return false;
@@ -488,15 +486,15 @@ export function isCaughtUp(show: Show): boolean {
 
 export type LibraryBadgeStatus = "new" | Show["status"];
 
-// The Library card's status badge. An archived show reads Completed or
-// Archived by whether it was fully watched, never "caught up": caught up
-// means waiting on new episodes, which does not fit a retired show. The
-// stored status can disagree (a show completed by hand partway through), so
-// fully watched decides. `hasNew` is passed in because suspended shows only
-// count content that arrived after the suspension.
+// The Library card's status badge. An archived show reads its stored
+// Completed or Archived, decided when it was archived, so the badge and the
+// archive group it is listed under always agree, even after new episodes
+// air; never "caught up", which means waiting on new episodes. `hasNew` is
+// passed in because suspended shows only count content that arrived after
+// the suspension.
 export function getLibraryBadgeStatus(show: Show, hasNew: boolean): LibraryBadgeStatus {
   if (hasNew) return "new";
-  if (show.isArchived) return isFullyWatched(show) ? "completed" : "archived";
+  if (show.isArchived) return show.status === "completed" ? "completed" : "archived";
   if (isCaughtUp(show)) return "caught-up";
   return show.status;
 }

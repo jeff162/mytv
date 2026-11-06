@@ -231,54 +231,19 @@ class ShowPayloadHelper {
     return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
   }
 
+  /// Whether every episode that has aired has been watched, which is what
+  /// archiving calls completed. The web's `isFullyWatched` explains the
+  /// rule; the show-parity fixture holds both to it.
   static bool isFullyWatched(Map<String, Object?> payload) {
     final tmdbData = extractTmdbData(payload);
     final seasonsValue = tmdbData?['seasons'];
     if (seasonsValue is List<dynamic> && seasonsValue.isNotEmpty) {
-      final tmdbStatus = asStringValue(tmdbData?['status']);
-      if (tmdbStatus == 'Returning Series' || tmdbStatus == 'In Production') {
-        return false;
-      }
-
-      final numberedSeasons = seasonsValue
-          .whereType<Map>()
-          .map((season) => season.cast<String, Object?>())
-          .where((season) {
-            final seasonNumber =
-                asIntValue(season['season_number']) ??
-                asIntValue(season['seasonNumber']) ??
-                0;
-            return seasonNumber > 0;
-          })
-          .toList();
-      if (numberedSeasons.isEmpty) return false;
-
-      final maxSeason = numberedSeasons
-          .map(
-            (season) =>
-                asIntValue(season['season_number']) ??
-                asIntValue(season['seasonNumber']) ??
-                0,
-          )
-          .reduce((value, element) => value > element ? value : element);
-      final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
-      if (currentSeason < maxSeason) return false;
-
-      final lastSeason = numberedSeasons.where((season) {
-        final seasonNumber =
-            asIntValue(season['season_number']) ??
-            asIntValue(season['seasonNumber']) ??
-            0;
-        return seasonNumber == maxSeason;
-      }).firstOrNull;
-      final lastEpisodeCount =
-          asIntValue(lastSeason?['episode_count']) ??
-          asIntValue(lastSeason?['episodeCount']) ??
-          0;
-      if (lastEpisodeCount == 0) return false;
-
-      final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
-      return currentEpisode >= lastEpisodeCount;
+      final progress = watchProgress(
+        tmdbData,
+        currentSeason: asIntValue(payload['currentSeason']) ?? 1,
+        currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
+      );
+      return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
     }
 
     final totalSeasons = asIntValue(payload['totalSeasons']);
@@ -289,10 +254,11 @@ class ShowPayloadHelper {
 
   /// The Library card's status badge: `new`, `completed`, `archived`,
   /// `caught-up`, or otherwise the stored status. Mirrors the web
-  /// `getLibraryBadgeStatus`: an archived show reads completed or archived by
-  /// whether it was fully watched, never caught up, because caught up means
-  /// waiting on new episodes. [hasNewContent] comes from the caller since
-  /// suspended shows only count content that arrived after the suspension.
+  /// `getLibraryBadgeStatus`: an archived show reads its stored completed or
+  /// archived, decided when it was archived, so the badge always agrees with
+  /// its archive group; never caught up, because caught up means waiting on
+  /// new episodes. [hasNewContent] comes from the caller since suspended
+  /// shows only count content that arrived after the suspension.
   static String libraryBadgeStatus(
     Map<String, Object?> payload, {
     required bool isArchived,
@@ -300,7 +266,7 @@ class ShowPayloadHelper {
     required bool hasNewContent,
   }) {
     if (hasNewContent) return 'new';
-    if (isArchived) return isFullyWatched(payload) ? 'completed' : 'archived';
+    if (isArchived) return status == 'completed' ? 'completed' : 'archived';
     if (isCaughtUp(payload)) return 'caught-up';
     return status;
   }

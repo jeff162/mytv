@@ -273,3 +273,26 @@ Picking TMDB's top provider was the rule before. It ignored the profile's
 sources, so it suggested services the user did not have, and saving added
 TMDB's spelling as a new source, which is how one service came to have
 several sources ("Disney Plus" and "Disney+").
+
+
+## ADR-019: Archiving records Completed when everything aired has been watched
+
+**Status:** Accepted
+
+Archiving a show records `completed` when every episode that has aired has
+been watched, and `archived` (Finished Early) otherwise. A returning series
+counts: a show archived with nothing left to watch is still told about its
+next season, because only Finished Early shows never surface new episodes.
+Announced seasons with no aired episodes do not count against it. An archived
+show's badge reads the stored status, so it always matches the group it is
+listed under.
+
+The web's archive button and its card badge used to decide differently: the
+button compared the position against TMDB's season count, and the badge said
+a returning series was never completed. A show could sit under Completed with
+an Archived badge, and a show at the start of an announced, unaired season
+counted as completed. "Show is over" was the other rule considered: completed
+only when TMDB says the show has ended. It treats archiving a returning series
+as losing interest, but whether the user had watched everything is the better
+signal of that, and Caught Up should not be the only way to keep alerts on a
+show taken off the active list.

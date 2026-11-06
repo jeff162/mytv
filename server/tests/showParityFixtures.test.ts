@@ -74,6 +74,7 @@ type ReactivationFixture = {
 
 type Fixture = {
   cases: FixtureCase[];
+  archive: { cases: Array<{ id: string; show: Record<string, unknown>; expected: string }> };
   availableNowOrder: string[];
   library: LibraryFixture;
   reactivation: ReactivationFixture;
@@ -95,7 +96,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     posterUrl: null,
     nextEpisodeReleaseDate: null,
     lastAiredDate: (input.lastAiredDate as string | undefined) ?? null,
-    totalSeasons: null,
+    totalSeasons: (input.totalSeasons as number | undefined) ?? null,
     totalEpisodes: null,
     tmdbData: (input.tmdbData as Show["tmdbData"]) ?? null,
     isArchived: input.isArchived ? 1 : 0,
@@ -147,6 +148,13 @@ for (const fixtureCase of fixture.cases) {
       upcoming == null ? null : { season: upcoming.seasonNumber, status: upcoming.status },
       fixtureCase.expected.upcomingSeason,
     );
+  });
+}
+
+for (const archiveCase of fixture.archive.cases) {
+  test(`show parity archive fixture: ${archiveCase.id}`, () => {
+    const show = asShow(archiveCase.show, archiveCase.id);
+    assert.equal(isFullyWatched(show) ? "completed" : "archived", archiveCase.expected);
   });
 }
 

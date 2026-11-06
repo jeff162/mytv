@@ -221,7 +221,7 @@ Shows in the "Archived", "Caught Up", or "Watching" state (including those on Su
 **Early Archive/Suspend Notification Rule**:
 We apply a shared logic (`hasNewContent` in `src/lib/utils.ts`) across all tabs (Active, Suspended, Archived) to prevent notification fatigue.
 
-1. If a show is manually archived before completion (`status === 'archived'`), we assume the user lost interest and **never** notify them of new episodes.
+1. If a show is manually archived before completion (`status === 'archived'`), we assume the user lost interest and **never** notify them of new episodes. Archiving records `completed` when every aired episode has been watched (`isFullyWatched`), returning series included, so a show archived with nothing left to watch is still told about its next season; announced seasons with no aired episodes do not count. An archived show's badge reads this stored status, so it always matches the Completed or Finished Early group it is listed under (see [ADR-019](decisions.md)).
 2. For all shows (including suspended and caught-up archived shows), if the `unwatchedCount` is greater than 1, we quietly drop the "New Releases" badge.
    - _Side effect/Feature_: This ensures that when a completed show gets a new season, the user is notified exactly once (when episode 1 drops). Once episode 2 drops, `unwatchedCount > 1`, so the notification goes quiet until they start watching again.
 3. A season that TMDB has only announced (`episode_count` is `0`) is upcoming context, not watchable content. A caught-up show in that state should still read as caught up and show the last watched episode; once TMDB has aired episode data for the new season, the show can surface as new content with the next episode in that season.

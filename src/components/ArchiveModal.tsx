@@ -7,7 +7,7 @@ import React, { useState } from "react";
 import { Star, X, MessageSquare, Archive, Share2, Check } from "lucide-react";
 import { motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
-import { parseTmdbData } from "../lib/utils";
+import { isFullyWatched } from "../lib/utils";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
 
 interface ArchiveModalProps {
@@ -43,19 +43,7 @@ export default function ArchiveModal({
       };
 
       if (mode === "archive") {
-        // Determine if really completed
-        let finalStatus: ShowStatus = "archived";
-        if (show.totalSeasons && show.currentSeason >= show.totalSeasons) {
-          const tmdbData = parseTmdbData(show.tmdbData);
-          if (tmdbData?.seasons) {
-            const lastSeason = tmdbData.seasons.find((s) => s.season_number === show.totalSeasons);
-            if (lastSeason && show.currentEpisode >= (lastSeason.episode_count ?? 0)) {
-              finalStatus = "completed";
-            }
-          } else {
-            finalStatus = "completed";
-          }
-        }
+        const finalStatus: ShowStatus = isFullyWatched(show) ? "completed" : "archived";
         updateData.isArchived = 1;
         updateData.status = finalStatus;
       }

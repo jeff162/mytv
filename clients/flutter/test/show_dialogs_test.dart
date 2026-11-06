@@ -172,35 +172,40 @@ void main() {
     expect(request?.isArchived, isFalse);
   });
 
-  testWidgets('archive dialog does not complete caught-up returning shows', (
+  testWidgets('archive dialog completes a returning show with everything '
+      'aired watched, and archives early one with episodes left', (
     tester,
   ) async {
-    ArchiveShowRequest? request;
-    final show = LocalShow(
-      id: 'show-1',
-      profileId: 'profile-1',
-      title: 'Returning Show',
-      status: 'caught-up',
-      updatedAt: 1782864000000,
-      rawJson: jsonEncode({
-        'currentSeason': 3,
-        'currentEpisode': 10,
-        'tmdbData': {
-          'status': 'Returning Series',
-          'seasons': [
-            {'season_number': 3, 'episode_count': 10, 'air_date': '2024-01-01'},
-            {'season_number': 4, 'episode_count': 0},
-          ],
-        },
-      }),
-    );
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) {
-              return FilledButton(
+    Future<String> archive(int currentEpisode) async {
+      ArchiveShowRequest? request;
+      final show = LocalShow(
+        id: 'show-1',
+        profileId: 'profile-1',
+        title: 'Returning Show',
+        status: 'caught-up',
+        updatedAt: 1782864000000,
+        rawJson: jsonEncode({
+          'currentSeason': 3,
+          'currentEpisode': currentEpisode,
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 3,
+                'episode_count': 10,
+                'air_date': '2024-01-01',
+              },
+              {'season_number': 4, 'episode_count': 0},
+            ],
+          },
+        }),
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          key: UniqueKey(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => FilledButton(
                 onPressed: () async {
                   request = await showArchiveShowDialog(
                     context: context,
@@ -209,24 +214,24 @@ void main() {
                   );
                 },
                 child: const Text('Open'),
-              );
-            },
+              ),
+            ),
           ),
         ),
-      ),
-    );
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.widgetWithText(FilledButton, 'Archive Show'),
+      );
+      await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
+      await tester.pumpAndSettle();
+      expect(request!.isArchived, isTrue);
+      return request!.status;
+    }
 
-    await tester.tap(find.text('Open'));
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Archive Show'),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Archive Show'));
-    await tester.pumpAndSettle();
-
-    expect(request, isNotNull);
-    expect(request!.status, 'archived');
-    expect(request!.isArchived, isTrue);
+    expect(await archive(10), 'completed');
+    expect(await archive(7), 'archived');
   });
 
   Future<void> openReview(WidgetTester tester) async {

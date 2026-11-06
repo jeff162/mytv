@@ -13,7 +13,13 @@
         "lastWatchedAt": 1577836800000,
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 3, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -40,7 +46,13 @@
         "lastWatchedAt": 1580515200000,
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -66,7 +78,13 @@
         "currentEpisode": 2,
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -78,7 +96,7 @@
         "nextEpisode": null,
         "lastWatched": "S1 E2",
         "caughtUp": true,
-        "fullyWatched": false,
+        "fullyWatched": true,
         "upcomingSeason": null
       }
     },
@@ -93,7 +111,13 @@
         "lastAiredDate": "2020-01-04",
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -125,9 +149,18 @@
               "episode_count": 3,
               "air_date": "2020-01-01",
               "episodes": [
-                { "episode_number": 1, "air_date": "2020-01-01" },
-                { "episode_number": 2, "air_date": "2020-01-08" },
-                { "episode_number": 3, "air_date": "2099-01-01" }
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2099-01-01"
+                }
               ]
             }
           ]
@@ -142,7 +175,7 @@
         "nextEpisode": null,
         "lastWatched": "S1 E2",
         "caughtUp": true,
-        "fullyWatched": false,
+        "fullyWatched": true,
         "upcomingSeason": null
       }
     },
@@ -157,8 +190,16 @@
         "tmdbData": {
           "status": "Returning Series",
           "seasons": [
-            { "season_number": 1, "episode_count": 3, "air_date": "2020-01-01" },
-            { "season_number": 2, "episode_count": 0, "air_date": null }
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            },
+            {
+              "season_number": 2,
+              "episode_count": 0,
+              "air_date": null
+            }
           ]
         }
       },
@@ -171,8 +212,11 @@
         "nextEpisode": null,
         "lastWatched": "S1 E3",
         "caughtUp": true,
-        "fullyWatched": false,
-        "upcomingSeason": { "season": 2, "status": "announced" }
+        "fullyWatched": true,
+        "upcomingSeason": {
+          "season": 2,
+          "status": "announced"
+        }
       }
     },
     {
@@ -186,7 +230,13 @@
         "lastWatchedAt": 1577836800000,
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -212,7 +262,13 @@
         "currentEpisode": 3,
         "tmdbData": {
           "status": "Ended",
-          "seasons": [{ "season_number": 1, "episode_count": 3, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": false,
@@ -239,7 +295,13 @@
         "lastAiredDate": "2020-02-01",
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 3, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": true,
@@ -267,7 +329,13 @@
         "lastAiredDate": "2020-01-10",
         "tmdbData": {
           "status": "Returning Series",
-          "seasons": [{ "season_number": 1, "episode_count": 3, "air_date": "2020-01-01" }]
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            }
+          ]
         }
       },
       "sourceSuspended": true,
@@ -305,16 +373,72 @@
         "fullyWatched": false,
         "upcomingSeason": null
       }
+    },
+    {
+      "id": "completed-returning-show-with-new-season",
+      "show": {
+        "title": "Completed Returning",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            },
+            {
+              "season_number": 2,
+              "episode_count": 3,
+              "air_date": "2021-01-01"
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "archived",
+        "libraryBadge": "completed",
+        "nextEpisode": "S2 E1",
+        "lastWatched": "S1 E3",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcomingSeason": null
+      }
     }
   ],
   "availableNowOrder": ["watching-available-recent", "watching-available-older"],
   "library": {
     "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order.",
     "sources": [
-      { "id": "src-netflix", "name": "Netflix", "isActive": true },
-      { "id": "src-fubo", "name": "fubo", "isActive": false, "suspendedAt": 1590969600000 },
-      { "id": "src-bravo", "name": "Bravo", "isActive": true, "providedBySourceId": "src-fubo" },
-      { "id": "src-hulu", "name": "Hulu", "isActive": false, "suspendedAt": 1593561600000 },
+      {
+        "id": "src-netflix",
+        "name": "Netflix",
+        "isActive": true
+      },
+      {
+        "id": "src-fubo",
+        "name": "fubo",
+        "isActive": false,
+        "suspendedAt": 1590969600000
+      },
+      {
+        "id": "src-bravo",
+        "name": "Bravo",
+        "isActive": true,
+        "providedBySourceId": "src-fubo"
+      },
+      {
+        "id": "src-hulu",
+        "name": "Hulu",
+        "isActive": false,
+        "suspendedAt": 1593561600000
+      },
       {
         "id": "src-hulu-plus",
         "name": "Hulu Plus",
@@ -332,7 +456,7 @@
       },
       {
         "id": "active-emile",
-        "title": "Émile Show",
+        "title": "\u00c9mile Show",
         "status": "caught-up",
         "isArchived": false,
         "service": "Netflix"
@@ -419,7 +543,7 @@
       },
       {
         "id": "completed-angstrom",
-        "title": "Ångström Completed",
+        "title": "\u00c5ngstr\u00f6m Completed",
         "status": "completed",
         "isArchived": true,
         "service": "Hulu Plus"
@@ -435,8 +559,14 @@
     "expected": {
       "active": ["active-apple", "active-banana", "active-emile", "active-zebra"],
       "suspendedGroups": [
-        { "name": "fubo", "shows": ["suspended-mike", "suspended-zulu", "suspended-alpha"] },
-        { "name": "Hulu", "shows": ["suspended-hulu"] }
+        {
+          "name": "fubo",
+          "shows": ["suspended-mike", "suspended-zulu", "suspended-alpha"]
+        },
+        {
+          "name": "Hulu",
+          "shows": ["suspended-hulu"]
+        }
       ],
       "archived": {
         "finishedEarly": ["early-newest", "early-middle", "early-oldest", "early-never-watched"],
@@ -679,5 +809,278 @@
         }
       ]
     }
+  },
+  "archive": {
+    "description": "What archiving a show records: completed when every aired episode has been watched, otherwise archived (Finished Early), which never surfaces new episodes. Read by isFullyWatched in both clients.",
+    "cases": [
+      {
+        "id": "ended-show-fully-watched",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 8,
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "ended-show-stopped-in-last-season",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 5,
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "archived"
+      },
+      {
+        "id": "ended-show-stopped-before-last-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 10,
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "archived"
+      },
+      {
+        "id": "canceled-show-fully-watched",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 8,
+          "tmdbData": {
+            "status": "Canceled",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "returning-show-fully-watched",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 8,
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "returning-show-with-announced-season",
+        "show": {
+          "currentSeason": 3,
+          "currentEpisode": 0,
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              },
+              {
+                "season_number": 3,
+                "episode_count": 0,
+                "air_date": null
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "returning-show-with-future-season",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 8,
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              },
+              {
+                "season_number": 3,
+                "episode_count": 8,
+                "air_date": "2099-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "returning-show-with-an-aired-episode-unwatched",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 8,
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 10,
+                "air_date": "2018-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2019-01-01"
+              },
+              {
+                "season_number": 3,
+                "episode_count": 2,
+                "air_date": "2020-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2020-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2099-01-01"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": "archived"
+      },
+      {
+        "id": "unwatched-specials-do-not-hold-it-back",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 0,
+                "episode_count": 2,
+                "air_date": "2019-06-01"
+              },
+              {
+                "season_number": 1,
+                "episode_count": 3,
+                "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "show-with-nothing-aired-yet",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "tmdbData": {
+            "status": "In Production",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 8,
+                "air_date": "2099-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "archived"
+      },
+      {
+        "id": "no-tmdb-data-at-last-season",
+        "show": {
+          "currentSeason": 3,
+          "currentEpisode": 1,
+          "totalSeasons": 3
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "no-tmdb-data-before-last-season",
+        "show": {
+          "currentSeason": 2,
+          "currentEpisode": 4,
+          "totalSeasons": 3
+        },
+        "expected": "archived"
+      }
+    ]
   }
 }

@@ -1022,7 +1022,6 @@ class _LibraryShowPresentation {
       payload,
       since: SourceHelper.suspendedAtForShow(show, sources),
     );
-    final isCaughtUp = ShowPayloadHelper.isCaughtUp(payload);
     final isFullyWatched = ShowPayloadHelper.isFullyWatched(payload);
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(payload);
     final progressLabel = nextEpisodeLabel == null
@@ -1071,7 +1070,8 @@ class _LibraryShowPresentation {
       statusLabel: statusLabel,
       statusTone: statusTone,
       progressLabel: progressLabel,
-      archiveActionLabel: isCaughtUp || isFullyWatched
+      // Names the group archiving will put the show in.
+      archiveActionLabel: isFullyWatched
           ? 'Archive Completed'
           : 'Archive Early',
       serviceLabel: serviceLabel,

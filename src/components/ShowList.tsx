@@ -32,7 +32,6 @@ import {
   formatDate,
   hasNewContent,
   isFullyWatched,
-  isCaughtUp,
   getLibraryBadgeStatus,
   getLastWatchedEpisodeString,
   getNextEpisodeString,
@@ -202,7 +201,8 @@ const ShowCard = memo(
                 }}
                 className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
               >
-                {isCaughtUp(show) || isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
+                {/* Names the group archiving will put the show in. */}
+                {isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
                 <ChevronRight size={10} />
               </button>
               <button

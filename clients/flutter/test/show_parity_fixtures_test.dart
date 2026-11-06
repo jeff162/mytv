@@ -12,6 +12,20 @@ void main() {
   final cases = (fixture['cases'] as List<dynamic>)
       .whereType<Map<String, dynamic>>();
 
+  final archiveCases =
+      ((fixture['archive'] as Map<String, dynamic>)['cases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+  for (final archiveCase in archiveCases) {
+    test('show parity archive fixture: ${archiveCase['id']}', () {
+      final show = (archiveCase['show'] as Map<String, dynamic>)
+          .cast<String, Object?>();
+      final archived = ShowPayloadHelper.isFullyWatched(show)
+          ? 'completed'
+          : 'archived';
+      expect(archived, archiveCase['expected']);
+    });
+  }
+
   for (final fixtureCase in cases) {
     final id = fixtureCase['id'] as String;
     test('show parity fixture: $id', () {

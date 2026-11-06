@@ -471,16 +471,14 @@ void main() {
     expect(find.text('Completed Show'), findsOneWidget);
   });
 
-  testWidgets('archived shows read Completed only when fully watched', (
-    tester,
-  ) async {
-    LocalShow completedShow(String id, String title, int episode) {
-      // Ended one-season show, so episode 8 would be fully watched.
+  testWidgets('an archived show is badged with the status it was archived '
+      'with', (tester) async {
+    LocalShow archivedShow(String status, int episode) {
       return LocalShow(
-        id: id,
+        id: status,
         profileId: 'profile-1',
-        title: title,
-        status: 'completed',
+        title: 'Show $status',
+        status: status,
         isArchived: true,
         updatedAt: 1782864000000,
         rawJson: jsonEncode({
@@ -500,24 +498,26 @@ void main() {
       );
     }
 
+    // Completed while new episodes later aired: still Completed, matching
+    // its group.
     await tester.pumpWidget(
       buildLibrary(
-        shows: [completedShow('partial', 'Partly Watched', 5)],
-        selectedBucketIndex: 2,
-      ),
-    );
-    expect(find.text('ARCHIVED'), findsOneWidget);
-
-    await tester.pumpWidget(
-      buildLibrary(
-        shows: [completedShow('full', 'Fully Watched', 8)],
+        shows: [archivedShow('completed', 5)],
         selectedBucketIndex: 2,
       ),
     );
     expect(find.text('ARCHIVED'), findsNothing);
-    expect(find.text('CAUGHT UP'), findsNothing);
     // One for the "Completed" group header, one for the badge.
     expect(find.text('COMPLETED'), findsNWidgets(2));
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [archivedShow('archived', 8)],
+        selectedBucketIndex: 2,
+      ),
+    );
+    expect(find.text('ARCHIVED'), findsOneWidget);
+    expect(find.text('COMPLETED'), findsNothing);
   });
 
   testWidgets('archived early shows do not surface new episode badges', (
