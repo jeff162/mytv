@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import type { Source } from "./types";
+import type { Source, TmdbShowData, TmdbWatchProvider } from "./types";
 
 interface ServiceLike {
   service: string | null;
@@ -156,4 +156,70 @@ export function getRelationshipLabel(source: Source, sources: Source[]): string 
     return provider ? `Via ${provider.name}` : "Provided by another source";
   }
   return source.networkName ?? null;
+}
+
+export interface ServiceSuggestions {
+  // The profile's sources the show can be watched on, best first, each
+  // named by its alias root so two names for one service count once.
+  matches: string[];
+  // TMDB's own top pick, offered only when none of the profile's sources
+  // match. It is a hint: nothing picks it without the user.
+  hint: string | null;
+}
+
+function byDisplayPriority(providers: TmdbWatchProvider[] | undefined): string[] {
+  if (!Array.isArray(providers)) return [];
+  return [...providers]
+    .sort(
+      (a, b) =>
+        (a.display_priority ?? Number.MAX_SAFE_INTEGER) -
+        (b.display_priority ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map((provider) => provider.provider_name);
+}
+
+// Which of the profile's sources a show is on, from the TMDB data stored
+// with it. Candidates are TMDB's current providers for the watch region
+// (subscription, then ad-supported, then free, each in TMDB's order), then
+// the show's original networks. A candidate matches a source by name, or
+// an OTA source by its network name. Aliases and carried channels need no
+// graph walk to match, because each is a source with its own name; aliases
+// are walked only to merge matches that are one service. A carried channel
+// stays itself (Bravo, not the carrier), as a show's stored service does.
+// Mirrored by `SourceHelper.suggestServices` in the Flutter client and held
+// to the same results by test/fixtures/service-suggestions.json.
+export function suggestServices(
+  tmdbData: TmdbShowData | null | undefined,
+  sources: Source[],
+): ServiceSuggestions {
+  const providers = tmdbData?.watch_providers;
+  const candidates = [
+    ...byDisplayPriority(providers?.flatrate),
+    ...byDisplayPriority(providers?.ads),
+    ...byDisplayPriority(providers?.free),
+    ...(tmdbData?.networks ?? []).map((network) => network.name),
+  ]
+    .map((name) => (typeof name === "string" ? name.trim() : ""))
+    .filter((name) => name.length > 0);
+
+  const sortedSources = [...sources].sort((a, b) =>
+    a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+  );
+  const matches: string[] = [];
+  const seenRoots = new Set<string>();
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    for (const source of sortedSources) {
+      const matchesName = source.name.trim().toLowerCase() === key;
+      const matchesNetwork =
+        source.type === "ota" && (source.networkName ?? "").trim().toLowerCase() === key;
+      if (!matchesName && !matchesNetwork) continue;
+      const root = getAliasRootSource(source, sources);
+      if (seenRoots.has(root.id)) continue;
+      seenRoots.add(root.id);
+      matches.push(root.name);
+    }
+  }
+
+  return { matches, hint: matches.length === 0 ? (candidates[0] ?? null) : null };
 }

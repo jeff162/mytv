@@ -70,7 +70,8 @@ class ShowMutationService {
         title:
             ShowPayloadHelper.asStringValue(bundle.rawDetails['name']) ??
             show.title,
-        service: show.service ?? bundle.suggestedService,
+        // A refresh never picks a service: that is the user's choice.
+        service: show.service,
         status: show.status,
         isArchived: show.isArchived,
         updatedAt: show.updatedAt,

@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 24;
+export const LATEST_SCHEMA_VERSION = 25;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -196,15 +196,6 @@ export function buildBaseSchema(db: Database.Database): void {
       recommendationId TEXT NOT NULL,
       contactId TEXT NOT NULL,
       PRIMARY KEY (recommendationId, contactId)
-    );
-
-    CREATE TABLE IF NOT EXISTS network_preferences (
-      userId TEXT NOT NULL,
-      profileId TEXT,
-      networkName TEXT NOT NULL,
-      serviceName TEXT NOT NULL,
-      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (userId, networkName)
     );
 
     CREATE TABLE IF NOT EXISTS received_recommendations (
@@ -1191,6 +1182,14 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         )
       `,
       ).run();
+    },
+    25: (db) => {
+      // Network preferences remembered which service the user picked for
+      // a TV network. A show's service is now suggested from the
+      // profile's own sources and their mapping (suggestServices in
+      // src/lib/sourceGraph.ts), so the saved picks are dropped.
+      console.log("[DB] Migration v25: Dropping network preferences");
+      db.prepare("DROP TABLE IF EXISTS network_preferences").run();
     },
   };
 

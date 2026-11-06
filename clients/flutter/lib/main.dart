@@ -790,6 +790,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ? _tmdbService.searchShows
           : null,
       fetchShowBundle: _tmdbService.fetchShowBundle,
+      sources: data.sources,
       trackedStatusByTmdbId: {
         for (final show in data.shows)
           ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.status,

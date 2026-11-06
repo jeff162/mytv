@@ -19,7 +19,6 @@ import type {
   DeleteSourceResponse,
   ExportPayload,
   ImportDataResponse,
-  NetworkPreference,
   Profile,
   ProfileInput,
   ProfileUpdate,
@@ -417,16 +416,6 @@ export const api = {
   async deleteSource(id: string): Promise<DeleteSourceResponse> {
     return fetchWithAuth(`/api/sources/${id}`, {
       method: "DELETE",
-    });
-  },
-
-  async getNetworkPreferences(): Promise<NetworkPreference[]> {
-    return fetchWithAuth(`/api/network-preferences?t=${Date.now()}`);
-  },
-  async saveNetworkPreference(networkName: string, serviceName: string): Promise<ApiSuccess> {
-    return fetchWithAuth("/api/network-preferences", {
-      method: "POST",
-      body: JSON.stringify({ networkName, serviceName }),
     });
   },
 

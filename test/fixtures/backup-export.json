@@ -257,7 +257,6 @@
           "updatedAt": 1780000000005
         }
       ],
-      "networkPrefs": [],
       "profile": {
         "id": "profile-1",
         "accountId": "local",
@@ -274,7 +273,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "b9370a597f0ebf906612113c48825cabfb1fde70357a982ade3887d2bcac10b1"
+      "integrityHash": "fcf5f086f9594a9210f88c3d4ffb05a098b49361788d4ceeb89756d1b1958506"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
@@ -342,14 +341,13 @@
       "sources": [],
       "recommendations": [],
       "contacts": [],
-      "networkPrefs": [],
       "profile": null,
       "settings": {
         "householdSources": false,
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "6274dddf637691b569eed8f10a33ef80e68240fd6de89cb0173f45e39cb70f6a"
+      "integrityHash": "682b8503c7dd99b2fa781e055b55f0f8f51c318cd290f10ee8bade4d1eb3d6e4"
     }
   },
   "hashVectors": [

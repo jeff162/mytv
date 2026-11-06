@@ -22,7 +22,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM network_preferences;",
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations;",
   );
 });
 
@@ -377,7 +377,6 @@ function profileBackup(profileId: string) {
     sources: linkedSources("backup-profile"),
     recommendations: [],
     contacts: [],
-    networkPrefs: [],
   };
   return { ...payload, integrityHash: computeIntegrityHash(payload) };
 }

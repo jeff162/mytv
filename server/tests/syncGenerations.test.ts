@@ -26,7 +26,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM network_preferences; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings;",
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings;",
   );
 });
 
@@ -113,7 +113,6 @@ function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string
           },
         ]
       : [],
-    networkPrefs: [],
     profile: null,
     settings: { householdSources: false, enableAI: false, showRecommendations: false },
   };

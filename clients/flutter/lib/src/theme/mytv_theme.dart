@@ -41,6 +41,10 @@ class MyTvColors {
   static const amber600 = Color(0xFFD97706);
   static const amber700 = Color(0xFFB45309);
 
+  static const orange50 = Color(0xFFFFF7ED);
+  static const orange100 = Color(0xFFFFEDD5);
+  static const orange500 = Color(0xFFF97316);
+
   static const green50 = Color(0xFFF0FDF4);
   static const green100 = Color(0xFFDCFCE7);
   static const green200 = Color(0xFFBBF7D0);

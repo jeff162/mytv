@@ -9,20 +9,39 @@ import { MAJOR_SERVICES } from "./SourceManager";
 import { Plus, Tv, Clapperboard, Check, ChevronDown, Wand2 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { cn } from "../lib/utils";
+import {
+  getAliasRootSource,
+  getSourceByServiceName,
+  type ServiceSuggestions,
+} from "../lib/sourceGraph";
+import type { Source } from "../lib/types";
 
 interface ServicePickerProps {
   value: string;
   onChange: (value: string) => void;
-  tmdbSuggestion?: string;
-  networkSuggestionSource?: string;
+  // From `suggestServices`: the profile's sources the show is on, or
+  // TMDB's top pick when none match.
+  suggestions?: ServiceSuggestions;
   label?: string;
+}
+
+// Two names are one service when they match, or resolve to the same
+// source through aliases.
+function isSameService(a: string, b: string, sources: Source[]): boolean {
+  if (a.toLowerCase() === b.toLowerCase()) return true;
+  const sourceA = getSourceByServiceName(sources, a);
+  const sourceB = getSourceByServiceName(sources, b);
+  return (
+    !!sourceA &&
+    !!sourceB &&
+    getAliasRootSource(sourceA, sources).id === getAliasRootSource(sourceB, sources).id
+  );
 }
 
 export default function ServicePicker({
   value,
   onChange,
-  tmdbSuggestion,
-  networkSuggestionSource,
+  suggestions,
   label = "Streaming Service",
 }: ServicePickerProps) {
   const { sources } = useLibrary();
@@ -53,8 +72,48 @@ export default function ServicePicker({
   // Unique list of options to show in dropdown
   const existingNames = new Set(sources.map((s) => s.name.toLowerCase()));
 
+  // The sources the show is on come first; the rest follow under My Sources.
+  const matches = suggestions?.matches ?? [];
+  const matchedNames = new Set(matches.map((name) => name.toLowerCase()));
+  const matchedSources = matches
+    .map((name) => getSourceByServiceName(sources, name))
+    .filter((source): source is Source => !!source);
+  const otherSources = sources.filter((s) => !matchedNames.has(s.name.toLowerCase()));
+  const hint = suggestions?.hint ?? null;
+  // The one service the field can offer: a single matching source, or
+  // TMDB's pick when no source matches.
+  const offered = matches.length === 1 ? matches[0] : hint;
+
   // Potential suggestions from popular services that aren't already sources
   const popularSuggestions = MAJOR_SERVICES.filter((s) => !existingNames.has(s.name.toLowerCase()));
+
+  const renderSourceRow = (source: Source) => (
+    <button
+      key={source.id}
+      onClick={() => handleSelect(source.name)}
+      className={cn(
+        "w-full flex items-center justify-between p-3 rounded-xl transition-colors text-left",
+        value === source.name
+          ? "bg-zinc-100 dark:bg-zinc-800"
+          : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50",
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <div
+          className={cn(
+            "p-2 rounded-lg",
+            source.type === "ota"
+              ? "bg-amber-50 text-amber-600 dark:bg-amber-900/30"
+              : "bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30",
+          )}
+        >
+          {source.type === "ota" ? <Tv size={16} /> : <Clapperboard size={16} />}
+        </div>
+        <span className="font-bold text-zinc-900 dark:text-zinc-100">{source.name}</span>
+      </div>
+      {value === source.name && <Check size={16} className="text-indigo-600" />}
+    </button>
+  );
 
   // The actual selected source if it exists
   const selectedSource = sources.find((s) => s.name.toLowerCase() === value.toLowerCase());
@@ -88,32 +147,19 @@ export default function ServicePicker({
               {selectedSource?.type === "ota" ? <Tv size={14} /> : <Clapperboard size={14} />}
             </div>
             <span className="font-bold text-zinc-900 dark:text-zinc-100 truncate">
-              {value ? (
-                <div className="flex flex-col leading-none">
-                  {networkSuggestionSource && (
-                    <span className="text-[8px] font-black uppercase text-indigo-500 tracking-widest mb-0.5">
-                      Preference for {networkSuggestionSource}
-                    </span>
-                  )}
-                  <span>{value}</span>
-                </div>
-              ) : tmdbSuggestion ? (
-                `Suggested: ${tmdbSuggestion}`
-              ) : (
-                "Select a service..."
-              )}
+              {value ? value : offered ? `Suggested: ${offered}` : "Select a service..."}
             </span>
           </div>
           <div className="flex items-center gap-2">
-            {value && tmdbSuggestion && value !== tmdbSuggestion && (
+            {value && offered && !isSameService(value, offered, sources) && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
-                  handleSelect(tmdbSuggestion);
+                  handleSelect(offered);
                 }}
                 className="text-[10px] text-orange-500 font-bold bg-orange-50 dark:bg-orange-500/10 px-1.5 py-0.5 rounded border border-orange-100 dark:border-orange-500/20 whitespace-nowrap hover:bg-orange-100 dark:hover:bg-orange-500/20 active:scale-95 transition-all"
-                title={`Click to use TMDB suggestion: ${tmdbSuggestion}`}
+                title={`Click to use suggestion: ${offered}`}
               >
                 Override
               </button>
@@ -145,10 +191,10 @@ export default function ServicePicker({
                         exit={{ opacity: 0, x: -10 }}
                         className="space-y-1"
                       >
-                        {/* TMDB Suggestion if not in sources */}
-                        {tmdbSuggestion && !existingNames.has(tmdbSuggestion.toLowerCase()) && (
+                        {/* TMDB's pick, offered when no source matches */}
+                        {hint && !existingNames.has(hint.toLowerCase()) && (
                           <button
-                            onClick={() => handleSelect(tmdbSuggestion)}
+                            onClick={() => handleSelect(hint)}
                             className="w-full flex items-center justify-between p-3 rounded-xl hover:bg-indigo-50 dark:hover:bg-indigo-900/20 group transition-colors text-left"
                           >
                             <div className="flex items-center gap-3">
@@ -160,57 +206,29 @@ export default function ServicePicker({
                                   AI Suggestion
                                 </p>
                                 <p className="font-bold text-zinc-900 dark:text-zinc-100 leading-none">
-                                  {tmdbSuggestion}
+                                  {hint}
                                 </p>
                               </div>
                             </div>
-                            {value === tmdbSuggestion && (
-                              <Check size={16} className="text-indigo-600" />
-                            )}
+                            {value === hint && <Check size={16} className="text-indigo-600" />}
                           </button>
                         )}
 
-                        {/* Existing Sources */}
-                        {sources.length > 0 && (
+                        {matchedSources.length > 0 && (
+                          <div className="py-1">
+                            <p className="px-3 py-1 text-[9px] uppercase font-black text-zinc-400 tracking-widest">
+                              Available On
+                            </p>
+                            {matchedSources.map(renderSourceRow)}
+                          </div>
+                        )}
+
+                        {otherSources.length > 0 && (
                           <div className="py-1">
                             <p className="px-3 py-1 text-[9px] uppercase font-black text-zinc-400 tracking-widest">
                               My Sources
                             </p>
-                            {sources.map((source) => (
-                              <button
-                                key={source.id}
-                                onClick={() => handleSelect(source.name)}
-                                className={cn(
-                                  "w-full flex items-center justify-between p-3 rounded-xl transition-colors text-left",
-                                  value === source.name
-                                    ? "bg-zinc-100 dark:bg-zinc-800"
-                                    : "hover:bg-zinc-50 dark:hover:bg-zinc-800/50",
-                                )}
-                              >
-                                <div className="flex items-center gap-3">
-                                  <div
-                                    className={cn(
-                                      "p-2 rounded-lg",
-                                      source.type === "ota"
-                                        ? "bg-amber-50 text-amber-600 dark:bg-amber-900/30"
-                                        : "bg-indigo-50 text-indigo-600 dark:bg-indigo-900/30",
-                                    )}
-                                  >
-                                    {source.type === "ota" ? (
-                                      <Tv size={16} />
-                                    ) : (
-                                      <Clapperboard size={16} />
-                                    )}
-                                  </div>
-                                  <span className="font-bold text-zinc-900 dark:text-zinc-100">
-                                    {source.name}
-                                  </span>
-                                </div>
-                                {value === source.name && (
-                                  <Check size={16} className="text-indigo-600" />
-                                )}
-                              </button>
-                            ))}
+                            {otherSources.map(renderSourceRow)}
                           </div>
                         )}
 

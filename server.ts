@@ -36,7 +36,6 @@ import showsRoutes from "./server/routes/shows";
 import recommendationsRoutes from "./server/routes/recommendations";
 import contactsRoutes from "./server/routes/contacts";
 import shareRoutes from "./server/routes/share";
-import networkPreferencesRoutes from "./server/routes/networkPreferences";
 import searchRoutes from "./server/routes/search";
 import tmdbRoutes from "./server/routes/tmdb";
 import imageProxyRoutes from "./server/routes/imageProxy";
@@ -89,7 +88,6 @@ async function startServer() {
   app.use(recommendationsRoutes);
   app.use(contactsRoutes);
   app.use(shareRoutes);
-  app.use(networkPreferencesRoutes);
   app.use(searchRoutes);
   app.use(tmdbRoutes);
   app.use(dataIORoutes);

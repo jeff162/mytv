@@ -66,7 +66,6 @@ void main() {
         'next_episode_to_air': {'air_date': '2027-02-15'},
         'last_episode_to_air': {'air_date': '2025-04-06'},
       },
-      suggestedService: 'Max',
       posterUrl: 'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
     );
 

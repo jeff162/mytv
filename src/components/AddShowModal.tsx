@@ -19,6 +19,7 @@ import {
 } from "../lib/utils";
 import type { ShowStatus } from "../lib/types";
 import ServicePicker from "./ServicePicker";
+import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
 
 export default function AddShowModal({
   isOpen,
@@ -38,7 +39,7 @@ export default function AddShowModal({
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAllResults, setShowAllResults] = useState(false);
   const [details, setDetails] = useState<any | null>(null);
-  const [networkSuggestionSource, setNetworkSuggestionSource] = useState<string | null>(null);
+  const [serviceSuggestions, setServiceSuggestions] = useState<ServiceSuggestions>();
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [customInfo, setCustomInfo] = useState<{
@@ -96,41 +97,13 @@ export default function AddShowModal({
       const initialSeason =
         result.seasons && result.seasons.length > 0 ? result.seasons[0].seasonNumber : 1;
 
-      // Prefer live TMDB watch providers when available. Network
-      // preferences remain a fallback for older metadata or titles
-      // where TMDB only knows the original broadcaster.
-      let suggestedService = result.service || "";
-      let activeNetworkPref = null;
-      try {
-        const prefs = await api.getNetworkPreferences();
-        const tmdbMeta = parseTmdbData(result.tmdbData);
-        const networks = tmdbMeta?.networks ?? [];
-        const hasCurrentProviderData = !!(
-          tmdbMeta?.watch_providers?.flatrate?.length ||
-          tmdbMeta?.watch_providers?.ads?.length ||
-          tmdbMeta?.watch_providers?.free?.length
-        );
-
-        if (!hasCurrentProviderData) {
-          for (const network of networks) {
-            const pref = prefs.find(
-              (p: any) => p.networkName.toLowerCase() === network.name.toLowerCase(),
-            );
-            if (pref) {
-              suggestedService = pref.serviceName;
-              activeNetworkPref = network.name;
-              break;
-            }
-          }
-        }
-      } catch (e) {
-        console.warn("Preference look up failed", e);
-      }
-
-      setNetworkSuggestionSource(activeNetworkPref);
+      // A service is picked for the user only when exactly one of their
+      // sources carries the show; otherwise the picker offers the choices.
+      const suggestions = suggestServices(parseTmdbData(result.tmdbData), sources);
+      setServiceSuggestions(suggestions);
       setCustomInfo((prev) => ({
         ...prev,
-        service: suggestedService,
+        service: suggestions.matches.length === 1 ? suggestions.matches[0] : "",
         title: result.title,
         season: initialSeason,
       }));
@@ -180,7 +153,7 @@ export default function AddShowModal({
       const showTitle = step === "manual" ? customInfo.title : details?.title;
       if (!showTitle) return;
 
-      const selectedService = customInfo.service || details?.service || "Other";
+      const selectedService = customInfo.service.trim();
 
       let finalSeason = customInfo.season;
       let finalEpisode = customInfo.episode;
@@ -207,46 +180,17 @@ export default function AddShowModal({
         }
       }
 
-      // Save network preferences only for titles where TMDB does not
-      // expose current watch providers. Otherwise we would incorrectly
-      // teach the app that an original network always maps to one
-      // streaming service across every show.
-      if (details) {
-        try {
-          const tmdbMeta = parseTmdbData(details.tmdbData);
-          const networks = tmdbMeta?.networks ?? [];
-          const hasCurrentProviderData = !!(
-            tmdbMeta?.watch_providers?.flatrate?.length ||
-            tmdbMeta?.watch_providers?.ads?.length ||
-            tmdbMeta?.watch_providers?.free?.length
-          );
-
-          if (!hasCurrentProviderData) {
-            for (const network of networks) {
-              await api.saveNetworkPreference(network.name, selectedService);
-            }
-          }
-        } catch (e) {
-          console.error("Failed to save network preference", e);
-        }
-      }
-
       // Auto-add new source if it doesn't exist. Reads sources from
       // context (no per-add fetch) and goes through addSource so the
       // optimistic refetch surfaces the new source everywhere.
       const exists = sources.some((s) => s.name.toLowerCase() === selectedService.toLowerCase());
-      if (
-        !exists &&
-        selectedService &&
-        selectedService !== "Other" &&
-        selectedService !== "Unknown"
-      ) {
+      if (!exists && selectedService) {
         await addSource({ name: selectedService, type: "streaming", isActive: 1 });
       }
 
       await addShow({
         title: showTitle,
-        service: selectedService,
+        service: selectedService || null,
         tmdbId: details?.tmdbId || null,
         currentSeason: finalSeason,
         currentEpisode: finalEpisode,
@@ -457,12 +401,8 @@ export default function AddShowModal({
                     </div>
                     <ServicePicker
                       value={customInfo.service}
-                      onChange={(val) => {
-                        setCustomInfo({ ...customInfo, service: val });
-                        setNetworkSuggestionSource(null);
-                      }}
-                      tmdbSuggestion={details?.service}
-                      networkSuggestionSource={networkSuggestionSource || undefined}
+                      onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                      suggestions={serviceSuggestions}
                       label="Streaming Service"
                     />
                   </div>

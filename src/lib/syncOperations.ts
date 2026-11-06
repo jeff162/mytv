@@ -7,7 +7,6 @@ export type SyncEntityType =
   | "accountSettings"
   | "contact"
   | "data"
-  | "networkPreference"
   | "profile"
   | "recommendation"
   | "share"
@@ -190,8 +189,6 @@ function entityTypeFromResource(resource: string): SyncEntityType {
       return "accountSettings";
     case "contacts":
       return "contact";
-    case "network-preferences":
-      return "networkPreference";
     case "profiles":
       return "profile";
     case "recommendations":

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/shows/service_picker.dart';
 import 'package:mytv_flutter/src/shows/show_dialogs.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
@@ -34,12 +35,28 @@ void main() {
                         ),
                       ];
                     },
+                    sources: const [
+                      LocalSource(
+                        id: 'hulu',
+                        profileId: 'profile-1',
+                        name: 'Hulu',
+                        type: 'streaming',
+                        isActive: true,
+                        updatedAt: 1782864000000,
+                      ),
+                    ],
                     fetchShowBundle: (tmdbId) async {
                       expect(tmdbId, 42);
                       return const TmdbShowBundle(
                         tmdbId: 42,
-                        rawDetails: {'name': 'Better Things'},
-                        suggestedService: 'Hulu',
+                        rawDetails: {
+                          'name': 'Better Things',
+                          'watch_providers': {
+                            'flatrate': [
+                              {'provider_name': 'Hulu', 'display_priority': 1},
+                            ],
+                          },
+                        },
                         posterUrl: null,
                       );
                     },
@@ -89,6 +106,7 @@ void main() {
                   onPressed: () {
                     showCreateShowDialog(
                       context: context,
+                      sources: const [],
                       searchShows: (query) async => const [
                         TmdbSearchResult(
                           tmdbId: 1,
@@ -548,7 +566,11 @@ void main() {
         'currentSeason': 1,
         'currentEpisode': 0,
         'tmdbData': {
-          'service': 'Netflix',
+          'watch_providers': {
+            'flatrate': [
+              {'provider_name': 'Netflix', 'display_priority': 1},
+            ],
+          },
           'seasons': [
             {
               'season_number': 1,
@@ -607,7 +629,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
-    expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+    expect(find.byType(ServicePicker), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Season'), findsNothing);
     expect(find.widgetWithText(TextField, 'Last Episode'), findsNothing);
     expect(find.text('Suggested: Netflix'), findsOneWidget);
@@ -626,6 +648,8 @@ void main() {
     expect(request!.payloadUpdates['currentEpisode'], 1);
     expect(request!.status, 'caught-up');
     expect(request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E1');
+    // The TMDB suggestion is only a hint: no service was picked.
+    expect(request!.service, isNull);
   });
 
   testWidgets('archive dialog completes caught-up shows', (tester) async {

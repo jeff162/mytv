@@ -162,7 +162,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         sources: db.prepare("SELECT * FROM sources").all(),
         recommendations: db.prepare("SELECT * FROM recommendations").all(),
         contacts: db.prepare("SELECT * FROM contacts").all(),
-        networkPrefs: db.prepare("SELECT * FROM network_preferences").all(),
         accountSettings: db.prepare("SELECT * FROM account_settings").all(),
         showRecommenders: db.prepare("SELECT * FROM show_recommenders").all(),
         recommendationRecommenders: db.prepare("SELECT * FROM recommendation_recommenders").all(),
@@ -204,7 +203,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         sources: [],
         recommendations: [],
         contacts: [],
-        networkPrefs: [],
         profile: null,
         settings: readAccountSettings(accountId),
       };
@@ -218,9 +216,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       .prepare("SELECT * FROM recommendations WHERE profileId = ?")
       .all(req.profileId);
     const contacts = db.prepare("SELECT * FROM contacts WHERE profileId = ?").all(req.profileId);
-    const networkPrefs = db
-      .prepare("SELECT * FROM network_preferences WHERE profileId = ?")
-      .all(req.profileId);
 
     const profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
 
@@ -241,7 +236,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       sources,
       recommendations,
       contacts,
-      networkPrefs,
       profile,
       settings: readAccountSettings(accountId),
     };
@@ -326,7 +320,6 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     sources = [],
     recommendations = [],
     contacts = [],
-    networkPrefs = [],
     profile,
     instanceId: incomingInstanceId,
   } = backup;
@@ -376,7 +369,6 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             sourceScopeId,
           );
           db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
-          db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
           db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
           if (sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
             raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
@@ -624,19 +616,6 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         );
       }
 
-      // Migrate network prefs
-      for (const pref of networkPrefs) {
-        db.prepare(
-          "INSERT OR REPLACE INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES (?, ?, ?, ?, ?)",
-        ).run(
-          accountId,
-          req.profileId,
-          pref.networkName,
-          pref.serviceName,
-          pref.updatedAt ?? Date.now(),
-        );
-      }
-
       if (profile && profile.id === req.profileId) {
         // A backup without a secret leaves the profile's own in place.
         db.prepare("UPDATE profiles SET name = ?, avatar = ?, shareSecret = ? WHERE id = ?").run(
@@ -680,7 +659,6 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
         sourceScopeId,
       );
       db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
-      db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
       // Contacts are profile-scoped (v12+), so wiping this
       // profile's data includes its friends list.
       db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
@@ -711,7 +689,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
 //
 // Additive strategy: match each backup profile against the target
 // by id. If found, run the per-profile additive merge for that
-// profile's shows / sources / recommendations / network prefs
+// profile's shows / sources / recommendations
 // (mirroring the per-profile import rules above). If not found,
 // insert the profile row + every row that references it verbatim.
 // Account-scoped tables (account_settings, contacts) follow
@@ -733,7 +711,6 @@ function importFullBackup(
     ? payload.recommendations
     : [];
   const contacts: any[] = Array.isArray(payload.contacts) ? payload.contacts : [];
-  const networkPrefs: any[] = Array.isArray(payload.networkPrefs) ? payload.networkPrefs : [];
   const accountSettings: any[] = Array.isArray(payload.accountSettings)
     ? payload.accountSettings
     : [];
@@ -775,7 +752,6 @@ function importFullBackup(
         "sources",
         "recommendations",
         "contacts",
-        "network_preferences",
         "account_settings",
         "show_recommenders",
         "recommendation_recommenders",
@@ -808,7 +784,6 @@ function importFullBackup(
       for (const s of sources) insertSourceRaw(s);
       for (const r of recommendations) insertRecommendationRaw(r);
       for (const c of contacts) insertContactRaw(c);
-      for (const n of networkPrefs) insertNetworkPrefRaw(n);
       for (const a of accountSettings) {
         db.prepare(
           "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
@@ -972,20 +947,6 @@ function importFullBackup(
         .get(c.profileId, String(c.name || "").toLowerCase()) as Pick<ContactRow, "id"> | undefined;
       if (existing) continue;
       insertContactRaw(c);
-    }
-
-    for (const n of networkPrefs) {
-      // PK is (userId, networkName); INSERT OR IGNORE preserves the
-      // target's choice when both sides have an opinion.
-      db.prepare(
-        "INSERT OR IGNORE INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES (?, ?, ?, ?, ?)",
-      ).run(
-        n.userId || "local",
-        n.profileId,
-        n.networkName,
-        n.serviceName,
-        n.updatedAt ?? Date.now(),
-      );
     }
 
     for (const a of accountSettings) {
@@ -1161,16 +1122,6 @@ function insertContactRaw(c: any): void {
     c.secret,
     c.updatedAt ?? Date.now(),
   );
-}
-
-function insertNetworkPrefRaw(n: any): void {
-  db.prepare(
-    `
-    INSERT OR REPLACE INTO network_preferences
-    (userId, profileId, networkName, serviceName, updatedAt)
-    VALUES (?, ?, ?, ?, ?)
-  `,
-  ).run(n.userId || "local", n.profileId, n.networkName, n.serviceName, n.updatedAt ?? Date.now());
 }
 
 export default router;

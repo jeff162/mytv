@@ -17,7 +17,7 @@ import {
   parseTmdbData,
   sortSeasonsByAirDate,
 } from "../lib/utils";
-import { getDisplaySourceName } from "../lib/sourceGraph";
+import { getDisplaySourceName, suggestServices } from "../lib/sourceGraph";
 import ServicePicker from "./ServicePicker";
 
 interface UpdateProgressModalProps {
@@ -363,15 +363,7 @@ export default function UpdateProgressModal({
             <ServicePicker
               value={service}
               onChange={setService}
-              tmdbSuggestion={(() => {
-                const tmdbMeta = parseTmdbData(show.tmdbData);
-                return (
-                  tmdbMeta?.service ||
-                  (tmdbMeta?.networks && tmdbMeta.networks.length > 0
-                    ? tmdbMeta.networks[0].name
-                    : undefined)
-                );
-              })()}
+              suggestions={suggestServices(parseTmdbData(show.tmdbData), sources)}
             />
             {(() => {
               // Show how this network resolves on tiles when it's

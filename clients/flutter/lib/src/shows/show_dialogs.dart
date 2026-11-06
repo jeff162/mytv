@@ -11,6 +11,7 @@ import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
 import '../theme/mytv_theme.dart';
+import 'service_picker.dart';
 import 'show_payload_helper.dart';
 
 const _showStatusOptions = <String>[
@@ -18,10 +19,6 @@ const _showStatusOptions = <String>[
   'caught-up',
   'archived',
   'completed',
-];
-
-final _popularServices = [
-  for (final service in SourceHelper.majorServices) service.name,
 ];
 
 class CreateShowRequest {
@@ -96,6 +93,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
   required BuildContext context,
   required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
   required Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle,
+  required List<LocalSource> sources,
   Map<int, String> trackedStatusByTmdbId = const <int, String>{},
 }) async {
   final titleController = TextEditingController();
@@ -361,9 +359,14 @@ Future<CreateShowRequest?> showCreateShowDialog({
                                               tmdbBundle.rawDetails['name'],
                                             ) ??
                                             resolvedTitle;
-                                        resolvedService =
-                                            tmdbBundle.suggestedService ??
-                                            resolvedService;
+                                        // Picked for the user only when
+                                        // exactly one of their sources
+                                        // carries the show.
+                                        resolvedService ??=
+                                            SourceHelper.suggestServices(
+                                              tmdbBundle.rawDetails,
+                                              sources,
+                                            ).single;
                                       }
 
                                       if (!context.mounted) return;
@@ -508,7 +511,6 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   final isActuallyCaughtUp = show.status == 'caught-up' && !initialHasNew;
   final seasonController = TextEditingController();
   final episodeController = TextEditingController();
-  final customServiceController = TextEditingController();
   final seasonOptions = _seasonOptions(tmdbData);
   var selectedSeason =
       ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1;
@@ -549,7 +551,8 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
       }
     }
   }
-  var serviceSelection = _initialServiceSelection(show, payload, sources);
+  var service = (show.service ?? '').trim();
+  final serviceSuggestions = SourceHelper.suggestServices(tmdbData, sources);
   var selectedStatus = isActuallyCaughtUp
       ? 'caught-up'
       : (show.status == 'caught-up' ? 'watching' : show.status);
@@ -569,19 +572,14 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
     builder: (context) {
       return StatefulBuilder(
         builder: (context, setDialogState) {
-          final selectedServiceText = _serviceValue(
-            serviceSelection,
-            customServiceController.text,
-          );
           final displayedService = SourceHelper.displaySourceName(
-            selectedServiceText,
+            service,
             sources,
           );
           final showServiceHint =
-              selectedServiceText.trim().isNotEmpty &&
+              service.isNotEmpty &&
               displayedService.isNotEmpty &&
-              displayedService.toLowerCase() !=
-                  selectedServiceText.trim().toLowerCase();
+              displayedService.toLowerCase() != service.toLowerCase();
           final episodeOptions = _episodeOptionsForSeason(
             tmdbData,
             selectedSeason,
@@ -775,46 +773,14 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
                         ),
                       ],
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        isExpanded: true,
-                        initialValue: serviceSelection,
-                        decoration: const InputDecoration(
-                          labelText: 'Streaming Service',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: _serviceOptions(show, payload, sources)
-                            .map(
-                              (option) => DropdownMenuItem<String>(
-                                value: option.value,
-                                child: Text(option.label),
-                              ),
-                            )
-                            .toList(),
+                      ServicePicker(
+                        value: service,
+                        sources: sources,
+                        suggestions: serviceSuggestions,
                         onChanged: (value) {
-                          if (value == null) return;
-                          setDialogState(() {
-                            serviceSelection = value;
-                            if (value != _customServiceValue) {
-                              customServiceController.clear();
-                            }
-                          });
+                          setDialogState(() => service = value);
                         },
                       ),
-                      if (serviceSelection == _customServiceValue) ...[
-                        const SizedBox(height: 12),
-                        TextField(
-                          controller: customServiceController,
-                          autofocus: true,
-                          onChanged: (_) {
-                            setDialogState(() {});
-                          },
-                          decoration: const InputDecoration(
-                            labelText: 'Custom Service',
-                            hintText: 'e.g. Plex, Criterion...',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                      ],
                       if (showServiceHint) ...[
                         const SizedBox(height: 8),
                         Text(
@@ -850,13 +816,12 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
                                 : 'watching';
                           }
 
-                          final service = _serviceValue(
-                            serviceSelection,
-                            customServiceController.text,
-                          ).trim();
+                          final savedService = service.trim();
                           Navigator.of(context).pop(
                             UpdateProgressRequest(
-                              service: service.isEmpty ? null : service,
+                              service: savedService.isEmpty
+                                  ? null
+                                  : savedService,
                               status: effectiveStatus,
                               payloadUpdates: {
                                 'currentSeason': selectedSeason < 1
@@ -894,19 +859,9 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   _disposeControllersAfterRouteTransition([
     seasonController,
     episodeController,
-    customServiceController,
   ]);
 
   return request;
-}
-
-const _customServiceValue = '__custom_service__';
-
-class _ServiceOption {
-  const _ServiceOption(this.value, this.label);
-
-  final String value;
-  final String label;
 }
 
 class _SeasonOption {
@@ -926,75 +881,6 @@ class _EpisodeOption {
   final int number;
   final String label;
   final bool isAired;
-}
-
-String _initialServiceSelection(
-  LocalShow show,
-  Map<String, Object?> payload,
-  List<LocalSource> sources,
-) {
-  final service = (show.service ?? '').trim();
-  if (service.isNotEmpty) return service;
-  final suggestion = _tmdbServiceSuggestion(payload);
-  if (suggestion != null) return suggestion;
-  if (sources.isNotEmpty) return sources.first.name;
-  return _customServiceValue;
-}
-
-String _serviceValue(String selection, String customText) {
-  if (selection == _customServiceValue) return customText;
-  return selection;
-}
-
-List<_ServiceOption> _serviceOptions(
-  LocalShow show,
-  Map<String, Object?> payload,
-  List<LocalSource> sources,
-) {
-  final optionsByKey = <String, _ServiceOption>{};
-  void add(String value, String label) {
-    final trimmedValue = value.trim();
-    if (trimmedValue.isEmpty) return;
-    optionsByKey.putIfAbsent(
-      trimmedValue.toLowerCase(),
-      () => _ServiceOption(trimmedValue, label),
-    );
-  }
-
-  final current = (show.service ?? '').trim();
-  add(current, current);
-
-  final suggestion = _tmdbServiceSuggestion(payload);
-  if (suggestion != null) {
-    add(suggestion, 'Suggested: $suggestion');
-  }
-
-  final sortedSources = [...sources]
-    ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  for (final source in sortedSources) {
-    add(source.name, source.name);
-  }
-  for (final service in _popularServices) {
-    add(service, service);
-  }
-
-  final options = optionsByKey.values.toList();
-  options.add(const _ServiceOption(_customServiceValue, 'Add or Search More'));
-  return options;
-}
-
-String? _tmdbServiceSuggestion(Map<String, Object?> payload) {
-  final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
-  final service = ShowPayloadHelper.asStringValue(tmdbData?['service']);
-  if (service != null) return service;
-  final networks = tmdbData?['networks'];
-  if (networks is List<dynamic> && networks.isNotEmpty) {
-    final first = networks.first;
-    if (first is Map) {
-      return ShowPayloadHelper.asStringValue(first['name']);
-    }
-  }
-  return null;
 }
 
 List<_SeasonOption> _seasonOptions(Map<String, Object?>? tmdbData) {

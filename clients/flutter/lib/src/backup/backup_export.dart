@@ -107,8 +107,6 @@ Future<Map<String, Object?>> buildDeviceBackup(
               serverContactRow(contact, accountId),
           ]
         : const <Object?>[],
-    // Flutter keeps no network preferences.
-    'networkPrefs': const <Object?>[],
     'profile': full
         ? {
             'id': profileId,

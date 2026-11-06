@@ -376,14 +376,13 @@
         "updatedAt": 1000
       }
     ],
-    "networkPrefs": [],
     "profile": null,
     "settings": {
       "householdSources": false,
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "c473140f96587fc5edcf3de38b59f460eda813d726cbefa7a915e4c8950bf37a"
+    "integrityHash": "9721e458395f211ca1a5cbb158a03cf13f1ef488c70a7f200abba76cfcfd659d"
   },
   "expected": {
     "shows": [

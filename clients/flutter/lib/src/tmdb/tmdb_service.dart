@@ -158,7 +158,6 @@ class TmdbService {
     return TmdbShowBundle(
       tmdbId: tmdbId,
       rawDetails: rawDetails,
-      suggestedService: suggestedService,
       posterUrl: posterUrlForPath(posterPath),
     );
   }

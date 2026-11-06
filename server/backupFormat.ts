@@ -10,9 +10,10 @@
 // database has its own schema numbering.
 //
 // Bump BACKUP_FORMAT_VERSION only when an export changes in a way import
-// can't read as-is: a field renamed or removed, a value whose meaning or
-// units change, or data restructured. Adding an optional field doesn't
-// need a bump, because import already tolerates missing fields. With a
+// can't read as-is: a field renamed, a field older imports require
+// removed, a value whose meaning or units change, or data restructured.
+// Adding or dropping an optional field doesn't need a bump, because import
+// already tolerates missing fields and ignores ones it doesn't know. With a
 // bump, add a step to BACKUP_FORMAT_UPGRADES so older backups still
 // restore, or raise OLDEST_RESTORABLE_BACKUP_FORMAT to stop accepting
 // them.

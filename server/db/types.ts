@@ -104,14 +104,6 @@ export interface ContactRow {
   updatedAt: number;
 }
 
-export interface NetworkPreferenceRow {
-  userId: string;
-  profileId: string;
-  networkName: string;
-  serviceName: string;
-  updatedAt: number;
-}
-
 // account_settings is a generic account-scoped key/value store.
 // `value` is JSON-encoded text so booleans, numbers, and small
 // structured values can coexist; consumers should JSON.parse before

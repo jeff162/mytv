@@ -113,7 +113,6 @@
     "userId": "backup-profile",
     "accountId": "local",
     "profileId": "backup-profile",
-    "networkPrefs": [],
     "profile": null,
     "settings": {
       "householdSources": false,
@@ -350,7 +349,7 @@
     "sources": [],
     "recommendations": [],
     "contacts": [],
-    "integrityHash": "f3c459f9712dd6287e2d2df4774eb35362a80daf7b7a3c3b4923075db7462cc6"
+    "integrityHash": "29d5558bd6615bc009eb5930eca7e12a68d0220c3183a164572a583486af2ebf"
   },
   "expected": {
     "recommendations": [

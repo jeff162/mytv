@@ -246,3 +246,30 @@ Keeping the server's own id was the other option. Every profile's generation
 would change, so devices would still ask, but the restored server would claim
 an identity whose history it no longer has.
 
+
+## ADR-018: A show's service is suggested from the profile's sources
+
+**Status:** Accepted
+
+When a show is added, its service is suggested by matching the show's TMDB
+data against the profile's own sources (`suggestServices` in
+`src/lib/sourceGraph.ts`, mirrored in Flutter's `SourceHelper`). TMDB's
+current providers and the show's networks are candidates; a candidate matches
+a source by name, or an OTA source by its network name, and aliases of one
+service count once. A service is picked for the user only when exactly one
+source matches. With several, the picker lists them and the user chooses; with
+none, TMDB's top provider is shown as a hint and nothing is picked. A TMDB
+refresh never changes a show's service.
+
+This replaces network preferences, which remembered the service picked for a
+TV network and suggested it for the next show from that network. They were
+added before sources could be mapped (aliases, carried channels, OTA network
+names), and the mapping now says the same thing with the user's own
+structure: a remembered pick could disagree with it, and lived only on the
+server, so Flutter would have needed it synced. The table is dropped and
+backups no longer carry it.
+
+Picking TMDB's top provider was the rule before. It ignored the profile's
+sources, so it suggested services the user did not have, and saving added
+TMDB's spelling as a new source, which is how one service came to have
+several sources ("Disney Plus" and "Disney+").

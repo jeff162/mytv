@@ -177,7 +177,7 @@ Primary Flutter surfaces:
 | Status selector | Watching/Caught Up choices match server labels and save behavior. | partial | Flutter has a status control, but it must be checked against server semantics. |
 | Season picker | Uses a picker populated from show metadata, with sensible fallback when metadata is absent. | matched | Flutter uses stored TMDB season metadata when present and falls back to numeric entry when metadata is absent. |
 | Episode picker | Uses a picker based on selected season episodes and respects future availability rules. | partial | Flutter uses stored TMDB episode metadata and labels future episodes without allowing them to be selected. It does not yet fetch missing season details live the way the server modal can. |
-| Service picker | Uses server-equivalent source/service picker behavior. | partial | Flutter now offers TMDB suggestions, existing sources, common services, and custom entry. The visual dropdown is simpler than the server popover. |
+| Service picker | The web's `ServicePicker`, fed by `suggestServices` (the profile's sources the show is on, or TMDB's top provider when none match): with no service chosen the field shows a single suggestion as a hint without choosing it. The list offers matching sources under Available On, then the other sources (or TMDB's pick first when nothing matches); Add or Search More offers popular services that are not sources and a custom name. Override switches to the single suggestion. | intentional | Ported as `service_picker.dart`, with widget tests; the matching rule is `SourceHelper.suggestServices`, held to the web's by `test/fixtures/service-suggestions.json`. Intentional difference: the list opens in place below the field instead of floating over the dialog, because the field sits near the foot of a scrolling dialog and a floating list would run off a phone screen. |
 | Save semantics | Produces the same show payload as the server for watching, caught-up, completed, and newly released states. | partial | `ShowPayloadHelper` is the mirror point, but cases need to be server-derived. Covered so far: caught-up shows with a newly aired season open at the new season like the server modal; same-season new releases can be marked caught up; future-dated episode rows do not pull caught-up shows into watching; missing-metadata manual season/episode saves keep manual progress. |
 
 ## Archive and Review Workflow
@@ -196,7 +196,7 @@ Primary Flutter surfaces:
 | --- | --- | --- | --- |
 | Search-as-type | Adding a show searches as the user types when enabled. | partial | Flutter was corrected earlier, but both Home and Recs entry points need verification. |
 | Manual fallback | Manual entry exists when search is disabled or no match is chosen. | partial | Need parity check with server copy and save behavior. |
-| Source selection | Adding a show uses source/service options like the server version, and a service not yet in Sources is added on save. | partial | The service is added to Sources like the web. The picker still needs the same ServicePicker decision as update progress. |
+| Source selection | Adding a show picks a service only when exactly one of the profile's sources carries it, and a service not yet in Sources is added on save. | partial | Both follow the matching rule, and the service is added to Sources like the web. Add Show still has a plain text field, where a typed service now wins over the match; it moves to `ServicePicker` with the web's confirm step. |
 | Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | partial | Flutter matches by TMDB id like the web, with a widget test. Manual entry (no TMDB match) does not check for duplicates in either client. |
 
 ## Logic Cases To Verify
@@ -232,6 +232,10 @@ These cases should drive tests and manual comparison:
   (covered by `test/fixtures/backup-recommendations.json`, read by the same
   two tests).
 - Service/source display uses the same effective source rules in both clients.
+- A show's service is suggested from the same sources in both clients (covered
+  by `test/fixtures/service-suggestions.json`, read by
+  `server/tests/serviceSuggestions.test.ts` and
+  `clients/flutter/test/service_suggestions_test.dart`).
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync.
 

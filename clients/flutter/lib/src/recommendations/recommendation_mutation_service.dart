@@ -146,7 +146,6 @@ class RecommendationMutationService {
             ? TmdbShowBundle(
                 tmdbId: tmdbId,
                 rawDetails: storedDetails,
-                suggestedService: null,
                 posterUrl: posterUrl,
               )
             : null);

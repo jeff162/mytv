@@ -243,4 +243,89 @@ class SourceHelper {
 
     return null;
   }
+
+  /// Which of the profile's sources a show is on, from the TMDB data stored
+  /// with it. The web's `suggestServices` in `src/lib/sourceGraph.ts`
+  /// explains the rule; both are held to the same results by
+  /// `test/fixtures/service-suggestions.json`.
+  static ServiceSuggestions suggestServices(
+    Map<String, Object?>? tmdbData,
+    List<LocalSource> sources,
+  ) {
+    final providers = tmdbData?['watch_providers'];
+    final candidates = <String>[
+      if (providers is Map) ...[
+        ..._byDisplayPriority(providers['flatrate']),
+        ..._byDisplayPriority(providers['ads']),
+        ..._byDisplayPriority(providers['free']),
+      ],
+      if (tmdbData?['networks'] case final List<dynamic> networks)
+        for (final network in networks)
+          if (network is Map && network['name'] is String)
+            network['name'] as String,
+    ].map((name) => name.trim()).where((name) => name.isNotEmpty).toList();
+
+    final sortedSources = [...sources]
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final matches = <String>[];
+    final seenRoots = <String>{};
+    for (final candidate in candidates) {
+      final key = candidate.toLowerCase();
+      for (final source in sortedSources) {
+        final matchesName = source.name.trim().toLowerCase() == key;
+        final matchesNetwork =
+            source.type == 'ota' &&
+            (source.networkName ?? '').trim().toLowerCase() == key;
+        if (!matchesName && !matchesNetwork) continue;
+        final root = aliasRootSource(source, sources);
+        if (!seenRoots.add(root.id)) continue;
+        matches.add(root.name);
+      }
+    }
+
+    return ServiceSuggestions(
+      matches: matches,
+      hint: matches.isEmpty ? candidates.firstOrNull : null,
+    );
+  }
+
+  static List<String> _byDisplayPriority(Object? providers) {
+    if (providers is! List<dynamic>) return const [];
+    final entries = providers
+        .whereType<Map>()
+        .where((provider) => provider['provider_name'] is String)
+        .toList();
+    int priority(Map provider) {
+      final value = provider['display_priority'];
+      return value is num ? value.toInt() : 1 << 53;
+    }
+
+    // List.sort is not stable, so ties keep TMDB's order by index.
+    final indexed = entries.indexed.toList()
+      ..sort((a, b) {
+        final byPriority = priority(a.$2).compareTo(priority(b.$2));
+        return byPriority != 0 ? byPriority : a.$1.compareTo(b.$1);
+      });
+    return [
+      for (final (_, provider) in indexed) provider['provider_name'] as String,
+    ];
+  }
+}
+
+/// What [SourceHelper.suggestServices] found for a show.
+class ServiceSuggestions {
+  const ServiceSuggestions({required this.matches, required this.hint});
+
+  static const none = ServiceSuggestions(matches: [], hint: null);
+
+  /// The profile's sources the show is on, best first, each named by its
+  /// alias root.
+  final List<String> matches;
+
+  /// TMDB's own top pick, only when no source matches. Never picked
+  /// without the user.
+  final String? hint;
+
+  /// The one service worth picking for the user, if there is one.
+  String? get single => matches.length == 1 ? matches.single : null;
 }

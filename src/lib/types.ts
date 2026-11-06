@@ -256,16 +256,6 @@ export interface ContactInput {
   secret?: string | null;
 }
 
-// --- Network preferences ---
-
-export interface NetworkPreference {
-  userId: AccountId;
-  profileId: ProfileId;
-  networkName: string;
-  serviceName: string;
-  updatedAt?: number;
-}
-
 // --- TMDB ---
 
 // What gets persisted into `shows.tmdbData`. This is the raw TMDB
@@ -287,9 +277,10 @@ export interface TmdbShowData {
   next_episode_to_air?: TmdbEpisodeRef | null;
   last_episode_to_air?: TmdbEpisodeRef | null;
   seasons?: TmdbSeason[];
-  // Server-injected suggestion based on the current watch providers in
-  // `watch_region`, falling back to `networks[0].name` when TMDB does
-  // not list any subscription/ad-supported/free options for that region.
+  // TMDB's own top pick: the first current provider in `watch_region`,
+  // else `networks[0].name`. Not used for suggestions: clients match the
+  // providers and networks against the profile's sources instead
+  // (`suggestServices` in sourceGraph.ts).
   service?: string | null;
   watch_region?: string;
   watch_providers?: TmdbWatchProviders | null;
@@ -480,7 +471,6 @@ export interface ExportPayload {
   sources?: Source[];
   recommendations?: Recommendation[];
   contacts?: Contact[];
-  networkPrefs?: NetworkPreference[];
   profile?: Profile | null;
   // Added in the household-sources change. Optional on read so old
   // backup files (no `settings` field) still parse. Replace-mode

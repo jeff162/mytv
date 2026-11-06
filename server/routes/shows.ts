@@ -49,8 +49,10 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         ? details.last_episode_to_air.air_date
         : null;
       const posterUrl = tmdbPosterProxyUrl(details.poster_path);
-      const service = details.service ?? null;
 
+      // The show's service is left alone: it is the user's choice, and
+      // TMDB's top provider may not be one of their sources.
+      //
       // Unlike user edits, this deliberately leaves updatedAt alone.
       // updatedAt is the last-write-wins clock for user-editable fields
       // in sync, so bumping it here let a background metadata refresh
@@ -64,8 +66,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
           totalSeasons = COALESCE(?, totalSeasons),
           totalEpisodes = COALESCE(?, totalEpisodes),
           tmdbData = COALESCE(?, tmdbData),
-          posterUrl = COALESCE(?, posterUrl),
-          service = COALESCE(?, service)
+          posterUrl = COALESCE(?, posterUrl)
         WHERE id = ?
       `);
       updateStmt.run(
@@ -75,7 +76,6 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         details.number_of_episodes,
         JSON.stringify(details),
         posterUrl,
-        service,
         show.id,
       );
       updatedCount++;
