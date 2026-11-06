@@ -93,29 +93,12 @@ while, then wants to keep that list as everyone's per-profile baseline before tu
 
 ## Flutter parity and polish
 
-### Flutter parity audit
-
-The Flutter port of each page should be tracked against the explicit matrix in
-`docs/flutter-parity.md`. The server/web version remains the reference for show-management
-behavior and interaction shape; Flutter differences are acceptable only when they are documented as
-intentional platform/local-first differences. Watch Now, Library and Recs have had their visual passes,
-and so have Settings (apart from Manage Data) and Sources. The immediate next target is sync investigation
-for profile placement drift; the parity doc's remaining `partial` rows list what else is open.
-
 ### Flutter visual leftovers from the Watch Now pass
 
 (1) Bottom navigation labels are title case; the web shows them uppercase (HOME, LIBRARY, RECS,
 SETTINGS). (2) The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` and
 `MyTvColors` are the place to add a dark variant, and the hard-coded colors in ported widgets would need to
 move to theme lookups first.
-
-### Flutter server banner can say "online" after the server stops
-
-The banner's online/offline comes from the last session load (`session.instanceId`, read when the home
-snapshot reloads at startup and after most actions), not from a live check, and a failed sync does not
-update it. After the server stops it keeps saying "online" until something reloads the snapshot. Decide
-whether a failed sync or request should mark the session offline, or the banner should check on its own.
-Profile creation no longer depends on it: an unreachable server falls back to a device-only profile.
 
 ## Shows and library
 
@@ -126,10 +109,6 @@ else, so a recommendation added by hand has no TMDB id or poster. Its card has n
 and Accept cannot fetch TMDB details for the new show. Shared recommendations carry both. Keeping the
 picked show's TMDB id and poster (and perhaps its suggested service) on save would fix this; it is a small
 change in each client, deferred to keep the Recs pass a straight port of the web.
-
-### Update Progress asks TMDB each time it opens
-
-The web's Update Progress dialog fetches the show's season list from TMDB (`GET /api/tmdb/show/:id`) every time it opens, though the show's stored `tmdbData` probably already holds it. Reading the stored seasons would follow the rule in [architecture.md](../architecture.md#tmdb-data-is-stored-not-looked-up) and let the dialog work offline. Flutter already reads the stored seasons, and fetches a season's episodes only when the stored data has just a count; the web could do the same.
 
 ### Restoring a backup twice duplicates shows without a TMDB id
 

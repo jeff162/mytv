@@ -17,6 +17,7 @@ import {
   ServerCrash,
 } from "lucide-react";
 import PageHeader from "./PageHeader";
+import NeedsServer from "./NeedsServer";
 import { api } from "../lib/api";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
@@ -314,87 +315,93 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       />
 
       <div className="flex-1 p-6 space-y-8 overflow-y-auto">
-        <section>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
-              <Database size={20} />
+        {/* Every action here runs on the server: a backup or delete saved
+            for later would act long after the user was told it was done. */}
+        <NeedsServer action="import, export or delete data">
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 bg-indigo-50 dark:bg-indigo-950 text-indigo-600 rounded-lg">
+                <Database size={20} />
+              </div>
+              <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">
+                Import & Export
+              </h2>
             </div>
-            <h2 className="text-sm font-bold text-zinc-800 dark:text-zinc-200">Import & Export</h2>
-          </div>
-          <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Save your view of MyTV — shows, sources, friends, settings — to a file, or restore from
-            a previous backup. A Full Server Backup option is also available for capturing every
-            profile on this server.
-          </p>
+            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
+              Save your view of MyTV — shows, sources, friends, settings — to a file, or restore
+              from a previous backup. A Full Server Backup option is also available for capturing
+              every profile on this server.
+            </p>
 
-          <div className="flex flex-col gap-3">
-            <button
-              onClick={() => setExportStrategyModal(true)}
-              disabled={exporting}
-              className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-            >
-              {exporting ? (
-                <Loader2 className="animate-spin" size={18} />
-              ) : (
-                <div className="rotate-90">
-                  <LogIn size={18} />
-                </div>
-              )}
-              Export Data
-            </button>
-            <button
-              onClick={() => fileInputRef.current?.click()}
-              disabled={importing}
-              className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
-            >
-              {importing ? (
-                <Loader2 className="animate-spin" size={18} />
-              ) : (
-                <div className="relative -rotate-90">
-                  <LogIn size={18} />
-                </div>
-              )}
-              Import Data
-            </button>
-            <input
-              id="data-manager-import-file"
-              name="data-manager-import-file"
-              aria-label="Choose backup file to import"
-              type="file"
-              ref={fileInputRef}
-              className="hidden"
-              accept=".json"
-              onChange={handleImportData}
-            />
-          </div>
-        </section>
-
-        <section>
-          <div className="flex items-center gap-3 mb-4">
-            <div className="p-2 bg-red-50 dark:bg-red-950 text-red-600 rounded-lg">
-              <AlertTriangle size={20} />
+            <div className="flex flex-col gap-3">
+              <button
+                onClick={() => setExportStrategyModal(true)}
+                disabled={exporting}
+                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+              >
+                {exporting ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <div className="rotate-90">
+                    <LogIn size={18} />
+                  </div>
+                )}
+                Export Data
+              </button>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={importing}
+                className="w-full flex items-center justify-center gap-2 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50"
+              >
+                {importing ? (
+                  <Loader2 className="animate-spin" size={18} />
+                ) : (
+                  <div className="relative -rotate-90">
+                    <LogIn size={18} />
+                  </div>
+                )}
+                Import Data
+              </button>
+              <input
+                id="data-manager-import-file"
+                name="data-manager-import-file"
+                aria-label="Choose backup file to import"
+                type="file"
+                ref={fileInputRef}
+                className="hidden"
+                accept=".json"
+                onChange={handleImportData}
+              />
             </div>
-            <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
-          </div>
-          <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-            Permanently delete this profile's data (shows, sources, recommendations, network
-            preferences, friends). Other profiles on this server are unaffected. This cannot be
-            undone unless you have an exported backup.
-          </p>
+          </section>
 
-          <button
-            onClick={handleClearData}
-            disabled={deleting}
-            className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 ${
-              confirmDelete
-                ? "bg-red-600 text-white border border-red-600"
-                : "bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
-            }`}
-          >
-            {deleting ? <Loader2 className="animate-spin" size={18} /> : <Trash2 size={18} />}
-            {confirmDelete ? "Tap again to confirm" : "Delete All My Data"}
-          </button>
-        </section>
+          <section>
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-2 bg-red-50 dark:bg-red-950 text-red-600 rounded-lg">
+                <AlertTriangle size={20} />
+              </div>
+              <h2 className="text-sm font-bold text-red-600 dark:text-red-400">Danger Zone</h2>
+            </div>
+            <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
+              Permanently delete this profile's data (shows, sources, recommendations, network
+              preferences, friends). Other profiles on this server are unaffected. This cannot be
+              undone unless you have an exported backup.
+            </p>
+
+            <button
+              onClick={handleClearData}
+              disabled={deleting}
+              className={`w-full flex items-center justify-center gap-2 py-4 rounded-2xl font-bold transition-all disabled:opacity-50 ${
+                confirmDelete
+                  ? "bg-red-600 text-white border border-red-600"
+                  : "bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-950/50"
+              }`}
+            >
+              {deleting ? <Loader2 className="animate-spin" size={18} /> : <Trash2 size={18} />}
+              {confirmDelete ? "Tap again to confirm" : "Delete All My Data"}
+            </button>
+          </section>
+        </NeedsServer>
       </div>
 
       {importStrategyModal && (

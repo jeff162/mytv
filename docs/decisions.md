@@ -296,3 +296,28 @@ only when TMDB says the show has ended. It treats archiving a returning series
 as losing interest, but whether the user had watched everything is the better
 signal of that, and Caught Up should not be the only way to keep alerts on a
 show taken off the active list.
+
+## ADR-020: On iPhone the PWA is the installed client
+
+**Status:** Accepted. Refines ADR-001.
+
+The Flutter app cannot be installed on the household's iPhones, so there the
+web app installed as a PWA is the installed client. It aims at the same core
+capabilities as the Flutter app, including offline: watching, reviewing and
+adding shows, and sharing with friends through share codes. Differences are
+accepted at the edges, not in that core. Household features (sending to other
+profiles, the household inbox, household sources) need the server in both
+clients. Everywhere else Flutter remains the installed client (ADR-001).
+
+Offline PWA use was earlier judged too brittle on iOS and left to Flutter. A
+household serving the web app over HTTPS has an installed PWA that opens and
+works with no connection on an iPhone (see `docs/backlog/https-setup.md`), so
+that judgement no longer holds.
+
+The two clients reach the offline goal differently. Flutter keeps its own
+database on the device and syncs operations; the web app shows the last
+answers it received and replays saved requests when the server is back. The
+closer the PWA must match Flutter offline, the more that difference will show
+(undo after a sync, stale-version refusals, edits that depend on one another),
+and a database in the browser may eventually be the way to close it.
+

@@ -46,19 +46,25 @@ import type {
 let isServerReachable = true;
 let pingInterval: any = null;
 const MUTATING_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
-const OFFLINE_NOT_QUEUED = "Can't reach the MyTV server. Check your connection and try again.";
+// For requests the server can take minutes over: backups and restores.
+const SLOW_REQUEST_TIMEOUT_MS = 120_000;
+const SERVER_UNREACHABLE = "Can't reach the MyTV server. Check your connection and try again.";
 
-// Thrown instead of queueing a `queueOffline: false` write while the server
-// can't be reached, so callers can tell it from a refusal by the server.
+// Thrown by an `onlineOnly` request while the server can't be reached, so
+// callers can tell it from a refusal by the server.
 export class ServerUnreachableError extends Error {
   constructor() {
-    super(OFFLINE_NOT_QUEUED);
+    super(SERVER_UNREACHABLE);
     this.name = "ServerUnreachableError";
   }
 }
 
-async function checkServerPing() {
-  if (!navigator.onLine) return;
+// Resolves whether the server answered. Anything but a success, including
+// no answer and a proxy's error page, marks it unreachable, so a check run on
+// entering an online-only step updates the offline bar too.
+async function checkServerPing(): Promise<boolean> {
+  if (!navigator.onLine) return false;
+  let ok = false;
   try {
     const pingController = new AbortController();
     const pingTimeout = setTimeout(() => pingController.abort(), 2000);
@@ -69,12 +75,20 @@ async function checkServerPing() {
       cache: "no-store",
     });
     clearTimeout(pingTimeout);
-    if (res.ok) {
-      console.log("Server is reachable again!");
-      setServerReachable(true);
-      api.processSyncQueue();
-    }
-  } catch (e) {}
+    ok = res.ok;
+  } catch {
+    ok = false;
+  }
+  if (!ok) {
+    setServerReachable(false);
+    return false;
+  }
+  if (!isServerReachable) {
+    console.log("Server is reachable again!");
+    setServerReachable(true);
+    api.processSyncQueue();
+  }
+  return true;
 }
 
 window.addEventListener("online", () => {
@@ -100,6 +114,15 @@ function setServerReachable(reachable: boolean) {
   }
 }
 
+function isJsonObject(text: string): boolean {
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null;
+  } catch {
+    return false;
+  }
+}
+
 function isMutatingRequest(method: string | undefined): boolean {
   return method ? MUTATING_METHODS.includes(method.toUpperCase()) : false;
 }
@@ -115,13 +138,18 @@ function serializeOfflineOptions(
   };
 }
 
-// `queueOffline: false` is for writes that only make sense with an answer
-// right now, such as making a share code: replaying one later would give
-// nobody the code. Those throw when offline instead of being queued.
+// Offline, a write is queued to replay when the server is back, and a read
+// answers from the last response saved for that path. `onlineOnly` is for
+// requests that mean nothing unless the server answers now: making a share
+// code, a search, a backup import or export, deleting all data. Replaying
+// one later would act after the user was told the outcome, and a saved
+// answer would be stale or for a different request. Those throw
+// ServerUnreachableError instead. `timeoutMs` is for requests the server
+// takes a while over, such as a restore.
 async function fetchWithAuth(
   url: string,
   options: RequestInit = {},
-  { queueOffline = true }: { queueOffline?: boolean } = {},
+  { onlineOnly = false, timeoutMs = 5000 }: { onlineOnly?: boolean; timeoutMs?: number } = {},
 ) {
   const accountId = "local";
   const profileId = localStorage.getItem("mytv_profile_id") || "";
@@ -134,90 +162,67 @@ async function fetchWithAuth(
   headers["x-account-id"] = accountId;
   if (profileId) headers["x-profile-id"] = profileId;
 
-  if (!navigator.onLine || !isServerReachable) {
+  const isGet = !options.method || options.method === "GET";
+  const fallbackKey = `mytv_fallback_${url.split("?")[0]}`;
+
+  // What a request gets while the server can't be reached: see above.
+  // A read with nothing saved answers empty, or throws for `throwUncached`.
+  const unreachableResult = (throwUncached = false) => {
+    if (onlineOnly) throw new ServerUnreachableError();
     if (isMutatingRequest(options.method)) {
-      if (!queueOffline) throw new ServerUnreachableError();
       console.log("Queueing offline request:", url);
       const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
-
       window.dispatchEvent(new CustomEvent("offline-action-queued"));
       return { success: true, offline: true, id: item.operation.operationId };
     }
-    if (!options.method || options.method === "GET") {
-      const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
-      if (cached) {
-        try {
-          return JSON.parse(cached);
-        } catch {
-          return [];
-        }
+    const cached = localStorage.getItem(fallbackKey);
+    if (cached) {
+      try {
+        return JSON.parse(cached);
+      } catch {
+        return [];
       }
-      return [];
     }
+    if (throwUncached) throw new Error("Offline and no cached response available");
+    return [];
+  };
+
+  if (!navigator.onLine || !isServerReachable) {
+    if (onlineOnly || isMutatingRequest(options.method) || isGet) return unreachableResult();
   }
 
   let response;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 5000); // 5s timeout
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     response = await fetch(url, { ...options, headers, signal: controller.signal });
     clearTimeout(timeoutId);
-
-    // If we succeeded, ensure reachable is true
-    if (!isServerReachable) {
-      setServerReachable(true);
-    }
   } catch (e: any) {
     clearTimeout(timeoutId);
     if (!navigator.onLine || e instanceof TypeError || e.name === "AbortError") {
       console.log("Fetch failed, entering unreachable state");
       setServerReachable(false);
-
-      if (isMutatingRequest(options.method)) {
-        if (!queueOffline) throw new ServerUnreachableError();
-        console.log("Queueing offline request:", url);
-        const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
-
-        window.dispatchEvent(new CustomEvent("offline-action-queued"));
-        return { success: true, offline: true, id: item.operation.operationId };
-      }
-      if (!options.method || options.method === "GET") {
-        const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
-        if (cached) {
-          try {
-            return JSON.parse(cached);
-          } catch {
-            return [];
-          }
-        }
-        return [];
-      }
+      if (onlineOnly || isMutatingRequest(options.method) || isGet) return unreachableResult();
     }
     throw e;
   }
 
   const text = await response.text();
 
-  // Workbox might return a 504 on offline GET requests if nothing is in
-  // the cache. If we have a cached response, surface it; otherwise the
-  // request genuinely failed and we throw so callers can distinguish
-  // that from "no data" (the older `return []` shadow-merged the two).
+  // A 502, 503 or 504 without the server's JSON error is not from MyTV: a
+  // reverse proxy such as Caddy answering while MyTV is down, or the
+  // service worker offline with nothing cached. Treat it as unreachable.
+  // The server's own errors are JSON, such as its 502 when TMDB fails.
+  if ([502, 503, 504].includes(response.status) && !isJsonObject(text)) {
+    console.log(`Gateway error ${response.status}, entering unreachable state`);
+    setServerReachable(false);
+    if (onlineOnly || isMutatingRequest(options.method) || isGet) return unreachableResult(true);
+  } else if (!isServerReachable) {
+    setServerReachable(true);
+  }
+
   if (!response.ok) {
-    if (response.status === 504) {
-      if (!options.method || options.method === "GET") {
-        const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
-        if (cached) {
-          try {
-            return JSON.parse(cached);
-          } catch (e) {
-            console.error(`Failed to parse cached fallback for ${url}`, e);
-            throw new Error("Cached response is corrupted");
-          }
-        }
-        throw new Error("Offline and no cached response available");
-      }
-    }
     try {
       const error = JSON.parse(text);
       const err = new Error(error.error || "Request failed") as any;
@@ -236,8 +241,8 @@ async function fetchWithAuth(
 
   try {
     const data = JSON.parse(text);
-    if (!options.method || options.method === "GET") {
-      localStorage.setItem(`mytv_fallback_${url.split("?")[0]}`, JSON.stringify(data));
+    if (!onlineOnly && isGet) {
+      localStorage.setItem(fallbackKey, JSON.stringify(data));
     }
     return data;
   } catch (e) {
@@ -362,7 +367,7 @@ export const api = {
     return fetchWithAuth(
       `/api/recommendations/${id}/details`,
       { method: "POST" },
-      { queueOffline: false },
+      { onlineOnly: true },
     );
   },
   async deleteRecommendation(id: string): Promise<ApiSuccess> {
@@ -376,13 +381,18 @@ export const api = {
     });
   },
   async searchShow(title: string): Promise<SearchResult> {
-    return fetchWithAuth("/api/search", {
-      method: "POST",
-      body: JSON.stringify({ title }),
-    });
+    return fetchWithAuth(
+      "/api/search",
+      { method: "POST", body: JSON.stringify({ title }) },
+      { onlineOnly: true },
+    );
   },
   async searchSuggestions(query: string): Promise<{ results: TmdbSearchSuggestion[] }> {
-    return fetchWithAuth(`/api/tmdb/search?q=${encodeURIComponent(query)}`);
+    return fetchWithAuth(
+      `/api/tmdb/search?q=${encodeURIComponent(query)}`,
+      {},
+      { onlineOnly: true },
+    );
   },
   async refreshShows(): Promise<{ success: true; updatedCount: number }> {
     return fetchWithAuth("/api/shows/refresh", { method: "POST" });
@@ -431,7 +441,7 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ showIds, recipientProfileIds }),
       },
-      { queueOffline: false },
+      { onlineOnly: true },
     );
   },
 
@@ -449,18 +459,14 @@ export const api = {
   async acceptPendingRecommendation(
     id: string,
   ): Promise<{ success: true; importedCount: number; skippedCount: number }> {
-    return fetchWithAuth(
-      `/api/share/inbox/${id}/accept`,
-      { method: "POST" },
-      { queueOffline: false },
-    );
+    return fetchWithAuth(`/api/share/inbox/${id}/accept`, { method: "POST" }, { onlineOnly: true });
   },
 
   async declinePendingRecommendation(id: string): Promise<{ success: true }> {
     return fetchWithAuth(
       `/api/share/inbox/${id}/decline`,
       { method: "POST" },
-      { queueOffline: false },
+      { onlineOnly: true },
     );
   },
   async getContacts(): Promise<Contact[]> {
@@ -498,27 +504,34 @@ export const api = {
         method: "POST",
         body: JSON.stringify({ showIds, senderName, contactIds }),
       },
-      { queueOffline: false },
+      { onlineOnly: true },
     );
   },
   async importShareBundle(
     payload: string | object,
     dryRun?: boolean,
   ): Promise<ShareImportResponse> {
-    return fetchWithAuth("/api/share/import", {
-      method: "POST",
-      body: JSON.stringify({ payload, dryRun }),
-    });
+    return fetchWithAuth(
+      "/api/share/import",
+      { method: "POST", body: JSON.stringify({ payload, dryRun }) },
+      { onlineOnly: true },
+    );
   },
 
   async exportData(type: "all" | "shows" | "full" = "all"): Promise<ExportPayload> {
-    return fetchWithAuth(`/api/export?type=${type}`);
+    return fetchWithAuth(
+      `/api/export?type=${type}`,
+      {},
+      { onlineOnly: true, timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    );
   },
 
   async exportRecommendations(): Promise<ShareBundleResponse> {
-    return fetchWithAuth("/api/export/recommendations", {
-      method: "POST",
-    });
+    return fetchWithAuth(
+      "/api/export/recommendations",
+      { method: "POST" },
+      { onlineOnly: true, timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    );
   },
 
   // `backup` must be the parsed file untouched: the server checks its
@@ -527,16 +540,19 @@ export const api = {
     backup: ExportPayload,
     options: { strategy: "replace" | "additive" | "recommendations"; recommenderName: string },
   ): Promise<ImportDataResponse> {
-    return fetchWithAuth("/api/import", {
-      method: "POST",
-      body: JSON.stringify({ backup, ...options }),
-    });
+    return fetchWithAuth(
+      "/api/import",
+      { method: "POST", body: JSON.stringify({ backup, ...options }) },
+      { onlineOnly: true, timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    );
   },
 
   async clearData(): Promise<ApiSuccess> {
-    return fetchWithAuth("/api/data", {
-      method: "DELETE",
-    });
+    return fetchWithAuth(
+      "/api/data",
+      { method: "DELETE" },
+      { onlineOnly: true, timeoutMs: SLOW_REQUEST_TIMEOUT_MS },
+    );
   },
 
   // --- Profile / config endpoints ---
@@ -575,15 +591,24 @@ export const api = {
   async getAccountSettings(): Promise<AccountSettings> {
     return fetchWithAuth(`/api/account-settings?t=${Date.now()}`);
   },
+  // Turning household sources on or off moves the source list to another
+  // scope on the server, so it needs the server now; the other settings are
+  // ordinary changes that can wait.
   async updateAccountSettings(updates: Partial<AccountSettings>): Promise<ApiSuccess> {
-    return fetchWithAuth("/api/account-settings", {
-      method: "PUT",
-      body: JSON.stringify(updates),
-    });
+    return fetchWithAuth(
+      "/api/account-settings",
+      { method: "PUT", body: JSON.stringify(updates) },
+      { onlineOnly: "householdSources" in updates },
+    );
   },
 
   isServerReachable(): boolean {
     return isServerReachable;
+  },
+  // Checks now instead of waiting for the next scheduled ping, for the
+  // offline bar's retry. Resolves whether the server answered.
+  recheckServer(): Promise<boolean> {
+    return checkServerPing();
   },
 };
 

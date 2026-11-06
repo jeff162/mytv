@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/library_ordering.dart';
 import 'package:mytv_flutter/src/sources/source_reactivation.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/shows/watch_now_sections.dart';
 
 void main() {
   final fixture = _loadFixture();
@@ -38,18 +39,16 @@ void main() {
       final isArchived =
           ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
       final status = ShowPayloadHelper.asStringValue(show['status']) ?? '';
-      final availableNow =
-          !isArchived &&
-          !sourceSuspended &&
-          status == 'watching' &&
-          ShowPayloadHelper.hasAvailableContent(show);
-      final newRelease =
-          !availableNow &&
-          !(isArchived && status == 'archived') &&
-          ShowPayloadHelper.hasNewContent(
-            show,
-            since: sourceSuspended ? suspendedSince : null,
-          );
+      final localShow = _localShow(id, show);
+      final availableNow = WatchNowSections.isAvailableNow(
+        localShow,
+        suspended: sourceSuspended,
+      );
+      final newRelease = WatchNowSections.isNewRelease(
+        localShow,
+        suspended: sourceSuspended,
+        suspendedSince: suspendedSince,
+      );
       final upcoming = ShowPayloadHelper.upcomingSeason(show);
 
       expect(availableNow, expected['availableNow']);
@@ -86,42 +85,38 @@ void main() {
             : {'season': upcoming.seasonNumber, 'status': upcoming.status},
         expected['upcomingSeason'],
       );
+      final afterWatched = ShowPayloadHelper.watchedProgressUpdates(
+        show,
+        watchedAt: 0,
+      );
+      expect({
+        'currentSeason': afterWatched['currentSeason'],
+        'currentEpisode': afterWatched['currentEpisode'],
+        'status': afterWatched['status'],
+      }, expected['afterWatched']);
     });
   }
 
   test('show parity fixture: available-now ordering', () {
-    final cases =
-        (fixture['cases'] as List<dynamic>)
-            .whereType<Map<String, dynamic>>()
-            .map((fixtureCase) {
-              final show = (fixtureCase['show'] as Map<String, dynamic>)
-                  .cast<String, Object?>();
-              final isArchived =
-                  ShowPayloadHelper.asBoolValue(show['isArchived']) ?? false;
-              final sourceSuspended = fixtureCase['sourceSuspended'] == true;
-              final status =
-                  ShowPayloadHelper.asStringValue(show['status']) ?? '';
-              final availableNow =
-                  !isArchived &&
-                  !sourceSuspended &&
-                  status == 'watching' &&
-                  ShowPayloadHelper.hasAvailableContent(show);
-              return (
-                id: fixtureCase['id'] as String,
-                show: show,
-                availableNow: availableNow,
-              );
-            })
-            .where((fixtureCase) => fixtureCase.availableNow)
-            .toList()
-          ..sort((a, b) {
-            final aTime = ShowPayloadHelper.sortTimestamp(a.show, 0);
-            final bTime = ShowPayloadHelper.sortTimestamp(b.show, 0);
-            return bTime.compareTo(aTime);
-          });
+    final available = [
+      for (final fixtureCase in cases)
+        if (_localShow(
+              fixtureCase['id'] as String,
+              (fixtureCase['show'] as Map<String, dynamic>)
+                  .cast<String, Object?>(),
+            )
+            case final show
+            when WatchNowSections.isAvailableNow(
+              show,
+              suspended: fixtureCase['sourceSuspended'] == true,
+            ))
+          show,
+    ];
 
     expect(
-      cases.map((fixtureCase) => fixtureCase.id).toList(),
+      WatchNowSections.sortAvailableNow(
+        available,
+      ).map((show) => show.id).toList(),
       fixture['availableNowOrder'],
     );
   });
@@ -180,6 +175,21 @@ void main() {
         (reactivation['expected'] as Map<String, dynamic>)['restored'],
       );
     },
+  );
+}
+
+/// A fixture case's show as a stored row. `updatedAt` is 0 so a show with
+/// no watch or create time sorts last, as the web's fallback does.
+LocalShow _localShow(String id, Map<String, Object?> show) {
+  return LocalShow(
+    id: id,
+    profileId: 'profile',
+    title: show['title'] as String,
+    status: show['status'] as String,
+    updatedAt: 0,
+    service: show['service'] as String?,
+    isArchived: show['isArchived'] == true,
+    rawJson: jsonEncode(show),
   );
 }
 

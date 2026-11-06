@@ -6,7 +6,8 @@
 import React, { useState } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useLibrary } from "../lib/LibraryContext";
-import { api } from "../lib/api";
+import { api, ServerUnreachableError } from "../lib/api";
+import { useServerCheck } from "../lib/useServerReachable";
 import { X, Loader2, ArrowRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import PageHeader from "./PageHeader";
@@ -51,6 +52,23 @@ export default function AddShowModal({
     title: string;
   }>({ season: 1, episode: 0, status: "watching", service: "", title: "" });
 
+  // Search goes through the server. Offline the show is entered by hand,
+  // which is saved like any other change and syncs later.
+  const [searchOffline, setSearchOffline] = useState(false);
+  const { reachable } = useServerCheck(isOpen && enableAI);
+  const goManualOffline = React.useCallback((title: string) => {
+    setSearchOffline(true);
+    setShowSuggestions(false);
+    setCustomInfo((prev) => ({ ...prev, title: prev.title || title }));
+    setStep("manual");
+  }, []);
+  React.useEffect(() => {
+    if (isOpen && enableAI && !reachable && step === "search") goManualOffline(titleInput);
+  }, [isOpen, enableAI, reachable, step, titleInput, goManualOffline]);
+  React.useEffect(() => {
+    if (reachable) setSearchOffline(false);
+  }, [reachable]);
+
   // Debounced suggestion fetch
   React.useEffect(() => {
     const timer = setTimeout(async () => {
@@ -72,7 +90,8 @@ export default function AddShowModal({
           setSuggestions(mapped);
           setShowSuggestions(true);
         } catch (error) {
-          console.error("Suggestion fetch failed", error);
+          if (error instanceof ServerUnreachableError) goManualOffline(titleInput);
+          else console.error("Suggestion fetch failed", error);
         }
       } else {
         setSuggestions([]);
@@ -82,7 +101,7 @@ export default function AddShowModal({
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [titleInput, step, existingShows]);
+  }, [titleInput, step, existingShows, goManualOffline]);
 
   const handleSearch = async (e?: React.FormEvent, manualTitle?: string) => {
     if (e) e.preventDefault();
@@ -108,7 +127,8 @@ export default function AddShowModal({
       }));
       setStep("confirm");
     } catch (err) {
-      console.error(err);
+      if (err instanceof ServerUnreachableError) setSearchOffline(true);
+      else console.error(err);
       setCustomInfo((prev) => ({ ...prev, title: query }));
       setStep("manual");
     } finally {
@@ -377,6 +397,12 @@ export default function AddShowModal({
               </div>
             ) : (
               <div className="space-y-4">
+                {step === "manual" && searchOffline && (
+                  <p className="text-xs italic text-zinc-500 dark:text-zinc-400">
+                    Search needs a connection to MyTV. Enter the show here; it syncs when you're
+                    back online.
+                  </p>
+                )}
                 {step === "confirm" ? (
                   <div className="space-y-4">
                     <div className="flex gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">

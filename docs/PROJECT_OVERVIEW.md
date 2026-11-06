@@ -33,7 +33,9 @@ for iOS, Android, Windows, and Linux, built in Flutter. The native app must be
 useful without a server: it owns a local SQLite database, continues to work
 offline, and queues changes until a household server is available. A server is
 optional coordination infrastructure for shared profiles, cross-device sync,
-backups, and the existing browser application.
+backups, and the existing browser application. On iPhone, where the Flutter
+app cannot be installed, the browser application installed as a PWA is the
+installed client, and it aims at the same core capabilities offline (ADR-020).
 
 The web/server version is not being discarded. It remains a supported client
 and the product reference for core show-management behavior while Flutter is
@@ -250,8 +252,8 @@ the device returning later.
   rejected-operation reporting, manual sync, and automatic opportunistic sync
   after local actions, app resume, and scheduled checks.
 - Flutter settings structure: primary settings plus Local Configuration for
-  device/server/TMDB/debug controls, a global server online/offline banner,
-  and app licensing/about information.
+  device/server/TMDB/debug controls, a server-connected dot on the profile
+  button, and app licensing/about information.
 - Important Home/Library functional convergence: shared update-progress dialog,
   metadata-backed season and episode selection, service selection, watched undo
   notifications, library alphabetical ordering, archive/restore behavior,

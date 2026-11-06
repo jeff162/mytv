@@ -18,6 +18,7 @@ import PullToRefresh from "./components/PullToRefresh";
 import Portal from "./components/Portal";
 import ProfileButton from "./components/ProfileButton";
 import PageHeader from "./components/PageHeader";
+import NeedsServer from "./components/NeedsServer";
 import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
 import { api } from "./lib/api";
@@ -76,6 +77,22 @@ function OfflineIndicator() {
 
   const [showToast, setShowToast] = useState(false);
   const [showSyncToast, setShowSyncToast] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [stillOffline, setStillOffline] = useState(false);
+
+  // A tap checks the server now, for when the connection is fixed (a VPN
+  // started, say) without the browser noticing.
+  const retry = async () => {
+    if (checking) return;
+    setChecking(true);
+    const reachable = await api.recheckServer();
+    setChecking(false);
+    setStillOffline(!reachable);
+  };
+
+  useEffect(() => {
+    if (!isOffline) setStillOffline(false);
+  }, [isOffline]);
 
   useEffect(() => {
     const handleQueued = () => {
@@ -104,15 +121,22 @@ function OfflineIndicator() {
     <>
       <AnimatePresence>
         {isOffline && (
-          <motion.div
+          <motion.button
+            type="button"
+            onClick={retry}
+            disabled={checking}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
-            className="bg-zinc-800 text-white text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 py-1.5 z-50 shrink-0"
+            className="w-full bg-zinc-800 text-white text-[10px] font-bold uppercase tracking-widest flex items-center justify-center gap-2 py-1.5 z-50 shrink-0 hover:bg-zinc-700 disabled:cursor-wait"
           >
-            <WifiOff size={12} />
-            Offline Mode
-          </motion.div>
+            {checking ? <Loader2 size={12} className="animate-spin" /> : <WifiOff size={12} />}
+            {checking
+              ? "Checking…"
+              : stillOffline
+                ? "Still offline · Tap to retry"
+                : "Offline Mode · Tap to retry"}
+          </motion.button>
         )}
       </AnimatePresence>
       <AnimatePresence>
@@ -342,28 +366,30 @@ function Settings({
                     ? "Switch to Household Sources?"
                     : "Switch back to per-profile sources?"}
                 </h3>
-                <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
-                  {householdConfirm === "enable"
-                    ? `Every profile in this account will share one source list, starting from a copy of "${activeProfile?.name ?? "the active"}" profile's current sources. Other profiles' lists are kept in place and will reappear if household mode is turned off later.`
-                    : "Each profile's own source list will reappear, exactly as it was before household mode was turned on. Any edits made to the shared household list are not pushed back to per-profile lists."}
-                </p>
-                <div className="mt-6 flex gap-2">
-                  <button
-                    onClick={() => setHouseholdConfirm(null)}
-                    disabled={householdSaving}
-                    className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors disabled:opacity-50"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={confirmHouseholdToggle}
-                    disabled={householdSaving}
-                    className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
-                  >
-                    {householdSaving && <Loader2 className="animate-spin" size={16} />}
-                    {householdConfirm === "enable" ? "Enable" : "Disable"}
-                  </button>
-                </div>
+                <NeedsServer action="change household sources">
+                  <p className="text-center text-sm text-zinc-500 dark:text-zinc-400 mt-3 leading-relaxed">
+                    {householdConfirm === "enable"
+                      ? `Every profile in this account will share one source list, starting from a copy of "${activeProfile?.name ?? "the active"}" profile's current sources. Other profiles' lists are kept in place and will reappear if household mode is turned off later.`
+                      : "Each profile's own source list will reappear, exactly as it was before household mode was turned on. Any edits made to the shared household list are not pushed back to per-profile lists."}
+                  </p>
+                  <div className="mt-6 flex gap-2">
+                    <button
+                      onClick={() => setHouseholdConfirm(null)}
+                      disabled={householdSaving}
+                      className="flex-1 px-4 py-3 rounded-2xl border border-zinc-200 dark:border-zinc-800 text-zinc-600 font-bold hover:bg-zinc-50 dark:hover:bg-zinc-900 transition-colors disabled:opacity-50"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={confirmHouseholdToggle}
+                      disabled={householdSaving}
+                      className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {householdSaving && <Loader2 className="animate-spin" size={16} />}
+                      {householdConfirm === "enable" ? "Enable" : "Disable"}
+                    </button>
+                  </div>
+                </NeedsServer>
               </motion.div>
             </motion.div>
           </Portal>

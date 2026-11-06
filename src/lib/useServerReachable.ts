@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { api } from "./api";
 
 function subscribe(callback: () => void): () => void {
@@ -25,4 +25,32 @@ export function useServerReachable(): boolean {
     () => navigator.onLine && api.isServerReachable(),
     () => true,
   );
+}
+
+// For a step that needs the server: checks it when the step becomes
+// `active`, because the remembered state can be stale either way, and
+// offers `retry`. While remembered as reachable the step shows straight
+// away and the check runs behind it.
+export function useServerCheck(active = true) {
+  const reachable = useServerReachable();
+  const [checking, setChecking] = useState(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const retry = useCallback(async () => {
+    setChecking(true);
+    await api.recheckServer();
+    if (mounted.current) setChecking(false);
+  }, []);
+
+  useEffect(() => {
+    if (active) void retry();
+  }, [active, retry]);
+
+  return { reachable, checking, retry };
 }

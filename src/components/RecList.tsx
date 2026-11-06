@@ -9,7 +9,8 @@ import { useLibrary } from "../lib/LibraryContext";
 import { useRecs, type PendingRecommendation } from "../lib/RecsContext";
 import { useToast } from "../lib/ToastContext";
 import { api, ServerUnreachableError } from "../lib/api";
-import { useServerReachable } from "../lib/useServerReachable";
+import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsServer";
+import { useServerCheck, useServerReachable } from "../lib/useServerReachable";
 import {
   Plus,
   MessageSquare,
@@ -296,6 +297,9 @@ export default function RecList() {
   const [newRec, setNewRec] = useState({ title: "", recommender: "", notes: "", service: "" });
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  // Suggestions come through the server; offline the title is typed in full.
+  const [suggestionsOffline, setSuggestionsOffline] = useState(false);
+  const importCheck = useServerCheck(isImporting);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showManualPaste, setShowManualPaste] = useState(false);
   const disableSuggestions = useRef(false);
@@ -314,10 +318,13 @@ export default function RecList() {
       if (newRec.title.trim().length >= 3 && isAdding) {
         try {
           const data = await api.searchSuggestions(newRec.title);
+          setSuggestionsOffline(false);
           setSuggestions(data.results || []);
           setShowSuggestions(true);
         } catch (error) {
-          console.error("Suggestion fetch failed", error);
+          setSuggestions([]);
+          if (error instanceof ServerUnreachableError) setSuggestionsOffline(true);
+          else console.error("Suggestion fetch failed", error);
         }
       } else {
         setSuggestions([]);
@@ -380,10 +387,6 @@ export default function RecList() {
 
       try {
         const res = await api.importShareBundle(payloadToImport, true);
-        if (res.offline) {
-          setImportError("Network is slow or offline. Could not analyze bundle.");
-          return;
-        }
         if (res.preview) {
           const msgParts = importPreviewParts(res);
           const typeStr =
@@ -423,6 +426,8 @@ export default function RecList() {
             });
             setShowContacts(true);
           }
+        } else if (e instanceof ServerUnreachableError) {
+          setImportError(IMPORT_NEEDS_SERVER);
         } else {
           setImportError(e.message || "Import failed");
         }
@@ -572,6 +577,11 @@ export default function RecList() {
                 }}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
               />
+              {suggestionsOffline && (
+                <p className="mt-1 text-[10px] italic text-zinc-500 dark:text-zinc-400">
+                  Show suggestions need a connection to MyTV. You can still type the title.
+                </p>
+              )}
               <AnimatePresence>
                 {showSuggestions && suggestions.length > 0 && (
                   <motion.div
@@ -697,6 +707,8 @@ export default function RecList() {
                 Cancel
               </button>
             </div>
+
+            <OfflineNote check={importCheck} message={IMPORT_OFFLINE_NOTE} />
 
             {clipboardReadSupported && (
               <button

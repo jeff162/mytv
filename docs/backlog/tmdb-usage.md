@@ -1,0 +1,105 @@
+# TMDB Usage
+
+Make every client and the server call TMDB in a deliberate, bounded way: refresh at most once a day per
+profile unless the user asks, share work instead of repeating it, and never let a slow TMDB answer look
+like the household server going offline.
+
+Deferred because it is not a parity issue, but it is user-visible: on the first web load of the day the
+web app reports the server offline and then back online a few seconds later (see the first problem
+below).
+
+## Where TMDB is called today
+
+Server (`server/services/tmdb.ts` is the only place that reaches `api.themoviedb.org`):
+
+- `POST /api/shows/refresh` refreshes every show with a TMDB id in the profile, and its
+  recommendations. Shows are done one at a time, each with the show details and watch providers in
+  parallel, then the season details needed for episode dates (`episodeDateSeasonTargets`), so several
+  requests per show. It refreshes on every call.
+- `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season` and
+  `POST /api/search` answer the web's Add Show and Update Progress dialogs live.
+- `POST /api/recommendations/:id/details` fills a recommendation's details the first time its card
+  shows.
+- `/api/image-proxy` fetches posters from `image.tmdb.org` once and caches them on disk.
+
+Web client:
+
+- Runs the refresh about 1.5 s after Watch Now first loads each day (gated by `last_refresh_date` in
+  browser storage), and on the Settings Refresh button and pull-to-refresh.
+- Update Progress fetches the show's details from TMDB every time it opens, though the stored
+  `tmdbData` probably already holds the seasons. Reading the stored seasons would follow
+  [TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up) and let
+  the dialog work offline. Flutter already reads the stored seasons, and fetches a season's episodes
+  only when the stored data has just a count.
+
+Flutter:
+
+- Calls TMDB directly with the device's own key (see
+  [key provisioning](../architecture.md#tmdb-key-provisioning-for-native-clients)), so it works without
+  a server. Its daily `tmdb-refresh` task and Settings Refresh refresh the device's own copy of every
+  show and recommendation, one show at a time; `RecommendationDetailsFiller` fills missing card details.
+- `SyncClient.refreshShowsMetadata` calls the server's refresh but nothing uses it.
+
+## Problems
+
+- **A slow refresh looks like the server going offline (web).** `fetchWithAuth` aborts any request
+  after 5 s and treats the abort as the server being unreachable. A refresh of a real library takes
+  longer, so the web switches to offline mode, and because the refresh is a POST it is queued ("Action
+  saved to device"). The 5 s ping finds the server, the queue replays the refresh ("Changes synced!"),
+  and the server runs the whole refresh a second time. The replay times out after 6 s, so a slow second
+  run sends the client back to offline and queues it again. Meanwhile any edit the user makes is queued
+  instead of sent.
+- **The server refreshes whenever asked.** It keeps no record of when it last refreshed, so each
+  browser, tab, replay and Refresh tap repeats the full set of TMDB calls, and two requests at once run
+  two refreshes side by side.
+- **The same show is fetched once per profile.** Profiles in one household often share shows, and each
+  profile's refresh fetches them again.
+- **No limits or backoff.** Neither the server nor Flutter limits how many TMDB requests run at once or
+  slows down when TMDB answers 429 (too many requests). Flutter's TMDB requests have no timeout.
+
+## Direction
+
+1. **Server: refresh at most once a day per profile.** Record when each profile was last refreshed. A
+   request on a day already refreshed answers straight away that it is done (with no TMDB calls). A
+   request that arrives while a refresh is running waits for that run instead of starting another.
+2. **Manual refresh skips the daily check, with a short minimum gap**, because someone pressing
+   Refresh wants fresh air dates, but repeated taps should not repeat the work.
+3. **Web: a refresh is not a queued change.** Send it with `queueOffline: false` and a timeout long
+   enough for a refresh; a refresh missed offline is covered by the next one.
+4. **Web: a timeout alone does not mean offline.** On a timeout, ping the server (the existing
+   `checkServerPing`) before switching to offline mode; a request that fails outright still switches
+   straight away.
+5. **One TMDB client with a concurrency limit and 429 handling** (wait for `Retry-After`) on the
+   server, and a timeout on Flutter's requests.
+6. **Optional: share TMDB answers across profiles**, keyed by TMDB id and kept for the day, so a show
+   in several profiles is fetched once.
+7. **Web Update Progress reads the stored seasons** instead of asking TMDB each time it opens.
+
+## Find on TMDB for shows and recommendations entered by hand
+
+A show or recommendation entered by hand (offline, or when search found nothing) has no TMDB id, which
+leaves it short of what TMDB-backed rows get:
+
+- A show without TMDB data counts as caught up in both clients, so it never appears in Available Now
+  (the shared fixture's `manual-show-without-tmdb-data` holds both to that). It stays that way until it
+  is matched.
+- A hand-added recommendation's card has no poster or details line, and accepting it cannot fetch TMDB
+  details for the new show (see
+  [misc](misc.md#keep-the-picked-show-when-adding-a-recommendation)).
+
+A "Find on TMDB" action on such cards would open search with the title filled in; picking the match
+fills in the TMDB id, details and poster and keeps the progress, rating and comments. It needs its own
+design first: it is a user edit that syncs (and so can conflict with an edit on another device),
+backup merges match shows by TMDB id, and the match may already be in the library, which would make
+two copies of one show.
+
+## Open questions
+
+- Which day counts: the server's local date is the obvious choice, but a client in another time zone
+  would see "today" change at a different hour.
+- Should the server run the daily refresh on its own schedule, so clients never trigger it and only
+  read the result? That removes the client timeout problem entirely, but the server then refreshes
+  profiles nobody has opened.
+- While connected to a server, should Flutter keep refreshing on the device with its own key, or take
+  the server's refreshed data through sync and refresh itself only when offline or without a server?
+- Remove `SyncClient.refreshShowsMetadata`, or use it if Flutter is to lean on the server's refresh.

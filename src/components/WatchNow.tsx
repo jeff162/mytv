@@ -22,15 +22,14 @@ import { CheckCircle2, Plus, Edit3 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   getNewReleaseBadge,
-  hasNewContent,
-  hasNewContentSince,
   getLastWatchedEpisodeString,
   getUnwatchedCount,
   getNextEpisodeString,
   getSeasonLabel,
-  hasAiredSeasonData,
+  parseCalendarDate,
   todayCalendarDate,
 } from "../lib/utils";
+import { newReleaseEpisode, watchNowSections } from "../lib/watchNowSections";
 import UpdateProgressModal from "./UpdateProgressModal";
 import Portal from "./Portal";
 
@@ -85,37 +84,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       lastWatchedAt: Date.now(),
     });
 
-  const availableNow = useMemo(
-    () =>
-      shows
-        .filter((s) => {
-          if (s.isArchived) return false;
-          if (s.isSuspended) return false;
-          if (s.status !== "watching") return false;
-
-          const unwatched = getUnwatchedCount(s);
-          if (unwatched === 0 && hasAiredSeasonData(s)) return false;
-          return true;
-        })
-        .sort((a, b) => {
-          const timeA = a.lastWatchedAt ?? a.createdAt ?? 0;
-          const timeB = b.lastWatchedAt ?? b.createdAt ?? 0;
-          return timeB - timeA;
-        }),
-    [shows],
-  );
-
-  const newReleases = useMemo(
-    () =>
-      shows.filter((s) => {
-        if (!s.isArchived && !s.isSuspended && s.status === "watching") {
-          return false;
-        }
-
-        return s.isSuspended ? hasNewContentSince(s, s.suspendedSince) : hasNewContent(s);
-      }),
-    [shows],
-  );
+  const { availableNow, newReleases } = useMemo(() => watchNowSections(shows), [shows]);
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
@@ -148,9 +117,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
           <div className="space-y-3 px-1">
             <AnimatePresence mode="popLayout">
               {newReleases.map((show) => {
-                const latest = show.isSuspended
-                  ? hasNewContentSince(show, show.suspendedSince)
-                  : hasNewContent(show);
+                const latest = newReleaseEpisode(show);
                 const badge = getNewReleaseBadge(show);
                 if (!latest || !badge) return null;
 
@@ -245,10 +212,10 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
           <AnimatePresence mode="popLayout">
             {availableNow.length > 0 ? (
               availableNow.map((show) => {
+                // lastAiredDate is a calendar date, read as local midnight.
+                const lastAired = parseCalendarDate(show.lastAiredDate);
                 const isNew =
-                  show.lastAiredDate &&
-                  new Date().getTime() - new Date(show.lastAiredDate).getTime() <
-                    7 * 24 * 60 * 60 * 1000;
+                  !!lastAired && Date.now() - lastAired.getTime() < 7 * 24 * 60 * 60 * 1000;
                 const unwatchedCount = getUnwatchedCount(show);
 
                 return (

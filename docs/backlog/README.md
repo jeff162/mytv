@@ -13,7 +13,9 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
 | [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, sent, household inbox) are for, then show, sync or drop each. |
 | [sent-history.md](sent-history.md) | Remember which shows were sent to whom, and use that in the share flow so the same show is not sent twice. |
-| [pwa-offline.md](pwa-offline.md) | Find out whether the web app can work offline as an installed PWA (iOS especially), and if so, make and import share codes in the browser. |
+| [https-setup.md](https-setup.md) | Help a household serve the web app over HTTPS: a setup guide for Tailscale or local DNS with Caddy, and a Settings button to download Caddy's root certificate. |
+| [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
+| [pwa-offline.md](pwa-offline.md) | Find out whether the web app can work offline as an installed PWA (iOS especially), and if so, make and import share codes and look up TMDB in the browser. |
 
 ## Smaller items
 

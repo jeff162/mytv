@@ -1,9 +1,9 @@
 # Local-device-first household sync roadmap
 
-HTTPS/PWA caching turned out to be a brittle way to get reliable phone/tablet offline behavior, especially
+HTTPS/PWA caching first looked like a brittle way to get reliable phone/tablet offline behavior, especially
 on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all
-have to line up. (Whether that was a platform limit or a bug is now open; see
-[pwa-offline.md](pwa-offline.md).) The strategic direction is to make each installed device own a local database. A
+have to line up. Served over HTTPS with one hostname, it works, and on iPhone the PWA is the installed
+client ([ADR-020](../decisions.md), [pwa-offline.md](pwa-offline.md)). The strategic direction is to make each installed device own a local database. A
 household server can exist as a sync coordinator, backup target, profile directory, and optional browser
 frontend, but it should not be required for the installed app to open or manage local state.
 
@@ -113,8 +113,8 @@ frontend, but it should not be required for the installed app to open or manage 
    active-profile persistence (`lib/src/session/session_bootstrap.dart`), auth service with account
    identity + token persistence (`lib/src/auth/auth_service.dart`), persisted per-device sync identity
    (`lib/src/device/device_identity_service.dart`), lightweight on-focus scheduler for
-   sync/date-rollover/TMDB-refresh (`lib/src/scheduler/scheduler_service.dart`), TMDB metadata refresh via
-   server-side `/api/shows/refresh` plus local show rehydration, initial timestamp-based last-write-wins
+   sync/date-rollover/TMDB-refresh (`lib/src/scheduler/scheduler_service.dart`), TMDB metadata refresh on the
+   device with its own key plus local show rehydration, initial timestamp-based last-write-wins
    handling for recommendations/contacts, per-concern show progress conflict handling, per-concern source
    conflict handling for details/availability/relationships, authoritative snapshot pruning for
    stale-device recovery, and first local CRUD slices for shows, sources, recommendations, and contacts

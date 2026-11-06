@@ -32,7 +32,12 @@
         "lastWatched": "S1 E1",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
       }
     },
     {
@@ -65,7 +70,12 @@
         "lastWatched": "S1 Not started",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 1,
+          "status": "watching"
+        }
       }
     },
     {
@@ -97,7 +107,12 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -130,7 +145,12 @@
         "lastWatched": "S1 E3",
         "caughtUp": true,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 4,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -176,7 +196,12 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -216,6 +241,11 @@
         "upcomingSeason": {
           "season": 2,
           "status": "announced"
+        },
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
         }
       }
     },
@@ -249,7 +279,12 @@
         "lastWatched": "S1 E1",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
       }
     },
     {
@@ -281,7 +316,12 @@
         "lastWatched": "S1 E3",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -315,7 +355,12 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -349,7 +394,12 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
+        }
       }
     },
     {
@@ -371,7 +421,12 @@
         "lastWatched": "S1 Not started",
         "caughtUp": true,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 1,
+          "status": "watching"
+        }
       }
     },
     {
@@ -408,11 +463,75 @@
         "lastWatched": "S1 E3",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 2,
+          "currentEpisode": 1,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "watching-last-aired-episode",
+      "show": {
+        "title": "Last Aired Episode",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2020-01-15"
+                },
+                {
+                  "episode_number": 4,
+                  "air_date": "2099-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "active",
+        "libraryBadge": "new",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
+        }
       }
     }
   ],
-  "availableNowOrder": ["watching-available-recent", "watching-available-older"],
+  "availableNowOrder": [
+    "watching-available-recent",
+    "watching-available-older",
+    "watching-last-aired-episode"
+  ],
   "library": {
     "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order.",
     "sources": [
@@ -456,7 +575,7 @@
       },
       {
         "id": "active-emile",
-        "title": "\u00c9mile Show",
+        "title": "Émile Show",
         "status": "caught-up",
         "isArchived": false,
         "service": "Netflix"
@@ -543,7 +662,7 @@
       },
       {
         "id": "completed-angstrom",
-        "title": "\u00c5ngstr\u00f6m Completed",
+        "title": "Ångström Completed",
         "status": "completed",
         "isArchived": true,
         "service": "Hulu Plus"

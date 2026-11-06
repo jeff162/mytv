@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../home/page_header.dart';
+import '../scheduler/task_error_policy.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
@@ -125,6 +126,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   var _loading = false;
   String? _error;
 
+  /// Why Manual Entry opened on its own, after TMDB could not be reached.
+  String? _manualNote;
+
   TmdbShowBundle? _bundle;
 
   /// The picked show's TMDB data, with each season's episodes added as
@@ -185,7 +189,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       if (!mounted || searchId != _searchId) return;
       setState(() {
         _results = const [];
-        _error = e.toString();
+        _error = _searchFailureMessage(e);
       });
     }
   }
@@ -202,12 +206,18 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _error = null;
     });
     List<TmdbSearchResult> results;
+    String? failure;
     try {
       results = await searchShows(query);
-    } catch (_) {
+    } catch (e) {
       results = const [];
+      failure = _searchFailureMessage(e);
     }
     if (!mounted || searchId != _searchId) return;
+    if (failure != null) {
+      _goManual(query, failure);
+      return;
+    }
     final match = results.where((result) => !_isTracked(result)).firstOrNull;
     if (match != null) {
       await _open(match.tmdbId, fallbackTitle: query);
@@ -232,8 +242,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     TmdbShowBundle bundle;
     try {
       bundle = await widget.fetchShowBundle(tmdbId);
-    } catch (_) {
-      if (mounted) _goManual(fallbackTitle);
+    } catch (e) {
+      if (mounted) _goManual(fallbackTitle, _searchFailureMessage(e));
       return;
     }
     if (!mounted) return;
@@ -254,10 +264,18 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     unawaited(_loadEpisodes());
   }
 
-  void _goManual([String? title]) {
+  /// What to say when a TMDB request fails, instead of the raw error: the
+  /// show can always be entered by hand.
+  static String _searchFailureMessage(Object error) =>
+      TaskErrorPolicy.isLikelyOfflineError(error)
+      ? "Can't reach TMDB. You can still enter the show manually."
+      : 'TMDB search failed. You can still enter the show manually.';
+
+  void _goManual([String? title, String? note]) {
     _searchTimer?.cancel();
     _searchId++;
     setState(() {
+      _manualNote = note;
       _loading = false;
       _results = const [];
       _bundle = null;
@@ -517,6 +535,17 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             posterUrl: _bundle?.posterUrl,
           )
         else ...[
+          if (_manualNote case final note?) ...[
+            Text(
+              note,
+              style: const TextStyle(
+                fontSize: 12,
+                fontStyle: FontStyle.italic,
+                color: MyTvColors.zinc500,
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           const _FieldLabel('Show Title'),
           TextField(
             controller: _manualTitleController,

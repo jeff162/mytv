@@ -29,7 +29,8 @@ review time and can land on files they are editing. Check it before acting, not 
 ## Start Here
 
 MyTV has two clients: the original React web app served by a Node/Express household server, and a
-Flutter native client in `clients/flutter/` that is becoming the primary installed app. The Flutter app
+Flutter native client in `clients/flutter/` that is becoming the primary installed app everywhere except
+iPhone, where the web app installed as a PWA is the installed client (ADR-020). The Flutter app
 keeps its own local SQLite database, works without a server, and syncs a profile with the household
 server when one is connected. The web app is the behavioral reference: Flutter is a port of its
 show-management rules, not a reinterpretation.

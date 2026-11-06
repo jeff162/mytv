@@ -18,7 +18,9 @@ import {
   ClipboardPaste,
   Edit3,
 } from "lucide-react";
-import { api } from "../lib/api";
+import { api, ServerUnreachableError } from "../lib/api";
+import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsServer";
+import { useServerCheck } from "../lib/useServerReachable";
 import { useAuth } from "../lib/AuthContext";
 import { useRecs } from "../lib/RecsContext";
 import { cn } from "../lib/utils";
@@ -52,6 +54,7 @@ export const ContactSheet = ({
   // Add Friend Form
   const [isAdding, setIsAdding] = useState(!!initialAddContext);
   const [isImporting, setIsImporting] = useState(false);
+  const importCheck = useServerCheck(isImporting);
   const [importPayload, setImportPayload] = useState("");
   const [previewData, setPreviewData] = useState<any>(null);
   const [newName, setNewName] = useState(initialAddContext?.name || "");
@@ -273,9 +276,7 @@ export const ContactSheet = ({
         try {
           // Dry run first to show preview
           const res = await api.importShareBundle(parsedData, true);
-          if (res.offline) {
-            setError("Network is slow or offline. Could not analyze bundle right now.");
-          } else if (res.preview) {
+          if (res.preview) {
             setPreviewData({
               parsedData,
               count: res.showsCount,
@@ -304,6 +305,8 @@ export const ContactSheet = ({
               setNewProfileId(err.unrecognizedProfileId || parsedData.senderId);
               setNewSecret("");
             }
+          } else if (err instanceof ServerUnreachableError) {
+            setError(IMPORT_NEEDS_SERVER);
           } else {
             setError("Failed to import file: " + (err.message || "Unknown error"));
           }
@@ -336,7 +339,11 @@ export const ContactSheet = ({
       setTimeout(() => setSuccessMsg(null), 3000);
       window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
     } catch (e: any) {
-      setError(e.message || "Failed to commit import.");
+      setError(
+        e instanceof ServerUnreachableError
+          ? IMPORT_NEEDS_SERVER
+          : e.message || "Failed to commit import.",
+      );
     } finally {
       setLoading(false);
     }
@@ -523,6 +530,8 @@ export const ContactSheet = ({
                       <p>{error}</p>
                     </div>
                   )}
+
+                  <OfflineNote check={importCheck} message={IMPORT_OFFLINE_NOTE} />
 
                   {!previewData ? (
                     <div className="flex flex-col gap-1">

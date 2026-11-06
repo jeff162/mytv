@@ -22,6 +22,15 @@ class ShareRecipient {
   final String label;
 }
 
+/// Who the sheet can send to in the household, or why it cannot:
+/// [unavailableMessage] says why, and [canRetry] whether trying the server
+/// again could change that (offline, as opposed to having no server).
+typedef HouseholdShareState = ({
+  List<ShareRecipient> recipients,
+  String? unavailableMessage,
+  bool canRetry,
+});
+
 /// A built share code and the readable contents it carries.
 typedef ShareCode = ({String code, ShareBundle bundle});
 
@@ -45,7 +54,10 @@ String shareCodeMessage(String code) =>
 ///   on Bundle Ready, which lists the code's readable contents, because the
 ///   code itself means nothing to the sender. Works offline.
 /// - Household sends the shows to other profiles on the household server.
-///   When that is not possible, [householdUnavailableMessage] says why.
+///   Choosing the tab calls [recheckHousehold], which tries the server and
+///   gives the current [HouseholdShareState]. When sending is not possible
+///   the tab says why in place of its choices, with Retry where trying again
+///   could help, so a send is not set up only to be refused.
 /// - The web's optional Tag Friends step is not ported; it waits on the
 ///   "Sent history" item in the project's deferred-work list.
 ///
@@ -63,8 +75,8 @@ Future<Set<String>?> showShareSheet({
   required Set<String> selectedShowIds,
   required List<LocalSource> sources,
   required String? Function(String? path) posterUrlForPath,
-  required List<ShareRecipient> householdRecipients,
-  required String? householdUnavailableMessage,
+  required HouseholdShareState household,
+  Future<HouseholdShareState> Function()? recheckHousehold,
   required Future<ShareCode> Function(List<LocalShow> shows) onCreateCode,
   required Future<void> Function(
     List<LocalShow> shows,
@@ -82,8 +94,8 @@ Future<Set<String>?> showShareSheet({
       selectedShowIds: selectedShowIds,
       sources: sources,
       posterUrlForPath: posterUrlForPath,
-      householdRecipients: householdRecipients,
-      householdUnavailableMessage: householdUnavailableMessage,
+      household: household,
+      recheckHousehold: recheckHousehold,
       onCreateCode: onCreateCode,
       onSendHousehold: onSendHousehold,
       canGoBack: canGoBack,
@@ -99,8 +111,8 @@ class _ShareSheet extends StatefulWidget {
     required this.selectedShowIds,
     required this.sources,
     required this.posterUrlForPath,
-    required this.householdRecipients,
-    required this.householdUnavailableMessage,
+    required this.household,
+    required this.recheckHousehold,
     required this.onCreateCode,
     required this.onSendHousehold,
     required this.canGoBack,
@@ -113,8 +125,8 @@ class _ShareSheet extends StatefulWidget {
   final Set<String> selectedShowIds;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
-  final List<ShareRecipient> householdRecipients;
-  final String? householdUnavailableMessage;
+  final HouseholdShareState household;
+  final Future<HouseholdShareState> Function()? recheckHousehold;
   final Future<ShareCode> Function(List<LocalShow> shows) onCreateCode;
   final Future<void> Function(List<LocalShow> shows, List<String> recipientIds)
   onSendHousehold;
@@ -130,6 +142,8 @@ class _ShareSheetState extends State<_ShareSheet> {
   _ShareMode _mode = _ShareMode.friends;
   late final Set<String> _selectedShowIds = {...widget.selectedShowIds};
   final Set<String> _selectedRecipientIds = {};
+  late HouseholdShareState _household = widget.household;
+  bool _checkingHousehold = false;
   bool _busy = false;
   String? _error;
   ShareCode? _result;
@@ -141,12 +155,33 @@ class _ShareSheetState extends State<_ShareSheet> {
       if (_selectedShowIds.contains(show.id)) show,
   ];
 
+  bool get _householdBlocked =>
+      _mode == _ShareMode.household && _household.unavailableMessage != null;
+
   bool get _canSend =>
       !_busy &&
       _selectedShowIds.isNotEmpty &&
       (_mode == _ShareMode.friends ||
-          (widget.householdUnavailableMessage == null &&
+          (_household.unavailableMessage == null &&
               _selectedRecipientIds.isNotEmpty));
+
+  Future<void> _recheckHousehold() async {
+    final recheck = widget.recheckHousehold;
+    if (recheck == null || _checkingHousehold) return;
+    setState(() => _checkingHousehold = true);
+    final HouseholdShareState state;
+    try {
+      state = await recheck();
+    } finally {
+      if (mounted) setState(() => _checkingHousehold = false);
+    }
+    if (!mounted) return;
+    final ids = {for (final recipient in state.recipients) recipient.id};
+    setState(() {
+      _household = state;
+      _selectedRecipientIds.removeWhere((id) => !ids.contains(id));
+    });
+  }
 
   @override
   void dispose() {
@@ -253,8 +288,10 @@ class _ShareSheetState extends State<_ShareSheet> {
                     const SizedBox(height: 24),
                   ],
                 ],
-                if (isPhone) Expanded(child: body) else Flexible(child: body),
-                if (result == null) _buildFooter(),
+                if (!_householdBlocked) ...[
+                  if (isPhone) Expanded(child: body) else Flexible(child: body),
+                  if (result == null) _buildFooter(),
+                ],
               ],
             ),
           ),
@@ -336,10 +373,13 @@ class _ShareSheetState extends State<_ShareSheet> {
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
-            onTap: () => setState(() {
-              _mode = mode;
-              _error = null;
-            }),
+            onTap: () {
+              setState(() {
+                _mode = mode;
+                _error = null;
+              });
+              if (mode == _ShareMode.household) unawaited(_recheckHousehold());
+            },
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 16),
               child: Text(
@@ -408,9 +448,14 @@ class _ShareSheetState extends State<_ShareSheet> {
           icon: Icons.person_outline,
           text: 'SEND TO (${_selectedRecipientIds.length})',
         ),
-        if (widget.householdUnavailableMessage != null)
-          _Note(widget.householdUnavailableMessage!)
-        else if (widget.householdRecipients.isEmpty)
+        if (_household.unavailableMessage case final message?)
+          _UnavailableNote(
+            message: _checkingHousehold ? 'Checking the connection…' : message,
+            onRetry: _household.canRetry && !_checkingHousehold
+                ? () => unawaited(_recheckHousehold())
+                : null,
+          )
+        else if (_household.recipients.isEmpty)
           const _Note(
             'No other household profiles are available to share with.',
           )
@@ -419,7 +464,7 @@ class _ShareSheetState extends State<_ShareSheet> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              for (final recipient in widget.householdRecipients)
+              for (final recipient in _household.recipients)
                 _RecipientPill(
                   label: recipient.label,
                   selected: _selectedRecipientIds.contains(recipient.id),
@@ -686,6 +731,33 @@ class _SectionLabel extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Why household sending is not possible, with Retry where it could help.
+class _UnavailableNote extends StatelessWidget {
+  const _UnavailableNote({required this.message, this.onRetry});
+
+  final String message;
+  final VoidCallback? onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        _Note(message),
+        if (onRetry != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: TextButton.icon(
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh, size: 16),
+              label: const Text('Retry'),
+            ),
+          ),
+      ],
     );
   }
 }

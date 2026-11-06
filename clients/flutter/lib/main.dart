@@ -38,7 +38,7 @@ import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/server/server_connection_service.dart';
-import 'src/server/server_status_banner.dart';
+import 'src/server/not_syncing_banner.dart';
 import 'src/server/sync_reset_dialog.dart';
 import 'src/shows/library_ordering.dart';
 import 'src/theme/mytv_theme.dart';
@@ -2203,25 +2203,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             body = _buildWatchNowTab(data);
         }
 
-        final hasServerBanner = data.config.serverBaseUrl.trim().isNotEmpty;
-
         // Every tab draws its own in-page header (profile, title, actions),
-        // as on the web, so the app bar holds only the server banner.
+        // as on the web, so the app bar holds only the not-syncing banner.
         return Scaffold(
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(
-              hasServerBanner ? ServerStatusBanner.height : 0,
+              data.keptOnDevice ? NotSyncingBanner.height : 0,
             ),
             child: SafeArea(
               bottom: false,
-              child: ServerStatusBanner(
-                serverBaseUrl: data.config.serverBaseUrl,
-                online: data.session.instanceId.isNotEmpty,
-                notSyncing: data.keptOnDevice,
-                onTap: data.keptOnDevice
-                    ? () => unawaited(_offerReloadOfKeptProfile())
-                    : null,
-              ),
+              child: data.keptOnDevice
+                  ? NotSyncingBanner(
+                      onTap: () => unawaited(_offerReloadOfKeptProfile()),
+                    )
+                  : const SizedBox.shrink(),
             ),
           ),
           body: body,
@@ -2296,27 +2291,57 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
       onUpdateProgress: _showUpdateProgressDialog,
-      profileButton: _buildProfileChooser(data.session),
+      profileButton: _buildProfileChooser(data),
     );
   }
 
   /// The page header's profile circle, which opens the profile chooser.
-  Widget _buildProfileChooser(SessionBootstrapResult session) {
+  /// The profile circle on every page header. A green dot marks a device
+  /// connected to its server and syncing this profile; being offline is
+  /// normal for the installed app, so it shows nothing.
+  Widget _buildProfileChooser(HomeSnapshot data) {
+    final session = data.session;
     final label = _activeProfileName(session) ?? 'Profile';
+    final connected = session.instanceId.isNotEmpty && !data.keptOnDevice;
 
     return Tooltip(
-      message: 'Switch profile',
+      message: connected
+          ? 'Switch profile (connected to ${session.serverName})'
+          : 'Switch profile',
       child: InkWell(
         customBorder: const CircleBorder(),
         onTap: () => _showProfileChooser(session),
-        child: CircleAvatar(
-          radius: 16,
-          backgroundColor: MyTvColors.zinc100,
-          foregroundColor: MyTvColors.zinc500,
-          child: Text(
-            _profileInitials(label),
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
-          ),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: MyTvColors.zinc100,
+              foregroundColor: MyTvColors.zinc500,
+              child: Text(
+                _profileInitials(label),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            if (connected)
+              Positioned(
+                right: -1,
+                bottom: -1,
+                child: Container(
+                  key: const ValueKey('server-connected-dot'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: MyTvColors.emerald500,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.white, width: 2),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -2350,9 +2375,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       isArchived: false,
       payloadUpdates: {'lastWatchedAt': now},
     );
-
-    if (!mounted) return;
-    _toasts.show('Moved "${show.title}" into Watch Now.');
   }
 
   Future<void> _dismissNewRelease(LocalShow show) async {
@@ -2372,9 +2394,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
       },
     );
-
-    if (!mounted) return;
-    _showMessage('Dismissed new release for "${show.title}".');
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
@@ -2460,7 +2479,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       // message afterwards.
       onDeleteShow: _deleteLocalShow,
       onManageSources: _openSourcesPage,
-      profileButton: _buildProfileChooser(data.session),
+      profileButton: _buildProfileChooser(data),
     );
   }
 
@@ -2515,15 +2534,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _openShareSheet(data, shows: data.shows, selected: const {});
   }
 
-  /// Opens the Share sheet listing [shows], with [selected] ticked. With
-  /// [canGoBack], returns the shows still picked when the user went Back;
-  /// see [showShareSheet].
-  Future<Set<String>?> _openShareSheet(
-    HomeSnapshot data, {
-    required List<LocalShow> shows,
-    required Set<String> selected,
-    bool canGoBack = false,
-  }) async {
+  /// Who the Share sheet's Household tab can send to in [data], or why it
+  /// cannot.
+  HouseholdShareState _householdShareState(HomeSnapshot data) {
     final session = data.session;
     final activeProfileId = session.activeProfileId;
     final deviceOnlyIds = session.deviceOnlyProfileIds;
@@ -2541,9 +2554,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ..sort(
             (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
           );
-    final householdUnavailableMessage =
-        data.config.serverBaseUrl.trim().isEmpty || session.instanceId.isEmpty
+    final hasServer = data.config.serverBaseUrl.trim().isNotEmpty;
+    final connected = session.instanceId.isNotEmpty;
+    final String? message = !hasServer
         ? 'Connect to a household server to share with household profiles.'
+        : !connected
+        ? 'You need to be connected to the household server to share with '
+              'household profiles.'
         : deviceOnlyIds.contains(activeProfileId)
         ? 'This profile is only on this device. Add it to '
               '${session.serverName} to share with household profiles.'
@@ -2552,15 +2569,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               'device. Reload it from the server to share with household '
               'profiles.'
         : null;
+    return (
+      recipients: recipients,
+      unavailableMessage: message,
+      canRetry: hasServer && !connected,
+    );
+  }
 
+  /// Tries the server (a sync, which reloads the screen either way) and
+  /// gives the Household tab's state after it.
+  Future<HouseholdShareState> _recheckHouseholdShare() async {
+    try {
+      await _opportunisticSyncService.runNow(bypassRetryGap: true);
+    } on Object catch (error) {
+      debugPrint('Household recheck sync failed: $error');
+    }
+    return _householdShareState(await _snapshotFuture);
+  }
+
+  /// Opens the Share sheet listing [shows], with [selected] ticked. With
+  /// [canGoBack], returns the shows still picked when the user went Back;
+  /// see [showShareSheet].
+  Future<Set<String>?> _openShareSheet(
+    HomeSnapshot data, {
+    required List<LocalShow> shows,
+    required Set<String> selected,
+    bool canGoBack = false,
+  }) async {
+    final session = data.session;
     return showShareSheet(
       context: context,
       shows: shows,
       selectedShowIds: selected,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
-      householdRecipients: recipients,
-      householdUnavailableMessage: householdUnavailableMessage,
+      household: _householdShareState(data),
+      recheckHousehold: _recheckHouseholdShare,
       onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
       onSendHousehold: _sendHouseholdShare,
       canGoBack: canGoBack,
@@ -2780,7 +2824,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       householdInboxOffline: _householdInbox.offline,
       onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),
       onDeclineInboxItem: (item) => unawaited(_declineHouseholdInboxItem(item)),
-      profileButton: _buildProfileChooser(data.session),
+      profileButton: _buildProfileChooser(data),
     );
   }
 
@@ -2794,7 +2838,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _setSearchForMatchesWhenAddingShows,
       onOpenLocalConfiguration: _openLocalConfiguration,
       onOpenManageData: _openManageData,
-      profileButton: _buildProfileChooser(data.session),
+      profileButton: _buildProfileChooser(data),
       profileName: _activeProfileName(data.session) ?? 'User',
       refreshingShowData: _refreshingShowData,
       showRefreshSpinner: _showRefreshSpinner,

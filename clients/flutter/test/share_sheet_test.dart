@@ -44,6 +44,8 @@ void main() {
     Set<String>? selected,
     List<ShareRecipient> householdRecipients = const [],
     String? householdUnavailableMessage,
+    bool canRetryHousehold = false,
+    Future<HouseholdShareState> Function()? recheckHousehold,
     Future<ShareCode> Function(List<LocalShow> shows)? onCreateCode,
     Future<void> Function(List<LocalShow> shows, List<String> ids)?
     onSendHousehold,
@@ -62,8 +64,12 @@ void main() {
               selectedShowIds: selected ?? {for (final show in listed) show.id},
               sources: const [],
               posterUrlForPath: (_) => null,
-              householdRecipients: householdRecipients,
-              householdUnavailableMessage: householdUnavailableMessage,
+              household: (
+                recipients: householdRecipients,
+                unavailableMessage: householdUnavailableMessage,
+                canRetry: canRetryHousehold,
+              ),
+              recheckHousehold: recheckHousehold,
               onCreateCode:
                   onCreateCode ?? (_) async => throw UnimplementedError(),
               onSendHousehold:
@@ -215,10 +221,56 @@ void main() {
     await tester.tap(find.text('Household'));
     await tester.pump();
     expect(find.text('Connect to a server first.'), findsOneWidget);
-
-    await tester.tap(find.textContaining('SHARE LOCALLY'));
-    await tester.pumpAndSettle();
+    // The tab offers no choices it could not finish: no shows, no Send, and
+    // no Retry, since trying the server again would not help.
+    expect(find.text('Alpha'), findsNothing);
+    expect(find.textContaining('SHARE LOCALLY'), findsNothing);
+    expect(find.text('Retry'), findsNothing);
     expect(called, isFalse);
+
+    // Friends still works.
+    await tester.tap(find.text('Friends'));
+    await tester.pump();
+    expect(find.text('Alpha'), findsOneWidget);
+  });
+
+  testWidgets('Household checks the server when chosen and on Retry', (
+    tester,
+  ) async {
+    const offline = (
+      recipients: <ShareRecipient>[],
+      unavailableMessage: 'Not connected.',
+      canRetry: true,
+    );
+    final answers = [
+      offline,
+      (
+        recipients: const [ShareRecipient(id: 'ana', label: 'Ana')],
+        unavailableMessage: null,
+        canRetry: false,
+      ),
+    ];
+    var checks = 0;
+    await openSheet(
+      tester,
+      householdUnavailableMessage: 'Not connected.',
+      canRetryHousehold: true,
+      recheckHousehold: () async => answers[checks++],
+    );
+
+    await tester.tap(find.text('Household'));
+    await tester.pumpAndSettle();
+    expect(checks, 1);
+    expect(find.text('Not connected.'), findsOneWidget);
+    expect(find.text('Alpha'), findsNothing);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(checks, 2);
+    // Back online: the recipients and shows appear.
+    expect(find.text('Not connected.'), findsNothing);
+    expect(find.text('Ana'), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
   });
 
   testWidgets('Household sends to the chosen profiles and closes', (

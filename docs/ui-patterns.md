@@ -26,6 +26,18 @@ A Flutter page or dialog pushed over the home screen does not rebuild when the h
 - Tag, status, and state indicators share uniform, subtle color treatments (e.g., `bg-green-100 text-green-700` for watching). Use these visual cues consistently across all UI elements.
 - Always use `lucide-react` for iconography. Keep stroke widths and sizing consistent (typically size 16-20 for inline actions).
 
+### Steps that need the server
+
+An action that only works with the server answering now (a household send, making or importing a share
+code on the web, a backup import or export, a household-sources switch) should not be set up offline
+only to be refused at the end. When the step opens, check the server again rather than trusting the
+remembered state, and while it cannot be reached show "You need to be connected to MyTV to …" with
+Retry in place of the step's choices. While the server is remembered as reachable, show the step at
+once and run the check behind it. The web's `NeedsServer` (and `OfflineNote` for a form that still
+partly works offline, such as Import, where a friend invite needs no server) does this; in Flutter the
+Share sheet's Household tab does it through `recheckHousehold`. Adding a show or recommendation by
+hand is never blocked: only the search that helps fill it in needs a connection.
+
 ### Undo toasts
 
 One-click destructive-ish actions (mark watched, accept recommendation, …) should show an undo toast rather than a confirmation dialog. The action commits immediately so the UI stays snappy, and `toast.undo(message, onUndo)` (defined in `src/lib/ToastContext.tsx`) gives the user 5 seconds to walk it back.

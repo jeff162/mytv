@@ -7,8 +7,7 @@ import {
   getLibraryBadgeStatus,
   getNextEpisodeString,
   getUpcomingSeason,
-  getWatchProgress,
-  hasAiredSeasonData,
+  getWatchedProgressUpdate,
   hasNewContent,
   hasNewContentSince,
   isCaughtUp,
@@ -22,6 +21,12 @@ import {
   sortByTitle,
 } from "../../src/lib/libraryGroups";
 import { getShowsToRestoreOnReactivation } from "../../src/lib/sourceReactivation";
+import {
+  isAvailableNow,
+  newReleaseEpisode,
+  sortAvailableNow,
+} from "../../src/lib/watchNowSections";
+import type { AnnotatedShow } from "../../src/lib/libraryGroups";
 import type { Show, Source } from "../../src/lib/types";
 
 type Expected = {
@@ -34,6 +39,7 @@ type Expected = {
   fullyWatched: boolean;
   upcomingSeason: { season: number; status: string } | null;
   libraryBadge: string;
+  afterWatched: Pick<Show, "currentSeason" | "currentEpisode" | "status">;
 };
 
 type FixtureCase = {
@@ -107,9 +113,12 @@ function asShow(input: Record<string, unknown>, id: string): Show {
   };
 }
 
-function isAvailableNow(show: Show, sourceSuspended: boolean) {
-  if (show.isArchived || sourceSuspended || show.status !== "watching") return false;
-  return !(getWatchProgress(show).unwatched === 0 && hasAiredSeasonData(show));
+function annotated(fixtureCase: FixtureCase): AnnotatedShow {
+  return {
+    ...asShow(fixtureCase.show, fixtureCase.id),
+    isSuspended: fixtureCase.sourceSuspended,
+    suspendedSince: fixtureCase.sourceSuspended ? (fixtureCase.suspendedSince ?? null) : null,
+  };
 }
 
 function libraryBucket(show: Show, sourceSuspended: boolean) {
@@ -120,14 +129,9 @@ function libraryBucket(show: Show, sourceSuspended: boolean) {
 
 for (const fixtureCase of fixture.cases) {
   test(`show parity fixture: ${fixtureCase.id}`, () => {
-    const show = asShow(fixtureCase.show, fixtureCase.id);
-    const availableNow = isAvailableNow(show, fixtureCase.sourceSuspended);
-    const newRelease =
-      !availableNow &&
-      !(show.isArchived && show.status === "archived") &&
-      (fixtureCase.sourceSuspended
-        ? !!hasNewContentSince(show, fixtureCase.suspendedSince)
-        : !!hasNewContent(show));
+    const show = annotated(fixtureCase);
+    const availableNow = isAvailableNow(show);
+    const newRelease = !!newReleaseEpisode(show);
     const upcoming = getUpcomingSeason(show);
 
     assert.equal(availableNow, fixtureCase.expected.availableNow);
@@ -148,6 +152,7 @@ for (const fixtureCase of fixture.cases) {
       upcoming == null ? null : { season: upcoming.seasonNumber, status: upcoming.status },
       fixtureCase.expected.upcomingSeason,
     );
+    assert.deepEqual(getWatchedProgressUpdate(show), fixtureCase.expected.afterWatched);
   });
 }
 
@@ -159,19 +164,9 @@ for (const archiveCase of fixture.archive.cases) {
 }
 
 test("show parity fixture: available-now ordering", () => {
-  const orderedIds = fixture.cases
-    .map((fixtureCase) => ({
-      id: fixtureCase.id,
-      show: asShow(fixtureCase.show, fixtureCase.id),
-      sourceSuspended: fixtureCase.sourceSuspended,
-    }))
-    .filter(({ show, sourceSuspended }) => isAvailableNow(show, sourceSuspended))
-    .sort((a, b) => {
-      const aTime = a.show.lastWatchedAt ?? a.show.createdAt ?? 0;
-      const bTime = b.show.lastWatchedAt ?? b.show.createdAt ?? 0;
-      return bTime - aTime;
-    })
-    .map(({ id }) => id);
+  const orderedIds = sortAvailableNow(fixture.cases.map(annotated).filter(isAvailableNow)).map(
+    ({ id }) => id,
+  );
 
   assert.deepEqual(orderedIds, fixture.availableNowOrder);
 });

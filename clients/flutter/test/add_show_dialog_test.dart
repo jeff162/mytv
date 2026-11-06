@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
@@ -69,6 +71,7 @@ Future<_Harness> _open(
   Map<String, Object?>? details,
   List<LocalSource>? sources,
   Map<int, String> tracked = const {},
+  Object? searchError,
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(
@@ -79,7 +82,12 @@ Future<_Harness> _open(
             onPressed: () async {
               harness.request = await showCreateShowDialog(
                 context: context,
-                searchShows: search ? (query) async => results : null,
+                searchShows: search
+                    ? (query) async {
+                        if (searchError != null) throw searchError;
+                        return results;
+                      }
+                    : null,
                 fetchShowBundle: (tmdbId) async => TmdbShowBundle(
                   tmdbId: tmdbId,
                   rawDetails: details ?? _details(),
@@ -135,6 +143,33 @@ Future<void> _pick(WidgetTester tester, Finder dropdown, String item) async {
 }
 
 void main() {
+  testWidgets('without TMDB, search says so plainly and Enter opens Manual '
+      'Entry, which still saves', (tester) async {
+    final harness = await _open(
+      tester,
+      searchError: const SocketException('Failed host lookup'),
+    );
+    await _typeAndWait(tester, 'Better');
+
+    expect(
+      find.text("Can't reach TMDB. You can still enter the show manually."),
+      findsOneWidget,
+    );
+    expect(find.textContaining('SocketException'), findsNothing);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(
+      find.text("Can't reach TMDB. You can still enter the show manually."),
+      findsOneWidget,
+    );
+    expect(find.text('Better'), findsOneWidget);
+
+    await _tap(tester, find.text('ADD TO LIBRARY'));
+    expect(harness.request?.title, 'Better');
+    expect(harness.request?.tmdbBundle, isNull);
+  });
+
   testWidgets('a picked result starts at its first regular season, with the '
       'one matching source picked', (tester) async {
     final harness = await _open(tester);

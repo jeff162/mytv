@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../local/local_models.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import 'page_header.dart';
@@ -41,29 +42,10 @@ class WatchNowTabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final newReleases = shows.where((show) {
-      final isAvailableNow =
-          !show.isArchived &&
-          show.status.toLowerCase() == 'watching' &&
-          !SourceHelper.isShowSuspended(show, sources);
-      if (isAvailableNow) return false;
-      if (show.isArchived && show.status.toLowerCase() == 'archived') {
-        return false;
-      }
-
-      final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-      final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
-      return ShowPayloadHelper.hasNewContent(raw, since: suspendedAt);
-    }).toList();
-
-    final activeShows =
-        shows
-            .where((show) => !show.isArchived)
-            .where((show) => show.status.toLowerCase() == 'watching')
-            .where((show) => !SourceHelper.isShowSuspended(show, sources))
-            .where(_hasAvailableContent)
-            .toList()
-          ..sort(_compareAvailableShows);
+    final (:newReleases, availableNow: activeShows) = WatchNowSections.sections(
+      shows,
+      sources,
+    );
 
     return CustomScrollView(
       slivers: [
@@ -149,7 +131,16 @@ class WatchNowTabContent extends StatelessWidget {
   Widget _buildNewReleaseCard(BuildContext context, LocalShow show) {
     final presentation = _buildShowPresentation(show);
     final isSuspended = SourceHelper.isShowSuspended(show, sources);
-    final badge = _newReleaseBadge(show);
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final badge = ShowPayloadHelper.newReleaseBadge(raw);
+    final isNewSeason = badge?.type == 'season';
+    final badgeLabel = switch (badge) {
+      null => null,
+      (type: 'season', :final season, count: _) =>
+        '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(raw), season ?? 0, long: true)} available',
+      (type: _, season: _, :final count) =>
+        '${count ?? 1} new episode${(count ?? 1) == 1 ? '' : 's'}',
+    };
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -191,7 +182,7 @@ class WatchNowTabContent extends StatelessWidget {
                                 color: MyTvColors.zinc900,
                               ),
                             ),
-                            if (badge != null)
+                            if (badgeLabel != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Wrap(
@@ -200,14 +191,14 @@ class WatchNowTabContent extends StatelessWidget {
                                   crossAxisAlignment: WrapCrossAlignment.center,
                                   children: [
                                     Text(
-                                      badge.label.toUpperCase(),
+                                      badgeLabel.toUpperCase(),
                                       style: const TextStyle(
                                         color: MyTvColors.indigo600,
                                         fontSize: 10,
                                         fontWeight: FontWeight.w900,
                                       ),
                                     ),
-                                    if (badge.isNewSeason)
+                                    if (isNewSeason)
                                       const _SmallBadge(
                                         label: 'NEW SEASON',
                                         background: MyTvColors.red500,
@@ -484,32 +475,20 @@ class WatchNowTabContent extends StatelessWidget {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
 
-    final currentSeason =
-        ShowPayloadHelper.asIntValue(raw['currentSeason']) ??
-        ShowPayloadHelper.asIntValue(raw['season']) ??
-        ShowPayloadHelper.asIntValue(raw['seasonNumber']);
-    final currentEpisode =
-        ShowPayloadHelper.asIntValue(raw['currentEpisode']) ??
-        ShowPayloadHelper.asIntValue(raw['episode']) ??
-        ShowPayloadHelper.asIntValue(raw['episodeNumber']);
-    final totalSeasons =
-        ShowPayloadHelper.asIntValue(raw['totalSeasons']) ??
-        ShowPayloadHelper.asIntValue(raw['seasons']) ??
-        ShowPayloadHelper.asIntValue(tmdbData?['number_of_seasons']);
-    final episodesRemaining =
-        ShowPayloadHelper.estimateEpisodesRemaining(
-          tmdbData,
-          currentSeason ?? 1,
-          currentEpisode ?? 0,
-        ) ??
-        ShowPayloadHelper.asIntValue(raw['episodesRemaining']) ??
-        ShowPayloadHelper.asIntValue(raw['remainingEpisodes']);
+    // As the web card: the stored season count, and the unwatched aired
+    // episodes counted from TMDB data (none without it).
+    final totalSeasons = ShowPayloadHelper.asIntValue(raw['totalSeasons']);
+    final episodesRemaining = ShowPayloadHelper.estimateEpisodesRemaining(
+      tmdbData,
+      ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1,
+      ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0,
+    );
 
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);
     final upNextLabel = nextEpisodeLabel != null
         ? 'Up Next: $nextEpisodeLabel'
         : null;
-    final seasonsLabel = totalSeasons != null
+    final seasonsLabel = totalSeasons != null && totalSeasons > 0
         ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
         : null;
     final remainingLabel = episodesRemaining != null && episodesRemaining > 0
@@ -531,38 +510,6 @@ class WatchNowTabContent extends StatelessWidget {
     );
   }
 
-  bool _hasAvailableContent(LocalShow show) {
-    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    return ShowPayloadHelper.hasAvailableContent(raw);
-  }
-
-  _NewReleaseBadge? _newReleaseBadge(LocalShow show) {
-    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final latest = ShowPayloadHelper.latestAiredEpisode(
-      ShowPayloadHelper.extractTmdbData(raw),
-    );
-    if (latest == null) return null;
-    final currentSeason =
-        ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1;
-    final currentEpisode =
-        ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0;
-    if (latest.season > currentSeason) {
-      return _NewReleaseBadge(
-        label:
-            '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(raw), latest.season, long: true)} available',
-        isNewSeason: true,
-      );
-    }
-    final count = latest.episode - currentEpisode;
-    if (count > 0) {
-      return _NewReleaseBadge(
-        label: '$count new episode${count == 1 ? '' : 's'}',
-        isNewSeason: false,
-      );
-    }
-    return null;
-  }
-
   bool _isRecentlyAired(LocalShow show) {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final value = ShowPayloadHelper.asStringValue(raw['lastAiredDate']);
@@ -570,21 +517,6 @@ class WatchNowTabContent extends StatelessWidget {
     if (parsed == null) return false;
     return DateTime.now().difference(parsed).inDays < 7;
   }
-
-  int _compareAvailableShows(LocalShow a, LocalShow b) {
-    final aPayload = ShowPayloadHelper.decodeObjectMap(a.rawJson);
-    final bPayload = ShowPayloadHelper.decodeObjectMap(b.rawJson);
-    final aTime = ShowPayloadHelper.sortTimestamp(aPayload, a.updatedAt);
-    final bTime = ShowPayloadHelper.sortTimestamp(bPayload, b.updatedAt);
-    return bTime.compareTo(aTime);
-  }
-}
-
-class _NewReleaseBadge {
-  const _NewReleaseBadge({required this.label, required this.isNewSeason});
-
-  final String label;
-  final bool isNewSeason;
 }
 
 class _SmallBadge extends StatelessWidget {
