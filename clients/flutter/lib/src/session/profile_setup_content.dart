@@ -88,6 +88,11 @@ class ProfileSetupContent extends StatelessWidget {
                 'Profile list from ${session.serverName}',
                 style: Theme.of(context).textTheme.bodySmall,
               )
+            else if (!ServerDiscoveryService.supported)
+              Text(
+                'Enter the server address to connect.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
             else ...[
               Row(
                 children: [

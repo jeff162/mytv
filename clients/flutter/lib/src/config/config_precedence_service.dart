@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'package:flutter/foundation.dart';
+
 import '../config/client_config.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
@@ -26,9 +28,11 @@ class ConfigPrecedenceService {
   ///
   /// Defaults are request-time fallbacks, not saved device configuration.
   Future<ClientAppConfig> resolveConfig() async {
-    // 1. Start with no configured server address.
+    // 1. Start with no configured server address, except in the web build,
+    // which is served by its household server: the page's own address is
+    // that server, and saving it makes the build count as configured.
     var config = ClientAppConfig(
-      serverBaseUrl: '',
+      serverBaseUrl: kIsWeb ? Uri.base.origin : '',
       useMdnsDiscovery: ClientAppConfig.defaults.useMdnsDiscovery,
     );
 

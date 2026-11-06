@@ -33,9 +33,9 @@ for iOS, Android, Windows, and Linux, built in Flutter. The native app must be
 useful without a server: it owns a local SQLite database, continues to work
 offline, and queues changes until a household server is available. A server is
 optional coordination infrastructure for shared profiles, cross-device sync,
-backups, and the existing browser application. On iPhone, where the Flutter
-app cannot be installed, the browser application installed as a PWA is the
-installed client, and it aims at the same core capabilities offline (ADR-020).
+backups, and the existing browser application. On iPhone, where a native app
+cannot be installed, the installed client is the Flutter app's web build,
+served by the household server and added to the Home Screen (ADR-020).
 
 The web/server version is not being discarded. It remains a supported client
 and the product reference for core show-management behavior while Flutter is

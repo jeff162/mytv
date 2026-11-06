@@ -3,6 +3,8 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
+
 /// Best-effort development `.env` reader.
 ///
 /// Native devices should get their runtime configuration from persisted device
@@ -22,6 +24,8 @@ class DevEnv {
   }
 
   Future<Map<String, String>> _load() async {
+    // A browser has no files to read.
+    if (kIsWeb) return const {};
     final file = File(fileName);
     try {
       if (!await file.exists()) return const {};

@@ -14,7 +14,7 @@ MyTV is a full-stack web application designed for flexibility:
 
 **Strategic direction: local-device-first sync.** The current application treats the household server as the live source of truth, with browser offline support layered on top. The long-term direction is to invert that dependency: each installed device should own a local SQLite database and remain usable without network access. A household server is optional in that model. When present, it can coordinate synchronization, backups, a local profile directory, and maybe a browser UI; when absent, the installed app should still be self-contained and fully usable with its local data.
 
-Native-client direction: Flutter is the chosen path for the new installed clients (iOS, Android, Windows, Linux). The goal is one native runtime across those platforms so local database + sync behavior is tested in parallel rather than split between mobile-native and desktop web-wrapper implementations.
+Installed-client direction: Flutter is the installed client everywhere: native builds for Android, Windows, Linux and iOS, and its web build where a native app cannot be installed (iPhone, ADR-020; see [Flutter web build](#flutter-web-build)). The goal is one runtime across those platforms so local database + sync behavior is tested in parallel rather than split between mobile-native and desktop web-wrapper implementations.
 
 ## Trust Model
 
@@ -215,6 +215,36 @@ MyTV implements an optional Electron wrapper to create a standalone desktop exec
   - **Gateway errors count as unreachable**: A 502, 503 or 504 whose body is not the server's JSON error comes from a reverse proxy (Caddy answering while MyTV is down) or from the service worker, so it is handled like a failed connection.
   - **Background Recovery**: Once in the "server unreachable" state, a lightweight background ping runs periodically (using `HEAD` requests to bypass service worker caches) to check if the server is back. We use a short timeout for this ping too. When it succeeds, we replay the synchronization queue.
   - **Graceful UI Updates**: When the sync queue is successfully flushed, we dispatch a custom `mytv-force-refresh-data` event rather than performing a hard `window.location.reload()`. A hard reload interrupts UX (especially if the user is in the middle of typing a recommendation or scrolling). Instead, our lists listen for this event and perform Cache-Busting API calls (`?t=DATETIME`) to fetch the true synced state smoothly.
+
+### Flutter web build
+
+The Flutter client also builds for the browser (`npm run build:flutter-web`, output in
+`clients/flutter/build/web`). It is the installed client on iPhone (ADR-020); remaining work is in
+[backlog/flutter-web.md](backlog/flutter-web.md). It runs the same code as the native builds, with the
+platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind a conditional export):
+
+- **Database.** SQLite compiled to WebAssembly (`sqflite_common_ffi_web`, `database_location_web.dart`),
+  stored in the browser's storage for the page's address. Its engine files are not committed:
+  `npm run setup:flutter-web` fetches the ones matching the package version into `web/`.
+- **Server address.** The build must be served from the same address as the server's `/api`, because the
+  server sends no cross-origin headers. That address is therefore the server, and the build saves the
+  page's own address as its configured server on first start (`ConfigPrecedenceService`), so it counts
+  as connected for features that check for a configured server.
+- **No discovery.** Browsers cannot send multicast DNS, so `ServerDiscoveryService.supported` is false
+  and the discovery controls are hidden.
+- **Device name.** A page cannot read the device's name, so the first name is guessed from the browser
+  (iPhone, iPad, Android; `browser_web.dart`).
+- **Sharing and files.** Text goes to the browser's share sheet where there is one, and is copied
+  otherwise. A backup export opens the share sheet or, without one, downloads.
+- **Offline start.** `web/sw.js` caches every file the app loads, fetching from the network first so a
+  reachable server always delivers the current build. Flutter's own service worker is deprecated and
+  only unregisters itself, so `web/flutter_bootstrap.js` does not request it. A service worker runs
+  only on a secure page, so the build opens offline only when served over HTTPS
+  ([backlog/https-setup.md](backlog/https-setup.md)).
+- **One install per address.** A service worker and its storage belong to one address, so each name or
+  port the build is opened from is a separate install with its own database. iOS also keeps a Home
+  Screen app's storage apart from Safari's: adding the page to the Home Screen starts a new device,
+  even after using it in Safari.
 
 ### Notification System (New Content)
 

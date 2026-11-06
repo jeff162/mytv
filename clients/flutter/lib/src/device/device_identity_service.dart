@@ -6,6 +6,7 @@ import 'dart:io';
 import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
+import 'browser.dart';
 
 /// Persists a stable per-installation device identifier for sync.
 class DeviceIdentityService {
@@ -49,6 +50,8 @@ class DeviceIdentityService {
   }
 
   String _defaultDeviceName() {
+    final fromBrowser = browserDeviceName();
+    if (fromBrowser != null) return fromBrowser;
     try {
       if (Platform.localHostname.trim().isNotEmpty) {
         return Platform.localHostname.trim();

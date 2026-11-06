@@ -66,3 +66,8 @@ jobs:
       # Includes the shared parity fixture at the repository root.
       - name: Flutter tests
         run: flutter test
+
+      # Web-only code is chosen at compile time, so analysis alone does not
+      # prove the browser build still compiles.
+      - name: Web build
+        run: flutter build web --no-web-resources-cdn

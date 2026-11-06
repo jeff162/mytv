@@ -1,8 +1,8 @@
 # HTTPS Setup Help
 
-Help a household serve the web app over HTTPS, which an installed PWA needs to open without a
-connection (see [pwa-offline.md](pwa-offline.md)): a setup guide, and a way to install the local
-certificate authority from the app itself.
+Help a household serve MyTV over HTTPS, which an installed web app (the React app, or the Flutter web
+build that is the iPhone client, see [flutter-web.md](flutter-web.md)) needs to open without a
+connection: a setup guide, and a way to install the local certificate authority from the app itself.
 
 Deferred because the owner's own setup already works; this is for making it repeatable for others. The
 owner's working notes are in `notes/config-notes.md`, which is kept out of the repository (`notes/` is

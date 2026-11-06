@@ -9,13 +9,15 @@ import 'package:flutter/widgets.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import 'browser.dart';
+
 /// Whether this device has a share sheet worth opening.
 ///
 /// Linux and older Windows only get a mailto link from share_plus, so they
-/// keep Copy alone. This is an intentional difference from the web, which
-/// copies everywhere.
+/// keep Copy alone, as does a browser without a share sheet. This is an
+/// intentional difference from the web app, which copies everywhere.
 bool get nativeShareAvailable {
-  if (kIsWeb) return false;
+  if (kIsWeb) return browserHasShareSheet;
   return switch (defaultTargetPlatform) {
     TargetPlatform.android ||
     TargetPlatform.iOS ||
@@ -43,7 +45,14 @@ Future<bool> shareTextNatively(
     // A result of `unavailable` means the sheet opened but the platform
     // does not say what the user picked, so it is not a failure.
     await SharePlus.instance.share(
-      ShareParams(text: text, subject: subject, sharePositionOrigin: origin),
+      // In a browser, a refused share would otherwise open an email; the
+      // caller copies instead.
+      ShareParams(
+        text: text,
+        subject: subject,
+        sharePositionOrigin: origin,
+        mailToFallbackEnabled: false,
+      ),
     );
     return true;
   } catch (error) {
@@ -71,7 +80,8 @@ class FileSaved extends FileDelivery {
 
 /// Hands a text file to the share sheet where there is one, as the web
 /// hands an export to the browser's, so it can be saved to Files, Drive or
-/// a message. Elsewhere it is saved to the Downloads folder (or the
+/// a message. In a browser with no share sheet, share_plus downloads the
+/// file instead. Elsewhere it is saved to the Downloads folder (or the
 /// documents folder when there is none). Throws if neither works.
 Future<FileDelivery> shareOrSaveFile({
   required String fileName,
@@ -80,7 +90,7 @@ Future<FileDelivery> shareOrSaveFile({
   required BuildContext anchor,
 }) async {
   final bytes = Uint8List.fromList(utf8.encode(contents));
-  if (nativeShareAvailable) {
+  if (kIsWeb || nativeShareAvailable) {
     final box = anchor.findRenderObject();
     final origin = box is RenderBox && box.hasSize
         ? box.localToGlobal(Offset.zero) & box.size

@@ -448,33 +448,38 @@ class _ServerConfiguration extends StatelessWidget {
             ),
           ),
         const SizedBox(height: 16),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                discoveringServers
-                    ? 'Looking for MyTV servers on this network...'
-                    : discoveredServers.isEmpty
-                    ? 'No MyTV servers discovered yet.'
-                    : 'Discovered MyTV servers',
-                style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+        if (ServerDiscoveryService.supported) ...[
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  discoveringServers
+                      ? 'Looking for MyTV servers on this network...'
+                      : discoveredServers.isEmpty
+                      ? 'No MyTV servers discovered yet.'
+                      : 'Discovered MyTV servers',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: MyTvColors.zinc500,
+                  ),
+                ),
               ),
-            ),
-            PageIconButton.outlined(
-              icon: Icons.refresh,
-              tooltip: 'Scan for servers',
-              busy: discoveringServers,
-              onPressed: discoveringServers ? null : onRefreshServers,
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        for (final server in discoveredServers) ...[
-          _DiscoveredServerTile(
-            server: server,
-            onTap: savingConfig ? null : () => onServerSelected(server),
+              PageIconButton.outlined(
+                icon: Icons.refresh,
+                tooltip: 'Scan for servers',
+                busy: discoveringServers,
+                onPressed: discoveringServers ? null : onRefreshServers,
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 12),
+          for (final server in discoveredServers) ...[
+            _DiscoveredServerTile(
+              server: server,
+              onTap: savingConfig ? null : () => onServerSelected(server),
+            ),
+            const SizedBox(height: 8),
+          ],
         ],
         const SizedBox(height: 4),
         WideButton(

@@ -31,7 +31,8 @@ class TaskErrorPolicy {
           message.contains('connection refused') ||
           message.contains('network is unreachable') ||
           message.contains('socketexception') ||
-          message.contains('timed out');
+          message.contains('timed out') ||
+          _isBrowserNetworkError(message);
     }
 
     final text = error.toString().toLowerCase();
@@ -42,6 +43,17 @@ class TaskErrorPolicy {
         text.contains('network is unreachable') ||
         text.contains('expected json') ||
         text.contains('received html') ||
-        text.contains('invalid response');
+        text.contains('invalid response') ||
+        _isBrowserNetworkError(text);
+  }
+
+  // In the web build a failed request reports the browser's own message,
+  // which says nothing about why: Chrome's "Failed to fetch", Safari's
+  // "Load failed", Firefox's "NetworkError when attempting to fetch".
+  static bool _isBrowserNetworkError(String message) {
+    return message.contains('failed to fetch') ||
+        message.contains('load failed') ||
+        message.contains('networkerror') ||
+        message.contains('xmlhttprequest error');
   }
 }

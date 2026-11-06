@@ -9,11 +9,13 @@ settled question.
 
 **Status:** Accepted
 
-Flutter is the shared native implementation for iOS, Android, Windows, and
-Linux. The React web application and Electron server wrapper remain supported,
-but the native client is the long-term installed application path because it
-can own local SQLite storage and exercise one local-first model across desktop
-and mobile platforms.
+Flutter is the installed client on every platform: native builds for Android,
+Windows, Linux and, where it can be installed, iOS; and its web build,
+installed from the household server, where it cannot (iPhone, ADR-020). The
+React web application and Electron server wrapper remain supported, but
+Flutter is the long-term installed application path because it can own local
+SQLite storage and exercise one local-first model across desktop, mobile and
+browser.
 
 ## ADR-002: Flutter ports core behavior from the web application
 
@@ -297,27 +299,41 @@ as losing interest, but whether the user had watched everything is the better
 signal of that, and Caught Up should not be the only way to keep alerts on a
 show taken off the active list.
 
-## ADR-020: On iPhone the PWA is the installed client
+## ADR-020: On iPhone the installed client is Flutter's web build
 
 **Status:** Accepted. Refines ADR-001.
 
-The Flutter app cannot be installed on the household's iPhones, so there the
-web app installed as a PWA is the installed client. It aims at the same core
-capabilities as the Flutter app, including offline: watching, reviewing and
-adding shows, and sharing with friends through share codes. Differences are
-accepted at the edges, not in that core. Household features (sending to other
-profiles, the household inbox, household sources) need the server in both
-clients. Everywhere else Flutter remains the installed client (ADR-001).
+A native app can be installed on an iPhone only through Apple's paid developer
+program, or by re-signing it from a Mac every week, which is too much to ask of
+a household. So on iPhone the installed client is Flutter's web build, served
+by the household server and added to the Home Screen from Safari. It is the
+same app as the native builds: it keeps its own SQLite database in the
+browser's storage, works with no connection, and syncs with the server the
+same way.
 
-Offline PWA use was earlier judged too brittle on iOS and left to Flutter. A
-household serving the web app over HTTPS has an installed PWA that opens and
-works with no connection on an iPhone (see `docs/backlog/https-setup.md`), so
-that judgement no longer holds.
+The alternative was the React web app as the installed PWA, with a database in
+the browser. That meant porting Flutter's local rules, sync and share-code
+handling to TypeScript, leaving two implementations of the same rules to keep
+in step, and until then the web app's replay of saved requests, which cannot
+see conflicts or results the server works out. The web build gets all of that
+from the code Flutter already has.
 
-The two clients reach the offline goal differently. Flutter keeps its own
-database on the device and syncs operations; the web app shows the last
-answers it received and replays saved requests when the server is back. The
-closer the PWA must match Flutter offline, the more that difference will show
-(undo after a sync, stale-version refusals, edits that depend on one another),
-and a database in the browser may eventually be the way to close it.
+What is accepted with it:
 
+- **It draws its own screen.** Flutter renders to a canvas rather than using
+  the browser's controls, so scrolling and text input feel less native than
+  Safari's, and each screen is slow the first time it opens.
+- **It needs the household server's HTTPS address.** Browsers run the service
+  worker that lets an installed app open offline only on a secure page, so a
+  household serves it over HTTPS (see `docs/backlog/https-setup.md`). It must
+  be served from the same address as the server's `/api`, which sends no
+  cross-origin headers.
+- **The browser sets the limits.** It cannot look for servers on the network
+  (it does not need to: the address it was loaded from is its server), read
+  the device's name, or save files except through the share sheet or a
+  download. iOS keeps a Home Screen app's storage apart from Safari's, so
+  installing it makes a new device. Whether iOS keeps that storage through
+  weeks of disuse is still to be confirmed.
+
+The React app stays the browser UI and the behavioral reference (ADR-002).
+Household features need the server in every client.

@@ -93,6 +93,16 @@ The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` a
 place to add a dark variant, and the hard-coded colors in ported widgets would need to move to theme
 lookups first.
 
+### Change Manually saves a server address without trying it
+
+Local Configuration's **Change Manually** only saves the address (`_saveConfig` in `main.dart`), so a
+mistyped one is accepted without a word and the app then behaves as if the server were offline; the
+TMDB key button and household profiles also stay missing, because they come from the server's answer.
+The welcome screen already connects through `_connectToServerFromSetup`, which reports an address it
+cannot reach and asks before switching to a different server. Change Manually should go through it
+too. Keep a failed address saved with the error shown, so an address entered away from home still
+works once back.
+
 ## Shows and library
 
 ### Keep the picked show when adding a recommendation
@@ -134,6 +144,15 @@ in the Archive tab but appears in neither group, so it is invisible. Decide whet
 one of the groups.
 
 ## Server, web client and tooling
+
+### One slow server check shows the web app as offline
+
+The web app's server check (`checkServerPing` in `src/lib/api.ts`) gives up after 2 seconds and then
+reports the server offline, so a server busy for a moment (a Raspberry Pi 3 answering a new device's
+first sync, say) flashes the offline banner on other devices until the next check 5 seconds later.
+Seen opening Settings, whose data section checks the server. Treat the server as offline after two
+missed checks, or when a request fails outright, so a slow answer alone does not. Related:
+[a slow TMDB refresh does the same](tmdb-usage.md).
 
 ### Remove the browser-storage timestamp converter at 1.0
 

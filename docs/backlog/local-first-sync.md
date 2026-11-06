@@ -2,8 +2,8 @@
 
 HTTPS/PWA caching first looked like a brittle way to get reliable phone/tablet offline behavior, especially
 on iOS where local CA trust, exact hostnames, Home Screen install state, and service-worker caching all
-have to line up. Served over HTTPS with one hostname, it works, and on iPhone the PWA is the installed
-client ([ADR-020](../decisions.md), [pwa-offline.md](pwa-offline.md)). The strategic direction is to make each installed device own a local database. A
+have to line up. Served over HTTPS with one hostname, it works, and on iPhone the installed client is
+the Flutter app's web build ([ADR-020](../decisions.md), [flutter-web.md](flutter-web.md)). The strategic direction is to make each installed device own a local database. A
 household server can exist as a sync coordinator, backup target, profile directory, and optional browser
 frontend, but it should not be required for the installed app to open or manage local state.
 
@@ -13,7 +13,7 @@ frontend, but it should not be required for the installed app to open or manage 
   local queued edits should be surfaced for user review instead of discarded.
 - Step 5b: broader entity-specific conflict rules outside shows/sources, and splitting `lib/main.dart`
   into smaller units.
-- Step 6: the Flutter client track (parity passes in `docs/flutter-parity.md`).
+- Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
 - Explicit watched/unwatched episode operations, once [watched-episodes.md](watched-episodes.md) lands.
 
 ## Intended product shape
@@ -133,8 +133,8 @@ frontend, but it should not be required for the installed app to open or manage 
    continues. Duplicate-name, stale, and invalid relationship source sync operations are rejected on the
    server and reconciled on the client so rejected local duplicates do not linger.
 
-6. Build a Flutter native client track (iOS, Android, Windows, Linux) as the primary installed client
-   runtime and run parity testing there. The household inbox stays on the server, because a send can
+6. Build a Flutter client track (iOS, Android, Windows, Linux, and the web build for iPhone) as the
+   primary installed client runtime and run parity testing there. The household inbox stays on the server, because a send can
    only arrive through it: Flutter accepts and declines on the server (offline it shows the last list,
    to act on once connected), and what an
    accept creates reaches devices through the sync log like any other server change.

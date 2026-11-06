@@ -15,7 +15,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [sent-history.md](sent-history.md) | Remember which shows were sent to whom, and use that in the share flow so the same show is not sent twice. |
 | [https-setup.md](https-setup.md) | Help a household serve the web app over HTTPS: a setup guide for Tailscale or local DNS with Caddy, and a Settings button to download Caddy's root certificate. |
 | [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
-| [pwa-offline.md](pwa-offline.md) | The web app as an offline PWA, the installed client on iPhone: make and import share codes, look up TMDB, and keep a database in the browser so its core works offline like Flutter's. |
+| [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on iPhone: serve it from the household server, and confirm storage and behavior on devices. |
 
 ## Smaller items
 

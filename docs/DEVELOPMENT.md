@@ -118,6 +118,23 @@ For a household-server test, start the server in a separate terminal with
 `npm run dev`, then use the Flutter welcome flow to discover or enter the
 server and select a profile.
 
+### Web build
+
+```bash
+npm run build:flutter-web
+```
+
+This fetches the browser SQLite engine into `clients/flutter/web/` (also
+available alone as `npm run setup:flutter-web`, needed once before
+`flutter run -d chrome`) and builds into `clients/flutter/build/web`. The
+build must be served from the same address as the server's `/api`, because
+the server sends no cross-origin headers, so `flutter run -d chrome` on its
+own port can show the app but not connect to a server. To try it against a
+server, serve `build/web` behind something that passes `/api` to MyTV, as
+the Caddy site in [backlog/flutter-web.md](backlog/flutter-web.md) does.
+An iPhone installs it from an HTTPS address only; see
+[architecture](architecture.md#flutter-web-build) for how the build differs.
+
 ### Flutter conventions
 
 - Show-management behavior comes from the web app. Before changing Watch Now,

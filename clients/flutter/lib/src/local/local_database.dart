@@ -2,14 +2,11 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:convert';
-import 'dart:io';
 
-import 'package:flutter/foundation.dart';
-import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
-import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../config/client_config.dart';
+import 'database_location.dart';
 import 'local_models.dart';
 
 class LocalDatabase {
@@ -37,19 +34,7 @@ class LocalDatabase {
   Future<void> _initialize() async {
     if (_db != null) return;
 
-    if (kIsWeb) {
-      throw UnsupportedError(
-        'MyTV Flutter local database is not supported on web.',
-      );
-    }
-
-    if (Platform.isLinux || Platform.isWindows || Platform.isMacOS) {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-    }
-
-    final dbDir = await getDatabasesPath();
-    final path = p.join(dbDir, 'mytv_flutter_local.db');
+    final path = await prepareDatabasePath('mytv_flutter_local.db');
     _db = await openDatabase(
       path,
       version: schemaVersion,

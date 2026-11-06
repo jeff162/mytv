@@ -4,6 +4,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:multicast_dns/multicast_dns.dart';
 
 class DiscoveredServer {
@@ -51,9 +52,14 @@ class ServerDiscoveryService {
   static const String serviceType = '_mytv._tcp.local';
   final MDnsClient? client;
 
+  /// Browsers cannot send multicast DNS queries. The web build does not need
+  /// them: it is served by the household server, so it already knows it.
+  static bool get supported => !kIsWeb;
+
   Future<List<DiscoveredServer>> discover({
     Duration timeout = const Duration(seconds: 3),
   }) async {
+    if (!supported) return const [];
     final client = this.client ?? MDnsClient();
     final ownsClient = this.client == null;
     final servers = <String, DiscoveredServer>{};

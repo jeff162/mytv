@@ -16,6 +16,26 @@ The reason for keeping this as a matrix is practical: broad statements like
 "make Home and Library match" have already allowed missed workflows. Future
 passes should close rows in this file rather than relying on memory.
 
+## Remaining Work
+
+Every row below is closed. This is the work left, in the order it is planned. Not all of it is strictly
+parity; remove an item here when it is done.
+
+1. Flutter cannot send the device join password, so it cannot create or sync a profile on a server that
+   requires one ([backlog](backlog/misc.md#flutter-cannot-send-the-device-join-password)).
+2. Flutter dark mode ([backlog](backlog/misc.md#flutter-dark-mode)).
+3. Shared tests for the two [logic cases](#logic-cases-to-verify) that no fixture covers yet: service and
+   source display rules, and changes made in one client appearing in the other after sync.
+4. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
+   [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
+   and
+   [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
+5. The Tag Friends step when sharing, once [sent history](backlog/sent-history.md) is designed.
+6. Change Manually saves a server address without trying it, so a mistyped address fails silently
+   ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
+7. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+   devices.
+
 ## Status Legend
 
 - `matched`: Flutter behavior has been checked against the server version.

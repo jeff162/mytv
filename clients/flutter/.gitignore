@@ -43,3 +43,8 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Browser SQLite engine, fetched for the package's version by
+# `npm run setup:flutter-web` (part of `npm run build:flutter-web`).
+/web/sqlite3.wasm
+/web/sqflite_sw.js
