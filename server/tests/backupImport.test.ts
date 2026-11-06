@@ -626,3 +626,33 @@ test("a profile import keeps this server's install id", async () => {
     assert.equal(getInstanceId(), before);
   });
 });
+
+test("a full Replace from another system makes this server a new system", async () => {
+  await withApp(async (baseUrl) => {
+    const { getInstanceId } = await import("../instance");
+    const profileId = await createProfileWithShow(baseUrl);
+    const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
+      headers: { "x-profile-id": profileId },
+    });
+    const { integrityHash: _, ...exported } = await exportResponse.json();
+    const fromElsewhere = { ...exported, instanceId: "another-install" };
+    const elsewhere = { ...fromElsewhere, integrityHash: computeIntegrityHash(fromElsewhere) };
+    const fromHere = { ...exported, integrityHash: computeIntegrityHash(exported) };
+    const importFull = async (backup: unknown, strategy: string) => {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).instanceChanged;
+    };
+
+    const original = getInstanceId();
+    assert.equal(await importFull(fromHere, "replace"), false);
+    assert.equal(getInstanceId(), original);
+    assert.equal(await importFull(elsewhere, "additive"), false);
+    assert.equal(getInstanceId(), original);
+
+    assert.equal(await importFull(elsewhere, "replace"), true);
+    const renewed = getInstanceId();
+    assert.notEqual(renewed, original);
+    assert.notEqual(renewed, "another-install");
+  });
+});

@@ -50,6 +50,13 @@ class SyncResetStore {
     value,
   );
 
+  /// Makes the next sync of [profileId] with this server ask, as after a
+  /// reset, whether to reload it or keep this device's copy: used when this
+  /// device's copy was synced with a different server. Server generations
+  /// start at 0 and only go up, so -1 never matches.
+  Future<void> markResetPending(String profileId) =>
+      setProfileGeneration(profileId, -1);
+
   /// Whether the user chose to keep this device's copy of the profile after
   /// a reset, so it no longer syncs with this server until they reload it.
   Future<bool> isKeptOnDevice(String profileId) async =>

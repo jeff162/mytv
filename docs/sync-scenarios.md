@@ -218,6 +218,22 @@ decides; keeping its list turns household sources off on that device. A
 restored database file older than the device's last sync is asked about the
 same way.
 
+### 16. A server restored from another system becomes a new system
+
+**Setup:** A Flutter device syncs a profile with server B. Make a full backup
+of server A, which has a profile with the same id.
+
+**Action:** Replace server B from server A's full backup in the web app, then
+open the Flutter app.
+
+**Expected:** Server B now has a new install id and announces it over mDNS.
+The device stays offline and asks whether to switch to the server now at its
+address. Staying offline asks again on the next start. Switching connects, and
+the profile's first sync asks whether to reload it from the server or keep
+this device's copy. A profile the device used that server A's backup lacks
+stays on the device as device-only, with its data. A full Merge, or a Replace from server B's own backup,
+keeps B's id and asks nothing at connect.
+
 ## Useful diagnostics when a scenario fails
 
 1. Capture the active profile ID, Flutter device ID, server instance ID, and

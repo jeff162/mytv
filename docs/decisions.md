@@ -221,3 +221,28 @@ keep syncing.
 
 Asking rather than reloading automatically, because the device's copy may be
 the only good one left when the wrong backup was restored on the server.
+
+
+## ADR-017: A full restore from another system makes a new system
+
+**Status:** Accepted
+
+A full backup's Replace from a different MyTV install gives the server a new
+install id. A full Replace from the same install, a full Merge, and every
+profile import keep the server's id. A backup's id is never copied.
+
+The server used to take the backup's id, so that later backups looked like
+they came from the original. That left two systems able to hold one id, and a
+device could not tell the restored server from the one it had synced with: its
+sync positions and generations, kept per server id, would carry over to data
+they did not describe. After the restore the server holds another system's
+data, so a new id is the true statement. Devices that knew the old id treat
+the new one as a different server and ask before switching, and the switch
+asks about each profile whose copy here came from the old one. A profile used
+here that the new server does not have becomes device-only rather than being
+hidden, because the old server it belonged to may no longer exist.
+
+Keeping the server's own id was the other option. Every profile's generation
+would change, so devices would still ask, but the restored server would claim
+an identity whose history it no longer has.
+

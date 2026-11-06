@@ -11,6 +11,7 @@ import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/profile_share_secret_store.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
+import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 
 import 'support/test_database.dart';
 
@@ -400,6 +401,7 @@ void main() {
         return SessionBootstrapService(
           database: database,
           authState: AuthState.localUnauthenticated,
+          discoveryService: const _NoServersDiscoveryService(),
           httpClient: MockClient((request) async {
             switch (request.url.path) {
               case '/api/config':
@@ -443,17 +445,90 @@ void main() {
         );
       });
 
-      test('is not kept when the device switches to another server', () async {
-        await seedCachedProfiles();
-        final service = serverAnswering('server-b');
+      test(
+        'a different server at startup stays offline and is reported',
+        () async {
+          await seedCachedProfiles();
 
-        final session = await service.connectToConfiguredServer(
-          allowServerIdentityChange: true,
-        );
+          final session = await serverAnswering('server-b').bootstrap();
 
-        expect(session.profilesRemovedFromServer, isEmpty);
-        expect(session.deviceOnlyProfileIds, isEmpty);
-      });
+          expect(session.instanceId, isEmpty);
+          expect(session.serverIdentityChange?.instanceId, 'server-b');
+          expect(session.serverIdentityChange?.serverName, 'Den');
+          expect(
+            await database.getSetting(
+              SessionBootstrapService.serverInstanceIdKey,
+            ),
+            'server-a',
+          );
+        },
+      );
+
+      test(
+        'switching asks about a profile the new server also has, on its next sync',
+        () async {
+          await seedCachedProfiles();
+          await database.upsertShow(
+            const LocalShow(
+              id: 'show-jamie',
+              profileId: 'jamie',
+              title: 'The Bear',
+              status: 'watching',
+              updatedAt: 1782864000000,
+            ),
+          );
+
+          await serverAnswering(
+            'server-b',
+          ).connectToConfiguredServer(allowServerIdentityChange: true);
+
+          expect(await SyncResetStore(database).profileGeneration('jamie'), -1);
+        },
+      );
+
+      test(
+        'switching leaves a profile already synced with the new server to its generation',
+        () async {
+          await seedCachedProfiles();
+          await database.upsertShow(
+            const LocalShow(
+              id: 'show-jamie',
+              profileId: 'jamie',
+              title: 'The Bear',
+              status: 'watching',
+              updatedAt: 1782864000000,
+            ),
+          );
+          await database.setSetting(
+            key: 'sync.generation.profile.server-b.jamie',
+            value: '4',
+          );
+
+          await serverAnswering(
+            'server-b',
+          ).connectToConfiguredServer(allowServerIdentityChange: true);
+
+          expect(await SyncResetStore(database).profileGeneration('jamie'), 4);
+        },
+      );
+
+      test(
+        'is kept on the device when the device switches to another server',
+        () async {
+          await seedCachedProfiles();
+          final service = serverAnswering('server-b');
+
+          final session = await service.connectToConfiguredServer(
+            allowServerIdentityChange: true,
+          );
+
+          expect(session.profilesRemovedFromServer.map((p) => p.id), [
+            'fiona',
+          ]);
+          expect(session.deviceOnlyProfileIds, {'fiona'});
+          expect(session.profiles.map((p) => p.id), ['fiona', 'jamie']);
+        },
+      );
     });
 
     test('the offline session does not contact the server', () async {

@@ -20,6 +20,11 @@ enum SyncResetPrompt {
   /// The user kept this device's copy after a reset, and is offered the
   /// server's copy again.
   keptOnDevice,
+
+  /// The saved address answered as a different server: offers to switch to
+  /// it. [SyncResetChoice.server] switches, [SyncResetChoice.device] stays
+  /// offline.
+  serverChanged,
 }
 
 /// The user's answer: the server's copy, or this device's.
@@ -115,6 +120,17 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
             'its own.',
         "Keep this device's list",
         'Reload shared list',
+      ),
+      SyncResetPrompt.serverChanged => (
+        'This address now reaches a different server',
+        "$server isn't the MyTV server this device last synced with. That "
+            "happens when it was restored from another system's backup, or "
+            'when the address now points to another server. Switch to it, or '
+            "stay offline with this device's data. Switching keeps the "
+            'profiles this device used: one the new server also has asks '
+            'whether to reload it, and the rest stay on this device only.',
+        'Stay offline',
+        'Switch to this server',
       ),
       SyncResetPrompt.keptOnDevice => (
         "This profile isn't syncing here",

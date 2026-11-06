@@ -75,6 +75,20 @@ class AccountSettingsSnapshot {
   }
 }
 
+/// The server at this device's saved address answered with a different
+/// install id from the one it last synced with: it was restored from
+/// another system's backup, or the address now reaches another server.
+class ServerIdentityChange {
+  const ServerIdentityChange({
+    required this.instanceId,
+    required this.serverName,
+  });
+
+  /// The install id the address answered with.
+  final String instanceId;
+  final String serverName;
+}
+
 class SessionBootstrapResult {
   const SessionBootstrapResult({
     required this.accountId,
@@ -87,6 +101,7 @@ class SessionBootstrapResult {
     this.accountSettings = AccountSettingsSnapshot.defaults,
     this.deviceOnlyProfileIds = const <String>{},
     this.profilesRemovedFromServer = const <AppProfile>[],
+    this.serverIdentityChange,
   });
 
   final String accountId;
@@ -105,4 +120,8 @@ class SessionBootstrapResult {
   /// Profiles this load found missing from the server and kept on this
   /// device instead, so the user can be told once.
   final List<AppProfile> profilesRemovedFromServer;
+
+  /// Set when this load stayed offline because the saved address answered
+  /// as a different server, so the user can be asked whether to switch.
+  final ServerIdentityChange? serverIdentityChange;
 }

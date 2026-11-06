@@ -60,6 +60,7 @@ import { getProfileShareSecret, newShareSecret } from "../shareSecret";
 import { raiseSyncGeneration } from "../services/syncGenerations";
 import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
 import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
+import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 
 const router = Router();
@@ -338,14 +339,19 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   if (type === "mytv-backup-full") {
     try {
       const result = importFullBackup(backup, strategy, accountId);
-      // GUID rule: if the user proceeded past the mismatch warning
-      // (or there was no mismatch), inherit the backup's instanceId
-      // so subsequent backups stay tagged with the source-of-truth
-      // identity. See server/instance.ts for the policy rationale.
-      if (incomingInstanceId && typeof incomingInstanceId === "string") {
-        setInstanceId(incomingInstanceId);
+      // A Replace with another system's backup leaves this server holding
+      // that system's data, so it becomes a new system with a new id;
+      // devices that knew it ask before switching (server/instance.ts).
+      // A backup without an id cannot be shown to be from elsewhere.
+      const newSystem =
+        strategy === "replace" &&
+        typeof incomingInstanceId === "string" &&
+        incomingInstanceId !== getInstanceId();
+      if (newSystem) {
+        setInstanceId(crypto.randomUUID());
+        refreshMdnsAnnouncement();
       }
-      return res.json({ success: true, ...result });
+      return res.json({ success: true, ...result, instanceChanged: newSystem });
     } catch (e: any) {
       console.error("[ERROR] Import Full Backup:", e);
       return res.status(500).json({ error: e.message });

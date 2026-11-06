@@ -13,6 +13,7 @@ import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
 import '../sync/profile_upload_queue.dart';
+import '../sync/sync_reset_store.dart';
 import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
@@ -62,12 +63,20 @@ class SessionBootstrapService {
         clientConfig: startupConfig,
         accountId: accountId,
       ).timeout(_startupNetworkBudget);
-    } on Object {
+    } on Object catch (error) {
       final rediscovered = await _bootstrapFromRediscoveredServer(
         clientConfig: clientConfig,
         accountId: accountId,
       );
-      return rediscovered ?? fallback;
+      if (rediscovered != null) return rediscovered;
+      if (error is! ServerIdentityMismatchException) return fallback;
+      return await _fallbackSession(
+        accountId: accountId,
+        serverIdentityChange: ServerIdentityChange(
+          instanceId: error.actualInstanceId,
+          serverName: error.serverName,
+        ),
+      );
     }
   }
 
@@ -152,6 +161,13 @@ class SessionBootstrapService {
     }
     final sameServerAsCached =
         instanceId.isNotEmpty && instanceId == expectedInstanceId;
+    // Allowed past the check above: the user chose to switch away from the
+    // server this device last synced with.
+    final switchedServer =
+        expectedInstanceId != null &&
+        expectedInstanceId.isNotEmpty &&
+        instanceId.isNotEmpty &&
+        instanceId != expectedInstanceId;
 
     final profilesJson = await _getJsonList(
       clientConfig: clientConfig,
@@ -173,8 +189,19 @@ class SessionBootstrapService {
 
     final serverProfiles = profilesJson.map(AppProfile.fromJson).toList()
       ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    final removedFromServer = sameServerAsCached
+    // On a switch too: the old server may be gone (restored from another
+    // system's backup), and a profile hidden with it would leave its data
+    // here with no way to reach it.
+    final removedFromServer = sameServerAsCached || switchedServer
         ? await _keepProfilesRemovedFromServer(serverProfiles)
+        : const <AppProfile>[];
+    // A profile this device synced with the old server that the new one
+    // also has: this device's copy came from elsewhere, so its next sync
+    // asks whether to reload it or keep it, as after a reset. One this
+    // device has synced with the new server before is left to the usual
+    // generation check.
+    final syncedElsewhere = switchedServer
+        ? await _profilesUsedHere(serverProfiles)
         : const <AppProfile>[];
     await database.setSetting(
       key: _serverProfilesKey,
@@ -199,6 +226,13 @@ class SessionBootstrapService {
         instanceId: instanceId,
         serverName: serverName,
       );
+    }
+    // Stored per server, so only once the new server is remembered.
+    final resetStore = SyncResetStore(database);
+    for (final profile in syncedElsewhere) {
+      if (await resetStore.profileGeneration(profile.id) == null) {
+        await resetStore.markResetPending(profile.id);
+      }
     }
 
     return SessionBootstrapResult(
@@ -234,15 +268,36 @@ class SessionBootstrapService {
     final kept = <AppProfile>[];
     for (final profile in cached) {
       if (listedIds.contains(profile.id)) continue;
-      final counts = await database.getCounts(profileId: profile.id);
-      final usedHere =
-          profile.id == activeProfileId ||
-          counts.shows + counts.recommendations + counts.contacts > 0;
-      if (!usedHere) continue;
+      if (!await _usedHere(profile.id, activeProfileId)) continue;
       final keptProfile = await keepOnDeviceOnly(database, profile.id);
       if (keptProfile != null) kept.add(keptProfile);
     }
     return kept;
+  }
+
+  /// The profiles this device had cached from the server that [listed]
+  /// also has and that were used here.
+  Future<List<AppProfile>> _profilesUsedHere(List<AppProfile> listed) async {
+    final listedIds = {for (final profile in listed) profile.id};
+    final cached = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final activeProfileId = await database.getSetting(
+      'session.activeProfileId',
+    );
+    return [
+      for (final profile in cached)
+        if (listedIds.contains(profile.id) &&
+            await _usedHere(profile.id, activeProfileId))
+          profile,
+    ];
+  }
+
+  /// The active profile, or one with data here.
+  Future<bool> _usedHere(String profileId, String? activeProfileId) async {
+    if (profileId == activeProfileId) return true;
+    final counts = await database.getCounts(profileId: profileId);
+    return counts.shows + counts.recommendations + counts.contacts > 0;
   }
 
   /// The session from what this device has stored, without contacting the
@@ -254,6 +309,7 @@ class SessionBootstrapService {
 
   Future<SessionBootstrapResult> _fallbackSession({
     required String accountId,
+    ServerIdentityChange? serverIdentityChange,
   }) async {
     var activeProfileId = await database.getSetting('session.activeProfileId');
     final storedProfilesRaw = await database.getSetting(_localProfilesKey);
@@ -286,6 +342,7 @@ class SessionBootstrapService {
       profiles: profiles,
       activeProfileId: activeProfileId,
       deviceOnlyProfileIds: _deviceOnlyIds(localProfiles, serverProfiles),
+      serverIdentityChange: serverIdentityChange,
     );
   }
 

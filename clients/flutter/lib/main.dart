@@ -320,6 +320,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     final data = await _loadSnapshot();
     _announceProfilesKeptOnDevice(data);
+    _offerServerSwitch(data);
     unawaited(_refreshHouseholdInbox(data));
     return data;
   }
@@ -482,14 +483,73 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
     _showMessage(
-      "${profile.name} is no longer on $serverName, so it's kept on this "
-      'device only. You can add it again from its edit dialog.',
+      "${profile.name} isn't on $serverName, so it's kept on this device "
+      'only. You can add it again from its edit dialog.',
     );
   }
 
   /// Only one reset prompt at a time: syncs that run while it is open find
   /// the same reset and would ask again.
   bool _resetPromptOpen = false;
+
+  /// A server the user chose to stay offline from in this run, so reloads
+  /// do not ask again. The next start asks again.
+  String? _declinedServerIdentity;
+
+  void _offerServerSwitch(HomeSnapshot data) {
+    final change = data.session.serverIdentityChange;
+    if (change == null || change.instanceId == _declinedServerIdentity) {
+      return;
+    }
+    unawaited(_askToSwitchServer(change, switchTo: _switchToChangedServer));
+  }
+
+  Future<void> _askToSwitchServer(
+    ServerIdentityChange change, {
+    required Future<bool> Function() switchTo,
+  }) async {
+    if (!mounted || _resetPromptOpen) return;
+    _resetPromptOpen = true;
+    try {
+      await showSyncResetDialog(
+        context: context,
+        prompt: SyncResetPrompt.serverChanged,
+        serverName: change.serverName,
+        unsyncedChanges: 0,
+        onChoose: (choice) async {
+          if (choice == SyncResetChoice.server) return switchTo();
+          _declinedServerIdentity = change.instanceId;
+          return true;
+        },
+      );
+    } finally {
+      _resetPromptOpen = false;
+    }
+  }
+
+  /// Connects to the server now at the saved address, letting go of the one
+  /// this device last synced with (see
+  /// `SessionBootstrapService.connectToConfiguredServer`).
+  Future<bool> _switchToChangedServer() async {
+    try {
+      final session = await _bootstrapService!.connectToConfiguredServer(
+        allowServerIdentityChange: true,
+      );
+      if (!mounted) return true;
+      setState(() {
+        _activeProfileId = session.activeProfileId;
+        _hasHydratedUiFromSnapshot = false;
+        _snapshotFuture = _reloadSnapshot(
+          () => _homeSnapshotService!.load(sessionOverride: session),
+        );
+      });
+      _requestOpportunisticSync();
+      return true;
+    } on Object catch (error) {
+      _showMessage(_serverConnectErrorMessage(error));
+      return false;
+    }
+  }
 
   void _handleSyncResetPending(PendingSyncReset reset) {
     if (reset.profileId != _activeProfileId) return;
@@ -672,6 +732,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final data = await load();
       _announceProfilesKeptOnDevice(data);
+      _offerServerSwitch(data);
       // The inbox follows the reload's online state, so it goes offline and
       // back with the banner.
       final access = _householdInboxAccess(data);
@@ -1637,6 +1698,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           'Connected to ${session.serverName}, but no profiles are available yet.',
         );
       }
+    } on ServerIdentityMismatchException catch (error) {
+      if (!mounted) return;
+      await _askToSwitchServer(
+        ServerIdentityChange(
+          instanceId: error.actualInstanceId,
+          serverName: error.serverName,
+        ),
+        switchTo: () async {
+          await _connectToServerFromSetup(
+            transientBaseUrl: transientBaseUrl,
+            allowServerIdentityChange: true,
+            switchToHome: switchToHome,
+          );
+          return true;
+        },
+      );
     } on Object catch (error) {
       if (mounted) {
         _showMessage(_serverConnectErrorMessage(error));
@@ -1662,9 +1739,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   String _serverConnectErrorMessage(Object error) {
     if (error is TimeoutException) {
       return 'Could not connect to the server before the request timed out.';
-    }
-    if (error is ServerIdentityMismatchException) {
-      return 'This address answered as a different MyTV server. Check the server address and try again.';
     }
     return 'Could not connect to the server: $error';
   }

@@ -11,13 +11,12 @@
 //
 // A profile import never changes the GUID: one profile does not
 // decide the server's identity, and devices learn of a profile
-// restore through sync generations. Restoring a full backup with a
-// mismatched GUID is allowed (the user confirms past the warning), and
-// for now the backup's GUID overwrites the target's, which can leave
-// two systems holding the same GUID. That is due to change: a full
-// Replace from another system should give the target a new GUID, with
-// devices handling the change (docs/backlog/misc.md, "A full restore
-// from another system takes that system's id").
+// restore through sync generations. A full backup's Replace from
+// another system (a different GUID in the backup) gives this server a
+// new GUID, because it now holds that system's data: devices that knew
+// the old GUID ask before switching to it. A full Replace from this
+// same system, and a full Merge, keep the GUID. A backup's GUID is
+// never copied, so two systems never share one.
 
 import crypto from "crypto";
 import { db } from "./db";

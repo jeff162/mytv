@@ -11,20 +11,6 @@ Flutter's Danger Zone offers Clear Device Data only. The web's Delete All My Dat
 now be ported the way Replace was: for a profile on a server, through the server, which raises the sync
 generations so the profile's other devices are asked; for a profile only on the device, on the device.
 
-### A full restore from another system takes that system's id
-
-Importing a full backup from another MyTV install writes that install's `instanceId` into the target
-(`importFullBackup`'s caller in `server/routes/dataIO.ts`), so two systems can hold one id. Decided
-direction: a full Replace from another system gives the target a new id, because its data is now
-another system's; a full Replace from the same system and a full Merge keep the target's id. It needs a
-device-side counterpart, because today Flutter silently records a different id at its saved address
-(`ServerConnectionService.rememberServerIdentity`), starts with fresh sync positions and generations,
-and would mix its old data into the new system's profiles. When the id at the saved address changes,
-a device with synced data for the old id should get the reset prompt for each such profile (reload, or
-keep on the device as with a profile removed from the server); a device with none just switches. The
-web's other-install warning then says the target becomes a new system. Held back until Flutter's Replace
-was done, which it now is; Flutter points full backups at the web app, so it did not block that.
-
 ### Linking or merging two copies of the same person
 
 A device-local profile and a server profile for the same person (a phone's "Jamie" and the server's

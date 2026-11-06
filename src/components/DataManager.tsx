@@ -126,9 +126,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   );
   const [importRecommenderName, setImportRecommenderName] = useState<string>("");
   // Pre-flight warning for a full backup whose embedded instanceId
-  // doesn't match this server's. The user can proceed past it; doing
-  // so means the backup's instanceId overwrites this server's on
-  // import (see server/instance.ts for the policy). A profile backup
+  // doesn't match this server's: a Replace with it gives this server a
+  // new id (see server/instance.ts for the policy). A profile backup
   // never changes the id, so it gets no warning.
   const [guidWarning, setGuidWarning] = useState<{ data: any } | null>(null);
   // Two-tap confirm for the most destructive combo: full backup +
@@ -184,8 +183,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
         }
       }
       // A full backup with a mismatched instanceId came from a
-      // different MyTV install, and importing it takes that install's
-      // id. Confirm before proceeding.
+      // different MyTV install, and a Replace with it makes this server
+      // a new system. Confirm before proceeding.
       const localId = serverConfig?.instanceId;
       const incomingId = typeof data.instanceId === "string" ? data.instanceId : undefined;
       const mismatched =
@@ -260,9 +259,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       });
       if (res.success) {
         toast.success(
-          incomingIsFull
-            ? "Full server backup restored. Refreshing…"
-            : "Import complete. Updating UI…",
+          res.instanceChanged
+            ? "Full server backup restored. This server is now a new system, so devices ask before switching to it. Refreshing…"
+            : incomingIsFull
+              ? "Full server backup restored. Refreshing…"
+              : "Import complete. Updating UI…",
         );
         window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
       } else {
@@ -579,8 +580,9 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                 file, or both.
               </p>
               <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center mt-3">
-                Proceeding will replace this server's instance ID with the backup's, so future
-                backups will look like they came from the same source.
+                Replace makes this server a new MyTV system with a new ID, because it will hold the
+                backup's data; devices that use it ask before switching. Merge & Update keeps this
+                server's ID.
               </p>
               <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
                 <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">

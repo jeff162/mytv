@@ -455,6 +455,8 @@ export interface ImportDataResponse {
   offline?: boolean;
   error?: string;
   counts?: Record<string, number>;
+  /** A full Replace from another system gave this server a new install id. */
+  instanceChanged?: boolean;
 }
 
 // `deleteSource` returns the SQLite changes count (or the offline

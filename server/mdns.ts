@@ -21,7 +21,7 @@
 //   a free name first (`MyTV`, `MyTV (2)`, ...). Clients show the TXT
 //   `serverName`, not the instance name, so the suffix stays invisible.
 
-import { Bonjour } from "bonjour-service";
+import { Bonjour, type Service } from "bonjour-service";
 import mdns from "multicast-dns";
 import os from "os";
 import { getInstanceId, getMdnsName, getServerName } from "./instance";
@@ -111,30 +111,51 @@ async function announceService(
         `Announcing as "${serviceName}" instead; set a unique MYTV_SERVER_NAME to tell them apart.`,
     );
   }
-  const service = bonjour.publish({
-    name: serviceName,
-    type: "mytv",
-    port,
-    host: fullHost,
-    // Must stay true: the records override below relies on the announcement
-    // waiting for the name probe. With probe off, publish() announces
-    // synchronously, before the override is in place.
-    probe: true,
-    txt: {
-      app: "mytv",
-      instanceId,
-      serverName,
-      mdnsName,
-    },
-  });
-  // Bonjour would add an A/AAAA record for every interface (Docker bridges,
-  // VPNs), and clients may pick an address they can't reach. Leave address
-  // answers to the hostname responder, which gives only the LAN address;
-  // clients resolve the SRV target with their own A query.
-  const allRecords = service.records.bind(service);
-  service.records = () =>
-    allRecords().filter((record) => record.type !== "A" && record.type !== "AAAA");
+  const publish = () => {
+    const service = bonjour.publish({
+      name: serviceName,
+      type: "mytv",
+      port,
+      host: fullHost,
+      // Must stay true: the records override below relies on the announcement
+      // waiting for the name probe. With probe off, publish() announces
+      // synchronously, before the override is in place.
+      probe: true,
+      txt: {
+        app: "mytv",
+        // Read at each publish: a full restore from another system changes it.
+        instanceId: getInstanceId(),
+        serverName,
+        mdnsName,
+      },
+    });
+    // Bonjour would add an A/AAAA record for every interface (Docker bridges,
+    // VPNs), and clients may pick an address they can't reach. Leave address
+    // answers to the hostname responder, which gives only the LAN address;
+    // clients resolve the SRV target with their own A query.
+    const allRecords = service.records.bind(service);
+    service.records = () =>
+      allRecords().filter((record) => record.type !== "A" && record.type !== "AAAA");
+    return service;
+  };
+  announced = { publish, service: publish() };
   console.log(`   - Bonjour service: ${serviceName}._mytv._tcp.local`);
+}
+
+let announced: { publish: () => Service; service: Service } | null = null;
+
+/**
+ * Announces the service again with the current instance id. Bonjour sends
+ * the records it was given at publish time, so a changed id needs the old
+ * announcement withdrawn and a new one made. Does nothing when the server
+ * is not announcing (tests, or mDNS failed to start).
+ */
+export function refreshMdnsAnnouncement(): void {
+  const current = announced;
+  if (!current) return;
+  current.service.stop(() => {
+    current.service = current.publish();
+  });
 }
 
 export function startMdnsAdvertising(port: number) {
