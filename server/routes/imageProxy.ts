@@ -22,31 +22,31 @@ const router = Router();
 
 router.get("/api/image-proxy", async (req, res) => {
   const { url } = req.query;
-  if (!url || typeof url !== 'string') return res.status(400).send("URL required");
+  if (!url || typeof url !== "string") return res.status(400).send("URL required");
 
   // Avoid double-proxying or relative URLs which fetch() can't handle
-  if (!url.startsWith('http')) {
+  if (!url.startsWith("http")) {
     return res.redirect(url);
   }
 
-  const hash = crypto.createHash('md5').update(url).digest('hex');
+  const hash = crypto.createHash("md5").update(url).digest("hex");
 
   // Safety check for extension to avoid path traversal or invalid filenames
-  let ext = 'jpg';
+  let ext = "jpg";
   try {
     const urlObj = new URL(url);
-    const pathParts = urlObj.pathname.split('.');
+    const pathParts = urlObj.pathname.split(".");
     if (pathParts.length > 1) {
-      const lastPart = pathParts.pop()?.split('?')[0];
+      const lastPart = pathParts.pop()?.split("?")[0];
       if (lastPart && lastPart.length <= 5 && /^[a-zA-Z0-9]+$/.test(lastPart)) {
         ext = lastPart;
       }
     }
 
     // Special logic for common image formats without dots in path
-    if (url.toLowerCase().includes('/svg')) ext = 'svg';
-    if (url.toLowerCase().includes('/png')) ext = 'png';
-    if (url.toLowerCase().includes('/jpg') || url.toLowerCase().includes('/jpeg')) ext = 'jpg';
+    if (url.toLowerCase().includes("/svg")) ext = "svg";
+    if (url.toLowerCase().includes("/png")) ext = "png";
+    if (url.toLowerCase().includes("/jpg") || url.toLowerCase().includes("/jpeg")) ext = "jpg";
   } catch (e) {
     // Fallback to jpg if URL parsing fails
   }

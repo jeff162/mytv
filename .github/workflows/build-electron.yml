@@ -4,7 +4,7 @@ on:
   # Triggers when a new version tag is pushed (e.g., v1.0.0, v0.8.1)
   push:
     tags:
-      - 'v*'
+      - "v*"
   # Allows you to trigger the build manually from the GitHub Actions tab
   workflow_dispatch:
 

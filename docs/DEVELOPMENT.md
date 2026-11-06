@@ -156,6 +156,13 @@ flutter test test/local_sync_service_test.dart
 flutter test test/opportunistic_sync_service_test.dart
 ```
 
+For a server or web change, format with Prettier (`.prettierignore` leaves
+out the Flutter client and the Markdown docs):
+
+```bash
+npm run format
+```
+
 Server tests use Node's built-in test runner and temporary SQLite databases:
 
 ```bash
@@ -167,8 +174,8 @@ Electron, then runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
 Flutter suite from the repository root.
 
 The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every
-push and pull request: typecheck and server tests, plus Flutter formatting,
-analysis, and tests. The release workflow runs them before packaging.
+push and pull request: Prettier formatting, typecheck and server tests, plus
+Flutter formatting, analysis, and tests. The release workflow runs them before packaging.
 
 Static TypeScript checking is available through:
 

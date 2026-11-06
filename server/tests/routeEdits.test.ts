@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-route-edits-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
@@ -30,7 +29,9 @@ test.beforeEach(() => {
   // Requests without x-profile-id act as the first profile, or as
   // `primary-user` when there is none. Sync refuses unknown profiles, so
   // that fallback profile has to exist.
-  db.prepare("INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')").run();
+  db.prepare(
+    "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
+  ).run();
   delete process.env.MYTV_DEVICE_JOIN_PASSWORD;
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
@@ -332,9 +333,9 @@ test("sync pull marks stale cursors when retained history starts later", async (
   );
   db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run("op-retained-old");
 
-  const retained = db
-    .prepare("SELECT MIN(sequence) AS sequence FROM sync_operations")
-    .get() as { sequence: number };
+  const retained = db.prepare("SELECT MIN(sequence) AS sequence FROM sync_operations").get() as {
+    sequence: number;
+  };
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
@@ -375,9 +376,9 @@ test("active devices hold the sync log purge floor", async () => {
     const ackBody = (await ackResponse.json()) as { purgedOperations: number };
     assert.equal(ackBody.purgedOperations, 0);
 
-    const retained = db
-      .prepare("SELECT COUNT(*) AS count FROM sync_operations")
-      .get() as { count: number };
+    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
     assert.equal(retained.count, 2);
   } finally {
     await new Promise<void>((resolve, reject) =>
@@ -390,9 +391,9 @@ test("inactive devices are ignored for purge and require snapshot on return", as
   process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
   seedSyncOperation("op-purge-1", "show-purge-1");
   seedSyncOperation("op-purge-2", "show-purge-2");
-  const latest = db
-    .prepare("SELECT MAX(sequence) AS sequence FROM sync_operations")
-    .get() as { sequence: number };
+  const latest = db.prepare("SELECT MAX(sequence) AS sequence FROM sync_operations").get() as {
+    sequence: number;
+  };
   seedSyncDevice("phone-current", 0);
   seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
 
@@ -407,9 +408,9 @@ test("inactive devices are ignored for purge and require snapshot on return", as
     const ackBody = (await ackResponse.json()) as { purgedOperations: number };
     assert.equal(ackBody.purgedOperations, 2);
 
-    const retained = db
-      .prepare("SELECT COUNT(*) AS count FROM sync_operations")
-      .get() as { count: number };
+    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
     assert.equal(retained.count, 0);
 
     db.prepare("UPDATE sync_devices SET lastSeenAt = ? WHERE deviceId = ?").run(
@@ -711,8 +712,7 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
     assert.equal(patchResponse.status, 200);
 
     const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(created.id) as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     assert.ok(row);
     assert.equal(row?.title, "Original title");
     assert.equal(row?.recommender, "Updated recommender");
@@ -730,7 +730,10 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
 test("contact creation requires a name", async () => {
   const { server, baseUrl } = await startApp([contactsRoutes]);
   try {
-    for (const body of [{ friendProfileId: "friend-1" }, { name: "   ", friendProfileId: "friend-1" }]) {
+    for (const body of [
+      { friendProfileId: "friend-1" },
+      { name: "   ", friendProfileId: "friend-1" },
+    ]) {
       const response = await fetch(`${baseUrl}/api/contacts`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -774,8 +777,7 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
     assert.equal(patchResponse.status, 200);
 
     const row = db.prepare("SELECT * FROM contacts WHERE id = ?").get(created.id) as
-      | Record<string, unknown>
-      | undefined;
+      Record<string, unknown> | undefined;
     assert.ok(row);
     assert.equal(row?.name, "Updated contact");
     assert.equal(row?.friendProfileId, null);
@@ -893,7 +895,11 @@ test("sync push refuses operations whose timestamps are not epoch milliseconds",
           // An app older than schema 20 sends ISO text.
           operation("iso-created", { createdAt: "2026-06-21T13:00:00.000Z" }),
           operation("iso-payload", {
-            payload: { id: "show-iso-payload", title: "Old app show", lastWatchedAt: "2026-06-21T13:00:00.000Z" },
+            payload: {
+              id: "show-iso-payload",
+              title: "Old app show",
+              lastWatchedAt: "2026-06-21T13:00:00.000Z",
+            },
           }),
           operation("valid", {}),
         ],
@@ -928,7 +934,12 @@ test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async (
     const createResponse = await fetch(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Severance", currentSeason: 1, currentEpisode: 1, status: "watching" }),
+      body: JSON.stringify({
+        title: "Severance",
+        currentSeason: 1,
+        currentEpisode: 1,
+        status: "watching",
+      }),
     });
     const { id } = (await createResponse.json()) as { id: string };
 
@@ -962,11 +973,19 @@ test("web progress edits follow the same stale-version rule as sync push", async
     const createResponse = await fetch(`${baseUrl}/api/shows`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ title: "Below Deck", currentSeason: 13, currentEpisode: 0, status: "watching" }),
+      body: JSON.stringify({
+        title: "Below Deck",
+        currentSeason: 13,
+        currentEpisode: 0,
+        status: "watching",
+      }),
     });
     const { id } = (await createResponse.json()) as { id: string };
     // Another device marks episode 1 watched; the page still shows version 1.
-    assert.equal((await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } })).status, 200);
+    assert.equal(
+      (await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } })).status,
+      200,
+    );
     assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
 
     // The page, still on version 1, marks episode 1 again: not ahead, so rejected,
@@ -978,11 +997,17 @@ test("web progress edits follow the same stale-version rule as sync push", async
     assert.equal(body.show.currentEpisode, 1);
 
     // A stale edit that moves backwards is rejected too.
-    assert.equal((await patch(id, { currentEpisode: 0, baseVersions: { progress: 1 } })).status, 409);
+    assert.equal(
+      (await patch(id, { currentEpisode: 0, baseVersions: { progress: 1 } })).status,
+      409,
+    );
     assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
 
     // A stale edit that moves farther ahead still wins.
-    assert.equal((await patch(id, { currentEpisode: 3, baseVersions: { progress: 1 } })).status, 200);
+    assert.equal(
+      (await patch(id, { currentEpisode: 3, baseVersions: { progress: 1 } })).status,
+      200,
+    );
     assert.deepEqual(progress(id), { currentEpisode: 3, progressVersion: 3 });
 
     // The client cannot set the version itself.
@@ -1083,8 +1108,9 @@ test("share codes are encrypted with the sender's stored secret", async () => {
     });
     const { shareSecret } = (await secretResponse.json()) as { shareSecret: string };
 
-    db.prepare("INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)")
-      .run(aliceId);
+    db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)",
+    ).run(aliceId);
 
     // Bob has Alice's invite; Carol holds a secret that is not Alice's.
     const addContact = (profileId: string, secret: string) =>
@@ -1103,7 +1129,10 @@ test("share codes are encrypted with the sender's stored secret", async () => {
       body: JSON.stringify({ showIds: ["show-1"] }),
     });
     assert.equal(bundleResponse.status, 200);
-    const { payload, bundle } = (await bundleResponse.json()) as { payload: string; bundle: unknown };
+    const { payload, bundle } = (await bundleResponse.json()) as {
+      payload: string;
+      bundle: unknown;
+    };
 
     // The readable bundle the client previews is exactly what the code holds.
     const envelope = parseEnvelope(payload);
@@ -1180,7 +1209,11 @@ test("share import preview and import agree on duplicates and re-sends", async (
     const imported = await send(false);
     assert.equal(imported.count, 2);
     const titles = (
-      db.prepare("SELECT title FROM recommendations WHERE profileId = 'primary-user' ORDER BY title").all() as Array<{ title: string }>
+      db
+        .prepare(
+          "SELECT title FROM recommendations WHERE profileId = 'primary-user' ORDER BY title",
+        )
+        .all() as Array<{ title: string }>
     ).map((row) => row.title);
     assert.deepEqual(titles, ["Severance", "Shogun", "The Bear"]);
 
@@ -1190,7 +1223,9 @@ test("share import preview and import agree on duplicates and re-sends", async (
     assert.ok(received.every((row) => row.friendProfileId === "alice-profile"));
 
     const logged = db
-      .prepare("SELECT entityType, COUNT(*) AS count FROM sync_operations GROUP BY entityType ORDER BY entityType")
+      .prepare(
+        "SELECT entityType, COUNT(*) AS count FROM sync_operations GROUP BY entityType ORDER BY entityType",
+      )
       .all() as Array<{ entityType: string; count: number }>;
     assert.deepEqual(logged, [
       { entityType: "received", count: 3 },
@@ -1215,7 +1250,9 @@ test("share import preview and import agree on duplicates and re-sends", async (
 test("household inbox accept follows the share import rules", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
-    db.prepare("INSERT INTO profiles (id, name, shareSecret) VALUES ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY'), ('carol', 'Carol', 'CAROLKEY')").run();
+    db.prepare(
+      "INSERT INTO profiles (id, name, shareSecret) VALUES ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY'), ('carol', 'Carol', 'CAROLKEY')",
+    ).run();
     db.prepare(
       `INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES
         ('a-severance', 'local', 'alice', 'Severance', 'Apple TV+', 95396),
@@ -1224,15 +1261,25 @@ test("household inbox accept follows the share import rules", async () => {
         ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867),
         ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)`,
     ).run();
-    db.prepare("INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)").run();
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)",
+    ).run();
     // Carol has Alice as a friend under her own name for her.
-    db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice', 'ALICEKEY')").run();
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice', 'ALICEKEY')",
+    ).run();
 
-    const asProfile = (profileId: string) => ({ "content-type": "application/json", "x-profile-id": profileId });
+    const asProfile = (profileId: string) => ({
+      "content-type": "application/json",
+      "x-profile-id": profileId,
+    });
     const sendResponse = await fetch(`${baseUrl}/api/share/send-local`, {
       method: "POST",
       headers: asProfile("alice"),
-      body: JSON.stringify({ showIds: ["a-severance", "a-bear", "a-shogun", "a-andor"], recipientProfileIds: ["bob", "carol"] }),
+      body: JSON.stringify({
+        showIds: ["a-severance", "a-bear", "a-shogun", "a-andor"],
+        recipientProfileIds: ["bob", "carol"],
+      }),
     });
     assert.equal(sendResponse.status, 200);
     // Alice deletes Andor before anyone accepts.
@@ -1247,7 +1294,10 @@ test("household inbox accept follows the share import rules", async () => {
       }>;
     };
     const accept = (profileId: string, id: string) =>
-      fetch(`${baseUrl}/api/share/inbox/${id}/accept`, { method: "POST", headers: asProfile(profileId) });
+      fetch(`${baseUrl}/api/share/inbox/${id}/accept`, {
+        method: "POST",
+        headers: asProfile(profileId),
+      });
 
     const [bobItem] = await inboxOf("bob");
     assert.equal(bobItem.senderName, "Alice");
@@ -1262,32 +1312,52 @@ test("household inbox accept follows the share import rules", async () => {
     );
 
     // A failure partway through leaves the item pending and nothing written.
-    db.exec("CREATE TEMP TRIGGER fail_rec BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'forced'); END");
+    db.exec(
+      "CREATE TEMP TRIGGER fail_rec BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'forced'); END",
+    );
     assert.equal((await accept("bob", bobItem.id)).status, 500);
     db.exec("DROP TRIGGER fail_rec");
     assert.equal((await inboxOf("bob")).length, 1);
-    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as { count: number }).count, 0);
-    assert.equal((db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number }).count, 0);
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
+    assert.equal(
+      (db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number })
+        .count,
+      0,
+    );
 
     const bobAccept = await accept("bob", bobItem.id);
     assert.equal(bobAccept.status, 200);
-    assert.deepEqual(
-      await bobAccept.json(),
-      { success: true, importedCount: 1, skippedCount: 2 },
-    );
-    const bobRecs = db.prepare("SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title").all();
+    assert.deepEqual(await bobAccept.json(), { success: true, importedCount: 1, skippedCount: 2 });
+    const bobRecs = db
+      .prepare(
+        "SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title",
+      )
+      .all();
     assert.deepEqual(bobRecs, [
       { title: "Severance", recommender: "Alice" },
       { title: "Shogun", recommender: null },
     ]);
-    const bobReceived = db.prepare("SELECT title, friendProfileId FROM received_recommendations WHERE profileId = 'bob' ORDER BY title").all();
+    const bobReceived = db
+      .prepare(
+        "SELECT title, friendProfileId FROM received_recommendations WHERE profileId = 'bob' ORDER BY title",
+      )
+      .all();
     assert.deepEqual(bobReceived, [
       { title: "Severance", friendProfileId: "alice" },
       { title: "Shogun", friendProfileId: "alice" },
       { title: "The Bear", friendProfileId: "alice" },
     ]);
     const logged = db
-      .prepare("SELECT entityType, COUNT(*) AS count FROM sync_operations WHERE profileId = 'bob' GROUP BY entityType ORDER BY entityType")
+      .prepare(
+        "SELECT entityType, COUNT(*) AS count FROM sync_operations WHERE profileId = 'bob' GROUP BY entityType ORDER BY entityType",
+      )
       .all();
     assert.deepEqual(logged, [
       { entityType: "received", count: 3 },
@@ -1308,7 +1378,9 @@ test("household inbox accept follows the share import rules", async () => {
       db.prepare("SELECT status FROM pending_recommendations WHERE id = ?").get(carolItem.id),
       { status: "accepted" },
     );
-    const carolRecommenders = db.prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'").all();
+    const carolRecommenders = db
+      .prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'")
+      .all();
     assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
   } finally {
     await new Promise<void>((resolve, reject) =>
@@ -1346,7 +1418,9 @@ test("sync is refused for a profile the server does not have", async () => {
     assert.equal(refused.status, 404);
     assert.equal(((await refused.json()) as { profileNotFound?: boolean }).profileNotFound, true);
     assert.equal(db.prepare("SELECT id FROM shows WHERE id = 'show-1'").get(), undefined);
-    const pull = await fetch(`${baseUrl}/api/sync/pull`, { headers: { "x-profile-id": "local-phone" } });
+    const pull = await fetch(`${baseUrl}/api/sync/pull`, {
+      headers: { "x-profile-id": "local-phone" },
+    });
     assert.equal(pull.status, 404);
 
     // Once the device adds its profile, the same push goes through.
@@ -1400,7 +1474,10 @@ test("recommendation TMDB details are stored and refreshed without touching upda
 
     const filled = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
     assert.equal(filled.status, 200);
-    assert.equal(((await filled.json()) as { tmdbData: { vote_average: number } }).tmdbData.vote_average, 8.7);
+    assert.equal(
+      ((await filled.json()) as { tmdbData: { vote_average: number } }).tmdbData.vote_average,
+      8.7,
+    );
     assert.equal(stored().updatedAt, 1000, "cache data must not win last-write-wins");
 
     const list = (await (await fetch(`${baseUrl}/api/recommendations`)).json()) as Array<{
@@ -1410,7 +1487,10 @@ test("recommendation TMDB details are stored and refreshed without touching upda
 
     voteAverage = 9.1;
     const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
-    assert.equal(((await refreshed.json()) as { updatedRecommendations: number }).updatedRecommendations, 1);
+    assert.equal(
+      ((await refreshed.json()) as { updatedRecommendations: number }).updatedRecommendations,
+      1,
+    );
     assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
     assert.equal(stored().updatedAt, 1000);
 
@@ -1420,7 +1500,9 @@ test("recommendation TMDB details are stored and refreshed without touching upda
     assert.equal(failed.status, 502);
     assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
 
-    const logged = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number };
+    const logged = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
     assert.equal(logged.count, 0, "devices refresh their own copy");
   } finally {
     globalThis.fetch = realFetch;

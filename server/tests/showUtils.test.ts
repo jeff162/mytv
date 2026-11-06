@@ -1,17 +1,26 @@
-import assert from 'node:assert/strict';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import test from "node:test";
 
-import { formatDate, getNextEpisodeString, getRecommendationDetails, getWatchProgress, getWatchedProgressUpdate, hasAiredByDate, hasNewContent, todayCalendarDate } from '../../src/lib/utils';
-import type { Show } from '../../src/lib/types';
+import {
+  formatDate,
+  getNextEpisodeString,
+  getRecommendationDetails,
+  getWatchProgress,
+  getWatchedProgressUpdate,
+  hasAiredByDate,
+  hasNewContent,
+  todayCalendarDate,
+} from "../../src/lib/utils";
+import type { Show } from "../../src/lib/types";
 
 const baseShow: Show = {
-  id: 'show-1',
-  title: 'Scheduled Show',
-  service: 'Streaming',
+  id: "show-1",
+  title: "Scheduled Show",
+  service: "Streaming",
   tmdbId: 101,
   currentSeason: 1,
   currentEpisode: 5,
-  status: 'watching',
+  status: "watching",
   posterUrl: null,
   nextEpisodeReleaseDate: null,
   lastAiredDate: null,
@@ -25,23 +34,23 @@ const baseShow: Show = {
   lastWatchedAt: null,
 };
 
-test('future-dated episode rows do not count as available content', () => {
+test("future-dated episode rows do not count as available content", () => {
   const show: Show = {
     ...baseShow,
     tmdbData: {
-      status: 'Returning Series',
+      status: "Returning Series",
       seasons: [
         {
           season_number: 1,
           episode_count: 7,
-          air_date: '2026-01-01',
+          air_date: "2026-01-01",
           episodes: [
             ...Array.from({ length: 5 }, (_, index) => ({
               episode_number: index + 1,
-              air_date: '2026-01-01',
+              air_date: "2026-01-01",
             })),
-            { episode_number: 6, air_date: '2099-01-01' },
-            { episode_number: 7, air_date: '2099-01-08' },
+            { episode_number: 6, air_date: "2099-01-01" },
+            { episode_number: 7, air_date: "2099-01-08" },
           ],
         },
       ],
@@ -58,26 +67,26 @@ test('future-dated episode rows do not count as available content', () => {
   assert.deepEqual(getWatchedProgressUpdate(show), {
     currentSeason: 1,
     currentEpisode: 5,
-    status: 'caught-up',
+    status: "caught-up",
   });
 });
 
-test('aired episode rows become available content', () => {
+test("aired episode rows become available content", () => {
   const show: Show = {
     ...baseShow,
     tmdbData: {
-      status: 'Returning Series',
+      status: "Returning Series",
       seasons: [
         {
           season_number: 1,
           episode_count: 7,
-          air_date: '2026-01-01',
+          air_date: "2026-01-01",
           episodes: [
             ...Array.from({ length: 6 }, (_, index) => ({
               episode_number: index + 1,
-              air_date: '2026-01-01',
+              air_date: "2026-01-01",
             })),
-            { episode_number: 7, air_date: '2099-01-08' },
+            { episode_number: 7, air_date: "2099-01-08" },
           ],
         },
       ],
@@ -89,12 +98,12 @@ test('aired episode rows become available content', () => {
     watched: 5,
     unwatched: 1,
   });
-  assert.equal(getNextEpisodeString(show), 'S1 E6');
+  assert.equal(getNextEpisodeString(show), "S1 E6");
   assert.equal(!!hasNewContent(show), true);
   assert.deepEqual(getWatchedProgressUpdate(show), {
     currentSeason: 1,
     currentEpisode: 6,
-    status: 'caught-up',
+    status: "caught-up",
   });
 });
 
@@ -112,35 +121,40 @@ function withTimeZone(timeZone: string, run: () => void): void {
   }
 }
 
-test('formatDate shows instants on their local day and calendar dates as written', () => {
-  withTimeZone('America/New_York', () => {
+test("formatDate shows instants on their local day and calendar dates as written", () => {
+  withTimeZone("America/New_York", () => {
     // 01:30 UTC on Nov 1 is the evening of Oct 31 in New York.
-    assert.equal(formatDate(Date.UTC(2026, 10, 1, 1, 30)), 'Oct 31, 2026');
-    assert.equal(formatDate('2026-11-01'), 'Nov 1, 2026');
+    assert.equal(formatDate(Date.UTC(2026, 10, 1, 1, 30)), "Oct 31, 2026");
+    assert.equal(formatDate("2026-11-01"), "Nov 1, 2026");
     assert.equal(formatDate(null), null);
   });
 });
 
-test('calendar dates compare against the local day', () => {
-  withTimeZone('America/New_York', () => {
+test("calendar dates compare against the local day", () => {
+  withTimeZone("America/New_York", () => {
     // 9pm Oct 31 in New York is already Nov 1 in UTC.
     const lateEvening = new Date(Date.UTC(2026, 10, 1, 1, 0));
-    assert.equal(todayCalendarDate(lateEvening), '2026-10-31');
-    assert.equal(hasAiredByDate('2026-11-01', lateEvening), false);
-    assert.equal(hasAiredByDate('2026-10-31', lateEvening), true);
+    assert.equal(todayCalendarDate(lateEvening), "2026-10-31");
+    assert.equal(hasAiredByDate("2026-11-01", lateEvening), false);
+    assert.equal(hasAiredByDate("2026-10-31", lateEvening), true);
   });
 });
 
-test('a recommendation card reads year, seasons and rating from stored TMDB details', () => {
+test("a recommendation card reads year, seasons and rating from stored TMDB details", () => {
   assert.deepEqual(
-    getRecommendationDetails(JSON.stringify({ first_air_date: '2022-02-18', number_of_seasons: 2, vote_average: 8.66 })),
-    { year: '2022', seasonsCount: 2, rating: 87 },
+    getRecommendationDetails(
+      JSON.stringify({ first_air_date: "2022-02-18", number_of_seasons: 2, vote_average: 8.66 }),
+    ),
+    { year: "2022", seasonsCount: 2, rating: 87 },
   );
   // TMDB with no air date, seasons or votes leaves each part out.
-  assert.deepEqual(getRecommendationDetails({ first_air_date: '', number_of_seasons: 0, vote_average: 0 }), {
-    year: undefined,
-    seasonsCount: undefined,
-    rating: undefined,
-  });
+  assert.deepEqual(
+    getRecommendationDetails({ first_air_date: "", number_of_seasons: 0, vote_average: 0 }),
+    {
+      year: undefined,
+      seasonsCount: undefined,
+      rating: undefined,
+    },
+  );
   assert.equal(getRecommendationDetails(null), null);
 });

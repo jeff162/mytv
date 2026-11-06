@@ -10,22 +10,22 @@
 // operations that carry them. Runs before the app reads storage. Remove at
 // 1.0, when browsers from before schema 20 stop being supported.
 
-const UPGRADE_KEY = 'mytv_storage_epoch_ms';
+const UPGRADE_KEY = "mytv_storage_epoch_ms";
 
-const LIBRARY_PREFIX = 'mytv_local_library_';
-const LIBRARY_SEEDED_PREFIX = 'mytv_local_library_seeded_';
-const OPS_PREFIX = 'mytv_local_ops_';
-const OFFLINE_QUEUE_KEY = 'mytv_sync_queue';
-const PENDING_SEEN_PREFIX = 'mytv_last_seen_pending_';
+const LIBRARY_PREFIX = "mytv_local_library_";
+const LIBRARY_SEEDED_PREFIX = "mytv_local_library_seeded_";
+const OPS_PREFIX = "mytv_local_ops_";
+const OFFLINE_QUEUE_KEY = "mytv_sync_queue";
+const PENDING_SEEN_PREFIX = "mytv_last_seen_pending_";
 
 const TIMESTAMP_FIELDS = [
-  'createdAt',
-  'updatedAt',
-  'lastWatchedAt',
-  'suspendedAt',
-  'receivedAt',
-  'sentAt',
-  'appliedAt',
+  "createdAt",
+  "updatedAt",
+  "lastWatchedAt",
+  "suspendedAt",
+  "receivedAt",
+  "sentAt",
+  "appliedAt",
 ];
 
 const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
@@ -34,17 +34,17 @@ const ZONELESS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
 // Stored strings were UTC; zone-less ones are read as UTC rather than
 // local time. Unreadable values become null.
 function legacyToEpochMs(value: unknown): number | null {
-  if (typeof value === 'number' && Number.isFinite(value)) return Math.round(value);
-  if (typeof value !== 'string' || value === '') return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  if (typeof value !== "string" || value === "") return null;
   let text = value.trim();
-  if (SQLITE_DATETIME.test(text)) text = `${text.replace(' ', 'T')}Z`;
+  if (SQLITE_DATETIME.test(text)) text = `${text.replace(" ", "T")}Z`;
   else if (ZONELESS_ISO.test(text)) text = `${text}Z`;
   const ms = Date.parse(text);
   return Number.isNaN(ms) ? null : ms;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function convertFields(row: unknown): unknown {
@@ -67,9 +67,12 @@ function convertOperation(operation: unknown): unknown {
 
 function convertOfflineItem(item: unknown): unknown {
   if (!isRecord(item)) return item;
-  const converted: Record<string, unknown> = { ...item, operation: convertOperation(item.operation) };
+  const converted: Record<string, unknown> = {
+    ...item,
+    operation: convertOperation(item.operation),
+  };
   const options = item.options;
-  if (isRecord(options) && typeof options.body === 'string') {
+  if (isRecord(options) && typeof options.body === "string") {
     try {
       const body: unknown = JSON.parse(options.body);
       converted.options = { ...options, body: JSON.stringify(convertFields(body)) };
@@ -91,7 +94,7 @@ function rewriteJson(storage: Storage, key: string, convert: (value: unknown) =>
 }
 
 export function upgradeStoredTimestamps(storage: Storage = localStorage): void {
-  if (storage.getItem(UPGRADE_KEY) === '1') return;
+  if (storage.getItem(UPGRADE_KEY) === "1") return;
 
   const keys = Array.from({ length: storage.length }, (_, index) => storage.key(index)).filter(
     (key): key is string => key !== null,
@@ -109,7 +112,9 @@ export function upgradeStoredTimestamps(storage: Storage = localStorage): void {
     } else if (key.startsWith(OPS_PREFIX)) {
       rewriteJson(storage, key, (ops) => (Array.isArray(ops) ? ops.map(convertOperation) : ops));
     } else if (key === OFFLINE_QUEUE_KEY) {
-      rewriteJson(storage, key, (queue) => (Array.isArray(queue) ? queue.map(convertOfflineItem) : queue));
+      rewriteJson(storage, key, (queue) =>
+        Array.isArray(queue) ? queue.map(convertOfflineItem) : queue,
+      );
     } else if (key.startsWith(PENDING_SEEN_PREFIX)) {
       const ms = legacyToEpochMs(storage.getItem(key));
       if (ms === null) storage.removeItem(key);
@@ -117,5 +122,5 @@ export function upgradeStoredTimestamps(storage: Storage = localStorage): void {
     }
   }
 
-  storage.setItem(UPGRADE_KEY, '1');
+  storage.setItem(UPGRADE_KEY, "1");
 }

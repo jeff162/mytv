@@ -3,12 +3,12 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { useState } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import Portal from './Portal';
-import LocalProfileManager from './LocalProfileManager';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, User as UserIcon } from 'lucide-react';
+import { useState } from "react";
+import { useAuth } from "../lib/AuthContext";
+import Portal from "./Portal";
+import LocalProfileManager from "./LocalProfileManager";
+import { motion, AnimatePresence } from "motion/react";
+import { X, User as UserIcon } from "lucide-react";
 
 export default function ProfileButton() {
   const { activeProfile } = useAuth();
@@ -16,12 +16,16 @@ export default function ProfileButton() {
 
   return (
     <>
-      <button 
+      <button
         onClick={() => setIsOpen(true)}
         className={`w-8 h-8 shrink-0 rounded-full overflow-hidden shadow-sm transition-transform bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 active:scale-95 cursor-pointer`}
       >
         {activeProfile?.avatar ? (
-          <img src={activeProfile.avatar} alt={activeProfile.name} className="w-full h-full object-cover" />
+          <img
+            src={activeProfile.avatar}
+            alt={activeProfile.name}
+            className="w-full h-full object-cover"
+          />
         ) : (
           <UserIcon size={16} />
         )}
@@ -37,11 +41,11 @@ export default function ProfileButton() {
               className="fixed inset-0 z-[60] flex items-center justify-center p-6 bg-zinc-900/60 backdrop-blur-sm"
               onClick={() => setIsOpen(false)}
             >
-              <div 
+              <div
                 className="bg-zinc-50 dark:bg-zinc-950 w-full max-w-sm rounded-[2rem] p-6 shadow-2xl relative"
-                onClick={e => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
               >
-                <button 
+                <button
                   onClick={() => setIsOpen(false)}
                   className="absolute top-4 right-4 p-2 bg-white dark:bg-zinc-800 rounded-full text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 z-10 shadow-sm"
                 >

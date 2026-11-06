@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import type { Source } from './types';
+import type { Source } from "./types";
 
 interface ServiceLike {
   service: string | null;
@@ -13,12 +13,19 @@ function sourceMapFor(sources: Source[]) {
   return new Map(sources.map((source) => [source.id, source]));
 }
 
-export function getSourceByServiceName(sources: Source[], serviceName: string | null | undefined): Source | null {
+export function getSourceByServiceName(
+  sources: Source[],
+  serviceName: string | null | undefined,
+): Source | null {
   if (!serviceName) return null;
   return sources.find((source) => source.name.toLowerCase() === serviceName.toLowerCase()) ?? null;
 }
 
-export function getAliasRootSource(source: Source, sources: Source[], visited = new Set<string>()): Source {
+export function getAliasRootSource(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source {
   if (visited.has(source.id)) return source;
   visited.add(source.id);
   if (!source.aliasForSourceId) return source;
@@ -30,7 +37,11 @@ export function getEffectiveSource(source: Source, sources: Source[]): Source {
   return getAliasRootSource(source, sources);
 }
 
-export function getEffectiveActive(source: Source, sources: Source[], visited = new Set<string>()): boolean {
+export function getEffectiveActive(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): boolean {
   if (visited.has(source.id)) return source.isActive === 1;
   visited.add(source.id);
 
@@ -49,7 +60,11 @@ export function getEffectiveActive(source: Source, sources: Source[], visited = 
   return true;
 }
 
-export function getSourceLineage(source: Source, sources: Source[], visited = new Set<string>()): Source[] {
+export function getSourceLineage(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source[] {
   if (visited.has(source.id)) return [];
   visited.add(source.id);
 
@@ -69,7 +84,11 @@ export function getSourceLineage(source: Source, sources: Source[], visited = ne
   return lineage;
 }
 
-export function doesSourceDependOnSource(source: Source, targetSourceId: string, sources: Source[]): boolean {
+export function doesSourceDependOnSource(
+  source: Source,
+  targetSourceId: string,
+  sources: Source[],
+): boolean {
   return getSourceLineage(source, sources).some((item) => item.id === targetSourceId);
 }
 
@@ -87,8 +106,11 @@ export function getEffectiveSourceForShow(show: ServiceLike, sources: Source[]):
 // then if that root is provided by another source, surface the
 // carrier's alias-rooted name. If the stored service name doesn't
 // match any source the user has configured, return it unchanged.
-export function getDisplaySourceName(serviceName: string | null | undefined, sources: Source[]): string {
-  if (!serviceName) return '';
+export function getDisplaySourceName(
+  serviceName: string | null | undefined,
+  sources: Source[],
+): string {
+  if (!serviceName) return "";
   const direct = getSourceByServiceName(sources, serviceName);
   if (!direct) return serviceName;
 
@@ -100,7 +122,11 @@ export function getDisplaySourceName(serviceName: string | null | undefined, sou
   return aliasRoot.name;
 }
 
-export function getBlockingSource(source: Source, sources: Source[], visited = new Set<string>()): Source | null {
+export function getBlockingSource(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source | null {
   if (visited.has(source.id)) return null;
   visited.add(source.id);
 
@@ -123,11 +149,11 @@ export function getRelationshipLabel(source: Source, sources: Source[]): string 
   const sourceMap = sourceMapFor(sources);
   if (source.aliasForSourceId) {
     const target = sourceMap.get(source.aliasForSourceId);
-    return target ? `Same as ${target.name}` : 'Same as another source';
+    return target ? `Same as ${target.name}` : "Same as another source";
   }
   if (source.providedBySourceId) {
     const provider = sourceMap.get(source.providedBySourceId);
-    return provider ? `Via ${provider.name}` : 'Provided by another source';
+    return provider ? `Via ${provider.name}` : "Provided by another source";
   }
   return source.networkName ?? null;
 }

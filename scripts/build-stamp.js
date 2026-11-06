@@ -17,25 +17,25 @@
 // - Kept separate from the version rather than suffixed onto it, so anything that reads or
 //   compares the version (electron-builder, pubspec) never has to parse past a build id.
 
-import { execFileSync } from 'node:child_process';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { execFileSync } from "node:child_process";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 /** @returns {string} */
 export function describeBuild() {
   try {
-    return execFileSync('git', ['describe', '--tags', '--always', '--dirty'], {
+    return execFileSync("git", ["describe", "--tags", "--always", "--dirty"], {
       cwd: repoRoot,
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
     }).trim();
   } catch {
-    return '';
+    return "";
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  console.log(describeBuild() || '(no build stamp: git could not describe this tree)');
+  console.log(describeBuild() || "(no build stamp: git could not describe this tree)");
 }

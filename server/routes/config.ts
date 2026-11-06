@@ -13,8 +13,7 @@ router.get("/api/config", (_req, res) => {
   const mdnsName = getMdnsName();
   const serverName = getServerName();
   const canProvideTmdbKey =
-    process.env.PROVIDE_TMDB_KEY_TO_CLIENTS === 'true' &&
-    !!process.env.TMDB_API_KEY;
+    process.env.PROVIDE_TMDB_KEY_TO_CLIENTS === "true" && !!process.env.TMDB_API_KEY;
 
   res.json({
     hasTmdb: !!process.env.TMDB_API_KEY,

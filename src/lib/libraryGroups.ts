@@ -18,8 +18,8 @@
 // - Suspended shows group by the name shown on the card (carrier or alias
 //   root), watching shows first within a group, then alphabetical.
 
-import { getBlockingSource, getDisplaySourceName, getSourceByServiceName } from './sourceGraph';
-import type { Show, Source } from './types';
+import { getBlockingSource, getDisplaySourceName, getSourceByServiceName } from "./sourceGraph";
+import type { Show, Source } from "./types";
 
 // A show with `isSuspended` computed from whether its `service`
 // matches a source whose `isActive === 0`.
@@ -59,31 +59,31 @@ export function libraryBuckets<T extends AnnotatedShow>(shows: T[]) {
 export function groupSuspendedShows<T extends Show>(shows: T[], sources: Source[]) {
   const groups = new Map<string, T[]>();
   for (const show of shows) {
-    const name = getDisplaySourceName(show.service, sources) || 'Other';
+    const name = getDisplaySourceName(show.service, sources) || "Other";
     const group = groups.get(name);
     if (group) group.push(show);
     else groups.set(name, [show]);
   }
 
-  return [...groups.keys()]
-    .sort(compareLibraryNames)
-    .map((name) => ({
-      name,
-      shows: [...groups.get(name)!].sort((a, b) => {
-        const aWatching = a.status === 'watching' ? 0 : 1;
-        const bWatching = b.status === 'watching' ? 0 : 1;
-        if (aWatching !== bWatching) return aWatching - bWatching;
-        return compareLibraryNames(a.title, b.title);
-      }),
-    }));
+  return [...groups.keys()].sort(compareLibraryNames).map((name) => ({
+    name,
+    shows: [...groups.get(name)!].sort((a, b) => {
+      const aWatching = a.status === "watching" ? 0 : 1;
+      const bWatching = b.status === "watching" ? 0 : 1;
+      if (aWatching !== bWatching) return aWatching - bWatching;
+      return compareLibraryNames(a.title, b.title);
+    }),
+  }));
 }
 
 export function groupArchivedShows<T extends Show>(shows: T[]) {
-  const finishedEarly = shows.filter((s) => s.status === 'archived').sort((a, b) => {
-    const aTime = a.lastWatchedAt ?? 0;
-    const bTime = b.lastWatchedAt ?? 0;
-    return bTime - aTime;
-  });
-  const completed = sortByTitle(shows.filter((s) => s.status === 'completed'));
+  const finishedEarly = shows
+    .filter((s) => s.status === "archived")
+    .sort((a, b) => {
+      const aTime = a.lastWatchedAt ?? 0;
+      const bTime = b.lastWatchedAt ?? 0;
+      return bTime - aTime;
+    });
+  const completed = sortByTitle(shows.filter((s) => s.status === "completed"));
   return { finishedEarly, completed };
 }

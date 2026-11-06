@@ -34,17 +34,18 @@ export interface AuthedRequest extends Request<NamedRouteParams> {
 }
 
 export const authMiddleware = (req: AuthedRequest, _res: Response, next: NextFunction) => {
-  let profileId = req.headers['x-profile-id'] as string | undefined;
+  let profileId = req.headers["x-profile-id"] as string | undefined;
 
   // Some routes don't strictly require profileId
-  const isProfileOptional = req.path === '/api/profiles' || req.path === '/api/config';
+  const isProfileOptional = req.path === "/api/profiles" || req.path === "/api/config";
 
   if (!profileId && !isProfileOptional) {
-    const profile = db.prepare("SELECT id FROM profiles LIMIT 1").get() as Pick<ProfileRow, 'id'> | undefined;
-    profileId = profile?.id || 'primary-user';
+    const profile = db.prepare("SELECT id FROM profiles LIMIT 1").get() as
+      Pick<ProfileRow, "id"> | undefined;
+    profileId = profile?.id || "primary-user";
   }
 
-  req.accountId = 'local';
+  req.accountId = "local";
   req.profileId = profileId;
   next();
 };

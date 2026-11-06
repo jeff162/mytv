@@ -17,7 +17,7 @@
   .pb-safe {
     padding-bottom: env(safe-area-inset-bottom);
   }
-  
+
   .italic-text {
     font-family: var(--font-serif);
   }

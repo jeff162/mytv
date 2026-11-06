@@ -62,7 +62,9 @@ export function findExistingMatch(profileId: string, show: IncomingShow): Existi
 
 export function findRecommendationId(profileId: string, show: IncomingShow): string | undefined {
   const row = db
-    .prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))")
+    .prepare(
+      "SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
+    )
     .get(profileId, show.tmdbId ?? null, show.title) as Pick<RecommendationRow, "id"> | undefined;
   return row?.id;
 }
@@ -180,7 +182,8 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       show.posterUrl ?? null,
     );
     if (contactId) insertRecRecommender.run(recId, contactId);
-    const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as RecommendationRow | undefined;
+    const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as
+      RecommendationRow | undefined;
     if (row) logCreate("recommendation", recId, recommendationPayload(row));
     importedCount++;
   }

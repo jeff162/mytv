@@ -25,7 +25,7 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
-import { PIDFILE_PATH, writePidfile } from "./server/db";  // schema bootstrap + migrations
+import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + migrations
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
 
@@ -49,101 +49,104 @@ import syncRoutes from "./server/routes/sync";
 setTimeout(runCacheSweep, 5000);
 
 async function startServer() {
-   console.log("🚀 startServer() called");
-   const app = express();
-   const PORT = Number(process.env.PORT) || 3000;
+  console.log("🚀 startServer() called");
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
 
-   // The Firebase-authenticated mode was removed (docs/decisions.md,
-   // ADR-013). Refuse to start rather than ignore the old setting: an
-   // operator who set it believes each user's data is protected, and the
-   // server would silently serve every account to anyone on the network.
-   if (process.env.AUTHORIZATION_REQUIRED === 'true') {
-      throw new Error(
-         "AUTHORIZATION_REQUIRED=true is no longer supported: the Firebase-authenticated " +
-         "mode was removed. MyTV now runs only as a household server with no login. " +
-         "Remove AUTHORIZATION_REQUIRED from your environment to start.",
-      );
-   }
+  // The Firebase-authenticated mode was removed (docs/decisions.md,
+  // ADR-013). Refuse to start rather than ignore the old setting: an
+  // operator who set it believes each user's data is protected, and the
+  // server would silently serve every account to anyone on the network.
+  if (process.env.AUTHORIZATION_REQUIRED === "true") {
+    throw new Error(
+      "AUTHORIZATION_REQUIRED=true is no longer supported: the Firebase-authenticated " +
+        "mode was removed. MyTV now runs only as a household server with no login. " +
+        "Remove AUTHORIZATION_REQUIRED from your environment to start.",
+    );
+  }
 
-   startMdnsAdvertising(PORT);
+  startMdnsAdvertising(PORT);
 
-   app.use(express.json({ limit: '50mb' }));
-   // Express 5 leaves req.body undefined when a request has no JSON body,
-   // where Express 4 gave {}. Route handlers destructure req.body directly,
-   // so without this default a bodiless request crashes the handler (500)
-   // instead of reaching its validation (400).
-   app.use((req, _res, next) => {
-      req.body ??= {};
-      next();
-   });
-   app.use('/cache', express.static(CACHE_DIR));
+  app.use(express.json({ limit: "50mb" }));
+  // Express 5 leaves req.body undefined when a request has no JSON body,
+  // where Express 4 gave {}. Route handlers destructure req.body directly,
+  // so without this default a bodiless request crashes the handler (500)
+  // instead of reaching its validation (400).
+  app.use((req, _res, next) => {
+    req.body ??= {};
+    next();
+  });
+  app.use("/cache", express.static(CACHE_DIR));
 
-   // Order matters for the auth middleware: routes that don't
-   // require an authenticated profile are mounted first so the
-   // express trie matches them before the protected resources.
-   app.use(imageProxyRoutes);
-   app.use(configRoutes);
-   app.use(profilesRoutes);
-   app.use(sourcesRoutes);
-   app.use(showsRoutes);
-   app.use(recommendationsRoutes);
-   app.use(contactsRoutes);
-   app.use(shareRoutes);
-   app.use(networkPreferencesRoutes);
-   app.use(searchRoutes);
-   app.use(tmdbRoutes);
-   app.use(dataIORoutes);
-   app.use(accountSettingsRoutes);
-   app.use(syncRoutes);
+  // Order matters for the auth middleware: routes that don't
+  // require an authenticated profile are mounted first so the
+  // express trie matches them before the protected resources.
+  app.use(imageProxyRoutes);
+  app.use(configRoutes);
+  app.use(profilesRoutes);
+  app.use(sourcesRoutes);
+  app.use(showsRoutes);
+  app.use(recommendationsRoutes);
+  app.use(contactsRoutes);
+  app.use(shareRoutes);
+  app.use(networkPreferencesRoutes);
+  app.use(searchRoutes);
+  app.use(tmdbRoutes);
+  app.use(dataIORoutes);
+  app.use(accountSettingsRoutes);
+  app.use(syncRoutes);
 
   // Vite/Static Setup
-   const rootPath = process.env.APP_ROOT_PATH || process.cwd();
-   const isPackagedElectron = process.env.MYTV_ELECTRON_RUNTIME === 'packaged';
-   const hasViteConfig = fs.existsSync(path.resolve(rootPath, 'vite.config.ts'));
-   const shouldUseDevServer = process.env.NODE_ENV !== "production" && !isPackagedElectron && hasViteConfig;
+  const rootPath = process.env.APP_ROOT_PATH || process.cwd();
+  const isPackagedElectron = process.env.MYTV_ELECTRON_RUNTIME === "packaged";
+  const hasViteConfig = fs.existsSync(path.resolve(rootPath, "vite.config.ts"));
+  const shouldUseDevServer =
+    process.env.NODE_ENV !== "production" && !isPackagedElectron && hasViteConfig;
 
-   if (shouldUseDevServer) {
-      // Keep the Vite dependency dev-only even though the server bundle is shared
-      // between local development and the packaged Electron runtime.
-      const loadVite = new Function('m', 'return import(m)');
-      const vite = await loadVite('vite');
-      
-      const viteServer = await vite.createServer({
-         root: rootPath,
-         server: { middlewareMode: true },
-         appType: "spa",
-         configFile: path.resolve(rootPath, 'vite.config.ts'),
-      });
-      app.use(viteServer.middlewares);
-   } else {
-      const distPath = path.join(rootPath, 'dist');
-      if (!fs.existsSync(path.join(distPath, 'index.html'))) {
-         throw new Error(`Production assets not found in ${distPath}`);
-      }
-      app.use(express.static(distPath));
-      app.get('/{*path}', (req, res) => res.sendFile(path.join(distPath, 'index.html')));
-   }
+  if (shouldUseDevServer) {
+    // Keep the Vite dependency dev-only even though the server bundle is shared
+    // between local development and the packaged Electron runtime.
+    const loadVite = new Function("m", "return import(m)");
+    const vite = await loadVite("vite");
 
-   const server = app.listen(PORT, "0.0.0.0", () => {
-      // Write the pidfile only after the port bind succeeds — a
-      // second instance racing to start will fail with EADDRINUSE
-      // before getting here, so the first writer wins and we can't
-      // clobber a healthy peer's pidfile.
-      writePidfile();
-      console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
-   });
+    const viteServer = await vite.createServer({
+      root: rootPath,
+      server: { middlewareMode: true },
+      appType: "spa",
+      configFile: path.resolve(rootPath, "vite.config.ts"),
+    });
+    app.use(viteServer.middlewares);
+  } else {
+    const distPath = path.join(rootPath, "dist");
+    if (!fs.existsSync(path.join(distPath, "index.html"))) {
+      throw new Error(`Production assets not found in ${distPath}`);
+    }
+    app.use(express.static(distPath));
+    app.get("/{*path}", (req, res) => res.sendFile(path.join(distPath, "index.html")));
+  }
 
-   server.on('error', (err: NodeJS.ErrnoException) => {
-      if (err.code === 'EADDRINUSE') {
-         console.error(`❌ Port ${PORT} is already in use. Is another MyTV server running? (see ${PIDFILE_PATH})`);
-      } else {
-         console.error('❌ Server listen failed:', err);
-      }
-      process.exit(1);
-   });
+  const server = app.listen(PORT, "0.0.0.0", () => {
+    // Write the pidfile only after the port bind succeeds — a
+    // second instance racing to start will fail with EADDRINUSE
+    // before getting here, so the first writer wins and we can't
+    // clobber a healthy peer's pidfile.
+    writePidfile();
+    console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
+  });
+
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `❌ Port ${PORT} is already in use. Is another MyTV server running? (see ${PIDFILE_PATH})`,
+      );
+    } else {
+      console.error("❌ Server listen failed:", err);
+    }
+    process.exit(1);
+  });
 }
 
 startServer().catch((err) => {
-   console.error("Failed to start server:", err);
-   process.exit(1);
+  console.error("Failed to start server:", err);
+  process.exit(1);
 });

@@ -15,37 +15,37 @@
 //
 // Run via `npm run gen-icons` after editing build/icon.png.
 
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import sharp from 'sharp';
-import pngToIco from 'png-to-ico';
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import sharp from "sharp";
+import pngToIco from "png-to-ico";
 
 // `fileURLToPath` handles the Windows quirk where `new URL(...).pathname`
 // returns `/C:/...` (leading slash + drive letter) and path.resolve then
 // prepends cwd → `C:\C:\...`. The native helper produces the correct
 // platform path on both Windows and POSIX systems.
-const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SOURCE = path.join(PROJECT_ROOT, 'build', 'icon.png');
+const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const SOURCE = path.join(PROJECT_ROOT, "build", "icon.png");
 // Optional simplified variant for the smallest .ico entries (16/24/32 px).
 // At those sizes the full source loses all detail to mush; a simplified
 // version (TV silhouette + antennas, flat colors, no waveform / glow)
 // reads much better in the Windows taskbar. If this file isn't present
 // the script falls back to using the main source for every size.
-const SMALL_SOURCE = path.join(PROJECT_ROOT, 'build', 'icon-small.png');
+const SMALL_SOURCE = path.join(PROJECT_ROOT, "build", "icon-small.png");
 
 // PNG outputs for the PWA manifest. These render at large sizes
 // (home-screen icon, install splash) so resampling is straightforward.
 const PWA_TARGETS = [
-  { size: 192, out: 'public/icon-192.png' },
-  { size: 512, out: 'public/icon-512.png' },
+  { size: 192, out: "public/icon-192.png" },
+  { size: 512, out: "public/icon-512.png" },
 ];
 
 // Sizes embedded in build/icon.ico. Entries ≤ SMALL_THRESHOLD use
 // `icon-small.png` when it exists; everything else uses `icon.png`.
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
-const SMALL_THRESHOLD =48;
+const SMALL_THRESHOLD = 48;
 
 if (!fs.existsSync(SOURCE)) {
   console.error(`[gen-icons] Source not found: ${SOURCE}`);
@@ -57,7 +57,7 @@ const sourceMeta = await sharp(SOURCE).metadata();
 if (sourceMeta.width < 512 || sourceMeta.height < 512) {
   console.warn(
     `[gen-icons] Source is ${sourceMeta.width}x${sourceMeta.height}; recommended is at least 1024x1024 ` +
-    `so the larger PWA size doesn't have to upscale. Proceeding anyway.`,
+      `so the larger PWA size doesn't have to upscale. Proceeding anyway.`,
   );
 }
 
@@ -68,8 +68,8 @@ if (sourceMeta.width < 512 || sourceMeta.height < 512) {
 async function resample(sourcePath, size) {
   return sharp(sourcePath)
     .resize(size, size, {
-      fit: 'contain',
-      kernel: 'lanczos3',
+      fit: "contain",
+      kernel: "lanczos3",
       background: { r: 0, g: 0, b: 0, alpha: 0 },
     })
     .sharpen({ sigma: 0.5 })
@@ -95,7 +95,7 @@ for (const { size, out } of PWA_TARGETS) {
   const outPath = path.join(PROJECT_ROOT, out);
   const buffer = await resample(SOURCE, size);
   fs.writeFileSync(outPath, buffer);
-  iconHashes[size] = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 8);
+  iconHashes[size] = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 8);
   console.log(`[gen-icons] Wrote ${out} (${size}x${size}, hash=${iconHashes[size]})`);
 }
 
@@ -106,9 +106,9 @@ const icoBuffers = await Promise.all(
   ),
 );
 const icoData = await pngToIco(icoBuffers);
-const icoPath = path.join(PROJECT_ROOT, 'build', 'icon.ico');
+const icoPath = path.join(PROJECT_ROOT, "build", "icon.ico");
 fs.writeFileSync(icoPath, icoData);
-console.log(`[gen-icons] Wrote build/icon.ico (${ICO_SIZES.join(', ')} px)`);
+console.log(`[gen-icons] Wrote build/icon.ico (${ICO_SIZES.join(", ")} px)`);
 
 // --- Cache-bust the icon URLs in manifest.json and index.html ---
 // On iOS / Safari, the PWA "Add to Home Screen" flow caches the
@@ -119,11 +119,11 @@ console.log(`[gen-icons] Wrote build/icon.ico (${ICO_SIZES.join(', ')} px)`);
 // is purely on the wire — the file on disk stays at /icon-NNN.png.
 
 function rewriteManifest() {
-  const manifestPath = path.join(PROJECT_ROOT, 'public', 'manifest.json');
-  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  const manifestPath = path.join(PROJECT_ROOT, "public", "manifest.json");
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
   let touched = false;
   for (const icon of manifest.icons || []) {
-    const m = String(icon.src || '').match(/^\/icon-(\d+)\.png(\?.*)?$/);
+    const m = String(icon.src || "").match(/^\/icon-(\d+)\.png(\?.*)?$/);
     if (!m) continue;
     const size = parseInt(m[1], 10);
     const hash = iconHashes[size];
@@ -135,7 +135,7 @@ function rewriteManifest() {
     }
   }
   if (touched) {
-    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
     console.log(`[gen-icons] Updated public/manifest.json`);
   } else {
     console.log(`[gen-icons] public/manifest.json already current`);
@@ -143,8 +143,8 @@ function rewriteManifest() {
 }
 
 function rewriteIndexHtml() {
-  const indexPath = path.join(PROJECT_ROOT, 'index.html');
-  const before = fs.readFileSync(indexPath, 'utf8');
+  const indexPath = path.join(PROJECT_ROOT, "index.html");
+  const before = fs.readFileSync(indexPath, "utf8");
   const after = before.replace(
     /(href|src)="\/icon-(\d+)\.png(\?[^"]*)?"/g,
     (match, attr, sizeStr) => {

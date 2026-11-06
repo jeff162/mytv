@@ -4,12 +4,7 @@
     "experimentalDecorators": true,
     "useDefineForClassFields": false,
     "module": "ESNext",
-    "lib": [
-      "ES2022",
-      "DOM",
-      "DOM.Iterable",
-      "WebWorker"
-    ],
+    "lib": ["ES2022", "DOM", "DOM.Iterable", "WebWorker"],
     "types": ["vite/client", "vite-plugin-pwa/client"],
     "skipLibCheck": true,
     "strict": true,
@@ -19,18 +14,10 @@
     "allowJs": true,
     "jsx": "react-jsx",
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     },
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": [
-    "node_modules",
-    "dist",
-    "dist-electron",
-    "release",
-    "test-bundle.js"
-  ]
+  "exclude": ["node_modules", "dist", "dist-electron", "release", "test-bundle.js"]
 }

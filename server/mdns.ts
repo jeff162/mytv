@@ -21,10 +21,10 @@
 //   a free name first (`MyTV`, `MyTV (2)`, ...). Clients show the TXT
 //   `serverName`, not the instance name, so the suffix stays invisible.
 
-import { Bonjour } from 'bonjour-service';
-import mdns from 'multicast-dns';
-import os from 'os';
-import { getInstanceId, getMdnsName, getServerName } from './instance';
+import { Bonjour } from "bonjour-service";
+import mdns from "multicast-dns";
+import os from "os";
+import { getInstanceId, getMdnsName, getServerName } from "./instance";
 
 export function getLocalIp() {
   const interfaces = os.networkInterfaces();
@@ -32,12 +32,12 @@ export function getLocalIp() {
     const ifaces = interfaces[name];
     if (!ifaces) continue;
     for (const iface of ifaces) {
-      if (iface.family === 'IPv4' && !iface.internal) {
+      if (iface.family === "IPv4" && !iface.internal) {
         return iface.address;
       }
     }
   }
-  return '127.0.0.1';
+  return "127.0.0.1";
 }
 
 // How long to listen for other MyTV servers before choosing a service
@@ -47,10 +47,14 @@ const SERVICE_BROWSE_MS = 2000;
 // Returns `baseName`, or the first `baseName (N)` not already announced by a
 // different MyTV server. Our own instanceId is skipped so a restart while an
 // old announcement lingers doesn't rename us.
-function pickFreeServiceName(bonjour: Bonjour, baseName: string, instanceId: string): Promise<string> {
+function pickFreeServiceName(
+  bonjour: Bonjour,
+  baseName: string,
+  instanceId: string,
+): Promise<string> {
   return new Promise((resolve) => {
     const taken = new Set<string>();
-    const browser = bonjour.find({ type: 'mytv' }, (service) => {
+    const browser = bonjour.find({ type: "mytv" }, (service) => {
       if (service.txt?.instanceId !== instanceId) taken.add(service.name.toLowerCase());
     });
     setTimeout(() => {
@@ -67,38 +71,49 @@ function startHostnameResponder(mdnsName: string, fullHost: string, ip: string) 
   // unicast address never receives queries sent to the 224.0.0.251 multicast
   // group, so the responder would sit silent. `interface` still selects which
   // interface joins the group and sends our answers.
-  const m = mdns({ interface: ip, bind: '0.0.0.0' });
-  const namesToMatch = [fullHost, `${fullHost}.`, mdnsName, `${mdnsName}.`].map(n => n.toLowerCase());
+  const m = mdns({ interface: ip, bind: "0.0.0.0" });
+  const namesToMatch = [fullHost, `${fullHost}.`, mdnsName, `${mdnsName}.`].map((n) =>
+    n.toLowerCase(),
+  );
 
-  m.on('query', (query) => {
-    const matchedQuestion = query.questions.find(q => namesToMatch.includes(q.name.toLowerCase()));
+  m.on("query", (query) => {
+    const matchedQuestion = query.questions.find((q) =>
+      namesToMatch.includes(q.name.toLowerCase()),
+    );
     if (matchedQuestion) {
       m.respond({
-        answers: [{
-          name: matchedQuestion.name,
-          type: 'A',
-          ttl: 120,
-          data: ip,
-        }],
+        answers: [
+          {
+            name: matchedQuestion.name,
+            type: "A",
+            ttl: 120,
+            data: ip,
+          },
+        ],
       });
     }
   });
-  m.on('error', (err) => console.warn('[mdns] Hostname responder error:', err));
+  m.on("error", (err) => console.warn("[mdns] Hostname responder error:", err));
 }
 
-async function announceService(port: number, fullHost: string, mdnsName: string, serverName: string) {
+async function announceService(
+  port: number,
+  fullHost: string,
+  mdnsName: string,
+  serverName: string,
+) {
   const bonjour = new Bonjour();
   const instanceId = getInstanceId();
   const serviceName = await pickFreeServiceName(bonjour, serverName, instanceId);
   if (serviceName !== serverName) {
     console.warn(
       `[mdns] Another MyTV server already announces "${serverName}". ` +
-      `Announcing as "${serviceName}" instead; set a unique MYTV_SERVER_NAME to tell them apart.`,
+        `Announcing as "${serviceName}" instead; set a unique MYTV_SERVER_NAME to tell them apart.`,
     );
   }
   const service = bonjour.publish({
     name: serviceName,
-    type: 'mytv',
+    type: "mytv",
     port,
     host: fullHost,
     // Must stay true: the records override below relies on the announcement
@@ -106,7 +121,7 @@ async function announceService(port: number, fullHost: string, mdnsName: string,
     // synchronously, before the override is in place.
     probe: true,
     txt: {
-      app: 'mytv',
+      app: "mytv",
       instanceId,
       serverName,
       mdnsName,
@@ -117,7 +132,8 @@ async function announceService(port: number, fullHost: string, mdnsName: string,
   // answers to the hostname responder, which gives only the LAN address;
   // clients resolve the SRV target with their own A query.
   const allRecords = service.records.bind(service);
-  service.records = () => allRecords().filter((record) => record.type !== 'A' && record.type !== 'AAAA');
+  service.records = () =>
+    allRecords().filter((record) => record.type !== "A" && record.type !== "AAAA");
   console.log(`   - Bonjour service: ${serviceName}._mytv._tcp.local`);
 }
 
@@ -135,9 +151,9 @@ export function startMdnsAdvertising(port: number) {
     console.log(`   - IP Address: http://${ip}:${port}`);
 
     announceService(port, fullHost, mdnsName, serverName).catch((e) => {
-      console.warn('Could not announce the MyTV service over mDNS:', e);
+      console.warn("Could not announce the MyTV service over mDNS:", e);
     });
   } catch (e) {
-    console.warn('Could not start mDNS discovery:', e);
+    console.warn("Could not start mDNS discovery:", e);
   }
 }

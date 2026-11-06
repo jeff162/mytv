@@ -25,12 +25,13 @@ router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
     const data = await searchShows(query);
     if (!data) throw new Error("TMDB Search Failed");
 
-    const results = data.results?.slice(0, 20).map((s: any) => ({
-      tmdbId: s.id,
-      title: s.name,
-      year: s.first_air_date ? s.first_air_date.split('-')[0] : 'N/A',
-      posterUrl: s.poster_path ? `https://image.tmdb.org/t/p/w92${s.poster_path}` : null,
-    })) || [];
+    const results =
+      data.results?.slice(0, 20).map((s: any) => ({
+        tmdbId: s.id,
+        title: s.name,
+        year: s.first_air_date ? s.first_air_date.split("-")[0] : "N/A",
+        posterUrl: s.poster_path ? `https://image.tmdb.org/t/p/w92${s.poster_path}` : null,
+      })) || [];
 
     res.json({ results });
   } catch (error) {
@@ -40,7 +41,7 @@ router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
 });
 
 router.get("/api/tmdb/client-key", authMiddleware, (_req, res) => {
-  if (process.env.PROVIDE_TMDB_KEY_TO_CLIENTS !== 'true') {
+  if (process.env.PROVIDE_TMDB_KEY_TO_CLIENTS !== "true") {
     return res.status(403).json({ error: "TMDB key provisioning is disabled" });
   }
 
@@ -61,11 +62,12 @@ router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res)
     if (!data) return res.status(404).json({ error: "Season details not found on TMDB" });
 
     res.json({
-      episodes: data.episodes?.map((e: any) => ({
-        episodeNumber: e.episode_number,
-        name: e.name || `Episode ${e.episode_number}`,
-        airDate: e.air_date,
-      })) || [],
+      episodes:
+        data.episodes?.map((e: any) => ({
+          episodeNumber: e.episode_number,
+          name: e.name || `Episode ${e.episode_number}`,
+          airDate: e.air_date,
+        })) || [],
     });
   } catch (error) {
     console.error("Internal TMDB Error:", error);
@@ -83,15 +85,16 @@ router.get("/api/tmdb/show/:id", authMiddleware, async (req, res) => {
     res.json({
       title: details.name,
       tmdbId: details.id,
-      year: details.first_air_date ? details.first_air_date.split('-')[0] : 'Unknown',
+      year: details.first_air_date ? details.first_air_date.split("-")[0] : "Unknown",
       rating: details.vote_average ? Math.round(details.vote_average * 10) : null,
       seasonsCount: details.number_of_seasons,
-      seasons: details.seasons?.map((s: any) => ({
-        seasonNumber: s.season_number,
-        episodeCount: s.episode_count,
-        name: s.name,
-        airDate: s.air_date,
-      })) || [],
+      seasons:
+        details.seasons?.map((s: any) => ({
+          seasonNumber: s.season_number,
+          episodeCount: s.episode_count,
+          name: s.name,
+          airDate: s.air_date,
+        })) || [],
     });
   } catch (error) {
     console.error(error);

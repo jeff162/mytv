@@ -3,9 +3,9 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { doesSourceDependOnSource, getSourceByServiceName } from './sourceGraph';
-import type { Show, Source } from './types';
-import { getNewReleaseBadge, hasNewContentSince } from './utils';
+import { doesSourceDependOnSource, getSourceByServiceName } from "./sourceGraph";
+import type { Show, Source } from "./types";
+import { getNewReleaseBadge, hasNewContentSince } from "./utils";
 
 export type NewReleaseBadge = NonNullable<ReturnType<typeof getNewReleaseBadge>>;
 
@@ -22,7 +22,7 @@ export function getShowsToRestoreOnReactivation<T extends Show>(
   return shows.flatMap((show) => {
     const direct = getSourceByServiceName(sources, show.service);
     if (!direct || !doesSourceDependOnSource(direct, source.id, sources)) return [];
-    if (!(show.isArchived === 1 && show.status === 'caught-up')) return [];
+    if (!(show.isArchived === 1 && show.status === "caught-up")) return [];
     const badge = getNewReleaseBadge(show);
     if (!badge || !hasNewContentSince(show, suspendedSince)) return [];
     return [{ show, badge }];

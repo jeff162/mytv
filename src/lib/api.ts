@@ -9,7 +9,7 @@ import {
   readOfflineQueue,
   writeOfflineQueue,
   type OfflineRequestOptions,
-} from './syncOperations';
+} from "./syncOperations";
 import type {
   AccountSettings,
   ApiSuccess,
@@ -38,7 +38,7 @@ import type {
   TmdbSeasonDetails,
   TmdbShowData,
   TmdbShowDetails,
-} from './types';
+} from "./types";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the fixed `local` account
@@ -46,7 +46,7 @@ import type {
 
 let isServerReachable = true;
 let pingInterval: any = null;
-const MUTATING_METHODS = ['POST', 'PATCH', 'PUT', 'DELETE'];
+const MUTATING_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 const OFFLINE_NOT_QUEUED = "Can't reach the MyTV server. Check your connection and try again.";
 
 // Thrown instead of queueing a `queueOffline: false` write while the server
@@ -54,7 +54,7 @@ const OFFLINE_NOT_QUEUED = "Can't reach the MyTV server. Check your connection a
 export class ServerUnreachableError extends Error {
   constructor() {
     super(OFFLINE_NOT_QUEUED);
-    this.name = 'ServerUnreachableError';
+    this.name = "ServerUnreachableError";
   }
 }
 
@@ -64,17 +64,21 @@ async function checkServerPing() {
     const pingController = new AbortController();
     const pingTimeout = setTimeout(() => pingController.abort(), 2000);
     // Use HEAD to bypass the ServiceWorker GET cache route configuration
-    const res = await fetch('/api/config?t=' + Date.now(), { method: 'HEAD', signal: pingController.signal, cache: 'no-store' });
+    const res = await fetch("/api/config?t=" + Date.now(), {
+      method: "HEAD",
+      signal: pingController.signal,
+      cache: "no-store",
+    });
     clearTimeout(pingTimeout);
     if (res.ok) {
       console.log("Server is reachable again!");
       setServerReachable(true);
       api.processSyncQueue();
     }
-  } catch(e) {}
+  } catch (e) {}
 }
 
-window.addEventListener('online', () => {
+window.addEventListener("online", () => {
   if (!isServerReachable) {
     checkServerPing();
   }
@@ -83,8 +87,8 @@ window.addEventListener('online', () => {
 function setServerReachable(reachable: boolean) {
   if (isServerReachable === reachable) return;
   isServerReachable = reachable;
-  window.dispatchEvent(new CustomEvent('server-reachable-status', { detail: { reachable } }));
-  
+  window.dispatchEvent(new CustomEvent("server-reachable-status", { detail: { reachable } }));
+
   if (!reachable) {
     if (!pingInterval) {
       pingInterval = setInterval(checkServerPing, 5000);
@@ -101,11 +105,14 @@ function isMutatingRequest(method: string | undefined): boolean {
   return method ? MUTATING_METHODS.includes(method.toUpperCase()) : false;
 }
 
-function serializeOfflineOptions(options: RequestInit, headers: Record<string, string>): OfflineRequestOptions {
+function serializeOfflineOptions(
+  options: RequestInit,
+  headers: Record<string, string>,
+): OfflineRequestOptions {
   return {
     method: options.method,
     headers,
-    body: typeof options.body === 'string' ? options.body : undefined,
+    body: typeof options.body === "string" ? options.body : undefined,
   };
 }
 
@@ -117,30 +124,34 @@ async function fetchWithAuth(
   options: RequestInit = {},
   { queueOffline = true }: { queueOffline?: boolean } = {},
 ) {
-  const accountId = 'local';
-  const profileId = localStorage.getItem('mytv_profile_id') || '';
+  const accountId = "local";
+  const profileId = localStorage.getItem("mytv_profile_id") || "";
 
   const headers: any = {
     ...options.headers,
-    'Content-Type': 'application/json',
+    "Content-Type": "application/json",
   };
 
-  headers['x-account-id'] = accountId;
-  if (profileId) headers['x-profile-id'] = profileId;
+  headers["x-account-id"] = accountId;
+  if (profileId) headers["x-profile-id"] = profileId;
 
   if (!navigator.onLine || !isServerReachable) {
     if (isMutatingRequest(options.method)) {
       if (!queueOffline) throw new ServerUnreachableError();
       console.log("Queueing offline request:", url);
       const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
-      
-      window.dispatchEvent(new CustomEvent('offline-action-queued'));
+
+      window.dispatchEvent(new CustomEvent("offline-action-queued"));
       return { success: true, offline: true, id: item.operation.operationId };
     }
-    if (!options.method || options.method === 'GET') {
-      const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+    if (!options.method || options.method === "GET") {
+      const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
       if (cached) {
-        try { return JSON.parse(cached); } catch { return []; }
+        try {
+          return JSON.parse(cached);
+        } catch {
+          return [];
+        }
       }
       return [];
     }
@@ -153,14 +164,14 @@ async function fetchWithAuth(
   try {
     response = await fetch(url, { ...options, headers, signal: controller.signal });
     clearTimeout(timeoutId);
-    
+
     // If we succeeded, ensure reachable is true
     if (!isServerReachable) {
       setServerReachable(true);
     }
   } catch (e: any) {
     clearTimeout(timeoutId);
-    if (!navigator.onLine || e instanceof TypeError || e.name === 'AbortError') {
+    if (!navigator.onLine || e instanceof TypeError || e.name === "AbortError") {
       console.log("Fetch failed, entering unreachable state");
       setServerReachable(false);
 
@@ -168,14 +179,18 @@ async function fetchWithAuth(
         if (!queueOffline) throw new ServerUnreachableError();
         console.log("Queueing offline request:", url);
         const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
-        
-        window.dispatchEvent(new CustomEvent('offline-action-queued'));
+
+        window.dispatchEvent(new CustomEvent("offline-action-queued"));
         return { success: true, offline: true, id: item.operation.operationId };
       }
-      if (!options.method || options.method === 'GET') {
-        const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+      if (!options.method || options.method === "GET") {
+        const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
         if (cached) {
-          try { return JSON.parse(cached); } catch { return []; }
+          try {
+            return JSON.parse(cached);
+          } catch {
+            return [];
+          }
         }
         return [];
       }
@@ -184,22 +199,24 @@ async function fetchWithAuth(
   }
 
   const text = await response.text();
-  
+
   // Workbox might return a 504 on offline GET requests if nothing is in
   // the cache. If we have a cached response, surface it; otherwise the
   // request genuinely failed and we throw so callers can distinguish
   // that from "no data" (the older `return []` shadow-merged the two).
   if (!response.ok) {
     if (response.status === 504) {
-      if (!options.method || options.method === 'GET') {
-        const cached = localStorage.getItem(`mytv_fallback_${url.split('?')[0]}`);
+      if (!options.method || options.method === "GET") {
+        const cached = localStorage.getItem(`mytv_fallback_${url.split("?")[0]}`);
         if (cached) {
-          try { return JSON.parse(cached); } catch (e) {
+          try {
+            return JSON.parse(cached);
+          } catch (e) {
             console.error(`Failed to parse cached fallback for ${url}`, e);
-            throw new Error('Cached response is corrupted');
+            throw new Error("Cached response is corrupted");
           }
         }
-        throw new Error('Offline and no cached response available');
+        throw new Error("Offline and no cached response available");
       }
     }
     try {
@@ -212,14 +229,16 @@ async function fetchWithAuth(
       // progress edit, so it keeps the server's error fields.
       if (e.unrecognizedProfileId || e.senderName || (response.status === 409 && e.error)) throw e;
       console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
-      throw new Error(`Server returned ${response.status}: ${text.slice(0, 50) || 'Check console'}`);
+      throw new Error(
+        `Server returned ${response.status}: ${text.slice(0, 50) || "Check console"}`,
+      );
     }
   }
 
   try {
     const data = JSON.parse(text);
-    if (!options.method || options.method === 'GET') {
-      localStorage.setItem(`mytv_fallback_${url.split('?')[0]}`, JSON.stringify(data));
+    if (!options.method || options.method === "GET") {
+      localStorage.setItem(`mytv_fallback_${url.split("?")[0]}`, JSON.stringify(data));
     }
     return data;
   } catch (e) {
@@ -232,7 +251,7 @@ async function fetchWithAuth(
     // empty list when it should have surfaced an error or retried.
     // We throw on both now; consumers that want the empty-list UX can
     // catch and produce it themselves.
-    if (text.includes('<title>Starting Server...</title>')) {
+    if (text.includes("<title>Starting Server...</title>")) {
       throw new Error("Server is starting or restarting, please wait a moment and try again.");
     }
     console.error(`Failed to parse JSON from ${url}:`, text.slice(0, 500));
@@ -255,13 +274,13 @@ export const api = {
     if (isProcessingQueue) return;
     isProcessingQueue = true;
     try {
-      const queueJson = localStorage.getItem('mytv_sync_queue');
+      const queueJson = localStorage.getItem("mytv_sync_queue");
       if (!queueJson) return;
       const queue = readOfflineQueue();
       if (queue.length === 0) return;
       console.log(`Processing ${queue.length} queued offline actions...`);
       clearOfflineQueue();
-      
+
       let allSuccess = true;
       for (const item of queue) {
         try {
@@ -285,10 +304,10 @@ export const api = {
           break;
         }
       }
-      
+
       if (allSuccess) {
         console.log("Offline queue synced successfully.");
-        window.dispatchEvent(new CustomEvent('offline-sync-complete'));
+        window.dispatchEvent(new CustomEvent("offline-sync-complete"));
       }
     } catch (e) {
       console.error("Error processing sync queue", e);
@@ -300,55 +319,66 @@ export const api = {
     return fetchWithAuth(`/api/shows?t=${Date.now()}`);
   },
   async addShow(show: ShowInput): Promise<Show> {
-    const input = { ...show, id: show.id || createLocalEntityId('show') };
-    return fetchWithAuth('/api/shows', {
-      method: 'POST',
+    const input = { ...show, id: show.id || createLocalEntityId("show") };
+    return fetchWithAuth("/api/shows", {
+      method: "POST",
       body: JSON.stringify(input),
     });
   },
   // `baseProgressVersion` is the show's progressVersion as this page last
   // saw it. Send it with progress changes so the server can reject the
   // edit if another device has moved the progress since.
-  async updateShow(id: string, updates: ShowUpdate, baseProgressVersion?: number): Promise<ApiSuccess> {
-    const body = baseProgressVersion == null ? updates : { ...updates, baseVersions: { progress: baseProgressVersion } };
+  async updateShow(
+    id: string,
+    updates: ShowUpdate,
+    baseProgressVersion?: number,
+  ): Promise<ApiSuccess> {
+    const body =
+      baseProgressVersion == null
+        ? updates
+        : { ...updates, baseVersions: { progress: baseProgressVersion } };
     return fetchWithAuth(`/api/shows/${id}`, {
-      method: 'PATCH',
+      method: "PATCH",
       body: JSON.stringify(body),
     });
   },
   async deleteShow(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/shows/${id}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   },
   async getRecommendations(): Promise<Recommendation[]> {
     return fetchWithAuth(`/api/recommendations?t=${Date.now()}`);
   },
   async addRecommendation(rec: RecommendationInput): Promise<Recommendation> {
-    const input = { ...rec, id: rec.id || createLocalEntityId('recommendation') };
-    return fetchWithAuth('/api/recommendations', {
-      method: 'POST',
+    const input = { ...rec, id: rec.id || createLocalEntityId("recommendation") };
+    return fetchWithAuth("/api/recommendations", {
+      method: "POST",
       body: JSON.stringify(input),
     });
   },
   // Asks the server to fetch and store a recommendation's TMDB details.
   // Not queued offline: the card simply tries again next time.
   async fillRecommendationDetails(id: string): Promise<{ tmdbData: TmdbShowData }> {
-    return fetchWithAuth(`/api/recommendations/${id}/details`, { method: 'POST' }, { queueOffline: false });
+    return fetchWithAuth(
+      `/api/recommendations/${id}/details`,
+      { method: "POST" },
+      { queueOffline: false },
+    );
   },
   async deleteRecommendation(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/recommendations/${id}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   },
   async acceptRecommendation(id: string): Promise<{ success: true; showId: string }> {
     return fetchWithAuth(`/api/recommendations/${id}/accept`, {
-      method: 'POST',
+      method: "POST",
     });
   },
   async searchShow(title: string): Promise<SearchResult> {
-    return fetchWithAuth('/api/search', {
-      method: 'POST',
+    return fetchWithAuth("/api/search", {
+      method: "POST",
       body: JSON.stringify({ title }),
     });
   },
@@ -356,9 +386,12 @@ export const api = {
     return fetchWithAuth(`/api/tmdb/search?q=${encodeURIComponent(query)}`);
   },
   async refreshShows(): Promise<{ success: true; updatedCount: number }> {
-    return fetchWithAuth('/api/shows/refresh', { method: 'POST' });
+    return fetchWithAuth("/api/shows/refresh", { method: "POST" });
   },
-  async getSeasonDetails(tmdbId: number | string, seasonNumber: number | string): Promise<TmdbSeasonDetails> {
+  async getSeasonDetails(
+    tmdbId: number | string,
+    seasonNumber: number | string,
+  ): Promise<TmdbSeasonDetails> {
     return fetchWithAuth(`/api/tmdb/show/${tmdbId}/season/${seasonNumber}`);
   },
   async getShowDetails(tmdbId: number | string): Promise<TmdbShowDetails> {
@@ -369,21 +402,21 @@ export const api = {
     return fetchWithAuth(`/api/sources?t=${Date.now()}`);
   },
   async addSource(source: SourceInput): Promise<Source> {
-    const input = { ...source, id: source.id || createLocalEntityId('source') };
-    return fetchWithAuth('/api/sources', {
-      method: 'POST',
-      body: JSON.stringify(input)
+    const input = { ...source, id: source.id || createLocalEntityId("source") };
+    return fetchWithAuth("/api/sources", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
   },
   async updateSource(id: string, updates: SourceUpdate): Promise<ApiSuccess | { status: string }> {
     return fetchWithAuth(`/api/sources/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(updates)
+      method: "PATCH",
+      body: JSON.stringify(updates),
     });
   },
   async deleteSource(id: string): Promise<DeleteSourceResponse> {
     return fetchWithAuth(`/api/sources/${id}`, {
-      method: 'DELETE'
+      method: "DELETE",
     });
   },
 
@@ -391,19 +424,26 @@ export const api = {
     return fetchWithAuth(`/api/network-preferences?t=${Date.now()}`);
   },
   async saveNetworkPreference(networkName: string, serviceName: string): Promise<ApiSuccess> {
-    return fetchWithAuth('/api/network-preferences', {
-      method: 'POST',
-      body: JSON.stringify({ networkName, serviceName })
+    return fetchWithAuth("/api/network-preferences", {
+      method: "POST",
+      body: JSON.stringify({ networkName, serviceName }),
     });
   },
 
   // Refused rather than queued offline: a queued send would report success
   // now and could fail on replay with nobody told.
-  async sendLocalRecommendations(showIds: string[], recipientProfileIds: string[]): Promise<{ success: true; sentTo: number }> {
-    return fetchWithAuth('/api/share/send-local', {
-      method: 'POST',
-      body: JSON.stringify({ showIds, recipientProfileIds })
-    }, { queueOffline: false });
+  async sendLocalRecommendations(
+    showIds: string[],
+    recipientProfileIds: string[],
+  ): Promise<{ success: true; sentTo: number }> {
+    return fetchWithAuth(
+      "/api/share/send-local",
+      {
+        method: "POST",
+        body: JSON.stringify({ showIds, recipientProfileIds }),
+      },
+      { queueOffline: false },
+    );
   },
 
   async getPendingRecommendations(): Promise<any[]> {
@@ -417,12 +457,22 @@ export const api = {
   // Accept and decline act on a send the server owns, and the answer (what
   // was skipped, or that it was handled elsewhere) matters now, so they are
   // refused rather than queued while the server can't be reached.
-  async acceptPendingRecommendation(id: string): Promise<{ success: true; importedCount: number; skippedCount: number }> {
-    return fetchWithAuth(`/api/share/inbox/${id}/accept`, { method: 'POST' }, { queueOffline: false });
+  async acceptPendingRecommendation(
+    id: string,
+  ): Promise<{ success: true; importedCount: number; skippedCount: number }> {
+    return fetchWithAuth(
+      `/api/share/inbox/${id}/accept`,
+      { method: "POST" },
+      { queueOffline: false },
+    );
   },
 
   async declinePendingRecommendation(id: string): Promise<{ success: true }> {
-    return fetchWithAuth(`/api/share/inbox/${id}/decline`, { method: 'POST' }, { queueOffline: false });
+    return fetchWithAuth(
+      `/api/share/inbox/${id}/decline`,
+      { method: "POST" },
+      { queueOffline: false },
+    );
   },
   async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);
@@ -431,46 +481,54 @@ export const api = {
     return fetchWithAuth(`/api/contacts/suggestions?t=${Date.now()}`);
   },
   async addContact(contact: ContactInput): Promise<Contact> {
-    const input = { ...contact, id: contact.id || createLocalEntityId('contact') };
-    return fetchWithAuth('/api/contacts', {
-      method: 'POST',
-      body: JSON.stringify(input)
+    const input = { ...contact, id: contact.id || createLocalEntityId("contact") };
+    return fetchWithAuth("/api/contacts", {
+      method: "POST",
+      body: JSON.stringify(input),
     });
   },
   async updateContact(id: string, updates: { name: string }): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/contacts/${id}`, {
-      method: 'PATCH',
-      body: JSON.stringify(updates)
+      method: "PATCH",
+      body: JSON.stringify(updates),
     });
   },
   async deleteContact(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/contacts/${id}`, {
-      method: 'DELETE'
+      method: "DELETE",
     });
   },
-  async generateShareBundle(showIds: string[], senderName: string, contactIds?: string[]): Promise<ShareBundleResponse> {
-    return fetchWithAuth('/api/share/bundle', {
-      method: 'POST',
-      body: JSON.stringify({ showIds, senderName, contactIds })
-    }, { queueOffline: false });
+  async generateShareBundle(
+    showIds: string[],
+    senderName: string,
+    contactIds?: string[],
+  ): Promise<ShareBundleResponse> {
+    return fetchWithAuth(
+      "/api/share/bundle",
+      {
+        method: "POST",
+        body: JSON.stringify({ showIds, senderName, contactIds }),
+      },
+      { queueOffline: false },
+    );
   },
   async importShareBundle(
     payload: string | object,
     dryRun?: boolean,
   ): Promise<ShareImportResponse> {
-    return fetchWithAuth('/api/share/import', {
-      method: 'POST',
-      body: JSON.stringify({ payload, dryRun })
+    return fetchWithAuth("/api/share/import", {
+      method: "POST",
+      body: JSON.stringify({ payload, dryRun }),
     });
   },
 
-  async exportData(type: 'all' | 'shows' | 'full' = 'all'): Promise<ExportPayload> {
+  async exportData(type: "all" | "shows" | "full" = "all"): Promise<ExportPayload> {
     return fetchWithAuth(`/api/export?type=${type}`);
   },
 
   async exportRecommendations(): Promise<ShareBundleResponse> {
-    return fetchWithAuth('/api/export/recommendations', {
-      method: 'POST',
+    return fetchWithAuth("/api/export/recommendations", {
+      method: "POST",
     });
   },
 
@@ -478,17 +536,17 @@ export const api = {
   // integrity hash. Import options travel beside it, never inside it.
   async importData(
     backup: ExportPayload,
-    options: { strategy: 'replace' | 'additive' | 'recommendations'; recommenderName: string },
+    options: { strategy: "replace" | "additive" | "recommendations"; recommenderName: string },
   ): Promise<ImportDataResponse> {
-    return fetchWithAuth('/api/import', {
-      method: 'POST',
-      body: JSON.stringify({ backup, ...options })
+    return fetchWithAuth("/api/import", {
+      method: "POST",
+      body: JSON.stringify({ backup, ...options }),
     });
   },
 
   async clearData(): Promise<ApiSuccess> {
-    return fetchWithAuth('/api/data', {
-      method: 'DELETE'
+    return fetchWithAuth("/api/data", {
+      method: "DELETE",
     });
   },
 
@@ -497,21 +555,21 @@ export const api = {
   // fetchWithAuth's offline cache (`mytv_fallback_*`); profile
   // mutations get queued for replay when offline.
   async getConfig(): Promise<AppConfig> {
-    return fetchWithAuth('/api/config');
+    return fetchWithAuth("/api/config");
   },
   async getProfiles(): Promise<Profile[]> {
-    return fetchWithAuth('/api/profiles');
+    return fetchWithAuth("/api/profiles");
   },
   async createProfile(input: ProfileInput): Promise<Profile> {
-    const profile = { ...input, id: input.id || createLocalEntityId('profile') };
-    return fetchWithAuth('/api/profiles', {
-      method: 'POST',
+    const profile = { ...input, id: input.id || createLocalEntityId("profile") };
+    return fetchWithAuth("/api/profiles", {
+      method: "POST",
       body: JSON.stringify(profile),
     });
   },
   async updateProfile(id: string, updates: ProfileUpdate): Promise<Profile> {
     return fetchWithAuth(`/api/profiles/${id}`, {
-      method: 'PATCH',
+      method: "PATCH",
       body: JSON.stringify(updates),
     });
   },
@@ -521,7 +579,7 @@ export const api = {
   },
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {
-      method: 'DELETE',
+      method: "DELETE",
     });
   },
 
@@ -529,15 +587,15 @@ export const api = {
     return fetchWithAuth(`/api/account-settings?t=${Date.now()}`);
   },
   async updateAccountSettings(updates: Partial<AccountSettings>): Promise<ApiSuccess> {
-    return fetchWithAuth('/api/account-settings', {
-      method: 'PUT',
+    return fetchWithAuth("/api/account-settings", {
+      method: "PUT",
       body: JSON.stringify(updates),
     });
   },
 
   isServerReachable(): boolean {
     return isServerReachable;
-  }
+  },
 };
 
 export type { AppConfig };

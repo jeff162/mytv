@@ -189,16 +189,6 @@ code-review list:
 - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys
   console.warn path.
 
-### Format the TypeScript side with Prettier, and keep it formatted
-
-Most tracked TypeScript, JavaScript and JSON (85 files in November 2026) is off the repo's `.prettierrc`,
-because nothing enforces it: CI checks only `dart format`. `npm run format` (`prettier --write .`) has no
-`.prettierignore`, so it would also rewrite Flutter build output and the Markdown docs. The plan: add a
-`.prettierignore` (`clients/`, build and release output, `*.md`), format the tracked source in one
-formatting-only commit, list that commit in `.git-blame-ignore-revs`, and add a `prettier --check` step to
-CI. Held back until the Replace / sync-generations project was done, which it now is, because the
-reformat touches nearly every server and web file that project changed.
-
 ### Remaining `npm audit` findings (build tooling only)
 
 After the October 2026 dependency refresh, `npm audit` reports only moderate and low findings, all in

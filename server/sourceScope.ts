@@ -27,12 +27,13 @@ import type { AccountSettingRow } from "./db/types";
 
 export const HOUSEHOLD_SOURCE_SCOPE_ID = "__household__";
 
-export type AccountSettingKey =
-  | "householdSources"
-  | "enableAI"
-  | "showRecommendations";
+export type AccountSettingKey = "householdSources" | "enableAI" | "showRecommendations";
 
-export function getAccountSetting<T = unknown>(accountId: string, key: AccountSettingKey, fallback: T): T {
+export function getAccountSetting<T = unknown>(
+  accountId: string,
+  key: AccountSettingKey,
+  fallback: T,
+): T {
   const row = db
     .prepare("SELECT value FROM account_settings WHERE accountId = ? AND key = ?")
     .get(accountId, key) as Pick<AccountSettingRow, "value"> | undefined;
@@ -46,11 +47,13 @@ export function getAccountSetting<T = unknown>(accountId: string, key: AccountSe
 
 export function setAccountSetting(accountId: string, key: AccountSettingKey, value: unknown): void {
   const encoded = JSON.stringify(value);
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO account_settings (accountId, key, value, updatedAt)
     VALUES (?, ?, ?, ?)
     ON CONFLICT(accountId, key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
-  `).run(accountId, key, encoded, Date.now());
+  `,
+  ).run(accountId, key, encoded, Date.now());
 }
 
 export function isHouseholdMode(accountId: string): boolean {
@@ -61,7 +64,10 @@ export function isHouseholdMode(accountId: string): boolean {
   return getAccountSetting<boolean>(accountId, "householdSources", false) === true;
 }
 
-export function getSourceScopeId(accountId: string | undefined, profileId: string | undefined): string {
+export function getSourceScopeId(
+  accountId: string | undefined,
+  profileId: string | undefined,
+): string {
   if (accountId && isHouseholdMode(accountId)) return HOUSEHOLD_SOURCE_SCOPE_ID;
   return profileId ?? "";
 }

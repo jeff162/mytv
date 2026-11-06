@@ -42,7 +42,15 @@ router.get("/api/profiles", (req, res) => {
 
 router.post("/api/profiles", (req, res) => {
   const accountId = (req.headers["x-account-id"] as string) || "local";
-  const { id: requestedId, name, avatar, originKind, originDeviceId, originDeviceName, shareSecret } = req.body;
+  const {
+    id: requestedId,
+    name,
+    avatar,
+    originKind,
+    originDeviceId,
+    originDeviceName,
+    shareSecret,
+  } = req.body;
   if (typeof name !== "string" || !name.trim()) {
     return res.status(400).json({ error: "Profile name is required." });
   }
@@ -179,8 +187,7 @@ router.get("/api/profiles/:id/share-secret", authMiddleware, (req: AuthedRequest
     return res.status(403).json({ error: "Forbidden" });
   }
   const row = db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(req.params.id) as
-    | Pick<ProfileRow, "shareSecret">
-    | undefined;
+    Pick<ProfileRow, "shareSecret"> | undefined;
   if (!row?.shareSecret) {
     return res.status(404).json({ error: "Profile not found" });
   }
@@ -190,8 +197,7 @@ router.get("/api/profiles/:id/share-secret", authMiddleware, (req: AuthedRequest
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const profile = db.prepare("SELECT accountId, avatar FROM profiles WHERE id = ?").get(id) as
-    | Pick<ProfileRow, "accountId" | "avatar">
-    | undefined;
+    Pick<ProfileRow, "accountId" | "avatar"> | undefined;
   if (!profile || profile.accountId !== req.accountId) {
     return res.status(403).json({ error: "Forbidden" });
   }

@@ -276,8 +276,7 @@ function sqlIncrement(column: string): SqlExpression {
 function selectSourceForSync(id: string, profileId: string): SourceRow | null {
   return (
     (db.prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?").get(id, profileId) as
-      | SourceRow
-      | undefined) ?? null
+      SourceRow | undefined) ?? null
   );
 }
 

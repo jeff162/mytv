@@ -3,8 +3,8 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 
 interface PortalProps {
   children: React.ReactNode;

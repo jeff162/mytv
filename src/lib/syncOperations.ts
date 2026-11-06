@@ -4,28 +4,28 @@
  */
 
 export type SyncEntityType =
-  | 'accountSettings'
-  | 'contact'
-  | 'data'
-  | 'networkPreference'
-  | 'profile'
-  | 'recommendation'
-  | 'share'
-  | 'show'
-  | 'source'
-  | 'unknown';
+  | "accountSettings"
+  | "contact"
+  | "data"
+  | "networkPreference"
+  | "profile"
+  | "recommendation"
+  | "share"
+  | "show"
+  | "source"
+  | "unknown";
 
 export type SyncAction =
-  | 'accept'
-  | 'clear'
-  | 'create'
-  | 'decline'
-  | 'delete'
-  | 'import'
-  | 'refresh'
-  | 'request'
-  | 'send'
-  | 'update';
+  | "accept"
+  | "clear"
+  | "create"
+  | "decline"
+  | "delete"
+  | "import"
+  | "refresh"
+  | "request"
+  | "send"
+  | "update";
 
 export interface SyncOperation {
   operationId: string;
@@ -56,14 +56,14 @@ export interface QueuedOfflineRequest {
   operation: SyncOperation;
 }
 
-const DEVICE_ID_KEY = 'mytv_device_id';
-const SYNC_QUEUE_KEY = 'mytv_sync_queue';
+const DEVICE_ID_KEY = "mytv_device_id";
+const SYNC_QUEUE_KEY = "mytv_sync_queue";
 
 export function getDeviceId(): string {
   const existing = localStorage.getItem(DEVICE_ID_KEY);
   if (existing) return existing;
 
-  const deviceId = createId('device');
+  const deviceId = createId("device");
   localStorage.setItem(DEVICE_ID_KEY, deviceId);
   return deviceId;
 }
@@ -77,11 +77,11 @@ export function createSyncOperation(
   options: OfflineRequestOptions,
   profileId: string,
 ): SyncOperation {
-  const method = (options.method || 'GET').toUpperCase();
+  const method = (options.method || "GET").toUpperCase();
   const route = classifyRoute(url, method, options.body);
 
   return {
-    operationId: createId('op'),
+    operationId: createId("op"),
     deviceId: getDeviceId(),
     profileId,
     entityType: route.entityType,
@@ -130,29 +130,29 @@ function classifyRoute(
   url: string,
   method: string,
   body?: string,
-): Pick<SyncOperation, 'action' | 'entityId' | 'entityType'> {
+): Pick<SyncOperation, "action" | "entityId" | "entityType"> {
   const segments = getPathSegments(url);
-  const resource = segments[1] || '';
-  const payload = parsePayload(typeof body === 'string' ? body : undefined);
+  const resource = segments[1] || "";
+  const payload = parsePayload(typeof body === "string" ? body : undefined);
   const entityId = segments[2] || entityIdFromPayload(payload);
 
-  if (resource === 'shows' && entityId === 'refresh') {
-    return { entityType: 'show', entityId: null, action: 'refresh' };
+  if (resource === "shows" && entityId === "refresh") {
+    return { entityType: "show", entityId: null, action: "refresh" };
   }
-  if (resource === 'recommendations' && segments[3] === 'accept') {
-    return { entityType: 'recommendation', entityId, action: 'accept' };
+  if (resource === "recommendations" && segments[3] === "accept") {
+    return { entityType: "recommendation", entityId, action: "accept" };
   }
-  if (resource === 'share') {
+  if (resource === "share") {
     return classifyShareRoute(segments, method);
   }
-  if (resource === 'export') {
-    return { entityType: 'data', entityId: null, action: 'request' };
+  if (resource === "export") {
+    return { entityType: "data", entityId: null, action: "request" };
   }
-  if (resource === 'import') {
-    return { entityType: 'data', entityId: null, action: 'import' };
+  if (resource === "import") {
+    return { entityType: "data", entityId: null, action: "import" };
   }
-  if (resource === 'data') {
-    return { entityType: 'data', entityId: null, action: 'clear' };
+  if (resource === "data") {
+    return { entityType: "data", entityId: null, action: "clear" };
   }
 
   return {
@@ -162,75 +162,78 @@ function classifyRoute(
   };
 }
 
-function classifyShareRoute(segments: string[], method: string): Pick<SyncOperation, 'action' | 'entityId' | 'entityType'> {
-  if (segments[2] === 'send-local') {
-    return { entityType: 'share', entityId: null, action: 'send' };
+function classifyShareRoute(
+  segments: string[],
+  method: string,
+): Pick<SyncOperation, "action" | "entityId" | "entityType"> {
+  if (segments[2] === "send-local") {
+    return { entityType: "share", entityId: null, action: "send" };
   }
-  if (segments[2] === 'inbox' && segments[4] === 'accept') {
-    return { entityType: 'share', entityId: segments[3] || null, action: 'accept' };
+  if (segments[2] === "inbox" && segments[4] === "accept") {
+    return { entityType: "share", entityId: segments[3] || null, action: "accept" };
   }
-  if (segments[2] === 'inbox' && segments[4] === 'decline') {
-    return { entityType: 'share', entityId: segments[3] || null, action: 'decline' };
+  if (segments[2] === "inbox" && segments[4] === "decline") {
+    return { entityType: "share", entityId: segments[3] || null, action: "decline" };
   }
-  if (segments[2] === 'bundle') {
-    return { entityType: 'share', entityId: null, action: 'request' };
+  if (segments[2] === "bundle") {
+    return { entityType: "share", entityId: null, action: "request" };
   }
-  if (segments[2] === 'import') {
-    return { entityType: 'share', entityId: null, action: 'import' };
+  if (segments[2] === "import") {
+    return { entityType: "share", entityId: null, action: "import" };
   }
-  return { entityType: 'share', entityId: segments[3] || null, action: actionFromMethod(method) };
+  return { entityType: "share", entityId: segments[3] || null, action: actionFromMethod(method) };
 }
 
 function entityTypeFromResource(resource: string): SyncEntityType {
   switch (resource) {
-    case 'account-settings':
-      return 'accountSettings';
-    case 'contacts':
-      return 'contact';
-    case 'network-preferences':
-      return 'networkPreference';
-    case 'profiles':
-      return 'profile';
-    case 'recommendations':
-      return 'recommendation';
-    case 'shows':
-      return 'show';
-    case 'sources':
-      return 'source';
+    case "account-settings":
+      return "accountSettings";
+    case "contacts":
+      return "contact";
+    case "network-preferences":
+      return "networkPreference";
+    case "profiles":
+      return "profile";
+    case "recommendations":
+      return "recommendation";
+    case "shows":
+      return "show";
+    case "sources":
+      return "source";
     default:
-      return 'unknown';
+      return "unknown";
   }
 }
 
 function actionFromMethod(method: string): SyncAction {
   switch (method) {
-    case 'POST':
-      return 'create';
-    case 'PATCH':
-    case 'PUT':
-      return 'update';
-    case 'DELETE':
-      return 'delete';
+    case "POST":
+      return "create";
+    case "PATCH":
+    case "PUT":
+      return "update";
+    case "DELETE":
+      return "delete";
     default:
-      return 'request';
+      return "request";
   }
 }
 
 function getPathSegments(url: string): string[] {
   try {
-    return new URL(url, window.location.origin).pathname.split('/').filter(Boolean);
+    return new URL(url, window.location.origin).pathname.split("/").filter(Boolean);
   } catch {
-    return url.split('?')[0].split('/').filter(Boolean);
+    return url.split("?")[0].split("/").filter(Boolean);
   }
 }
 
 function stripCacheBust(url: string): string {
   try {
     const parsed = new URL(url, window.location.origin);
-    parsed.searchParams.delete('t');
+    parsed.searchParams.delete("t");
     return `${parsed.pathname}${parsed.search}`;
   } catch {
-    return url.replace(/([?&])t=[^&]*&?/, '$1').replace(/[?&]$/, '');
+    return url.replace(/([?&])t=[^&]*&?/, "$1").replace(/[?&]$/, "");
   }
 }
 
@@ -244,7 +247,10 @@ function parsePayload(body: string | undefined): unknown {
 }
 
 function entityIdFromPayload(payload: unknown): string | null {
-  return payload && typeof payload === 'object' && !Array.isArray(payload) && typeof (payload as { id?: unknown }).id === 'string'
+  return payload &&
+    typeof payload === "object" &&
+    !Array.isArray(payload) &&
+    typeof (payload as { id?: unknown }).id === "string"
     ? (payload as { id: string }).id
     : null;
 }
@@ -254,33 +260,35 @@ function parseQueue(raw: string | null): QueuedOfflineRequest[] {
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
-    return parsed.map(normalizeQueueItem).filter((item): item is QueuedOfflineRequest => item !== null);
+    return parsed
+      .map(normalizeQueueItem)
+      .filter((item): item is QueuedOfflineRequest => item !== null);
   } catch {
     return [];
   }
 }
 
 function normalizeQueueItem(item: unknown): QueuedOfflineRequest | null {
-  if (!item || typeof item !== 'object') return null;
+  if (!item || typeof item !== "object") return null;
   const candidate = item as Partial<QueuedOfflineRequest>;
-  if (typeof candidate.url !== 'string' || !candidate.options) return null;
+  if (typeof candidate.url !== "string" || !candidate.options) return null;
 
   const options = normalizeOptions(candidate.options);
   return {
     url: candidate.url,
     options,
-    timestamp: typeof candidate.timestamp === 'number' ? candidate.timestamp : Date.now(),
-    operation: candidate.operation || createSyncOperation(candidate.url, options, ''),
+    timestamp: typeof candidate.timestamp === "number" ? candidate.timestamp : Date.now(),
+    operation: candidate.operation || createSyncOperation(candidate.url, options, ""),
   };
 }
 
 function normalizeOptions(options: unknown): OfflineRequestOptions {
-  if (!options || typeof options !== 'object') return {};
+  if (!options || typeof options !== "object") return {};
   const candidate = options as OfflineRequestOptions;
   return {
     method: candidate.method,
     headers: candidate.headers,
-    body: typeof candidate.body === 'string' ? candidate.body : undefined,
+    body: typeof candidate.body === "string" ? candidate.body : undefined,
   };
 }
 

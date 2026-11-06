@@ -3,9 +3,9 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
-import type { Show, TmdbSeason, TmdbShowData } from './types';
+import { clsx, type ClassValue } from "clsx";
+import { twMerge } from "tailwind-merge";
+import type { Show, TmdbSeason, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -24,10 +24,12 @@ export function cn(...inputs: ClassValue[]) {
 // junk), and shifts every camelCase alias onto its snake_case home
 // so downstream helpers can stop hedging with `?? `.
 
-export function parseTmdbData(raw: Show['tmdbData'] | TmdbShowData | string | null | undefined): TmdbShowData | null {
+export function parseTmdbData(
+  raw: Show["tmdbData"] | TmdbShowData | string | null | undefined,
+): TmdbShowData | null {
   if (!raw) return null;
   let parsed: TmdbShowData;
-  if (typeof raw === 'string') {
+  if (typeof raw === "string") {
     try {
       parsed = JSON.parse(raw) as TmdbShowData;
     } catch {
@@ -52,13 +54,13 @@ export function getRecommendationDetails(raw: TmdbShowData | string | null | und
 } | null {
   const data = parseTmdbData(raw);
   if (!data) return null;
-  const year = data.first_air_date ? data.first_air_date.split('-')[0] : undefined;
+  const year = data.first_air_date ? data.first_air_date.split("-")[0] : undefined;
   const seasons = data.number_of_seasons;
   const vote = data.vote_average;
   return {
     year: year || undefined,
-    seasonsCount: typeof seasons === 'number' && seasons > 0 ? seasons : undefined,
-    rating: typeof vote === 'number' && vote > 0 ? Math.round(vote * 10) : undefined,
+    seasonsCount: typeof seasons === "number" && seasons > 0 ? seasons : undefined,
+    rating: typeof vote === "number" && vote > 0 ? Math.round(vote * 10) : undefined,
   };
 }
 
@@ -91,12 +93,16 @@ function airedEpisodeCount(s: TmdbSeason, now = new Date()) {
 // TMDB returns `name` for every season — for unnamed ones it's
 // literally "Season 5". A custom name is one that diverges from
 // that pattern: "Specials", "Flux", "Part I", etc.
-export function getSeasonLabel(tmdbData: Show['tmdbData'] | TmdbShowData | null | undefined, seasonNumber: number, format: 'long' | 'short' = 'short'): string {
+export function getSeasonLabel(
+  tmdbData: Show["tmdbData"] | TmdbShowData | null | undefined,
+  seasonNumber: number,
+  format: "long" | "short" = "short",
+): string {
   const data = parseTmdbData(tmdbData);
   const season = data?.seasons?.find((s) => s.season_number === seasonNumber);
   const name = season?.name?.trim();
   if (name && !/^Season \d+$/i.test(name)) return name;
-  return format === 'long' ? `Season ${seasonNumber}` : `S${seasonNumber}`;
+  return format === "long" ? `Season ${seasonNumber}` : `S${seasonNumber}`;
 }
 
 // Sort seasons for the progress picker. Extras (season_number 0
@@ -104,7 +110,9 @@ export function getSeasonLabel(tmdbData: Show['tmdbData'] | TmdbShowData | null 
 // pattern, e.g. "Specials" / "Flux") are grouped first, sorted by
 // air date among themselves; regular numbered seasons follow,
 // also air-date sorted with season_number as fallback.
-export function sortSeasonsByAirDate<T extends { airDate?: string | null; seasonNumber?: number; name?: string }>(seasons: T[]): T[] {
+export function sortSeasonsByAirDate<
+  T extends { airDate?: string | null; seasonNumber?: number; name?: string },
+>(seasons: T[]): T[] {
   const isExtra = (s: T) => {
     if (s.seasonNumber === 0) return true;
     const name = s.name?.trim();
@@ -164,7 +172,9 @@ export function getWatchProgress(show: Show): {
   return { aired, watched, unwatched: Math.max(0, aired - watched) };
 }
 
-export function getLatestEpisodeFromData(data: Show['tmdbData'] | TmdbShowData | string | null | undefined) {
+export function getLatestEpisodeFromData(
+  data: Show["tmdbData"] | TmdbShowData | string | null | undefined,
+) {
   const tmdbData = parseTmdbData(data);
   if (!tmdbData || !tmdbData.seasons || tmdbData.seasons.length === 0) return null;
 
@@ -174,9 +184,11 @@ export function getLatestEpisodeFromData(data: Show['tmdbData'] | TmdbShowData |
       if (s.season_number === undefined) return null;
       const episode = airedEpisodeCount(s, now);
       if (episode <= 0) return null;
-      return { season: s.season_number, episode, airDate: s.air_date ?? '' };
+      return { season: s.season_number, episode, airDate: s.air_date ?? "" };
     })
-    .filter((value): value is { season: number; episode: number; airDate: string } => value !== null)
+    .filter(
+      (value): value is { season: number; episode: number; airDate: string } => value !== null,
+    )
     .sort((a, b) => a.season - b.season || a.episode - b.episode)
     .at(-1);
 
@@ -194,11 +206,13 @@ export function hasNewContent(show: Show) {
 
   // For something that has been archived early - where the user didn't finish watching
   // - we shouldn't ever tell them that there are new episodes available
-  if (show.isArchived && show.status === 'archived') {
+  if (show.isArchived && show.status === "archived") {
     return false;
   }
 
-  const isAhead = latest.season > show.currentSeason || (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
+  const isAhead =
+    latest.season > show.currentSeason ||
+    (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
   if (!isAhead) return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
@@ -217,7 +231,7 @@ export function getNewReleaseBadge(show: Show) {
 
   if (latest.season > show.currentSeason) {
     return {
-      type: 'season' as const,
+      type: "season" as const,
       label: `New Season`,
       season: latest.season,
     };
@@ -225,7 +239,7 @@ export function getNewReleaseBadge(show: Show) {
 
   if (latest.episode > show.currentEpisode) {
     return {
-      type: 'episode' as const,
+      type: "episode" as const,
       label: `New Episodes`,
       count: latest.episode - show.currentEpisode,
     };
@@ -238,11 +252,13 @@ export function hasNewContentSince(show: Show, since?: number | null) {
   const latest = getLatestEpisode(show);
   if (!latest) return false;
 
-  if (show.isArchived && show.status === 'archived') {
+  if (show.isArchived && show.status === "archived") {
     return false;
   }
 
-  const isAhead = latest.season > show.currentSeason || (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
+  const isAhead =
+    latest.season > show.currentSeason ||
+    (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
   if (!isAhead) return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
@@ -260,11 +276,15 @@ export function hasNewContentSince(show: Show, since?: number | null) {
   return latest;
 }
 
-export function hasUnacknowledgedContent(show: Show & { isSuspended?: boolean; suspendedSince?: number | null }) {
+export function hasUnacknowledgedContent(
+  show: Show & { isSuspended?: boolean; suspendedSince?: number | null },
+) {
   // Suspended sources only surface badges when something new arrived after the
   // suspension started. That prevents already-behind shows from resurfacing as
   // fresh releases just because their provider is inactive.
-  return show.isSuspended ? !!hasNewContentSince(show, show.suspendedSince ?? null) : !!hasNewContent(show);
+  return show.isSuspended
+    ? !!hasNewContentSince(show, show.suspendedSince ?? null)
+    : !!hasNewContent(show);
 }
 
 // "Announced" = TMDB lists the season but episode_count is 0 (no
@@ -274,13 +294,13 @@ export function hasUnacknowledgedContent(show: Show & { isSuspended?: boolean; s
 export interface UpcomingSeason {
   seasonNumber: number;
   airDate: string | null;
-  status: 'announced' | 'scheduled';
+  status: "announced" | "scheduled";
 }
 
 export function getUpcomingSeason(show: Show): UpcomingSeason | null {
   const data = parseTmdbData(show.tmdbData);
   if (!data || !data.seasons) return null;
-  if (data.status === 'Ended' || data.status === 'Canceled') return null;
+  if (data.status === "Ended" || data.status === "Canceled") return null;
   const now = new Date();
 
   for (const s of data.seasons) {
@@ -288,10 +308,10 @@ export function getUpcomingSeason(show: Show): UpcomingSeason | null {
     if (s.season_number < show.currentSeason) continue;
     const epCount = s.episode_count ?? 0;
     if (epCount === 0) {
-      return { seasonNumber: s.season_number, airDate: s.air_date ?? null, status: 'announced' };
+      return { seasonNumber: s.season_number, airDate: s.air_date ?? null, status: "announced" };
     }
     if (s.air_date && !hasAiredByDate(s.air_date, now)) {
-      return { seasonNumber: s.season_number, airDate: s.air_date, status: 'scheduled' };
+      return { seasonNumber: s.season_number, airDate: s.air_date, status: "scheduled" };
     }
   }
   return null;
@@ -310,27 +330,27 @@ const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function parseCalendarDate(value?: string | null): Date | null {
   if (!value || !CALENDAR_DATE.test(value)) return null;
-  const [year, month, day] = value.split('-').map(Number);
+  const [year, month, day] = value.split("-").map(Number);
   return new Date(year, month - 1, day);
 }
 
 // Today's local date as "YYYY-MM-DD", for comparing with calendar dates.
 export function todayCalendarDate(now = new Date()): string {
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
 // An instant shows its local date, so a late-evening watch keeps its local
 // day; a calendar date is shown as written.
 export function formatDate(value?: number | string | null) {
-  if (value == null || value === '') return null;
-  const date = typeof value === 'number' ? new Date(value) : parseCalendarDate(value);
+  if (value == null || value === "") return null;
+  const date = typeof value === "number" ? new Date(value) : parseCalendarDate(value);
   if (!date || Number.isNaN(date.getTime())) return null;
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
   }).format(date);
 }
 
@@ -354,10 +374,14 @@ export function getNextWatchableEpisode(show: Show): { season: number; episode: 
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons) {
     const currentSeasonData = data.seasons.find((s) => s.season_number === nextSeason);
-    const epCount = currentSeasonData?.episodes?.length ? airedEpisodeCount(currentSeasonData) : (currentSeasonData?.episode_count ?? 0);
+    const epCount = currentSeasonData?.episodes?.length
+      ? airedEpisodeCount(currentSeasonData)
+      : (currentSeasonData?.episode_count ?? 0);
     if (currentSeasonData && epCount > 0 && nextEp > epCount) {
       const nextSeasonData = data.seasons.find((s) => s.season_number === nextSeason + 1);
-      const nextEpCount = nextSeasonData?.episodes?.length ? airedEpisodeCount(nextSeasonData) : (nextSeasonData?.episode_count ?? 0);
+      const nextEpCount = nextSeasonData?.episodes?.length
+        ? airedEpisodeCount(nextSeasonData)
+        : (nextSeasonData?.episode_count ?? 0);
       if (nextSeasonData && nextEpCount > 0) {
         nextSeason += 1;
         nextEp = 1;
@@ -378,30 +402,35 @@ export function getNextWatchableEpisode(show: Show): { season: number; episode: 
   return { season: nextSeason, episode: nextEp };
 }
 
-export function getWatchedProgressUpdate(show: Show): Pick<Show, 'currentSeason' | 'currentEpisode' | 'status'> {
+export function getWatchedProgressUpdate(
+  show: Show,
+): Pick<Show, "currentSeason" | "currentEpisode" | "status"> {
   const next = getNextWatchableEpisode(show);
   const latest = getLatestEpisode(show);
   if (!next) {
     return {
       currentSeason: show.currentSeason ?? 1,
       currentEpisode: show.currentEpisode ?? 0,
-      status: 'caught-up',
+      status: "caught-up",
     };
   }
 
-  const caughtUpAfterThis = !!latest && (next.season > latest.season || (next.season === latest.season && next.episode >= latest.episode));
+  const caughtUpAfterThis =
+    !!latest &&
+    (next.season > latest.season ||
+      (next.season === latest.season && next.episode >= latest.episode));
 
   return {
     currentSeason: next.season,
     currentEpisode: next.episode,
-    status: caughtUpAfterThis ? 'caught-up' : 'watching',
+    status: caughtUpAfterThis ? "caught-up" : "watching",
   };
 }
 
 export function isFullyWatched(show: Show) {
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons && data.seasons.length > 0) {
-    if (data.status === 'Returning Series' || data.status === 'In Production') return false;
+    if (data.status === "Returning Series" || data.status === "In Production") return false;
     const numberedSeasons = data.seasons.filter((s) => (s.season_number ?? 0) > 0);
     if (numberedSeasons.length === 0) return false;
     const maxSeason = Math.max(...numberedSeasons.map((s) => s.season_number ?? 0));
@@ -444,11 +473,11 @@ export function hasAiredSeasonData(show: Show): boolean {
 // Library views need the same lens for their badge and archive-link
 // labels.
 export function isCaughtUp(show: Show): boolean {
-  if (show.status === 'caught-up') return true;
+  if (show.status === "caught-up") return true;
   return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);
 }
 
-export type LibraryBadgeStatus = 'new' | Show['status'];
+export type LibraryBadgeStatus = "new" | Show["status"];
 
 // The Library card's status badge. An archived show reads Completed or
 // Archived by whether it was fully watched, never "caught up": caught up
@@ -457,8 +486,8 @@ export type LibraryBadgeStatus = 'new' | Show['status'];
 // fully watched decides. `hasNew` is passed in because suspended shows only
 // count content that arrived after the suspension.
 export function getLibraryBadgeStatus(show: Show, hasNew: boolean): LibraryBadgeStatus {
-  if (hasNew) return 'new';
-  if (show.isArchived) return isFullyWatched(show) ? 'completed' : 'archived';
-  if (isCaughtUp(show)) return 'caught-up';
+  if (hasNew) return "new";
+  if (show.isArchived) return isFullyWatched(show) ? "completed" : "archived";
+  if (isCaughtUp(show)) return "caught-up";
   return show.status;
 }

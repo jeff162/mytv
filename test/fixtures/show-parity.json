@@ -315,24 +315,122 @@
       { "id": "src-fubo", "name": "fubo", "isActive": false, "suspendedAt": 1590969600000 },
       { "id": "src-bravo", "name": "Bravo", "isActive": true, "providedBySourceId": "src-fubo" },
       { "id": "src-hulu", "name": "Hulu", "isActive": false, "suspendedAt": 1593561600000 },
-      { "id": "src-hulu-plus", "name": "Hulu Plus", "isActive": true, "aliasForSourceId": "src-hulu" }
+      {
+        "id": "src-hulu-plus",
+        "name": "Hulu Plus",
+        "isActive": true,
+        "aliasForSourceId": "src-hulu"
+      }
     ],
     "shows": [
-      { "id": "active-zebra", "title": "Zebra Show", "status": "watching", "isArchived": false, "service": "Netflix" },
-      { "id": "active-emile", "title": "Émile Show", "status": "caught-up", "isArchived": false, "service": "Netflix" },
-      { "id": "active-apple", "title": "apple Show", "status": "watching", "isArchived": false, "service": null },
-      { "id": "active-banana", "title": "Banana Show", "status": "watching", "isArchived": false, "service": "Peacock" },
-      { "id": "suspended-zulu", "title": "Zulu Watching", "status": "watching", "isArchived": false, "service": "Bravo" },
-      { "id": "suspended-alpha", "title": "Alpha Caught Up", "status": "caught-up", "isArchived": false, "service": "fubo" },
-      { "id": "suspended-mike", "title": "Mike Watching", "status": "watching", "isArchived": false, "service": "fubo" },
-      { "id": "suspended-hulu", "title": "Hulu Alias Show", "status": "watching", "isArchived": false, "service": "Hulu Plus" },
-      { "id": "early-oldest", "title": "Aardvark Early", "status": "archived", "isArchived": true, "service": "Netflix", "lastWatchedAt": 1577836800000 },
-      { "id": "early-newest", "title": "Yak Early", "status": "archived", "isArchived": true, "service": "fubo", "lastWatchedAt": 1583020800000 },
-      { "id": "early-middle", "title": "Moose Early", "status": "archived", "isArchived": true, "service": null, "lastWatchedAt": 1580515200000 },
-      { "id": "early-never-watched", "title": "Badger Early", "status": "archived", "isArchived": true, "service": null },
-      { "id": "completed-zeta", "title": "Zeta Completed", "status": "completed", "isArchived": true, "service": "Netflix" },
-      { "id": "completed-angstrom", "title": "Ångström Completed", "status": "completed", "isArchived": true, "service": "Hulu Plus" },
-      { "id": "completed-mid", "title": "Mid Completed", "status": "completed", "isArchived": true, "service": null }
+      {
+        "id": "active-zebra",
+        "title": "Zebra Show",
+        "status": "watching",
+        "isArchived": false,
+        "service": "Netflix"
+      },
+      {
+        "id": "active-emile",
+        "title": "Émile Show",
+        "status": "caught-up",
+        "isArchived": false,
+        "service": "Netflix"
+      },
+      {
+        "id": "active-apple",
+        "title": "apple Show",
+        "status": "watching",
+        "isArchived": false,
+        "service": null
+      },
+      {
+        "id": "active-banana",
+        "title": "Banana Show",
+        "status": "watching",
+        "isArchived": false,
+        "service": "Peacock"
+      },
+      {
+        "id": "suspended-zulu",
+        "title": "Zulu Watching",
+        "status": "watching",
+        "isArchived": false,
+        "service": "Bravo"
+      },
+      {
+        "id": "suspended-alpha",
+        "title": "Alpha Caught Up",
+        "status": "caught-up",
+        "isArchived": false,
+        "service": "fubo"
+      },
+      {
+        "id": "suspended-mike",
+        "title": "Mike Watching",
+        "status": "watching",
+        "isArchived": false,
+        "service": "fubo"
+      },
+      {
+        "id": "suspended-hulu",
+        "title": "Hulu Alias Show",
+        "status": "watching",
+        "isArchived": false,
+        "service": "Hulu Plus"
+      },
+      {
+        "id": "early-oldest",
+        "title": "Aardvark Early",
+        "status": "archived",
+        "isArchived": true,
+        "service": "Netflix",
+        "lastWatchedAt": 1577836800000
+      },
+      {
+        "id": "early-newest",
+        "title": "Yak Early",
+        "status": "archived",
+        "isArchived": true,
+        "service": "fubo",
+        "lastWatchedAt": 1583020800000
+      },
+      {
+        "id": "early-middle",
+        "title": "Moose Early",
+        "status": "archived",
+        "isArchived": true,
+        "service": null,
+        "lastWatchedAt": 1580515200000
+      },
+      {
+        "id": "early-never-watched",
+        "title": "Badger Early",
+        "status": "archived",
+        "isArchived": true,
+        "service": null
+      },
+      {
+        "id": "completed-zeta",
+        "title": "Zeta Completed",
+        "status": "completed",
+        "isArchived": true,
+        "service": "Netflix"
+      },
+      {
+        "id": "completed-angstrom",
+        "title": "Ångström Completed",
+        "status": "completed",
+        "isArchived": true,
+        "service": "Hulu Plus"
+      },
+      {
+        "id": "completed-mid",
+        "title": "Mid Completed",
+        "status": "completed",
+        "isArchived": true,
+        "service": null
+      }
     ],
     "expected": {
       "active": ["active-apple", "active-banana", "active-emile", "active-zebra"],

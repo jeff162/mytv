@@ -100,12 +100,18 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
 function promoteToHousehold(accountId: string, activeProfileId: string): void {
   // Clear any leftover household rows from a previous enable so the
   // new snapshot replaces them rather than merging.
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?")
-    .run(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+    accountId,
+    HOUSEHOLD_SOURCE_SCOPE_ID,
+  );
 
-  const activeSources = db.prepare(`
+  const activeSources = db
+    .prepare(
+      `
     SELECT * FROM sources WHERE userId = ? AND profileId = ?
-  `).all(accountId, activeProfileId) as SourceRow[];
+  `,
+    )
+    .all(accountId, activeProfileId) as SourceRow[];
 
   if (activeSources.length === 0) return;
 
@@ -147,8 +153,10 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
 // would silently overwrite per-profile edits people may have made
 // before turning household mode on.
 function demoteToPerProfile(accountId: string): void {
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?")
-    .run(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+    accountId,
+    HOUSEHOLD_SOURCE_SCOPE_ID,
+  );
 }
 
 export default router;

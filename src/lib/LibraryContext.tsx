@@ -24,14 +24,22 @@
 // the offline write queue flushes; we re-fetch to surface the
 // reconciled server state.
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo, useRef } from 'react';
-import { useToast } from './ToastContext';
-import { useAuth } from './AuthContext';
-import { api } from './api';
-import { getWatchedProgressUpdate } from './utils';
-import { getEffectiveActive } from './sourceGraph';
-import { annotateShows, type AnnotatedShow } from './libraryGroups';
-import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from './types';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
+import { useToast } from "./ToastContext";
+import { useAuth } from "./AuthContext";
+import { api } from "./api";
+import { getWatchedProgressUpdate } from "./utils";
+import { getEffectiveActive } from "./sourceGraph";
+import { annotateShows, type AnnotatedShow } from "./libraryGroups";
+import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
 
 export type { AnnotatedShow };
 
@@ -84,7 +92,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // with the same position and base progress version.
   const rawShowsRef = useRef<Show[]>([]);
   const setRawShows = useCallback((next: Show[] | ((prev: Show[]) => Show[])) => {
-    rawShowsRef.current = typeof next === 'function' ? next(rawShowsRef.current) : next;
+    rawShowsRef.current = typeof next === "function" ? next(rawShowsRef.current) : next;
     setRawShowsState(rawShowsRef.current);
   }, []);
   // Show saves go out one at a time so the server sees them in click
@@ -113,7 +121,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       setRawShows(Array.isArray(showsData) ? showsData : []);
       setSources(Array.isArray(sourcesData) ? sourcesData : []);
     } catch (e) {
-      console.error('Library fetch failed', e);
+      console.error("Library fetch failed", e);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
       setLoading(false);
@@ -132,8 +140,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     const handler = () => {
       refetch();
     };
-    window.addEventListener('mytv-force-refresh-data', handler);
-    return () => window.removeEventListener('mytv-force-refresh-data', handler);
+    window.addEventListener("mytv-force-refresh-data", handler);
+    return () => window.removeEventListener("mytv-force-refresh-data", handler);
   }, [refetch]);
 
   // --- Show mutators (optimistic) ---
@@ -152,14 +160,23 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       // the real timestamp. An explicit `lastWatchedAt` in `updates`
       // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
       const enriched: ShowUpdate = { ...updates };
-      if (enriched.lastWatchedAt === undefined && (enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined || enriched.isArchived === 1)) {
+      if (
+        enriched.lastWatchedAt === undefined &&
+        (enriched.currentEpisode !== undefined ||
+          enriched.currentSeason !== undefined ||
+          enriched.isArchived === 1)
+      ) {
         enriched.lastWatchedAt = Date.now();
       }
-      const changesProgress = enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
+      const changesProgress =
+        enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
       const baseProgressVersion = changesProgress ? current?.progressVersion : undefined;
       // The server bumps progressVersion by one on a progress change, so
       // the next click's base matches what the server will hold.
-      const optimistic = baseProgressVersion == null ? enriched : { ...enriched, progressVersion: baseProgressVersion + 1 };
+      const optimistic =
+        baseProgressVersion == null
+          ? enriched
+          : { ...enriched, progressVersion: baseProgressVersion + 1 };
       setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
 
       const save = showSaves.current.then(async () => {
@@ -167,12 +184,14 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           await api.updateShow(id, enriched, baseProgressVersion);
           return true;
         } catch (e) {
-          if ((e as { error?: unknown })?.error === 'stale show progress version') {
-            toast.info(`"${current?.title ?? 'This show'}" was updated on another device, so this change wasn't saved. Showing the latest.`);
+          if ((e as { error?: unknown })?.error === "stale show progress version") {
+            toast.info(
+              `"${current?.title ?? "This show"}" was updated on another device, so this change wasn't saved. Showing the latest.`,
+            );
             await refetch();
             return false;
           }
-          console.error('updateShow failed, refetching', e);
+          console.error("updateShow failed, refetching", e);
           setRawShows(previous);
           await refetch();
           return false;
@@ -191,7 +210,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       try {
         await api.deleteShow(id);
       } catch (e) {
-        console.error('deleteShow failed, refetching', e);
+        console.error("deleteShow failed, refetching", e);
         setRawShows(previous);
         await refetch();
       }
@@ -209,7 +228,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         await refetch();
         return created as Show;
       } catch (e) {
-        console.error('addShow failed', e);
+        console.error("addShow failed", e);
         return null;
       }
     },
@@ -251,7 +270,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const restore = useCallback(
     async (show: AnnotatedShow) => {
-      await updateShow(show.id, { isArchived: 0, status: 'watching' });
+      await updateShow(show.id, { isArchived: 0, status: "watching" });
     },
     [updateShow],
   );
@@ -272,7 +291,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         await refetch();
         return created as Source;
       } catch (e) {
-        console.error('addSource failed', e);
+        console.error("addSource failed", e);
         return null;
       }
     },
@@ -286,7 +305,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       try {
         await api.updateSource(id, updates);
       } catch (e) {
-        console.error('updateSource failed, refetching', e);
+        console.error("updateSource failed, refetching", e);
         setSources(previous);
         await refetch();
       }
@@ -301,7 +320,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       try {
         await api.deleteSource(id);
       } catch (e) {
-        console.error('deleteSource failed, refetching', e);
+        console.error("deleteSource failed, refetching", e);
         setSources(previous);
         await refetch();
       }
@@ -332,7 +351,23 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       updateSource,
       deleteSource,
     }),
-    [shows, sources, loading, error, refetch, refresh, addShow, updateShow, deleteShow, markWatched, restore, dismissNotification, addSource, updateSource, deleteSource],
+    [
+      shows,
+      sources,
+      loading,
+      error,
+      refetch,
+      refresh,
+      addShow,
+      updateShow,
+      deleteShow,
+      markWatched,
+      restore,
+      dismissNotification,
+      addSource,
+      updateSource,
+      deleteSource,
+    ],
   );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
@@ -340,6 +375,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
 export function useLibrary(): LibraryContextType {
   const ctx = useContext(LibraryContext);
-  if (!ctx) throw new Error('useLibrary must be used within LibraryProvider');
+  if (!ctx) throw new Error("useLibrary must be used within LibraryProvider");
   return ctx;
 }

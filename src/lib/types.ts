@@ -39,7 +39,7 @@ export interface Profile {
   accountId: AccountId;
   name: string;
   avatar: string | null;
-  originKind?: 'server' | 'device';
+  originKind?: "server" | "device";
   originDeviceId?: string | null;
   originDeviceName?: string | null;
   createdAt?: number;
@@ -49,7 +49,7 @@ export interface ProfileInput {
   id?: ProfileId;
   name: string;
   avatar?: string;
-  originKind?: 'server' | 'device';
+  originKind?: "server" | "device";
   originDeviceId?: string | null;
   originDeviceName?: string | null;
 }
@@ -62,7 +62,7 @@ export interface ProfileUpdate {
 
 // --- Show ---
 
-export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
+export type ShowStatus = "watching" | "caught-up" | "archived" | "completed";
 
 export interface Show {
   id: string;
@@ -125,29 +125,29 @@ export interface ShowInput {
 export type ShowUpdate = Partial<
   Pick<
     Show,
-    | 'title'
-    | 'service'
-    | 'tmdbId'
-    | 'currentSeason'
-    | 'currentEpisode'
-    | 'status'
-    | 'posterUrl'
-    | 'nextEpisodeReleaseDate'
-    | 'lastAiredDate'
-    | 'totalSeasons'
-    | 'totalEpisodes'
-    | 'tmdbData'
-    | 'isArchived'
-    | 'lastAcknowledgedEpisode'
-    | 'rating'
-    | 'comments'
-    | 'lastWatchedAt'
+    | "title"
+    | "service"
+    | "tmdbId"
+    | "currentSeason"
+    | "currentEpisode"
+    | "status"
+    | "posterUrl"
+    | "nextEpisodeReleaseDate"
+    | "lastAiredDate"
+    | "totalSeasons"
+    | "totalEpisodes"
+    | "tmdbData"
+    | "isArchived"
+    | "lastAcknowledgedEpisode"
+    | "rating"
+    | "comments"
+    | "lastWatchedAt"
   >
 >;
 
 // --- Source ---
 
-export type SourceType = 'streaming' | 'ota';
+export type SourceType = "streaming" | "ota";
 
 export interface Source {
   id: string;
@@ -178,7 +178,18 @@ export interface SourceInput {
   suspendedAt?: number | null;
 }
 
-export type SourceUpdate = Partial<Pick<Source, 'name' | 'type' | 'isActive' | 'networkName' | 'aliasForSourceId' | 'providedBySourceId' | 'suspendedAt'>>;
+export type SourceUpdate = Partial<
+  Pick<
+    Source,
+    | "name"
+    | "type"
+    | "isActive"
+    | "networkName"
+    | "aliasForSourceId"
+    | "providedBySourceId"
+    | "suspendedAt"
+  >
+>;
 
 // --- Recommendation ---
 
@@ -381,7 +392,7 @@ export interface SearchResult {
     name: string;
     airDate: string | null;
   }>;
-  source: 'tmdb' | 'ai';
+  source: "tmdb" | "ai";
 }
 
 // --- Share / import ---
@@ -457,7 +468,7 @@ export interface DeleteSourceResponse {
 // --- Export / import ---
 
 export interface ExportPayload {
-  type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
+  type: "mytv-backup-shows" | "mytv-backup-all" | "mytv-backup-full";
   // Version of the backup document itself (server/backupFormat.ts).
   backupFormat?: number;
   userId?: string;

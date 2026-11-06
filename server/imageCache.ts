@@ -21,7 +21,7 @@ import crypto from "crypto";
 import { db } from "./db";
 import type { CountRow } from "./db/types";
 
-export const CACHE_DIR = process.env.CACHE_DIR || path.join(process.cwd(), 'cache');
+export const CACHE_DIR = process.env.CACHE_DIR || path.join(process.cwd(), "cache");
 if (!fs.existsSync(CACHE_DIR)) {
   fs.mkdirSync(CACHE_DIR);
 }
@@ -30,23 +30,29 @@ if (!fs.existsSync(CACHE_DIR)) {
 // Runs on a 100ms timer so callers can finish their DB transaction
 // before we re-query reference counts.
 export function cleanupCachedImage(imageUrl?: string | null) {
-  if (!imageUrl || !imageUrl.includes('/api/image-proxy')) return;
+  if (!imageUrl || !imageUrl.includes("/api/image-proxy")) return;
   setTimeout(() => {
     try {
-      const urlParam = new URLSearchParams(imageUrl.split('?')[1]).get('url');
+      const urlParam = new URLSearchParams(imageUrl.split("?")[1]).get("url");
       if (!urlParam) return;
-      const hash = crypto.createHash('md5').update(urlParam).digest('hex');
-      const ext = urlParam.split('.').pop()?.split('?')[0] || 'jpg';
+      const hash = crypto.createHash("md5").update(urlParam).digest("hex");
+      const ext = urlParam.split(".").pop()?.split("?")[0] || "jpg";
       const fileName = `${hash}.${ext}`;
       const filePath = path.join(CACHE_DIR, fileName);
 
       if (!fs.existsSync(filePath)) return;
 
-      const profileCnt = db.prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?").get(imageUrl) as CountRow | undefined;
+      const profileCnt = db
+        .prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?")
+        .get(imageUrl) as CountRow | undefined;
       if (profileCnt && profileCnt.count > 0) return;
-      const showCnt = db.prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?").get(imageUrl) as CountRow | undefined;
+      const showCnt = db
+        .prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?")
+        .get(imageUrl) as CountRow | undefined;
       if (showCnt && showCnt.count > 0) return;
-      const recCnt = db.prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?").get(imageUrl) as CountRow | undefined;
+      const recCnt = db
+        .prepare("SELECT COUNT(*) as count FROM recommendations WHERE posterUrl = ?")
+        .get(imageUrl) as CountRow | undefined;
       if (recCnt && recCnt.count > 0) return;
 
       fs.unlinkSync(filePath);
@@ -68,12 +74,12 @@ export function runCacheSweep() {
     const validFileNames = new Set<string>();
 
     const extractFileName = (url?: string | null) => {
-      if (!url || !url.includes('/api/image-proxy')) return null;
+      if (!url || !url.includes("/api/image-proxy")) return null;
       try {
-        const urlParam = new URLSearchParams(url.split('?')[1]).get('url');
+        const urlParam = new URLSearchParams(url.split("?")[1]).get("url");
         if (!urlParam) return null;
-        const hash = crypto.createHash('md5').update(urlParam).digest('hex');
-        const ext = urlParam.split('.').pop()?.split('?')[0] || 'jpg';
+        const hash = crypto.createHash("md5").update(urlParam).digest("hex");
+        const ext = urlParam.split(".").pop()?.split("?")[0] || "jpg";
         return `${hash}.${ext}`;
       } catch {
         return null;
@@ -84,19 +90,28 @@ export function runCacheSweep() {
     const recs: any[] = db.prepare("SELECT posterUrl FROM recommendations").all();
     const profiles: any[] = db.prepare("SELECT avatar FROM profiles").all();
 
-    shows.forEach(s => { const f = extractFileName(s.posterUrl); if (f) validFileNames.add(f); });
-    recs.forEach(r => { const f = extractFileName(r.posterUrl); if (f) validFileNames.add(f); });
-    profiles.forEach(p => { const f = extractFileName(p.avatar); if (f) validFileNames.add(f); });
+    shows.forEach((s) => {
+      const f = extractFileName(s.posterUrl);
+      if (f) validFileNames.add(f);
+    });
+    recs.forEach((r) => {
+      const f = extractFileName(r.posterUrl);
+      if (f) validFileNames.add(f);
+    });
+    profiles.forEach((p) => {
+      const f = extractFileName(p.avatar);
+      if (f) validFileNames.add(f);
+    });
 
     let deletedCount = 0;
     for (const file of files) {
-      if (file.startsWith('.')) continue;
+      if (file.startsWith(".")) continue;
 
       if (!validFileNames.has(file)) {
         try {
           fs.unlinkSync(path.join(CACHE_DIR, file));
           deletedCount++;
-        } catch (e) { }
+        } catch (e) {}
       }
     }
 

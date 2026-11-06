@@ -14,21 +14,32 @@
 // Caught-up shows waiting for future seasons live in the Library tab,
 // not here — WatchNow is for things to watch *now*.
 
-import { useState, useEffect, useMemo } from 'react';
-import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
-import { getDisplaySourceName } from '../lib/sourceGraph';
-import { useToast } from '../lib/ToastContext';
-import { CheckCircle2, Plus, Edit3 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { getNewReleaseBadge, hasNewContent, hasNewContentSince, getLastWatchedEpisodeString, getUnwatchedCount, getNextEpisodeString, getSeasonLabel, hasAiredSeasonData, todayCalendarDate } from '../lib/utils';
-import UpdateProgressModal from './UpdateProgressModal';
-import Portal from './Portal';
+import { useState, useEffect, useMemo } from "react";
+import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
+import { getDisplaySourceName } from "../lib/sourceGraph";
+import { useToast } from "../lib/ToastContext";
+import { CheckCircle2, Plus, Edit3 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  getNewReleaseBadge,
+  hasNewContent,
+  hasNewContentSince,
+  getLastWatchedEpisodeString,
+  getUnwatchedCount,
+  getNextEpisodeString,
+  getSeasonLabel,
+  hasAiredSeasonData,
+  todayCalendarDate,
+} from "../lib/utils";
+import UpdateProgressModal from "./UpdateProgressModal";
+import Portal from "./Portal";
 
-import ProfileButton from './ProfileButton';
-import PageHeader from './PageHeader';
+import ProfileButton from "./ProfileButton";
+import PageHeader from "./PageHeader";
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } = useLibrary();
+  const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } =
+    useLibrary();
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
@@ -46,11 +57,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   // update is delegated to LibraryContext.
   useEffect(() => {
     const checkAutoRefresh = async () => {
-      const lastRefresh = localStorage.getItem('last_refresh_date');
+      const lastRefresh = localStorage.getItem("last_refresh_date");
       const today = todayCalendarDate();
 
       if (lastRefresh !== today) {
-        localStorage.setItem('last_refresh_date', today);
+        localStorage.setItem("last_refresh_date", today);
         setRefreshing(true);
         try {
           await refresh();
@@ -69,36 +80,42 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
   const startWatchingNewRelease = (show: AnnotatedShow) =>
     updateShow(show.id, {
-      status: 'watching',
+      status: "watching",
       isArchived: 0,
       lastWatchedAt: Date.now(),
     });
 
-  const availableNow = useMemo(() => shows
-    .filter(s => {
-      if (s.isArchived) return false;
-      if (s.isSuspended) return false;
-      if (s.status !== 'watching') return false;
+  const availableNow = useMemo(
+    () =>
+      shows
+        .filter((s) => {
+          if (s.isArchived) return false;
+          if (s.isSuspended) return false;
+          if (s.status !== "watching") return false;
 
-      const unwatched = getUnwatchedCount(s);
-      if (unwatched === 0 && hasAiredSeasonData(s)) return false;
-      return true;
-    })
-    .sort((a, b) => {
-      const timeA = a.lastWatchedAt ?? a.createdAt ?? 0;
-      const timeB = b.lastWatchedAt ?? b.createdAt ?? 0;
-      return timeB - timeA;
-    }), [shows]);
+          const unwatched = getUnwatchedCount(s);
+          if (unwatched === 0 && hasAiredSeasonData(s)) return false;
+          return true;
+        })
+        .sort((a, b) => {
+          const timeA = a.lastWatchedAt ?? a.createdAt ?? 0;
+          const timeB = b.lastWatchedAt ?? b.createdAt ?? 0;
+          return timeB - timeA;
+        }),
+    [shows],
+  );
 
-  const newReleases = useMemo(() => shows.filter(s => {
-    if (!s.isArchived && !s.isSuspended && s.status === 'watching') {
-      return false;
-    }
+  const newReleases = useMemo(
+    () =>
+      shows.filter((s) => {
+        if (!s.isArchived && !s.isSuspended && s.status === "watching") {
+          return false;
+        }
 
-    return s.isSuspended
-      ? hasNewContentSince(s, s.suspendedSince)
-      : hasNewContent(s);
-  }), [shows]);
+        return s.isSuspended ? hasNewContentSince(s, s.suspendedSince) : hasNewContent(s);
+      }),
+    [shows],
+  );
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
@@ -147,28 +164,41 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                     className="bg-indigo-50/30 dark:bg-indigo-900/10 rounded-2xl p-3 border border-indigo-100 dark:border-indigo-900/50 flex gap-4"
                   >
                     <div className="w-12 h-16 bg-indigo-100 dark:bg-indigo-900 rounded-lg overflow-hidden flex-shrink-0 relative">
-                      {show.posterUrl && <img src={show.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
+                      {show.posterUrl && (
+                        <img
+                          src={show.posterUrl}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      )}
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between items-start">
                         <div className="min-w-0">
-                          <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{show.title}</h3>
+                          <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">
+                            {show.title}
+                          </h3>
                           <div className="flex items-center gap-2 mt-0.5">
                             <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
-                              {badge.type === 'season'
-                                ? `${getSeasonLabel(show.tmdbData, badge.season, 'long')} available`
-                                : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? 'episode' : 'episodes'}`}
+                              {badge.type === "season"
+                                ? `${getSeasonLabel(show.tmdbData, badge.season, "long")} available`
+                                : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? "episode" : "episodes"}`}
                             </p>
-                            {badge.type === 'season' && show.currentSeason < (badge.season ?? 0) && (
-                              <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">New Season</span>
-                            )}
+                            {badge.type === "season" &&
+                              show.currentSeason < (badge.season ?? 0) && (
+                                <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">
+                                  New Season
+                                </span>
+                              )}
                           </div>
                         </div>
                         <button
                           onClick={() => dismissNotification(show, latest.season, latest.episode)}
-                          className={show.isSuspended
-                            ? "text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase tracking-tighter"
-                            : "text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"}
+                          className={
+                            show.isSuspended
+                              ? "text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase tracking-tighter"
+                              : "text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"
+                          }
                         >
                           Dismiss
                         </button>
@@ -177,9 +207,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         <button
                           onClick={() => startWatchingNewRelease(show)}
                           disabled={!!show.isSuspended}
-                          className={show.isSuspended
-                            ? "text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 px-3 py-1 rounded-md cursor-not-allowed"
-                            : "text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"}
+                          className={
+                            show.isSuspended
+                              ? "text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 px-3 py-1 rounded-md cursor-not-allowed"
+                              : "text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
+                          }
                         >
                           Start Watching
                         </button>
@@ -205,13 +237,18 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
       <section className="mb-10">
         <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50 flex items-center">
-          <h2 className="text-xs uppercase tracking-[0.2em] text-zinc-400 font-black">Available Now</h2>
+          <h2 className="text-xs uppercase tracking-[0.2em] text-zinc-400 font-black">
+            Available Now
+          </h2>
         </div>
         <div className="grid gap-4 px-1">
           <AnimatePresence mode="popLayout">
             {availableNow.length > 0 ? (
               availableNow.map((show) => {
-                const isNew = show.lastAiredDate && (new Date().getTime() - new Date(show.lastAiredDate).getTime()) < 7 * 24 * 60 * 60 * 1000;
+                const isNew =
+                  show.lastAiredDate &&
+                  new Date().getTime() - new Date(show.lastAiredDate).getTime() <
+                    7 * 24 * 60 * 60 * 1000;
                 const unwatchedCount = getUnwatchedCount(show);
 
                 return (
@@ -225,7 +262,12 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                   >
                     <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-700 rounded-xl overflow-hidden flex-shrink-0 relative shadow-inner">
                       {show.posterUrl ? (
-                        <img src={show.posterUrl} alt={show.title} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+                        <img
+                          src={show.posterUrl}
+                          alt={show.title}
+                          className="w-full h-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
                       ) : (
                         <div className="flex items-center justify-center h-full text-zinc-400 font-bold text-[10px] p-2 text-center">
                           {show.title}
@@ -259,15 +301,22 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                           <p className="text-xs text-indigo-600 dark:text-indigo-400 font-black">
                             {(() => {
                               const nextEpisode = getNextEpisodeString(show);
-                              return nextEpisode ? `Up Next: ${nextEpisode}` : `Last watched: ${getLastWatchedEpisodeString(show)}`;
+                              return nextEpisode
+                                ? `Up Next: ${nextEpisode}`
+                                : `Last watched: ${getLastWatchedEpisodeString(show)}`;
                             })()}
                           </p>
                           <div className="flex items-center gap-2 text-[9px] text-zinc-400 font-bold uppercase tracking-tight">
                             {show.totalSeasons && (
-                              <span>{show.totalSeasons} {show.totalSeasons === 1 ? 'Season' : 'Seasons'}</span>
+                              <span>
+                                {show.totalSeasons} {show.totalSeasons === 1 ? "Season" : "Seasons"}
+                              </span>
                             )}
                             {unwatchedCount !== null && unwatchedCount > 0 && (
-                              <span className="text-emerald-600 dark:text-emerald-500">• {unwatchedCount} {unwatchedCount === 1 ? 'episode' : 'episodes'} remaining</span>
+                              <span className="text-emerald-600 dark:text-emerald-500">
+                                • {unwatchedCount} {unwatchedCount === 1 ? "episode" : "episodes"}{" "}
+                                remaining
+                              </span>
                             )}
                           </div>
                         </div>
@@ -283,9 +332,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                     </div>
                   </motion.div>
                 );
-              } )
+              })
             ) : (
-              <p className="text-sm text-zinc-400 italic text-center py-8">No shows marked as currently watching.</p>
+              <p className="text-sm text-zinc-400 italic text-center py-8">
+                No shows marked as currently watching.
+              </p>
             )}
           </AnimatePresence>
         </div>

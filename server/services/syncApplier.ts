@@ -8,11 +8,7 @@ import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
-import {
-  clearSyncTombstone,
-  isStaleAgainstTombstone,
-  recordSyncTombstone,
-} from "./syncTombstones";
+import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   buildUpdateClause,
   CONTACT_UPDATABLE_COLUMNS,

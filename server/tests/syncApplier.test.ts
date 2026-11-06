@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-sync-applier-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
@@ -210,15 +209,7 @@ test("applies source updates with boolean payload values", () => {
     INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `,
-  ).run(
-    "source-1",
-    "local",
-    "__household__",
-    "Original source",
-    "streaming",
-    1,
-    1782036000000,
-  );
+  ).run("source-1", "local", "__household__", "Original source", "streaming", 1, 1782036000000);
 
   const result = applySyncOperation(
     {
@@ -580,14 +571,7 @@ test("skips source creates with duplicate names in the active source scope", () 
     INSERT INTO sources (id, userId, profileId, name, type, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?)
   `,
-  ).run(
-    "source-existing-name",
-    "local",
-    "__household__",
-    "Netflix",
-    "streaming",
-    1782043200000,
-  );
+  ).run("source-existing-name", "local", "__household__", "Netflix", "streaming", 1782043200000);
 
   const result = applySyncOperation(
     {
@@ -913,9 +897,7 @@ test("delete tombstones prevent stale show resurrection", () => {
     .prepare(
       "SELECT * FROM sync_tombstones WHERE accountId = ? AND profileId = ? AND entityType = ? AND entityId = ?",
     )
-    .get("local", "profile-1", "show", "show-deleted") as
-    | Record<string, unknown>
-    | undefined;
+    .get("local", "profile-1", "show", "show-deleted") as Record<string, unknown> | undefined;
   assert.ok(tombstone);
   assert.equal(tombstone.deletedAt, 1782043200000);
 
@@ -978,8 +960,12 @@ test("received creates apply once and other actions are refused", () => {
 
   assert.equal(create("op-1", "Severance").status, "applied");
   create("op-2", "Replayed");
-  const rows = db.prepare("SELECT title, friendProfileId, receivedAt FROM received_recommendations").all();
-  assert.deepEqual(rows, [{ title: "Severance", friendProfileId: "alice-profile", receivedAt: 1782864000000 }]);
+  const rows = db
+    .prepare("SELECT title, friendProfileId, receivedAt FROM received_recommendations")
+    .all();
+  assert.deepEqual(rows, [
+    { title: "Severance", friendProfileId: "alice-profile", receivedAt: 1782864000000 },
+  ]);
 
   const update = applySyncOperation(
     {
@@ -995,7 +981,14 @@ test("received creates apply once and other actions are refused", () => {
     context,
   );
   assert.equal(update.status, "skipped");
-  assert.equal((db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as { count: number }).count, 1);
+  assert.equal(
+    (
+      db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as {
+        count: number;
+      }
+    ).count,
+    1,
+  );
 });
 
 test("a pushed recommendation create keeps its TMDB details", () => {

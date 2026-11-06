@@ -13,7 +13,10 @@ import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
-import { fillRecommendationDetails, recommendationPayload } from "../services/recommendationDetails";
+import {
+  fillRecommendationDetails,
+  recommendationPayload,
+} from "../services/recommendationDetails";
 
 const router = Router();
 
@@ -40,12 +43,22 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const { id: requestedId, title, recommender, notes, service, tmdbId, posterUrl } = req.body;
-  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
+  const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const stmt = db.prepare(`
     INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  stmt.run(id, accountId, activeProfileId, title, recommender, notes, service, tmdbId || null, posterUrl || null);
+  stmt.run(
+    id,
+    accountId,
+    activeProfileId,
+    title,
+    recommender,
+    notes,
+    service,
+    tmdbId || null,
+    posterUrl || null,
+  );
   const row = selectRecommendationForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
@@ -67,13 +80,13 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const payload = req.body as Record<string, unknown>;
-  if (payload.title !== undefined && (typeof payload.title !== 'string' || !payload.title.trim())) {
+  if (payload.title !== undefined && (typeof payload.title !== "string" || !payload.title.trim())) {
     return res.status(400).json({ error: "title must be a non-empty string when provided" });
   }
 
   const updates: Record<string, unknown> = { updatedAt: Date.now() };
   if (payload.title !== undefined) {
-    updates.title = typeof payload.title === 'string' ? payload.title.trim() : payload.title;
+    updates.title = typeof payload.title === "string" ? payload.title.trim() : payload.title;
   }
   if (payload.recommender !== undefined) updates.recommender = payload.recommender;
   if (payload.notes !== undefined) updates.notes = payload.notes;
@@ -86,7 +99,9 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
     return res.json({ success: true, status: "no updates" });
   }
 
-  const stmt = db.prepare(`UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`);
+  const stmt = db.prepare(
+    `UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+  );
   const result = stmt.run(...built.values, Date.now(), req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Recommendation not found" });
@@ -112,7 +127,9 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
-  const result = db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(req.params.id, activeProfileId);
+  const result = db
+    .prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?")
+    .run(req.params.id, activeProfileId);
   if (rec && rec.posterUrl) {
     cleanupCachedImage(rec.posterUrl);
   }
@@ -142,7 +159,9 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const recId = req.params.id;
-  const rec = db.prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?").get(recId, activeProfileId) as RecommendationRow | undefined;
+  const rec = db
+    .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
+    .get(recId, activeProfileId) as RecommendationRow | undefined;
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
 
   let tmdbDataStr = null;
@@ -165,17 +184,31 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   }
 
   const newShowId = crypto.randomUUID();
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    newShowId, accountId, activeProfileId, rec.title, rec.service, rec.tmdbId || null,
-    1, 0, 'watching', rec.posterUrl || null, tmdbDataStr,
-    nextEpisodeDate, lastAiredDate, totalSeasons, totalEpisodes,
+  `,
+  ).run(
+    newShowId,
+    accountId,
+    activeProfileId,
+    rec.title,
+    rec.service,
+    rec.tmdbId || null,
+    1,
+    0,
+    "watching",
+    rec.posterUrl || null,
+    tmdbDataStr,
+    nextEpisodeDate,
+    lastAiredDate,
+    totalSeasons,
+    totalEpisodes,
   );
 
   if (rec.recommender) {
-    const notesStr = rec.notes ? `\n\n"${rec.notes}"` : '';
+    const notesStr = rec.notes ? `\n\n"${rec.notes}"` : "";
     const comments = `Recommended by ${rec.recommender}${notesStr}`;
     db.prepare("UPDATE shows SET comments = ? WHERE id = ?").run(comments, newShowId);
   }
@@ -186,10 +219,11 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   // value that doesn't correspond to any row in `sources`, so the
   // sources page can't surface it and the alias/carrier resolution
   // has nothing to resolve. Skip the "no information" sentinels.
-  const serviceName = (rec.service || '').trim();
-  const isSentinel = !serviceName ||
-    serviceName.toLowerCase() === 'other' ||
-    serviceName.toLowerCase() === 'unknown';
+  const serviceName = (rec.service || "").trim();
+  const isSentinel =
+    !serviceName ||
+    serviceName.toLowerCase() === "other" ||
+    serviceName.toLowerCase() === "unknown";
   if (!isSentinel) {
     const sourceScopeId = getSourceScopeId(accountId, activeProfileId);
     const exists = db
@@ -199,7 +233,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
       const sourceId = crypto.randomUUID();
       db.prepare(
         "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(sourceId, accountId, sourceScopeId, serviceName, 'streaming', 1);
+      ).run(sourceId, accountId, sourceScopeId, serviceName, "streaming", 1);
       const source = db
         .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
         .get(sourceId, sourceScopeId) as SourceRow | undefined;
@@ -219,7 +253,10 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     }
   }
 
-  db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(recId, activeProfileId);
+  db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(
+    recId,
+    activeProfileId,
+  );
   const show = db
     .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
     .get(newShowId, activeProfileId) as ShowRow | undefined;

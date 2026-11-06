@@ -65,12 +65,7 @@ export function clearSyncTombstone(input: {
       AND entityType = ?
       AND entityId = ?
   `,
-  ).run(
-    input.accountId,
-    input.profileId,
-    normalizeEntityType(input.entityType),
-    input.entityId,
-  );
+  ).run(input.accountId, input.profileId, normalizeEntityType(input.entityType), input.entityId);
 }
 
 export function getSyncTombstone(input: {

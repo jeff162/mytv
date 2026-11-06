@@ -418,7 +418,10 @@ export const ShareModal = ({
                       </p>
                       <ul className="space-y-2 mb-4">
                         {bundle.shows.map((show, index) => (
-                          <li key={`${show.tmdbId ?? show.title}-${index}`} className="flex items-center gap-3">
+                          <li
+                            key={`${show.tmdbId ?? show.title}-${index}`}
+                            className="flex items-center gap-3"
+                          >
                             <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0">
                               {show.posterUrl && (
                                 <img

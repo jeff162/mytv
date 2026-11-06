@@ -3,9 +3,9 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React from 'react';
-import ProfileButton from './ProfileButton';
-import { cn } from '../lib/utils';
+import React from "react";
+import ProfileButton from "./ProfileButton";
+import { cn } from "../lib/utils";
 
 interface PageHeaderProps {
   title: React.ReactNode;
@@ -16,12 +16,23 @@ interface PageHeaderProps {
   hideProfile?: boolean;
 }
 
-export default function PageHeader({ title, subtitle, leftContent, rightContent, className, hideProfile }: PageHeaderProps) {
+export default function PageHeader({
+  title,
+  subtitle,
+  leftContent,
+  rightContent,
+  className,
+  hideProfile,
+}: PageHeaderProps) {
   return (
     <header className={cn("mb-6 flex justify-between items-start gap-4 shrink-0", className)}>
       <div className="flex-1 min-w-0 flex items-start gap-3">
         {leftContent}
-        {!hideProfile && !leftContent && <div className="mt-1"><ProfileButton /></div>}
+        {!hideProfile && !leftContent && (
+          <div className="mt-1">
+            <ProfileButton />
+          </div>
+        )}
         <div className="flex-1 min-w-0 mt-0.5">
           <div className="flex items-center gap-2 mb-1">
             <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">
@@ -33,11 +44,7 @@ export default function PageHeader({ title, subtitle, leftContent, rightContent,
           </div>
         </div>
       </div>
-      {rightContent && (
-        <div className="flex items-center gap-2 shrink-0">
-          {rightContent}
-        </div>
-      )}
+      {rightContent && <div className="flex items-center gap-2 shrink-0">{rightContent}</div>}
     </header>
   );
 }

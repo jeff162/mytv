@@ -3,37 +3,37 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Plus, Trash2, Tv, Clapperboard, X, ChevronLeft, ArrowUpDown, Pencil } from 'lucide-react';
-import PageHeader from './PageHeader';
-import { useLibrary } from '../lib/LibraryContext';
-import { useToast } from '../lib/ToastContext';
-import { cn, getSeasonLabel } from '../lib/utils';
-import type { Source, SourceType } from '../lib/types';
-import { getEffectiveActive, getEffectiveSource, getRelationshipLabel } from '../lib/sourceGraph';
-import { getShowsToRestoreOnReactivation } from '../lib/sourceReactivation';
+import React, { useMemo, useState, useEffect, useRef } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { Plus, Trash2, Tv, Clapperboard, X, ChevronLeft, ArrowUpDown, Pencil } from "lucide-react";
+import PageHeader from "./PageHeader";
+import { useLibrary } from "../lib/LibraryContext";
+import { useToast } from "../lib/ToastContext";
+import { cn, getSeasonLabel } from "../lib/utils";
+import type { Source, SourceType } from "../lib/types";
+import { getEffectiveActive, getEffectiveSource, getRelationshipLabel } from "../lib/sourceGraph";
+import { getShowsToRestoreOnReactivation } from "../lib/sourceReactivation";
 
-export const MAJOR_SERVICES: Array<{ name: string; type: 'streaming' | 'ota' }> = [
-  { name: 'Netflix', type: 'streaming' },
-  { name: 'Disney+', type: 'streaming' },
-  { name: 'Prime Video', type: 'streaming' },
-  { name: 'Hulu', type: 'streaming' },
-  { name: 'Apple TV+', type: 'streaming' },
-  { name: 'Max', type: 'streaming' },
-  { name: 'Paramount+', type: 'streaming' },
-  { name: 'Peacock', type: 'streaming' },
-  { name: 'YouTube TV', type: 'streaming' },
-  { name: 'Over the Air', type: 'ota' },
+export const MAJOR_SERVICES: Array<{ name: string; type: "streaming" | "ota" }> = [
+  { name: "Netflix", type: "streaming" },
+  { name: "Disney+", type: "streaming" },
+  { name: "Prime Video", type: "streaming" },
+  { name: "Hulu", type: "streaming" },
+  { name: "Apple TV+", type: "streaming" },
+  { name: "Max", type: "streaming" },
+  { name: "Paramount+", type: "streaming" },
+  { name: "Peacock", type: "streaming" },
+  { name: "YouTube TV", type: "streaming" },
+  { name: "Over the Air", type: "ota" },
 ];
 
-type SortMode = 'inUse' | 'alpha';
-type RelationshipMode = 'none' | 'alias' | 'provider';
+type SortMode = "inUse" | "alpha";
+type RelationshipMode = "none" | "alias" | "provider";
 
 type DisplayItem = {
   key: string;
   name: string;
-  type: 'streaming' | 'ota';
+  type: "streaming" | "ota";
   source?: Source;
 };
 
@@ -41,7 +41,7 @@ interface RestoreSummaryItem {
   id: string;
   title: string;
   badge: {
-    type: 'season' | 'episode';
+    type: "season" | "episode";
     label: string;
     season?: number;
     seasonLabel?: string;
@@ -63,13 +63,16 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
   const { shows, sources, loading, addSource, updateSource, deleteSource, restore } = useLibrary();
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(false);
-  const [newSourceName, setNewSourceName] = useState('');
-  const [newSourceType, setNewSourceType] = useState<'streaming' | 'ota'>('streaming');
-  const [newNetworkName, setNewNetworkName] = useState('');
+  const [newSourceName, setNewSourceName] = useState("");
+  const [newSourceType, setNewSourceType] = useState<"streaming" | "ota">("streaming");
+  const [newNetworkName, setNewNetworkName] = useState("");
   const [confirmingSuspend, setConfirmingSuspend] = useState<string | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
-  const [sortMode, setSortMode] = useState<SortMode>('inUse');
-  const [restoreSummary, setRestoreSummary] = useState<{ sourceName: string; shows: RestoreSummaryItem[] } | null>(null);
+  const [sortMode, setSortMode] = useState<SortMode>("inUse");
+  const [restoreSummary, setRestoreSummary] = useState<{
+    sourceName: string;
+    shows: RestoreSummaryItem[];
+  } | null>(null);
   const [editingSource, setEditingSource] = useState<Source | null>(null);
   const [editDraft, setEditDraft] = useState<EditSourceDraft | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -79,7 +82,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     if (isAdding) {
       setTimeout(() => {
         inputRef.current?.focus();
-        formRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       }, 150);
     }
   }, [isAdding]);
@@ -117,7 +120,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
   const grouped = useMemo<DisplayItem[]>(() => {
     const byName = (a: DisplayItem, b: DisplayItem) => a.name.localeCompare(b.name);
-    if (sortMode === 'alpha') return [...items].sort(byName);
+    if (sortMode === "alpha") return [...items].sort(byName);
 
     const groupOf = (item: DisplayItem) => {
       if (!item.source) return 2;
@@ -144,12 +147,12 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
       toast.info(`"${name}" is already in your sources list.`);
       return;
     }
-    const networkName = newSourceType === 'ota' ? newNetworkName.trim() || null : null;
+    const networkName = newSourceType === "ota" ? newNetworkName.trim() || null : null;
     setIsAdding(false);
-    setNewSourceName('');
-    setNewNetworkName('');
+    setNewSourceName("");
+    setNewNetworkName("");
     const created = await addSource({ name, type: newSourceType, isActive: 1, networkName });
-    if (!created) toast.error('Failed to add source. Try again.');
+    if (!created) toast.error("Failed to add source. Try again.");
   };
 
   const activate = async (source: Source) => {
@@ -166,15 +169,16 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
             title: show.title,
             badge: {
               ...badge,
-              seasonLabel: badge.type === 'season' && badge.season != null
-                ? getSeasonLabel(show.tmdbData, badge.season)
-                : undefined,
+              seasonLabel:
+                badge.type === "season" && badge.season != null
+                  ? getSeasonLabel(show.tmdbData, badge.season)
+                  : undefined,
             },
           })),
         });
       }
     } catch {
-      toast.error('Unable to update source status. Try again.');
+      toast.error("Unable to update source status. Try again.");
     }
   };
 
@@ -182,26 +186,39 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     try {
       await updateSource(source.id, { isActive: 0, suspendedAt: Date.now() });
     } catch {
-      toast.error('Unable to update source status. Try again.');
+      toast.error("Unable to update source status. Try again.");
     }
   };
 
   const handleTilePress = async (item: DisplayItem) => {
     if (!item.source) {
-      const created = await addSource({ name: item.name, type: item.type, isActive: 1, networkName: null });
-      if (!created) toast.error('Failed to add source. Try again.');
+      const created = await addSource({
+        name: item.name,
+        type: item.type,
+        isActive: 1,
+        networkName: null,
+      });
+      if (!created) toast.error("Failed to add source. Try again.");
       return;
     }
 
-    const suspendTarget = item.source.aliasForSourceId ? getEffectiveSource(item.source, sources) : item.source;
+    const suspendTarget = item.source.aliasForSourceId
+      ? getEffectiveSource(item.source, sources)
+      : item.source;
     const isCurrentlyActive = getEffectiveActive(item.source, sources);
 
     if (!isCurrentlyActive) {
-      let activateTarget = item.source.aliasForSourceId ? getEffectiveSource(item.source, sources) : item.source;
+      let activateTarget = item.source.aliasForSourceId
+        ? getEffectiveSource(item.source, sources)
+        : item.source;
       if (item.source.providedBySourceId && item.source.isActive === 1) {
-        const provider = sources.find((candidate) => candidate.id === item.source?.providedBySourceId);
+        const provider = sources.find(
+          (candidate) => candidate.id === item.source?.providedBySourceId,
+        );
         if (provider && !getEffectiveActive(provider, sources)) {
-          activateTarget = provider.aliasForSourceId ? getEffectiveSource(provider, sources) : provider;
+          activateTarget = provider.aliasForSourceId
+            ? getEffectiveSource(provider, sources)
+            : provider;
         }
       }
       activate(activateTarget);
@@ -236,9 +253,13 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     setEditDraft({
       name: source.name,
       type: source.type,
-      networkName: source.networkName ?? '',
-      relationshipMode: source.aliasForSourceId ? 'alias' : (source.providedBySourceId ? 'provider' : 'none'),
-      relatedSourceId: source.aliasForSourceId ?? source.providedBySourceId ?? '',
+      networkName: source.networkName ?? "",
+      relationshipMode: source.aliasForSourceId
+        ? "alias"
+        : source.providedBySourceId
+          ? "provider"
+          : "none",
+      relatedSourceId: source.aliasForSourceId ?? source.providedBySourceId ?? "",
     });
   };
 
@@ -251,23 +272,25 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     if (!editingSource || !editDraft) return;
     const trimmedName = editDraft.name.trim();
     if (!trimmedName) {
-      toast.info('Source name is required.');
+      toast.info("Source name is required.");
       return;
     }
 
     const updates = {
       name: trimmedName,
       type: editDraft.type,
-      networkName: editDraft.type === 'ota' ? (editDraft.networkName.trim() || null) : null,
-      aliasForSourceId: editDraft.relationshipMode === 'alias' ? (editDraft.relatedSourceId || null) : null,
-      providedBySourceId: editDraft.relationshipMode === 'provider' ? (editDraft.relatedSourceId || null) : null,
+      networkName: editDraft.type === "ota" ? editDraft.networkName.trim() || null : null,
+      aliasForSourceId:
+        editDraft.relationshipMode === "alias" ? editDraft.relatedSourceId || null : null,
+      providedBySourceId:
+        editDraft.relationshipMode === "provider" ? editDraft.relatedSourceId || null : null,
     };
 
     try {
       await updateSource(editingSource.id, updates);
       closeEdit();
     } catch {
-      toast.error('Unable to save source changes. Try again.');
+      toast.error("Unable to save source changes. Try again.");
     }
   };
 
@@ -276,7 +299,11 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     const effectiveActive = source ? getEffectiveActive(source, sources) : false;
     const isAvailable = !source;
     const relationshipLabel = source ? getRelationshipLabel(source, sources) : null;
-    const toggleTargetId = source ? (source.aliasForSourceId ? getEffectiveSource(source, sources).id : source.id) : null;
+    const toggleTargetId = source
+      ? source.aliasForSourceId
+        ? getEffectiveSource(source, sources).id
+        : source.id
+      : null;
     const pendingSuspend = toggleTargetId ? confirmingSuspend === toggleTargetId : false;
     const pendingDelete = source ? confirmingDelete === source.id : false;
 
@@ -287,17 +314,22 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         tabIndex={0}
         onClick={() => handleTilePress(item)}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
+          if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             handleTilePress(item);
           }
         }}
         className={cn(
-          'relative flex flex-col items-center justify-center p-4 rounded-2xl border transition-all active:scale-95 min-h-[108px] cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-indigo-400',
-          source && effectiveActive && 'bg-white dark:bg-zinc-900 border-emerald-300 dark:border-emerald-800 shadow-sm',
-          source && !effectiveActive && 'bg-zinc-100 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 opacity-60',
-          isAvailable && 'bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:border-indigo-400',
-          pendingSuspend && 'ring-2 ring-amber-400 border-amber-400',
+          "relative flex flex-col items-center justify-center p-4 rounded-2xl border transition-all active:scale-95 min-h-[108px] cursor-pointer select-none focus:outline-none focus:ring-2 focus:ring-indigo-400",
+          source &&
+            effectiveActive &&
+            "bg-white dark:bg-zinc-900 border-emerald-300 dark:border-emerald-800 shadow-sm",
+          source &&
+            !effectiveActive &&
+            "bg-zinc-100 dark:bg-zinc-900/40 border-zinc-200 dark:border-zinc-800 opacity-60",
+          isAvailable &&
+            "bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 hover:border-indigo-400",
+          pendingSuspend && "ring-2 ring-amber-400 border-amber-400",
         )}
       >
         {source && effectiveActive && (
@@ -320,31 +352,39 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
             <button
               onClick={(e) => handleTrashPress(e, source)}
               className={cn(
-                'absolute top-1.5 right-1.5 p-1.5 rounded-lg transition-all',
+                "absolute top-1.5 right-1.5 p-1.5 rounded-lg transition-all",
                 pendingDelete
-                  ? 'bg-red-600 text-white'
-                  : 'text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-600 dark:hover:bg-red-950/30',
+                  ? "bg-red-600 text-white"
+                  : "text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-600 dark:hover:bg-red-950/30",
               )}
-              title={pendingDelete ? 'Tap again to delete' : 'Remove source'}
+              title={pendingDelete ? "Tap again to delete" : "Remove source"}
             >
               <Trash2 size={pendingDelete ? 14 : 12} />
             </button>
           </>
         )}
-        <div className={cn(
-          'mb-1.5',
-          source && effectiveActive ? 'text-indigo-600 dark:text-indigo-400' : 'text-zinc-400',
-        )}>
-          {item.type === 'streaming' ? <Clapperboard size={24} /> : <Tv size={24} />}
+        <div
+          className={cn(
+            "mb-1.5",
+            source && effectiveActive ? "text-indigo-600 dark:text-indigo-400" : "text-zinc-400",
+          )}
+        >
+          {item.type === "streaming" ? <Clapperboard size={24} /> : <Tv size={24} />}
         </div>
-        <span className={cn(
-          'text-sm font-bold text-center leading-tight px-1',
-          source && effectiveActive ? 'text-zinc-900 dark:text-zinc-100' : 'text-zinc-600 dark:text-zinc-400',
-        )}>
+        <span
+          className={cn(
+            "text-sm font-bold text-center leading-tight px-1",
+            source && effectiveActive
+              ? "text-zinc-900 dark:text-zinc-100"
+              : "text-zinc-600 dark:text-zinc-400",
+          )}
+        >
           {item.name}
         </span>
         {relationshipLabel && (
-          <span className="text-[10px] text-zinc-500 mt-1 text-center leading-tight px-2">{relationshipLabel}</span>
+          <span className="text-[10px] text-zinc-500 mt-1 text-center leading-tight px-2">
+            {relationshipLabel}
+          </span>
         )}
         {pendingSuspend && (
           <span className="absolute bottom-1.5 inset-x-0 text-center text-[9px] font-black uppercase tracking-widest text-amber-600 dark:text-amber-400">
@@ -372,12 +412,12 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
         subtitle="Tap to toggle • Edit to link • Trash to remove"
         rightContent={
           <button
-            onClick={() => setSortMode((mode) => (mode === 'inUse' ? 'alpha' : 'inUse'))}
+            onClick={() => setSortMode((mode) => (mode === "inUse" ? "alpha" : "inUse"))}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[10px] font-black uppercase tracking-widest text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100 bg-zinc-100 dark:bg-zinc-800 transition-colors"
             title="Toggle sort order"
           >
             <ArrowUpDown size={12} />
-            {sortMode === 'inUse' ? 'In Use' : 'A-Z'}
+            {sortMode === "inUse" ? "In Use" : "A-Z"}
           </button>
         }
       />
@@ -387,7 +427,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
           <div className="py-12 text-center text-zinc-400">Loading...</div>
         ) : (
           <div className="px-4 pt-4 space-y-3">
-            {sortMode === 'inUse' ? (
+            {sortMode === "inUse" ? (
               // Active and Suspended are the user's *primary* sources —
               // top-level rows with no alias or carrier link. Mapped
               // pulls all alias-of / carried-by rows into their own
@@ -396,15 +436,17 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
               // alongside primary sources made the Active group
               // misleading (suspending HBO Max doesn't actually drop
               // anything if Max is what you're watching).
-              (['Active', 'Mapped', 'Suspended', 'Available'] as const).map((label) => {
+              (["Active", "Mapped", "Suspended", "Available"] as const).map((label) => {
                 const groupItems = grouped.filter((item) => {
-                  if (label === 'Available') return !item.source;
+                  if (label === "Available") return !item.source;
                   if (!item.source) return false;
-                  const isMapped = !!(item.source.aliasForSourceId || item.source.providedBySourceId);
-                  if (label === 'Mapped') return isMapped;
+                  const isMapped = !!(
+                    item.source.aliasForSourceId || item.source.providedBySourceId
+                  );
+                  if (label === "Mapped") return isMapped;
                   if (isMapped) return false; // primary-only groups skip mapped rows
                   const active = getEffectiveActive(item.source, sources);
-                  return label === 'Active' ? active : !active;
+                  return label === "Active" ? active : !active;
                 });
                 if (groupItems.length === 0) return null;
                 return (
@@ -415,16 +457,12 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                         {groupItems.length}
                       </span>
                     </h2>
-                    <div className="grid grid-cols-2 gap-3">
-                      {groupItems.map(renderTile)}
-                    </div>
+                    <div className="grid grid-cols-2 gap-3">{groupItems.map(renderTile)}</div>
                   </div>
                 );
               })
             ) : (
-              <div className="grid grid-cols-2 gap-3">
-                {grouped.map(renderTile)}
-              </div>
+              <div className="grid grid-cols-2 gap-3">{grouped.map(renderTile)}</div>
             )}
 
             <div className="pt-6">
@@ -445,19 +483,23 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                 >
                   <div className="flex gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
                     <button
-                      onClick={() => setNewSourceType('streaming')}
+                      onClick={() => setNewSourceType("streaming")}
                       className={cn(
-                        'flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all',
-                        newSourceType === 'streaming' ? 'bg-white dark:bg-zinc-700 shadow-sm text-indigo-600' : 'text-zinc-500',
+                        "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                        newSourceType === "streaming"
+                          ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                          : "text-zinc-500",
                       )}
                     >
                       Streaming
                     </button>
                     <button
-                      onClick={() => setNewSourceType('ota')}
+                      onClick={() => setNewSourceType("ota")}
                       className={cn(
-                        'flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all',
-                        newSourceType === 'ota' ? 'bg-white dark:bg-zinc-700 shadow-sm text-indigo-600' : 'text-zinc-500',
+                        "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                        newSourceType === "ota"
+                          ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                          : "text-zinc-500",
                       )}
                     >
                       OTA / Local
@@ -465,7 +507,12 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                   </div>
 
                   <div>
-                    <label htmlFor="source-name" className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">Service Name</label>
+                    <label
+                      htmlFor="source-name"
+                      className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block"
+                    >
+                      Service Name
+                    </label>
                     <input
                       id="source-name"
                       name="source-name"
@@ -478,9 +525,14 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                     />
                   </div>
 
-                  {newSourceType === 'ota' && (
+                  {newSourceType === "ota" && (
                     <div>
-                      <label htmlFor="source-network" className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">Network (Optional)</label>
+                      <label
+                        htmlFor="source-network"
+                        className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block"
+                      >
+                        Network (Optional)
+                      </label>
                       <input
                         id="source-network"
                         name="source-network"
@@ -494,7 +546,8 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                   )}
 
                   <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                    Add it first, then use Edit to mark it as the same service as another source or as a channel carried by one of your providers.
+                    Add it first, then use Edit to mark it as the same service as another source or
+                    as a channel carried by one of your providers.
                   </p>
 
                   <div className="flex gap-2 pt-2">
@@ -535,77 +588,116 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
             >
               <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-start justify-between gap-4">
                 <div>
-                  <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">Edit Source</p>
-                  <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">{editingSource.name}</h2>
-                  <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels that only exist through a provider like DirecTV or Fubo.</p>
+                  <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">
+                    Edit Source
+                  </p>
+                  <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                    {editingSource.name}
+                  </h2>
+                  <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                    Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels
+                    that only exist through a provider like DirecTV or Fubo.
+                  </p>
                 </div>
-                <button onClick={closeEdit} className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100">
+                <button
+                  onClick={closeEdit}
+                  className="text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+                >
                   <X size={20} />
                 </button>
               </div>
 
               <div className="p-6 space-y-4">
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">Service Name</label>
+                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                    Service Name
+                  </label>
                   <input
                     value={editDraft.name}
-                    onChange={(e) => setEditDraft((draft) => draft ? { ...draft, name: e.target.value } : draft)}
+                    onChange={(e) =>
+                      setEditDraft((draft) => (draft ? { ...draft, name: e.target.value } : draft))
+                    }
                     className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                   />
                 </div>
 
                 <div className="flex gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl">
                   <button
-                    onClick={() => setEditDraft((draft) => draft ? { ...draft, type: 'streaming' } : draft)}
+                    onClick={() =>
+                      setEditDraft((draft) => (draft ? { ...draft, type: "streaming" } : draft))
+                    }
                     className={cn(
-                      'flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all',
-                      editDraft.type === 'streaming' ? 'bg-white dark:bg-zinc-700 shadow-sm text-indigo-600' : 'text-zinc-500',
+                      "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                      editDraft.type === "streaming"
+                        ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                        : "text-zinc-500",
                     )}
                   >
                     Streaming
                   </button>
                   <button
-                    onClick={() => setEditDraft((draft) => draft ? { ...draft, type: 'ota' } : draft)}
+                    onClick={() =>
+                      setEditDraft((draft) => (draft ? { ...draft, type: "ota" } : draft))
+                    }
                     className={cn(
-                      'flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all',
-                      editDraft.type === 'ota' ? 'bg-white dark:bg-zinc-700 shadow-sm text-indigo-600' : 'text-zinc-500',
+                      "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                      editDraft.type === "ota"
+                        ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                        : "text-zinc-500",
                     )}
                   >
                     OTA / Local
                   </button>
                 </div>
 
-                {editDraft.type === 'ota' && (
+                {editDraft.type === "ota" && (
                   <div>
-                    <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">Network (Optional)</label>
+                    <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                      Network (Optional)
+                    </label>
                     <input
                       value={editDraft.networkName}
-                      onChange={(e) => setEditDraft((draft) => draft ? { ...draft, networkName: e.target.value } : draft)}
+                      onChange={(e) =>
+                        setEditDraft((draft) =>
+                          draft ? { ...draft, networkName: e.target.value } : draft,
+                        )
+                      }
                       className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                     />
                   </div>
                 )}
 
                 <div>
-                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">Relationship</label>
+                  <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
+                    Relationship
+                  </label>
                   <div className="grid grid-cols-3 gap-2">
-                    {([
-                      { value: 'none', label: 'Standalone' },
-                      { value: 'alias', label: 'Same as' },
-                      { value: 'provider', label: 'Provided by' },
-                    ] as const).map((option) => (
+                    {(
+                      [
+                        { value: "none", label: "Standalone" },
+                        { value: "alias", label: "Same as" },
+                        { value: "provider", label: "Provided by" },
+                      ] as const
+                    ).map((option) => (
                       <button
                         key={option.value}
-                        onClick={() => setEditDraft((draft) => draft ? {
-                          ...draft,
-                          relationshipMode: option.value,
-                          relatedSourceId: option.value === 'none' ? '' : draft.relatedSourceId,
-                        } : draft)}
+                        onClick={() =>
+                          setEditDraft((draft) =>
+                            draft
+                              ? {
+                                  ...draft,
+                                  relationshipMode: option.value,
+                                  relatedSourceId:
+                                    option.value === "none" ? "" : draft.relatedSourceId,
+                                }
+                              : draft,
+                          )
+                        }
                         className={cn(
-                          'px-3 py-2 rounded-xl text-xs font-bold border transition-colors',
+                          "px-3 py-2 rounded-xl text-xs font-bold border transition-colors",
                           editDraft.relationshipMode === option.value
-                            ? 'border-indigo-500 text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20'
-                            : 'border-zinc-200 dark:border-zinc-800 text-zinc-500'
+                            ? "border-indigo-500 text-indigo-600 bg-indigo-50 dark:bg-indigo-950/20"
+                            : "border-zinc-200 dark:border-zinc-800 text-zinc-500",
                         )}
                       >
                         {option.label}
@@ -614,21 +706,29 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                   </div>
                 </div>
 
-                {editDraft.relationshipMode !== 'none' && (
+                {editDraft.relationshipMode !== "none" && (
                   <div>
                     <label className="text-[10px] uppercase tracking-wider text-zinc-400 font-bold mb-1.5 block">
-                      {editDraft.relationshipMode === 'alias' ? 'Matches Source' : 'Underlying Provider'}
+                      {editDraft.relationshipMode === "alias"
+                        ? "Matches Source"
+                        : "Underlying Provider"}
                     </label>
                     <select
                       value={editDraft.relatedSourceId}
-                      onChange={(e) => setEditDraft((draft) => draft ? { ...draft, relatedSourceId: e.target.value } : draft)}
+                      onChange={(e) =>
+                        setEditDraft((draft) =>
+                          draft ? { ...draft, relatedSourceId: e.target.value } : draft,
+                        )
+                      }
                       className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-950 border border-zinc-100 dark:border-zinc-900 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
                     >
                       <option value="">Select a source</option>
                       {relationshipOptions
                         .filter((option) => option.value !== editingSource.id)
                         .map((option) => (
-                          <option key={option.value} value={option.value}>{option.label}</option>
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
                         ))}
                     </select>
                   </div>
@@ -644,7 +744,7 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
                 </button>
                 <button
                   onClick={saveEdit}
-                  disabled={editDraft.relationshipMode !== 'none' && !editDraft.relatedSourceId}
+                  disabled={editDraft.relationshipMode !== "none" && !editDraft.relatedSourceId}
                   className="flex-1 px-4 py-3 rounded-2xl bg-indigo-600 text-white font-bold hover:bg-indigo-700 disabled:opacity-50 transition-colors"
                 >
                   Save Changes
@@ -672,9 +772,17 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
               <div className="p-6 border-b border-zinc-200 dark:border-zinc-800">
                 <div className="flex items-start justify-between gap-4">
                   <div>
-                    <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">Source Reactivated</p>
-                    <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">{restoreSummary.sourceName} is available again</h2>
-                    <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">We restored {restoreSummary.shows.length} completed show{restoreSummary.shows.length === 1 ? '' : 's'} because new episodes aired while this source chain was unavailable.</p>
+                    <p className="text-xs uppercase tracking-[0.35em] text-zinc-500 font-black">
+                      Source Reactivated
+                    </p>
+                    <h2 className="mt-3 text-lg font-bold text-zinc-900 dark:text-zinc-100">
+                      {restoreSummary.sourceName} is available again
+                    </h2>
+                    <p className="mt-2 text-sm text-zinc-600 dark:text-zinc-400">
+                      We restored {restoreSummary.shows.length} completed show
+                      {restoreSummary.shows.length === 1 ? "" : "s"} because new episodes aired
+                      while this source chain was unavailable.
+                    </p>
                   </div>
                   <button
                     onClick={() => setRestoreSummary(null)}
@@ -688,13 +796,20 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
               <div className="max-h-[55vh] overflow-y-auto p-6 space-y-4">
                 {restoreSummary.shows.map((item) => (
-                  <div key={item.id} className="flex items-center justify-between gap-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4">
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-4 rounded-3xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-900 p-4"
+                  >
                     <div>
                       <p className="font-semibold text-zinc-900 dark:text-zinc-100">{item.title}</p>
-                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">Restored to active tracking</p>
+                      <p className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-1">
+                        Restored to active tracking
+                      </p>
                     </div>
                     <span className="text-[10px] font-bold uppercase tracking-[0.35em] px-3 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">
-                      {item.badge.type === 'season' ? `New Season${item.badge.seasonLabel ? ` ${item.badge.seasonLabel}` : ''}` : `New Episodes${item.badge.count ? ` +${item.badge.count}` : ''}`}
+                      {item.badge.type === "season"
+                        ? `New Season${item.badge.seasonLabel ? ` ${item.badge.seasonLabel}` : ""}`
+                        : `New Episodes${item.badge.count ? ` +${item.badge.count}` : ""}`}
                     </span>
                   </div>
                 ))}

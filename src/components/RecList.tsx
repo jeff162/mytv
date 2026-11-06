@@ -3,37 +3,66 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../lib/AuthContext';
-import { useLibrary } from '../lib/LibraryContext';
-import { useRecs, type PendingRecommendation } from '../lib/RecsContext';
-import { useToast } from '../lib/ToastContext';
-import { api, ServerUnreachableError } from '../lib/api';
-import { useServerReachable } from '../lib/useServerReachable';
-import { Plus, MessageSquare, Trash2, User, Download, Upload, Users, Check, Star, Info, ClipboardPaste, X } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { cn, getRecommendationDetails } from '../lib/utils';
-import { ContactSheet } from './ContactSheet';
-import { ShareModal } from './ShareModal';
-import Portal from './Portal';
-import ProfileButton from './ProfileButton';
-import PageHeader from './PageHeader';
-import { importPreviewParts, joinPhrases, parseImportBundle } from '../lib/bundleUtils';
-import { getDisplaySourceName } from '../lib/sourceGraph';
+import React, { useState, useEffect, useRef } from "react";
+import { useAuth } from "../lib/AuthContext";
+import { useLibrary } from "../lib/LibraryContext";
+import { useRecs, type PendingRecommendation } from "../lib/RecsContext";
+import { useToast } from "../lib/ToastContext";
+import { api, ServerUnreachableError } from "../lib/api";
+import { useServerReachable } from "../lib/useServerReachable";
+import {
+  Plus,
+  MessageSquare,
+  Trash2,
+  User,
+  Download,
+  Upload,
+  Users,
+  Check,
+  Star,
+  Info,
+  ClipboardPaste,
+  X,
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { cn, getRecommendationDetails } from "../lib/utils";
+import { ContactSheet } from "./ContactSheet";
+import { ShareModal } from "./ShareModal";
+import Portal from "./Portal";
+import ProfileButton from "./ProfileButton";
+import PageHeader from "./PageHeader";
+import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
+import { getDisplaySourceName } from "../lib/sourceGraph";
 
-function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key, rec: any, userShows?: any[], onDelete: (id: string) => void | Promise<void>, onAccept: (id: string) => void | Promise<void> }) {
+function RecCard({
+  rec,
+  userShows = [],
+  onDelete,
+  onAccept,
+}: {
+  key?: React.Key;
+  rec: any;
+  userShows?: any[];
+  onDelete: (id: string) => void | Promise<void>;
+  onAccept: (id: string) => void | Promise<void>;
+}) {
   const { sources } = useLibrary();
   const { fillRecommendationDetails } = useRecs();
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
 
-  const existingShow = userShows.find(s => 
-    (s.tmdbId && rec.tmdbId && s.tmdbId === rec.tmdbId) ||
-    (s.title && rec.title && s.title.toLowerCase() === rec.title.toLowerCase())
+  const existingShow = userShows.find(
+    (s) =>
+      (s.tmdbId && rec.tmdbId && s.tmdbId === rec.tmdbId) ||
+      (s.title && rec.title && s.title.toLowerCase() === rec.title.toLowerCase()),
   );
 
   const isArchived = existingShow?.isArchived === 1;
-  const duplicateBadge = existingShow ? (isArchived ? 'Already Watched' : 'Already Watching') : null;
+  const duplicateBadge = existingShow
+    ? isArchived
+      ? "Already Watched"
+      : "Already Watching"
+    : null;
 
   // The details are stored with the recommendation and refreshed with the
   // shows; a recommendation that has none yet asks for them once.
@@ -47,16 +76,22 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
     <div className="relative overflow-hidden group bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 flex gap-4 p-3">
       <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-800 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
         {rec.posterUrl ? (
-          <img src={rec.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />
+          <img
+            src={rec.posterUrl}
+            className="w-full h-full object-cover"
+            referrerPolicy="no-referrer"
+          />
         ) : (
           <MessageSquare className="text-zinc-300" size={24} />
         )}
       </div>
-      
+
       <div className="flex-1 min-w-0 flex flex-col justify-center">
         <div className="flex justify-between items-start">
           <div className="flex flex-col truncate pr-2">
-            <h3 className="font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate">{rec.title}</h3>
+            <h3 className="font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate">
+              {rec.title}
+            </h3>
             {duplicateBadge && (
               <span className="inline-block mt-1 px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md w-fit">
                 {duplicateBadge}
@@ -65,7 +100,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
           </div>
           <div className="flex gap-1 ml-auto shrink-0">
             {!duplicateBadge && (
-              <button 
+              <button
                 disabled={isAccepting}
                 onClick={async () => {
                   setIsAccepting(true);
@@ -77,7 +112,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
                 <Check size={14} />
               </button>
             )}
-            <button 
+            <button
               onClick={() => {
                 if (deletingId === rec.id) {
                   onDelete(rec.id);
@@ -89,17 +124,19 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
               }}
               className={cn(
                 "flex items-center justify-center rounded-lg transition-all duration-300",
-                deletingId === rec.id 
-                  ? "bg-red-600 text-white min-w-[60px] flex-col py-1" 
-                  : "p-1.5 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30"
+                deletingId === rec.id
+                  ? "bg-red-600 text-white min-w-[60px] flex-col py-1"
+                  : "p-1.5 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/30",
               )}
             >
               <Trash2 size={deletingId === rec.id ? 16 : 14} />
-              {deletingId === rec.id && <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>}
+              {deletingId === rec.id && (
+                <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>
+              )}
             </button>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase tracking-tighter">
           {rec.service && (
             <>
@@ -108,7 +145,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
             </>
           )}
           <User size={10} />
-          <span className="truncate">{rec.recommender || 'Anonymous'}</span>
+          <span className="truncate">{rec.recommender || "Anonymous"}</span>
         </div>
 
         {details && (
@@ -117,7 +154,9 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
             {details.seasonsCount && (
               <>
                 <span className="text-zinc-300">•</span>
-                <span>{details.seasonsCount} Season{details.seasonsCount !== 1 ? 's' : ''}</span>
+                <span>
+                  {details.seasonsCount} Season{details.seasonsCount !== 1 ? "s" : ""}
+                </span>
               </>
             )}
             {details.rating && (
@@ -131,7 +170,7 @@ function RecCard({ rec, userShows = [], onDelete, onAccept }: { key?: React.Key,
             )}
           </div>
         )}
-        
+
         {rec.notes && (
           <p className="mt-1 text-[11px] text-zinc-500 dark:text-zinc-400 line-clamp-2 italic leading-relaxed">
             "{rec.notes}"
@@ -148,37 +187,44 @@ const PENDING_SHOWS_PREVIEW = 3;
 // What accepting a household send did. Flutter's `householdAcceptMessage`
 // says the same.
 function pendingAcceptMessage(importedCount: number, skippedCount: number): string {
-  const accepted = `${importedCount} recommendation${importedCount === 1 ? '' : 's'}`;
+  const accepted = `${importedCount} recommendation${importedCount === 1 ? "" : "s"}`;
   if (skippedCount === 0) return `Accepted ${accepted}!`;
-  if (importedCount === 0) return 'Nothing new: you already have all of these.';
+  if (importedCount === 0) return "Nothing new: you already have all of these.";
   return `Accepted ${accepted}. Skipped ${skippedCount} you already have.`;
 }
 
 // Why accepting or declining a household send failed. Flutter's
 // `householdActionError` says the same.
-function pendingActionError(action: 'accept' | 'decline', error: unknown): string {
+function pendingActionError(action: "accept" | "decline", error: unknown): string {
   if (error instanceof ServerUnreachableError) {
-    return `Can't reach the MyTV server. ${action === 'accept' ? 'Accept' : 'Decline'} again when you're connected.`;
+    return `Can't reach the MyTV server. ${action === "accept" ? "Accept" : "Decline"} again when you're connected.`;
   }
   const reason = error instanceof Error ? error.message : String(error);
   return `Failed to ${action}: ${reason}`;
 }
 
 const existingBadge = {
-  watching: 'Already Watching',
-  archived: 'Already Watched',
-  recommendation: 'Already in Recs',
+  watching: "Already Watching",
+  archived: "Already Watched",
+  recommendation: "Already in Recs",
 } as const;
 
 // A household send's shows, one row each so a long title cannot crowd the
 // others out. Lists the first few with "+N more" to open the rest, unless
 // hiding just one would take as much room as showing it.
-function PendingShowList({ shows, expanded, onExpand }: {
-  shows: PendingRecommendation['shows'];
+function PendingShowList({
+  shows,
+  expanded,
+  onExpand,
+}: {
+  shows: PendingRecommendation["shows"];
   expanded: boolean;
   onExpand: () => void;
 }) {
-  const shown = expanded || shows.length <= PENDING_SHOWS_PREVIEW + 1 ? shows : shows.slice(0, PENDING_SHOWS_PREVIEW);
+  const shown =
+    expanded || shows.length <= PENDING_SHOWS_PREVIEW + 1
+      ? shows
+      : shows.slice(0, PENDING_SHOWS_PREVIEW);
   return (
     <div className="space-y-1.5 mb-3">
       {shown.map((show) => (
@@ -194,7 +240,9 @@ function PendingShowList({ shows, expanded, onExpand }: {
           ) : (
             <div className="w-6 h-8 rounded bg-zinc-200 dark:bg-zinc-700 shrink-0" />
           )}
-          <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">{show.title}</div>
+          <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+            {show.title}
+          </div>
           {show.existing && (
             <span className="ml-auto shrink-0 px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md">
               {existingBadge[show.existing]}
@@ -238,12 +286,14 @@ export default function RecList() {
   // Household sends whose full show list is open.
   const [expandedPendingIds, setExpandedPendingIds] = useState<Set<string>>(() => new Set());
   const [showShareModal, setShowShareModal] = useState(false);
-  const [importPayload, setImportPayload] = useState('');
+  const [importPayload, setImportPayload] = useState("");
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [showContacts, setShowContacts] = useState(false);
-  const [contactAddContext, setContactAddContext] = useState<{name: string, profileId: string, secret?: string} | undefined>(undefined);
-  const [newRec, setNewRec] = useState({ title: '', recommender: '', notes: '', service: '' });
+  const [contactAddContext, setContactAddContext] = useState<
+    { name: string; profileId: string; secret?: string } | undefined
+  >(undefined);
+  const [newRec, setNewRec] = useState({ title: "", recommender: "", notes: "", service: "" });
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
@@ -254,9 +304,9 @@ export default function RecList() {
   // hostnames (e.g. mytv.local over plain HTTP) it'll be undefined,
   // and we fall back to the textarea automatically.
   const clipboardReadSupported =
-    typeof navigator !== 'undefined' &&
+    typeof navigator !== "undefined" &&
     !!navigator.clipboard?.readText &&
-    (typeof window === 'undefined' || window.isSecureContext);
+    (typeof window === "undefined" || window.isSecureContext);
 
   useEffect(() => {
     const timer = setTimeout(async () => {
@@ -288,10 +338,10 @@ export default function RecList() {
 
     const created = await addRecommendation(newRec);
     if (!created) {
-      toast.error('Failed to add recommendation.');
+      toast.error("Failed to add recommendation.");
       return;
     }
-    setNewRec({ title: '', recommender: '', notes: '', service: '' });
+    setNewRec({ title: "", recommender: "", notes: "", service: "" });
     disableSuggestions.current = false;
     setIsAdding(false);
   };
@@ -308,62 +358,77 @@ export default function RecList() {
         return;
       }
 
-      if (parsedData.type === 'mytv-friend-invite') {
-         setContactAddContext({
-            name: parsedData.name || '',
-            profileId: parsedData.profileId || '',
-            secret: parsedData.secret || ''
-         });
-         setImportPayload('');
-         setIsImporting(false);
-         setShowContacts(true);
-         return;
-      } else if (parsedData.type === 'mytv-backup-shows' || parsedData.type === 'mytv-backup-all') {
-         setImportError("This is a backup file. To import backups, please go to Settings > Manage Data.");
-         return;
+      if (parsedData.type === "mytv-friend-invite") {
+        setContactAddContext({
+          name: parsedData.name || "",
+          profileId: parsedData.profileId || "",
+          secret: parsedData.secret || "",
+        });
+        setImportPayload("");
+        setIsImporting(false);
+        setShowContacts(true);
+        return;
+      } else if (parsedData.type === "mytv-backup-shows" || parsedData.type === "mytv-backup-all") {
+        setImportError(
+          "This is a backup file. To import backups, please go to Settings > Manage Data.",
+        );
+        return;
       }
 
       // Assume recommendation bundle
       const payloadToImport = parsedData.v === 1 ? parsedData : payload;
 
       try {
-         const res = await api.importShareBundle(payloadToImport, true);
-         if (res.offline) {
-             setImportError("Network is slow or offline. Could not analyze bundle.");
-             return;
-         }
-         if (res.preview) {
-             const msgParts = importPreviewParts(res);
-             const typeStr = msgParts.length === 0 ? "0 new recommendations" : `${joinPhrases(msgParts)} recommendations`;
-             const msg = `${typeStr} from ${res.from || 'a friend'}.\n\nImport now?`;
+        const res = await api.importShareBundle(payloadToImport, true);
+        if (res.offline) {
+          setImportError("Network is slow or offline. Could not analyze bundle.");
+          return;
+        }
+        if (res.preview) {
+          const msgParts = importPreviewParts(res);
+          const typeStr =
+            msgParts.length === 0
+              ? "0 new recommendations"
+              : `${joinPhrases(msgParts)} recommendations`;
+          const msg = `${typeStr} from ${res.from || "a friend"}.\n\nImport now?`;
 
-             if (window.confirm(msg)) {
-               const finalRes = await api.importShareBundle(payloadToImport, false);
-               setImportSuccess(`Imported ${finalRes.count || 0} show${finalRes.count === 1 ? '' : 's'} from ${finalRes.from || 'friend'}!`);
-               setImportPayload('');
-               setTimeout(() => { setIsImporting(false); setImportSuccess(null); }, 2000);
-               await refetch();
-             }
-         } else {
-             setImportError("Failed to analyze bundle.");
-         }
+          if (window.confirm(msg)) {
+            const finalRes = await api.importShareBundle(payloadToImport, false);
+            setImportSuccess(
+              `Imported ${finalRes.count || 0} show${finalRes.count === 1 ? "" : "s"} from ${finalRes.from || "friend"}!`,
+            );
+            setImportPayload("");
+            setTimeout(() => {
+              setIsImporting(false);
+              setImportSuccess(null);
+            }, 2000);
+            await refetch();
+          }
+        } else {
+          setImportError("Failed to analyze bundle.");
+        }
       } catch (e: any) {
-         if (e.message && e.message.includes('Friend ID not recognized') || e.unrecognizedProfileId) {
-             const friendName = e.senderName || parsedData.senderName || 'Anonymous';
-             const wantToAdd = window.confirm(`This recommendation is from an unrecognized friend (${friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`);
-             if (wantToAdd) {
-                 setContactAddContext({
-                     name: friendName,
-                     profileId: e.unrecognizedProfileId || parsedData.senderId || ''
-                 });
-                 setShowContacts(true);
-             }
-         } else {
-             setImportError(e.message || "Import failed");
-         }
+        if (
+          (e.message && e.message.includes("Friend ID not recognized")) ||
+          e.unrecognizedProfileId
+        ) {
+          const friendName = e.senderName || parsedData.senderName || "Anonymous";
+          const wantToAdd = window.confirm(
+            `This recommendation is from an unrecognized friend (${friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`,
+          );
+          if (wantToAdd) {
+            setContactAddContext({
+              name: friendName,
+              profileId: e.unrecognizedProfileId || parsedData.senderId || "",
+            });
+            setShowContacts(true);
+          }
+        } else {
+          setImportError(e.message || "Import failed");
+        }
       }
     } catch (e: any) {
-        setImportError(e.message || "Import failed");
+      setImportError(e.message || "Import failed");
     }
   };
 
@@ -403,7 +468,7 @@ export default function RecList() {
       const result = await acceptPendingRecommendation(id);
       toast.success(pendingAcceptMessage(result.importedCount, result.skippedCount));
     } catch (e) {
-      toast.error(pendingActionError('accept', e));
+      toast.error(pendingActionError("accept", e));
     }
   };
 
@@ -412,34 +477,35 @@ export default function RecList() {
       await declinePendingRecommendation(id);
       toast.success("Declined recommendation");
     } catch (e) {
-      toast.error(pendingActionError('decline', e));
+      toast.error(pendingActionError("decline", e));
     }
   };
 
-  if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading recommendations...</div>;
+  if (loading)
+    return <div className="flex justify-center p-12 text-zinc-400">Loading recommendations...</div>;
 
   return (
     <div className="p-4 pb-24">
-      <PageHeader 
+      <PageHeader
         title="Recommendations"
         subtitle="What friends are watching"
         rightContent={
           <>
-            <button 
+            <button
               onClick={() => setShowContacts(true)}
               className="p-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 rounded-lg hover:bg-zinc-200"
               title="Friend Network"
             >
               <Users size={18} />
             </button>
-            <button 
+            <button
               onClick={() => setShowShareModal(true)}
               className="p-1.5 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 rounded-lg hover:bg-indigo-100"
               title="Share Recommendations"
             >
               <Upload size={18} />
             </button>
-            <button 
+            <button
               onClick={() => {
                 setIsImporting(true);
                 setIsAdding(false);
@@ -454,16 +520,21 @@ export default function RecList() {
                 </div>
               )}
             </button>
-            <button 
+            <button
               onClick={() => {
                 if (isAdding) {
-                  setNewRec({ title: '', recommender: '', notes: '', service: '' });
+                  setNewRec({ title: "", recommender: "", notes: "", service: "" });
                   disableSuggestions.current = false;
                 }
                 setIsAdding(!isAdding);
                 setIsImporting(false);
               }}
-              className={cn("p-1.5 rounded-lg transition-colors shadow-sm", isAdding ? "bg-indigo-600 text-white hover:bg-indigo-700" : "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100")}
+              className={cn(
+                "p-1.5 rounded-lg transition-colors shadow-sm",
+                isAdding
+                  ? "bg-indigo-600 text-white hover:bg-indigo-700"
+                  : "bg-indigo-50 dark:bg-indigo-900/30 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-100",
+              )}
               title={isAdding ? "Cancel" : "Add Recommendation"}
             >
               {isAdding ? <X size={18} /> : <Plus size={18} />}
@@ -477,7 +548,7 @@ export default function RecList() {
           <motion.form
             key="add-rec-form"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
+            animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             onSubmit={handleAdd}
             className="mb-8 overflow-visible bg-zinc-50 dark:bg-zinc-800/80 rounded-2xl p-4 border border-zinc-200 dark:border-zinc-700 space-y-3"
@@ -491,20 +562,21 @@ export default function RecList() {
                 placeholder="Show Title"
                 className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.title}
-                onChange={e => {
+                onChange={(e) => {
                   disableSuggestions.current = false;
-                  setNewRec({...newRec, title: e.target.value});
+                  setNewRec({ ...newRec, title: e.target.value });
                 }}
                 onFocus={() => {
-                  if (newRec.title.trim().length >= 3 && !disableSuggestions.current) setShowSuggestions(true);
+                  if (newRec.title.trim().length >= 3 && !disableSuggestions.current)
+                    setShowSuggestions(true);
                 }}
                 onBlur={() => setTimeout(() => setShowSuggestions(false), 200)}
               />
               <AnimatePresence>
                 {showSuggestions && suggestions.length > 0 && (
-                  <motion.div 
+                  <motion.div
                     initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
+                    animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     className="absolute top-full left-0 right-0 z-[60] mt-2 bg-white dark:bg-zinc-800 rounded-2xl shadow-xl border border-zinc-100 dark:border-zinc-700 overflow-hidden"
                     onMouseDown={(e) => e.preventDefault()}
@@ -515,14 +587,20 @@ export default function RecList() {
                           key={s.tmdbId}
                           type="button"
                           onClick={() => {
-                             disableSuggestions.current = true;
-                             setNewRec({...newRec, title: s.title});
-                             setShowSuggestions(false);
+                            disableSuggestions.current = true;
+                            setNewRec({ ...newRec, title: s.title });
+                            setShowSuggestions(false);
                           }}
                           className="w-full flex items-center gap-3 p-3 transition-colors text-left hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer border-b border-zinc-50 dark:border-zinc-700 last:border-0"
                         >
                           <div className="w-8 h-12 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                            {s.posterUrl && <img src={s.posterUrl} className="w-full h-full object-cover" referrerPolicy="no-referrer" />}
+                            {s.posterUrl && (
+                              <img
+                                src={s.posterUrl}
+                                className="w-full h-full object-cover"
+                                referrerPolicy="no-referrer"
+                              />
+                            )}
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate text-sm">
@@ -546,10 +624,10 @@ export default function RecList() {
                 list="recommenders-list"
                 className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base flex-min focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.recommender}
-                onChange={e => setNewRec({...newRec, recommender: e.target.value})}
+                onChange={(e) => setNewRec({ ...newRec, recommender: e.target.value })}
               />
               <datalist id="recommenders-list">
-                {contacts.map(c => (
+                {contacts.map((c) => (
                   <option key={c.id} value={c.name} />
                 ))}
               </datalist>
@@ -560,7 +638,7 @@ export default function RecList() {
                 placeholder="Service (optional)"
                 className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.service}
-                onChange={e => setNewRec({...newRec, service: e.target.value})}
+                onChange={(e) => setNewRec({ ...newRec, service: e.target.value })}
               />
             </div>
             <textarea
@@ -570,9 +648,9 @@ export default function RecList() {
               placeholder="Notes..."
               className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base sm:text-sm focus:ring-2 focus:ring-indigo-500 outline-none h-20 resize-none"
               value={newRec.notes}
-              onChange={e => setNewRec({...newRec, notes: e.target.value})}
+              onChange={(e) => setNewRec({ ...newRec, notes: e.target.value })}
             />
-            <button 
+            <button
               type="submit"
               className="w-full bg-indigo-600 text-white py-2.5 rounded-xl text-sm font-bold shadow-md hover:bg-indigo-700 transition-colors"
             >
@@ -585,7 +663,7 @@ export default function RecList() {
           <motion.form
             key="import-rec-form"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
+            animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             onSubmit={handleImport}
             className="mb-8 overflow-hidden bg-indigo-50 dark:bg-indigo-950/20 rounded-2xl p-4 border border-indigo-100 dark:border-indigo-900/50 space-y-3"
@@ -596,7 +674,7 @@ export default function RecList() {
                 <p>{importError}</p>
               </div>
             )}
-            
+
             {importSuccess && (
               <div className="bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 p-3 rounded-xl text-xs font-medium border border-green-200 dark:border-green-900/50 flex items-start gap-2">
                 <Check size={14} className="mt-0.5 shrink-0" />
@@ -605,8 +683,19 @@ export default function RecList() {
             )}
 
             <div className="flex justify-between items-center mb-1">
-              <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Import recommendation</h3>
-              <button type="button" onClick={() => { setIsImporting(false); setShowManualPaste(false); }} className="text-[10px] font-bold text-zinc-400 uppercase">Cancel</button>
+              <h3 className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">
+                Import recommendation
+              </h3>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsImporting(false);
+                  setShowManualPaste(false);
+                }}
+                className="text-[10px] font-bold text-zinc-400 uppercase"
+              >
+                Cancel
+              </button>
             </div>
 
             {clipboardReadSupported && (
@@ -620,7 +709,7 @@ export default function RecList() {
               </button>
             )}
 
-            {(showManualPaste || !clipboardReadSupported) ? (
+            {showManualPaste || !clipboardReadSupported ? (
               <>
                 <textarea
                   id="rec-import-payload"
@@ -630,7 +719,7 @@ export default function RecList() {
                   placeholder="Paste the code your friend sent you here..."
                   className="w-full bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-4 py-3 text-base sm:text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none h-24"
                   value={importPayload}
-                  onChange={e => setImportPayload(e.target.value)}
+                  onChange={(e) => setImportPayload(e.target.value)}
                 />
                 <button
                   type="submit"
@@ -655,7 +744,7 @@ export default function RecList() {
           <motion.div
             key="pending-recs-panel"
             initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
+            animate={{ height: "auto", opacity: 1 }}
             exit={{ height: 0, opacity: 0 }}
             className="mb-8 overflow-hidden bg-green-50 dark:bg-green-950/20 rounded-2xl p-4 border border-green-100 dark:border-green-900/50"
           >
@@ -665,7 +754,7 @@ export default function RecList() {
                 Local Recommendations ({pendingRecommendations.length})
               </h3>
             </div>
-            
+
             {!serverReachable && (
               <p className="text-xs italic text-green-700 dark:text-green-400 mb-3">
                 You're offline. Accept or decline when you're connected to MyTV.
@@ -674,7 +763,10 @@ export default function RecList() {
 
             <div className="space-y-3 max-h-64 overflow-y-auto">
               {pendingRecommendations.map((pending) => (
-                <div key={pending.id} className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3">
+                <div
+                  key={pending.id}
+                  className="bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-xl p-3"
+                >
                   <div className="flex items-start justify-between mb-2">
                     <div>
                       <h4 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
@@ -685,7 +777,7 @@ export default function RecList() {
                       </p>
                     </div>
                   </div>
-                  
+
                   <PendingShowList
                     shows={pending.shows}
                     expanded={expandedPendingIds.has(pending.id)}
@@ -718,9 +810,9 @@ export default function RecList() {
       <div className="space-y-4">
         {recs.length > 0 ? (
           recs.map((rec) => (
-            <RecCard 
-              key={rec.id} 
-              rec={rec} 
+            <RecCard
+              key={rec.id}
+              rec={rec}
               userShows={shows}
               onDelete={deleteRec}
               onAccept={async (id) => {
@@ -744,8 +836,10 @@ export default function RecList() {
                         posterUrl: snapshot.posterUrl,
                       });
                     } catch (undoErr) {
-                      console.error('Undo accept failed', undoErr);
-                      toast.error('Could not undo. Recommendation may need to be re-added manually.');
+                      console.error("Undo accept failed", undoErr);
+                      toast.error(
+                        "Could not undo. Recommendation may need to be re-added manually.",
+                      );
                     }
                   });
                 }
@@ -757,25 +851,33 @@ export default function RecList() {
             <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mx-auto mb-6">
               <Users className="text-indigo-200" size={40} />
             </div>
-            <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest mb-2">No recommendations</h3>
-            <p className="text-xs text-zinc-500 italic max-w-[200px] mx-auto leading-relaxed">Connect with friends and swap codes to fill this space!</p>
+            <h3 className="text-sm font-black text-zinc-400 uppercase tracking-widest mb-2">
+              No recommendations
+            </h3>
+            <p className="text-xs text-zinc-500 italic max-w-[200px] mx-auto leading-relaxed">
+              Connect with friends and swap codes to fill this space!
+            </p>
           </div>
         )}
       </div>
 
-      <ContactSheet isOpen={showContacts} initialAddContext={contactAddContext} onClose={() => {
-        setShowContacts(false);
-        setContactAddContext(undefined);
-        // ContactSheet drives all of its add/edit/delete through the
-        // RecsContext mutators, so no manual refetch is needed here.
-      }} />
-      
+      <ContactSheet
+        isOpen={showContacts}
+        initialAddContext={contactAddContext}
+        onClose={() => {
+          setShowContacts(false);
+          setContactAddContext(undefined);
+          // ContactSheet drives all of its add/edit/delete through the
+          // RecsContext mutators, so no manual refetch is needed here.
+        }}
+      />
+
       <AnimatePresence>
         {showShareModal && (
           <Portal>
-            <ShareModal 
-              isOpen={showShareModal} 
-              onClose={() => setShowShareModal(false)} 
+            <ShareModal
+              isOpen={showShareModal}
+              onClose={() => setShowShareModal(false)}
               initialShowIds={[]}
             />
           </Portal>

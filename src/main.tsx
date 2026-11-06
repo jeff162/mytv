@@ -3,12 +3,12 @@
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
-import {StrictMode} from 'react';
-import {createRoot} from 'react-dom/client';
-import { registerSW } from 'virtual:pwa-register';
-import App from './App.tsx';
-import { upgradeStoredTimestamps } from './lib/storageUpgrade';
-import './index.css';
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { registerSW } from "virtual:pwa-register";
+import App from "./App.tsx";
+import { upgradeStoredTimestamps } from "./lib/storageUpgrade";
+import "./index.css";
 
 upgradeStoredTimestamps();
 
@@ -18,11 +18,11 @@ const updateSW = registerSW({
     // We could show a prompt, but for now just update automatically when user refreshes
   },
   onOfflineReady() {
-    console.log('App is ready to work offline');
+    console.log("App is ready to work offline");
   },
 });
 
-createRoot(document.getElementById('root')!).render(
+createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />
   </StrictMode>,

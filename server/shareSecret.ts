@@ -27,7 +27,6 @@ export function isShareSecret(value: unknown): value is string {
 export function getProfileShareSecret(profileId: string | undefined): string | null {
   if (!profileId) return null;
   const row = db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as
-    | Pick<ProfileRow, "shareSecret">
-    | undefined;
+    Pick<ProfileRow, "shareSecret"> | undefined;
   return row?.shareSecret || null;
 }

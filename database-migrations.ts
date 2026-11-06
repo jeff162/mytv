@@ -1034,9 +1034,9 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       );
 
       for (const [table, createSql] of Object.entries(v20Tables)) {
-        const oldColumns = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(
-          (column) => column.name,
-        );
+        const oldColumns = (
+          db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+        ).map((column) => column.name);
         db.prepare(`ALTER TABLE ${table} RENAME TO ${table}__v19`).run();
         db.prepare(createSql).run();
         const newColumns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
@@ -1053,7 +1053,9 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         timestampColumns[table] = newColumns
           .filter((column) => column.type === "INTEGER" && column.name.endsWith("At"))
           .map((column) => column.name);
-        requiredColumns[table] = newColumns.filter((column) => column.notnull).map((column) => column.name);
+        requiredColumns[table] = newColumns
+          .filter((column) => column.notnull)
+          .map((column) => column.name);
 
         const selectList = oldColumns.map((column) => {
           if (!timestampColumns[table].includes(column)) return column;
@@ -1105,7 +1107,9 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       for (const { id } of profileIds) setSecret.run(newSecret(), id);
 
       const contacts = db
-        .prepare("SELECT id, userId, profileId FROM contacts WHERE secret IS NOT NULL AND TRIM(secret) != ''")
+        .prepare(
+          "SELECT id, userId, profileId FROM contacts WHERE secret IS NOT NULL AND TRIM(secret) != ''",
+        )
         .all() as Array<{ id: string; userId: string; profileId: string | null }>;
       const now = Date.now();
       const insertOperation = db.prepare(`
@@ -1121,8 +1125,20 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         deleteContact.run(contact.id);
         if (!contact.profileId) continue;
         const operationId = crypto.randomUUID();
-        const payload = JSON.stringify({ id: contact.id, profileId: contact.profileId, updatedAt: now });
-        insertOperation.run(operationId, contact.userId, contact.profileId, contact.id, payload, now, now);
+        const payload = JSON.stringify({
+          id: contact.id,
+          profileId: contact.profileId,
+          updatedAt: now,
+        });
+        insertOperation.run(
+          operationId,
+          contact.userId,
+          contact.profileId,
+          contact.id,
+          payload,
+          now,
+          now,
+        );
         insertTombstone.run(contact.userId, contact.profileId, contact.id, now, operationId);
       }
     },
@@ -1136,13 +1152,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       console.log("[DB] Migration v22: Keying received recommendations by friend profile");
       addColumnIfMissing(db, "received_recommendations", "friendProfileId", "TEXT");
       addColumnIfMissing(db, "received_recommendations", "title", "TEXT");
-      db.prepare(`
+      db.prepare(
+        `
         UPDATE received_recommendations
         SET friendProfileId = (
           SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
         )
         WHERE friendProfileId IS NULL
-      `).run();
+      `,
+      ).run();
       db.prepare(
         "CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId)",
       ).run();
@@ -1162,7 +1180,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // the server dropped, so it reloads or keeps its copy apart rather
       // than syncing on top (server/services/syncGenerations.ts).
       console.log("[DB] Migration v24: Adding sync generations");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS sync_generations (
           accountId TEXT NOT NULL,
           scopeId TEXT NOT NULL,
@@ -1170,7 +1189,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
           PRIMARY KEY (accountId, scopeId)
         )
-      `).run();
+      `,
+      ).run();
     },
   };
 

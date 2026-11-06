@@ -1,6 +1,6 @@
-import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import test from 'node:test';
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
 
 import {
   getLastWatchedEpisodeString,
@@ -13,21 +13,21 @@ import {
   hasNewContentSince,
   isCaughtUp,
   isFullyWatched,
-} from '../../src/lib/utils';
+} from "../../src/lib/utils";
 import {
   annotateShows,
   groupArchivedShows,
   groupSuspendedShows,
   libraryBuckets,
   sortByTitle,
-} from '../../src/lib/libraryGroups';
-import { getShowsToRestoreOnReactivation } from '../../src/lib/sourceReactivation';
-import type { Show, Source } from '../../src/lib/types';
+} from "../../src/lib/libraryGroups";
+import { getShowsToRestoreOnReactivation } from "../../src/lib/sourceReactivation";
+import type { Show, Source } from "../../src/lib/types";
 
 type Expected = {
   availableNow: boolean;
   newRelease: boolean;
-  libraryBucket: 'active' | 'suspended' | 'archived';
+  libraryBucket: "active" | "suspended" | "archived";
   nextEpisode: string | null;
   lastWatched: string;
   caughtUp: boolean;
@@ -61,14 +61,14 @@ type LibraryFixture = {
   };
 };
 
-type FixtureSource = LibraryFixture['sources'][number];
+type FixtureSource = LibraryFixture["sources"][number];
 
 type ReactivationFixture = {
   sources: FixtureSource[];
   reactivate: string;
   shows: Array<Record<string, unknown> & { id: string }>;
   expected: {
-    restored: Array<{ id: string; badge: 'season' | 'episode'; season?: number; count?: number }>;
+    restored: Array<{ id: string; badge: "season" | "episode"; season?: number; count?: number }>;
   };
 };
 
@@ -80,7 +80,7 @@ type Fixture = {
 };
 
 const fixture = JSON.parse(
-  readFileSync(new URL('../../test/fixtures/show-parity.json', import.meta.url), 'utf8'),
+  readFileSync(new URL("../../test/fixtures/show-parity.json", import.meta.url), "utf8"),
 ) as Fixture;
 
 function asShow(input: Record<string, unknown>, id: string): Show {
@@ -91,13 +91,13 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     tmdbId: null,
     currentSeason: input.currentSeason as number,
     currentEpisode: input.currentEpisode as number,
-    status: input.status as Show['status'],
+    status: input.status as Show["status"],
     posterUrl: null,
     nextEpisodeReleaseDate: null,
     lastAiredDate: (input.lastAiredDate as string | undefined) ?? null,
     totalSeasons: null,
     totalEpisodes: null,
-    tmdbData: (input.tmdbData as Show['tmdbData']) ?? null,
+    tmdbData: (input.tmdbData as Show["tmdbData"]) ?? null,
     isArchived: input.isArchived ? 1 : 0,
     lastAcknowledgedEpisode: (input.lastAcknowledgedEpisode as string | undefined) ?? null,
     rating: null,
@@ -107,30 +107,34 @@ function asShow(input: Record<string, unknown>, id: string): Show {
 }
 
 function isAvailableNow(show: Show, sourceSuspended: boolean) {
-  if (show.isArchived || sourceSuspended || show.status !== 'watching') return false;
+  if (show.isArchived || sourceSuspended || show.status !== "watching") return false;
   return !(getWatchProgress(show).unwatched === 0 && hasAiredSeasonData(show));
 }
 
 function libraryBucket(show: Show, sourceSuspended: boolean) {
-  if (show.isArchived) return 'archived';
-  if (sourceSuspended) return 'suspended';
-  return 'active';
+  if (show.isArchived) return "archived";
+  if (sourceSuspended) return "suspended";
+  return "active";
 }
 
 for (const fixtureCase of fixture.cases) {
   test(`show parity fixture: ${fixtureCase.id}`, () => {
     const show = asShow(fixtureCase.show, fixtureCase.id);
     const availableNow = isAvailableNow(show, fixtureCase.sourceSuspended);
-    const newRelease = !availableNow
-      && !(show.isArchived && show.status === 'archived')
-      && (fixtureCase.sourceSuspended
+    const newRelease =
+      !availableNow &&
+      !(show.isArchived && show.status === "archived") &&
+      (fixtureCase.sourceSuspended
         ? !!hasNewContentSince(show, fixtureCase.suspendedSince)
         : !!hasNewContent(show));
     const upcoming = getUpcomingSeason(show);
 
     assert.equal(availableNow, fixtureCase.expected.availableNow);
     assert.equal(newRelease, fixtureCase.expected.newRelease);
-    assert.equal(libraryBucket(show, fixtureCase.sourceSuspended), fixtureCase.expected.libraryBucket);
+    assert.equal(
+      libraryBucket(show, fixtureCase.sourceSuspended),
+      fixtureCase.expected.libraryBucket,
+    );
     assert.equal(getNextEpisodeString(show), fixtureCase.expected.nextEpisode);
     assert.equal(getLastWatchedEpisodeString(show), fixtureCase.expected.lastWatched);
     assert.equal(isCaughtUp(show), fixtureCase.expected.caughtUp);
@@ -140,15 +144,13 @@ for (const fixtureCase of fixture.cases) {
       : !!hasNewContent(show);
     assert.equal(getLibraryBadgeStatus(show, hasNew), fixtureCase.expected.libraryBadge);
     assert.deepEqual(
-      upcoming == null
-        ? null
-        : { season: upcoming.seasonNumber, status: upcoming.status },
+      upcoming == null ? null : { season: upcoming.seasonNumber, status: upcoming.status },
       fixtureCase.expected.upcomingSeason,
     );
   });
 }
 
-test('show parity fixture: available-now ordering', () => {
+test("show parity fixture: available-now ordering", () => {
   const orderedIds = fixture.cases
     .map((fixtureCase) => ({
       id: fixtureCase.id,
@@ -170,7 +172,7 @@ function asSources(list: FixtureSource[]): Source[] {
   return list.map((source) => ({
     id: source.id,
     name: source.name,
-    type: 'streaming',
+    type: "streaming",
     isActive: source.isActive ? 1 : 0,
     networkName: null,
     aliasForSourceId: source.aliasForSourceId ?? null,
@@ -179,7 +181,7 @@ function asSources(list: FixtureSource[]): Source[] {
   }));
 }
 
-test('show parity fixture: library membership and ordering', () => {
+test("show parity fixture: library membership and ordering", () => {
   const { library } = fixture;
   const sources = asSources(library.sources);
   const shows = annotateShows(
@@ -204,18 +206,20 @@ test('show parity fixture: library membership and ordering', () => {
   );
 });
 
-test('show parity fixture: shows restored when a source is turned back on', () => {
+test("show parity fixture: shows restored when a source is turned back on", () => {
   const { reactivation } = fixture;
   const sources = asSources(reactivation.sources);
   const source = sources.find((candidate) => candidate.id === reactivation.reactivate);
   assert.ok(source);
   const shows = reactivation.shows.map((show) => asShow(show, show.id));
 
-  const restored = getShowsToRestoreOnReactivation(shows, sources, source).map(({ show, badge }) => ({
-    id: show.id,
-    badge: badge.type,
-    ...(badge.type === 'season' ? { season: badge.season } : { count: badge.count }),
-  }));
+  const restored = getShowsToRestoreOnReactivation(shows, sources, source).map(
+    ({ show, badge }) => ({
+      id: show.id,
+      badge: badge.type,
+      ...(badge.type === "season" ? { season: badge.season } : { count: badge.count }),
+    }),
+  );
 
   assert.deepEqual(restored, reactivation.expected.restored);
 });

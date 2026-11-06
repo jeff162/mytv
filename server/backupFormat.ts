@@ -36,7 +36,10 @@ export type BackupFormatResult = { ok: true; backup: Backup } | { ok: false; err
 export function upgradeBackupFormat(backup: Backup): BackupFormatResult {
   const format = backup.backupFormat;
   if (format === undefined) {
-    return { ok: false, error: "This backup is from an older version of MyTV and can't be restored." };
+    return {
+      ok: false,
+      error: "This backup is from an older version of MyTV and can't be restored.",
+    };
   }
   if (typeof format !== "number" || !Number.isInteger(format) || format < 0) {
     return { ok: false, error: "This backup's format isn't recognized." };
@@ -48,7 +51,10 @@ export function upgradeBackupFormat(backup: Backup): BackupFormatResult {
     };
   }
   if (format < OLDEST_RESTORABLE_BACKUP_FORMAT) {
-    return { ok: false, error: "This backup is from an older version of MyTV and can't be restored." };
+    return {
+      ok: false,
+      error: "This backup is from an older version of MyTV and can't be restored.",
+    };
   }
 
   // A step throws when it meets data it can't convert, so the import

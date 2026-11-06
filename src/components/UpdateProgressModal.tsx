@@ -3,15 +3,22 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect } from 'react';
-import { api } from '../lib/api';
-import { useLibrary, type AnnotatedShow } from '../lib/LibraryContext';
-import type { ShowStatus, ShowUpdate } from '../lib/types';
-import { X, Loader2, Save } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { cn, hasAiredByDate, hasNewContent, getLatestEpisodeFromData, parseTmdbData, sortSeasonsByAirDate } from '../lib/utils';
-import { getDisplaySourceName } from '../lib/sourceGraph';
-import ServicePicker from './ServicePicker';
+import React, { useState, useEffect } from "react";
+import { api } from "../lib/api";
+import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
+import type { ShowStatus, ShowUpdate } from "../lib/types";
+import { X, Loader2, Save } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import {
+  cn,
+  hasAiredByDate,
+  hasNewContent,
+  getLatestEpisodeFromData,
+  parseTmdbData,
+  sortSeasonsByAirDate,
+} from "../lib/utils";
+import { getDisplaySourceName } from "../lib/sourceGraph";
+import ServicePicker from "./ServicePicker";
 
 interface UpdateProgressModalProps {
   show: AnnotatedShow;
@@ -23,15 +30,20 @@ interface UpdateProgressModalProps {
   onSuccess?: () => void;
 }
 
-export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }: UpdateProgressModalProps) {
+export default function UpdateProgressModal({
+  show,
+  isOpen,
+  onClose,
+  onSuccess,
+}: UpdateProgressModalProps) {
   const { sources, updateShow, addSource } = useLibrary();
   const initialHasNew = show ? hasNewContent(show) : null;
-  const isActuallyCaughtUp = show.status === 'caught-up' && !initialHasNew;
+  const isActuallyCaughtUp = show.status === "caught-up" && !initialHasNew;
 
   let initialSeason = show.currentSeason ?? 1;
   let initialEpisode = show.currentEpisode ?? 0;
 
-  if (show.status === 'caught-up' && initialHasNew) {
+  if (show.status === "caught-up" && initialHasNew) {
     const data = parseTmdbData(show.tmdbData);
     const currentSeasonData = data?.seasons?.find((s) => s.season_number === initialSeason);
     if (currentSeasonData && initialEpisode >= (currentSeasonData.episode_count ?? 0)) {
@@ -46,8 +58,10 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
 
   const [season, setSeason] = useState(initialSeason);
   const [episode, setEpisode] = useState(initialEpisode);
-  const [status, setStatus] = useState<ShowStatus>(isActuallyCaughtUp ? 'caught-up' : (show.status === 'caught-up' ? 'watching' : show.status));
-  const [service, setService] = useState(show.service ?? '');
+  const [status, setStatus] = useState<ShowStatus>(
+    isActuallyCaughtUp ? "caught-up" : show.status === "caught-up" ? "watching" : show.status,
+  );
+  const [service, setService] = useState(show.service ?? "");
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [seasons, setSeasons] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -97,8 +111,8 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
       // Auto-add new source if it doesn't exist. Reads from
       // context's sources list — no per-save fetch needed.
       const exists = sources.some((s) => s.name.toLowerCase() === service.toLowerCase());
-      if (!exists && service && service !== 'Other' && service !== 'Unknown') {
-        await addSource({ name: service, type: 'streaming', isActive: 1 });
+      if (!exists && service && service !== "Other" && service !== "Unknown") {
+        await addSource({ name: service, type: "streaming", isActive: 1 });
       }
 
       // Reconcile stored status with the chosen position when one of
@@ -111,11 +125,10 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
       // choices we leave alone.
       const latest = getLatestEpisodeFromData(show.tmdbData);
       let effectiveStatus: ShowStatus = status;
-      if (latest && (status === 'watching' || status === 'caught-up')) {
+      if (latest && (status === "watching" || status === "caught-up")) {
         const atOrPastLatest =
-          season > latest.season ||
-          (season === latest.season && episode >= latest.episode);
-        effectiveStatus = atOrPastLatest ? 'caught-up' : 'watching';
+          season > latest.season || (season === latest.season && episode >= latest.episode);
+        effectiveStatus = atOrPastLatest ? "caught-up" : "watching";
       }
 
       const updatePayload: ShowUpdate = {
@@ -125,7 +138,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
         service: service,
       };
 
-      if (effectiveStatus === 'caught-up' && latest) {
+      if (effectiveStatus === "caught-up" && latest) {
         updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
       }
 
@@ -152,23 +165,34 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
         <div className="p-6">
           <div className="flex justify-between items-center mb-6">
             <div>
-              <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight">Update Show</h2>
-              <p className="text-xs text-zinc-500 font-bold mt-0.5 opacity-60 truncate max-w-[200px]">{show.title}</p>
+              <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight">
+                Update Show
+              </h2>
+              <p className="text-xs text-zinc-500 font-bold mt-0.5 opacity-60 truncate max-w-[200px]">
+                {show.title}
+              </p>
             </div>
-            <button onClick={onClose} className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"><X size={24} /></button>
+            <button
+              onClick={onClose}
+              className="p-2 text-zinc-400 hover:text-zinc-600 transition-colors"
+            >
+              <X size={24} />
+            </button>
           </div>
 
           <div className="space-y-6">
             <div className="space-y-1.5">
-              <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">Your Progress</label>
+              <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">
+                Your Progress
+              </label>
               <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-2xl gap-1">
                 <button
-                  onClick={() => setStatus('watching')}
+                  onClick={() => setStatus("watching")}
                   className={cn(
                     "flex-1 py-3 rounded-xl text-sm font-extrabold transition-all",
-                    status === 'watching'
+                    status === "watching"
                       ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm"
-                      : "text-zinc-400 hover:text-zinc-500"
+                      : "text-zinc-400 hover:text-zinc-500",
                   )}
                 >
                   Watching
@@ -185,7 +209,7 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         lastEpisodeNum = latest.episode;
                       }
                     } else if (seasons.length > 0) {
-                      const airedSeasons = seasons.filter(s => {
+                      const airedSeasons = seasons.filter((s) => {
                         if (s.seasonNumber === 0) return false;
                         if (!s.airDate) return true;
                         return hasAiredByDate(s.airDate);
@@ -197,15 +221,15 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                       }
                     }
 
-                    setStatus('caught-up');
+                    setStatus("caught-up");
                     setSeason(lastSeasonNum);
                     setEpisode(lastEpisodeNum);
                   }}
                   className={cn(
                     "flex-1 py-3 rounded-xl text-sm font-extrabold transition-all",
-                    status === 'caught-up'
+                    status === "caught-up"
                       ? "bg-white dark:bg-zinc-700 text-zinc-900 dark:text-zinc-100 shadow-sm"
-                      : "text-zinc-400 hover:text-zinc-500"
+                      : "text-zinc-400 hover:text-zinc-500",
                   )}
                 >
                   Caught Up
@@ -214,16 +238,21 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
             </div>
 
             <AnimatePresence mode="wait">
-              {status === 'watching' ? (
+              {status === "watching" ? (
                 <motion.div
                   key="watching-fields"
                   initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: 'auto' }}
+                  animate={{ opacity: 1, height: "auto" }}
                   exit={{ opacity: 0, height: 0 }}
                   className="grid grid-cols-2 gap-4 overflow-hidden"
                 >
                   <div className="space-y-1.5">
-                    <label htmlFor="update-progress-season" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Season</label>
+                    <label
+                      htmlFor="update-progress-season"
+                      className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+                    >
+                      Season
+                    </label>
                     {show.tmdbId && seasons.length > 0 ? (
                       <select
                         id="update-progress-season"
@@ -231,18 +260,15 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         disabled={loading}
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                         value={season}
-                        onChange={e => {
+                        onChange={(e) => {
                           setSeason(parseInt(e.target.value));
                           setEpisode(0);
                         }}
                       >
                         {sortSeasonsByAirDate(seasons).map((s: any) => (
-                          <option
-                            key={s.seasonNumber}
-                            value={s.seasonNumber}
-                          >
+                          <option key={s.seasonNumber} value={s.seasonNumber}>
                             {s.name || `Season ${s.seasonNumber}`}
-                            {s.airDate ? ` (${s.airDate.split('-')[0]})` : ''}
+                            {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
                           </option>
                         ))}
                       </select>
@@ -253,14 +279,19 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         type="number"
                         min="1"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                        value={season || ''}
+                        value={season || ""}
                         placeholder="Season #"
-                        onChange={e => setSeason(Math.max(1, parseInt(e.target.value) || 1))}
+                        onChange={(e) => setSeason(Math.max(1, parseInt(e.target.value) || 1))}
                       />
                     )}
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="update-progress-episode" className="text-[10px] uppercase font-bold text-zinc-400 px-1">Last Episode</label>
+                    <label
+                      htmlFor="update-progress-episode"
+                      className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+                    >
+                      Last Episode
+                    </label>
                     {show.tmdbId ? (
                       <div className="relative">
                         <select
@@ -269,18 +300,23 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                           disabled={loadingEpisodes}
                           className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
                           value={episode}
-                          onChange={e => setEpisode(parseInt(e.target.value))}
+                          onChange={(e) => setEpisode(parseInt(e.target.value))}
                         >
-                          <option value={0}>{loadingEpisodes ? '...' : "No episodes watched"}</option>
+                          <option value={0}>
+                            {loadingEpisodes ? "..." : "No episodes watched"}
+                          </option>
                           {episodes.map((e: any) => {
                             const isFuture = e.airDate && !hasAiredByDate(e.airDate);
                             const isDefaultName = !e.name || /^Episode \d+$/i.test(e.name.trim());
                             const suffix = isFuture
                               ? ` — ${e.airDate}`
-                              : (isDefaultName ? '' : `: ${e.name}`);
+                              : isDefaultName
+                                ? ""
+                                : `: ${e.name}`;
                             return (
                               <option key={e.episodeNumber} value={e.episodeNumber}>
-                                Ep {e.episodeNumber}{suffix}
+                                Ep {e.episodeNumber}
+                                {suffix}
                               </option>
                             );
                           })}
@@ -300,9 +336,9 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                         type="number"
                         min="0"
                         className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                        value={episode || ''}
+                        value={episode || ""}
                         placeholder="No episodes watched"
-                        onChange={e => setEpisode(Math.max(0, parseInt(e.target.value) || 0))}
+                        onChange={(e) => setEpisode(Math.max(0, parseInt(e.target.value) || 0))}
                       />
                     )}
                   </div>
@@ -314,8 +350,12 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
                   animate={{ opacity: 1, scale: 1 }}
                   className="p-4 bg-green-50 dark:bg-green-900/10 border border-green-100 dark:border-green-900/20 rounded-2xl text-center"
                 >
-                  <p className="text-sm font-bold text-green-700 dark:text-green-400">Status: Caught Up</p>
-                  <p className="text-xs text-green-600 dark:text-green-500/70 mt-0.5">Watching flow will resume when new episodes air.</p>
+                  <p className="text-sm font-bold text-green-700 dark:text-green-400">
+                    Status: Caught Up
+                  </p>
+                  <p className="text-xs text-green-600 dark:text-green-500/70 mt-0.5">
+                    Watching flow will resume when new episodes air.
+                  </p>
                 </motion.div>
               )}
             </AnimatePresence>
@@ -325,7 +365,12 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
               onChange={setService}
               tmdbSuggestion={(() => {
                 const tmdbMeta = parseTmdbData(show.tmdbData);
-                return tmdbMeta?.service || (tmdbMeta?.networks && tmdbMeta.networks.length > 0 ? tmdbMeta.networks[0].name : undefined);
+                return (
+                  tmdbMeta?.service ||
+                  (tmdbMeta?.networks && tmdbMeta.networks.length > 0
+                    ? tmdbMeta.networks[0].name
+                    : undefined)
+                );
               })()}
             />
             {(() => {
@@ -333,10 +378,12 @@ export default function UpdateProgressModal({ show, isOpen, onClose, onSuccess }
               // carried by another source or known by a different name.
               // Quiet when no transform applies.
               const displayed = getDisplaySourceName(service, sources);
-              if (!service || !displayed || displayed.toLowerCase() === service.toLowerCase()) return null;
+              if (!service || !displayed || displayed.toLowerCase() === service.toLowerCase())
+                return null;
               return (
                 <p className="text-[10px] text-zinc-400 dark:text-zinc-500 -mt-2 px-1">
-                  Tiles show this as <span className="font-bold text-zinc-500 dark:text-zinc-400">{displayed}</span>.
+                  Tiles show this as{" "}
+                  <span className="font-bold text-zinc-500 dark:text-zinc-400">{displayed}</span>.
                 </p>
               );
             })()}

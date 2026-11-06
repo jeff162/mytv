@@ -217,19 +217,43 @@ function buildVersion19Database() {
     JSON.stringify({ first_air_date: "2013-07-01" }),
   );
   // A NULL in a column that becomes required, and a NULL optional timestamp.
-  insert("INSERT INTO shows (id, userId, profileId, title, lastWatchedAt, createdAt, updatedAt) VALUES ('s2', 'local', 'p1', 'Never Watched', NULL, NULL, '2026-11-01 00:01:12')");
-  insert("INSERT INTO sources (id, userId, profileId, name, type, suspendedAt, updatedAt) VALUES ('src1', 'local', 'p1', 'fubo', 'streaming', '2026-06-01T00:00:00.000Z', '2026-05-02 16:16:14')");
-  insert("INSERT INTO sources (id, userId, profileId, name, type, suspendedAt, updatedAt) VALUES ('src2', 'local', 'p1', 'Netflix', 'streaming', NULL, '2026-05-02 16:16:14')");
-  insert("INSERT INTO recommendations (id, userId, profileId, title, createdAt, updatedAt) VALUES ('r1', 'local', 'p1', 'Slow Horses', '2026-05-03 02:08:27', '2026-05-02T16:15:54.000Z')");
-  insert("INSERT INTO contacts (id, userId, profileId, name, updatedAt) VALUES ('c1', 'local', 'p1', 'Sid', '2026-05-02 14:29:21')");
+  insert(
+    "INSERT INTO shows (id, userId, profileId, title, lastWatchedAt, createdAt, updatedAt) VALUES ('s2', 'local', 'p1', 'Never Watched', NULL, NULL, '2026-11-01 00:01:12')",
+  );
+  insert(
+    "INSERT INTO sources (id, userId, profileId, name, type, suspendedAt, updatedAt) VALUES ('src1', 'local', 'p1', 'fubo', 'streaming', '2026-06-01T00:00:00.000Z', '2026-05-02 16:16:14')",
+  );
+  insert(
+    "INSERT INTO sources (id, userId, profileId, name, type, suspendedAt, updatedAt) VALUES ('src2', 'local', 'p1', 'Netflix', 'streaming', NULL, '2026-05-02 16:16:14')",
+  );
+  insert(
+    "INSERT INTO recommendations (id, userId, profileId, title, createdAt, updatedAt) VALUES ('r1', 'local', 'p1', 'Slow Horses', '2026-05-03 02:08:27', '2026-05-02T16:15:54.000Z')",
+  );
+  insert(
+    "INSERT INTO contacts (id, userId, profileId, name, updatedAt) VALUES ('c1', 'local', 'p1', 'Sid', '2026-05-02 14:29:21')",
+  );
   insert("INSERT INTO show_recommenders (showId, contactId) VALUES ('s1', 'c1')");
-  insert("INSERT INTO recommendation_recommenders (recommendationId, contactId) VALUES ('r1', 'c1')");
-  insert("INSERT INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES ('local', 'p1', 'Bravo', 'fubo', '2026-05-02 16:16:14')");
-  insert("INSERT INTO received_recommendations (id, userId, profileId, contactId, receivedAt) VALUES ('rr1', 'local', 'p1', 'c1', '2026-07-01 12:00:00')");
-  insert("INSERT INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES ('r1', 'c1', '2026-07-02 12:00:00')");
-  insert("INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES ('pr1', 'p1', 'p2', '[]', '2026-11-01 00:59:28')");
-  insert("INSERT INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', 'true', '2026-05-02 16:16:14')");
-  insert("INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, 'instance-1', '2026-05-14 21:52:34')");
+  insert(
+    "INSERT INTO recommendation_recommenders (recommendationId, contactId) VALUES ('r1', 'c1')",
+  );
+  insert(
+    "INSERT INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES ('local', 'p1', 'Bravo', 'fubo', '2026-05-02 16:16:14')",
+  );
+  insert(
+    "INSERT INTO received_recommendations (id, userId, profileId, contactId, receivedAt) VALUES ('rr1', 'local', 'p1', 'c1', '2026-07-01 12:00:00')",
+  );
+  insert(
+    "INSERT INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES ('r1', 'c1', '2026-07-02 12:00:00')",
+  );
+  insert(
+    "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES ('pr1', 'p1', 'p2', '[]', '2026-11-01 00:59:28')",
+  );
+  insert(
+    "INSERT INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', 'true', '2026-05-02 16:16:14')",
+  );
+  insert(
+    "INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, 'instance-1', '2026-05-14 21:52:34')",
+  );
   insert(
     `INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt, receivedAt, appliedAt)
      VALUES ('op1', 'local', 'p1', 'phone', 'show', 's1', 'update', ?, '2026-10-31T23:50:34.357662Z', '2026-10-31 23:50:36', '2026-10-31T23:50:36.522Z')`,
@@ -242,34 +266,55 @@ function buildVersion19Database() {
       tmdbData: { last_episode_to_air: { air_date: "2026-10-26" } },
     }),
   );
-  insert("INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt, receivedAt, appliedAt) VALUES ('op2', 'local', 'p1', 'phone', 'show', 's2', 'delete', NULL, '2026-11-01T01:25:41.073Z', '2026-11-01 01:25:42', NULL)");
-  insert("INSERT INTO sync_devices (deviceId, accountId, profileId, createdAt, updatedAt, lastSeenAt) VALUES ('phone', 'local', 'p1', '2026-06-21 17:28:47', '2026-10-22 13:00:38', '2026-11-01 11:15:49')");
-  insert("INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt) VALUES ('local', 'p1', 'show', 's9', '2026-10-01T00:00:00.000Z')");
+  insert(
+    "INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt, receivedAt, appliedAt) VALUES ('op2', 'local', 'p1', 'phone', 'show', 's2', 'delete', NULL, '2026-11-01T01:25:41.073Z', '2026-11-01 01:25:42', NULL)",
+  );
+  insert(
+    "INSERT INTO sync_devices (deviceId, accountId, profileId, createdAt, updatedAt, lastSeenAt) VALUES ('phone', 'local', 'p1', '2026-06-21 17:28:47', '2026-10-22 13:00:38', '2026-11-01 11:15:49')",
+  );
+  insert(
+    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt) VALUES ('local', 'p1', 'show', 's9', '2026-10-01T00:00:00.000Z')",
+  );
   return db;
 }
 
 function rowCounts(db: InstanceType<typeof Database>) {
   const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .all() as Array<{ name: string }>;
   return Object.fromEntries(
-    tables.map(({ name }) => [name, (db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get() as { n: number }).n]),
+    tables.map(({ name }) => [
+      name,
+      (db.prepare(`SELECT COUNT(*) AS n FROM ${name}`).get() as { n: number }).n,
+    ]),
   );
 }
 
 function schemaShape(db: InstanceType<typeof Database>) {
   const tables = db
-    .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
+    .prepare(
+      "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
+    )
     .all() as Array<{ name: string }>;
   const indexes = db
-    .prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name")
+    .prepare(
+      "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+    )
     .all();
   return {
     tables: Object.fromEntries(
       tables.map(({ name }) => [
         name,
         (db.prepare(`PRAGMA table_info(${name})`).all() as Array<Record<string, unknown>>)
-          .map(({ name: column, type, notnull, dflt_value, pk }) => ({ column, type, notnull, dflt_value, pk }))
+          .map(({ name: column, type, notnull, dflt_value, pk }) => ({
+            column,
+            type,
+            notnull,
+            dflt_value,
+            pk,
+          }))
           .sort((a, b) => String(a.column).localeCompare(String(b.column))),
       ]),
     ),
@@ -289,15 +334,20 @@ test("migration 20 converts every timestamp to epoch milliseconds", () => {
 
   const one = (sql: string) => db.prepare(sql).get() as Record<string, unknown>;
   assert.deepEqual(one("SELECT createdAt FROM profiles"), { createdAt: utc(2026, 4, 2, 0, 38, 4) });
-  assert.deepEqual(one("SELECT lastWatchedAt, createdAt, updatedAt, lastAiredDate FROM shows WHERE id = 's1'"), {
-    lastWatchedAt: utc(2026, 9, 31, 23, 48, 13, 198),
-    createdAt: utc(2026, 3, 30, 17, 34, 15),
-    updatedAt: utc(2026, 9, 31, 23, 50, 34, 357),
-    lastAiredDate: "2026-10-26",
-  });
+  assert.deepEqual(
+    one("SELECT lastWatchedAt, createdAt, updatedAt, lastAiredDate FROM shows WHERE id = 's1'"),
+    {
+      lastWatchedAt: utc(2026, 9, 31, 23, 48, 13, 198),
+      createdAt: utc(2026, 3, 30, 17, 34, 15),
+      updatedAt: utc(2026, 9, 31, 23, 50, 34, 357),
+      lastAiredDate: "2026-10-26",
+    },
+  );
   const unwatched = one("SELECT lastWatchedAt, createdAt, updatedAt FROM shows WHERE id = 's2'");
   assert.equal(unwatched.lastWatchedAt, null);
-  assert.ok((unwatched.createdAt as number) >= startedAt && (unwatched.createdAt as number) <= finishedAt);
+  assert.ok(
+    (unwatched.createdAt as number) >= startedAt && (unwatched.createdAt as number) <= finishedAt,
+  );
   assert.equal(unwatched.updatedAt, utc(2026, 10, 1, 0, 1, 12));
   assert.deepEqual(db.prepare("SELECT suspendedAt, updatedAt FROM sources ORDER BY id").all(), [
     { suspendedAt: utc(2026, 5, 1), updatedAt: utc(2026, 4, 2, 16, 16, 14) },
@@ -307,13 +357,25 @@ test("migration 20 converts every timestamp to epoch milliseconds", () => {
     createdAt: utc(2026, 4, 3, 2, 8, 27),
     updatedAt: utc(2026, 4, 2, 16, 15, 54),
   });
-  assert.deepEqual(one("SELECT updatedAt FROM contacts"), { updatedAt: utc(2026, 4, 2, 14, 29, 21) });
-  assert.deepEqual(one("SELECT updatedAt FROM network_preferences"), { updatedAt: utc(2026, 4, 2, 16, 16, 14) });
-  assert.deepEqual(one("SELECT receivedAt FROM received_recommendations"), { receivedAt: utc(2026, 6, 1, 12) });
+  assert.deepEqual(one("SELECT updatedAt FROM contacts"), {
+    updatedAt: utc(2026, 4, 2, 14, 29, 21),
+  });
+  assert.deepEqual(one("SELECT updatedAt FROM network_preferences"), {
+    updatedAt: utc(2026, 4, 2, 16, 16, 14),
+  });
+  assert.deepEqual(one("SELECT receivedAt FROM received_recommendations"), {
+    receivedAt: utc(2026, 6, 1, 12),
+  });
   assert.deepEqual(one("SELECT sentAt FROM sent_recommendations"), { sentAt: utc(2026, 6, 2, 12) });
-  assert.deepEqual(one("SELECT sentAt FROM pending_recommendations"), { sentAt: utc(2026, 10, 1, 0, 59, 28) });
-  assert.deepEqual(one("SELECT updatedAt FROM account_settings"), { updatedAt: utc(2026, 4, 2, 16, 16, 14) });
-  assert.deepEqual(one("SELECT createdAt FROM instance"), { createdAt: utc(2026, 4, 14, 21, 52, 34) });
+  assert.deepEqual(one("SELECT sentAt FROM pending_recommendations"), {
+    sentAt: utc(2026, 10, 1, 0, 59, 28),
+  });
+  assert.deepEqual(one("SELECT updatedAt FROM account_settings"), {
+    updatedAt: utc(2026, 4, 2, 16, 16, 14),
+  });
+  assert.deepEqual(one("SELECT createdAt FROM instance"), {
+    createdAt: utc(2026, 4, 14, 21, 52, 34),
+  });
   assert.deepEqual(one("SELECT createdAt, updatedAt, lastSeenAt FROM sync_devices"), {
     createdAt: utc(2026, 5, 21, 17, 28, 47),
     updatedAt: utc(2026, 9, 22, 13, 0, 38),
@@ -322,8 +384,15 @@ test("migration 20 converts every timestamp to epoch milliseconds", () => {
   assert.deepEqual(one("SELECT deletedAt FROM sync_tombstones"), { deletedAt: utc(2026, 9, 1) });
 
   const operations = db
-    .prepare("SELECT payload, createdAt, receivedAt, appliedAt FROM sync_operations ORDER BY sequence")
-    .all() as Array<{ payload: string | null; createdAt: number; receivedAt: number; appliedAt: number | null }>;
+    .prepare(
+      "SELECT payload, createdAt, receivedAt, appliedAt FROM sync_operations ORDER BY sequence",
+    )
+    .all() as Array<{
+    payload: string | null;
+    createdAt: number;
+    receivedAt: number;
+    appliedAt: number | null;
+  }>;
   assert.equal(operations[0].createdAt, utc(2026, 9, 31, 23, 50, 34, 357));
   assert.equal(operations[0].receivedAt, utc(2026, 9, 31, 23, 50, 36));
   assert.equal(operations[0].appliedAt, utc(2026, 9, 31, 23, 50, 36, 522));
@@ -362,7 +431,12 @@ test("every timestamp column is an integer with no text default", () => {
        FROM sqlite_master m, pragma_table_info(m.name) p
        WHERE m.type = 'table' AND p.name LIKE '%At'`,
     )
-    .all() as Array<{ tableName: string; columnName: string; type: string; defaultValue: string | null }>;
+    .all() as Array<{
+    tableName: string;
+    columnName: string;
+    type: string;
+    defaultValue: string | null;
+  }>;
   assert.ok(columns.length > 0);
   for (const column of columns) {
     const label = `${column.tableName}.${column.columnName}`;
@@ -372,7 +446,9 @@ test("every timestamp column is an integer with no text default", () => {
 
   // A row inserted without timestamps gets numeric defaults.
   fresh.prepare("INSERT INTO profiles (id, name) VALUES ('p', 'Default')").run();
-  const row = fresh.prepare("SELECT typeof(createdAt) AS type FROM profiles").get() as { type: string };
+  const row = fresh.prepare("SELECT typeof(createdAt) AS type FROM profiles").get() as {
+    type: string;
+  };
   assert.equal(row.type, "integer");
 });
 

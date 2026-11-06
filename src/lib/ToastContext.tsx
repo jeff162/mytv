@@ -27,16 +27,16 @@
 // blocking decision, which a toast can't provide. The 6 confirm()
 // call sites are left alone.
 
-import React, { createContext, useCallback, useContext, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { X, CheckCircle2, AlertCircle, Info, Undo2 } from 'lucide-react';
-import Portal from '../components/Portal';
-import { cn } from './utils';
+import React, { createContext, useCallback, useContext, useRef, useState } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import { X, CheckCircle2, AlertCircle, Info, Undo2 } from "lucide-react";
+import Portal from "../components/Portal";
+import { cn } from "./utils";
 
 const DURATION_MS = 3000;
 const UNDO_DURATION_MS = 5000;
 
-export type ToastVariant = 'error' | 'success' | 'info';
+export type ToastVariant = "error" | "success" | "info";
 
 interface ToastItem {
   id: number;
@@ -57,10 +57,13 @@ const ToastContext = createContext<ToastContextType | undefined>(undefined);
 
 let nextId = 1;
 
-const variantStyles: Record<ToastVariant, { bg: string; iconColor: string; Icon: typeof CheckCircle2 }> = {
-  error:   { bg: 'bg-red-600',     iconColor: 'text-white', Icon: AlertCircle  },
-  success: { bg: 'bg-green-600',   iconColor: 'text-white', Icon: CheckCircle2 },
-  info:    { bg: 'bg-indigo-600',  iconColor: 'text-white', Icon: Info         },
+const variantStyles: Record<
+  ToastVariant,
+  { bg: string; iconColor: string; Icon: typeof CheckCircle2 }
+> = {
+  error: { bg: "bg-red-600", iconColor: "text-white", Icon: AlertCircle },
+  success: { bg: "bg-green-600", iconColor: "text-white", Icon: CheckCircle2 },
+  info: { bg: "bg-indigo-600", iconColor: "text-white", Icon: Info },
 };
 
 export function ToastProvider({ children }: { children: React.ReactNode }) {
@@ -72,10 +75,13 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
   const scheduleDismiss = useCallback((id: number, ms: number) => {
     const existing = timersRef.current.get(id);
     if (existing) clearTimeout(existing);
-    timersRef.current.set(id, setTimeout(() => {
-      timersRef.current.delete(id);
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, ms));
+    timersRef.current.set(
+      id,
+      setTimeout(() => {
+        timersRef.current.delete(id);
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, ms),
+    );
   }, []);
 
   const dismiss = useCallback((id: number) => {
@@ -87,41 +93,50 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
-  const show = useCallback((message: string, variant: ToastVariant = 'info') => {
-    const id = nextId++;
-    setToasts((prev) => [...prev, { id, message, variant }]);
-    scheduleDismiss(id, DURATION_MS);
-  }, [scheduleDismiss]);
+  const show = useCallback(
+    (message: string, variant: ToastVariant = "info") => {
+      const id = nextId++;
+      setToasts((prev) => [...prev, { id, message, variant }]);
+      scheduleDismiss(id, DURATION_MS);
+    },
+    [scheduleDismiss],
+  );
 
-  const undo = useCallback((message: string, onUndo: () => void) => {
-    const id = nextId++;
-    setToasts((prev) => [...prev, { id, message, variant: 'info', onUndo }]);
-    scheduleDismiss(id, UNDO_DURATION_MS);
-  }, [scheduleDismiss]);
+  const undo = useCallback(
+    (message: string, onUndo: () => void) => {
+      const id = nextId++;
+      setToasts((prev) => [...prev, { id, message, variant: "info", onUndo }]);
+      scheduleDismiss(id, UNDO_DURATION_MS);
+    },
+    [scheduleDismiss],
+  );
 
-  const handleUndoClick = useCallback((id: number, cb: () => void) => {
-    cb();
-    const existing = timersRef.current.get(id);
-    if (existing) {
-      clearTimeout(existing);
-      timersRef.current.delete(id);
-    }
-    setToasts((prev) => {
-      const next = prev.filter((t) => t.id !== id);
-      // Extend any remaining undo toasts so the user has time to
-      // walk back the rest of their mistakes.
-      for (const t of next) {
-        if (t.onUndo) scheduleDismiss(t.id, UNDO_DURATION_MS);
+  const handleUndoClick = useCallback(
+    (id: number, cb: () => void) => {
+      cb();
+      const existing = timersRef.current.get(id);
+      if (existing) {
+        clearTimeout(existing);
+        timersRef.current.delete(id);
       }
-      return next;
-    });
-  }, [scheduleDismiss]);
+      setToasts((prev) => {
+        const next = prev.filter((t) => t.id !== id);
+        // Extend any remaining undo toasts so the user has time to
+        // walk back the rest of their mistakes.
+        for (const t of next) {
+          if (t.onUndo) scheduleDismiss(t.id, UNDO_DURATION_MS);
+        }
+        return next;
+      });
+    },
+    [scheduleDismiss],
+  );
 
   const value: ToastContextType = {
     show,
-    error: (msg) => show(msg, 'error'),
-    success: (msg) => show(msg, 'success'),
-    info: (msg) => show(msg, 'info'),
+    error: (msg) => show(msg, "error"),
+    success: (msg) => show(msg, "success"),
+    info: (msg) => show(msg, "info"),
     undo,
   };
 
@@ -139,7 +154,10 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                   initial={{ y: -50, opacity: 0 }}
                   animate={{ y: 0, opacity: 1 }}
                   exit={{ y: -20, opacity: 0 }}
-                  className={cn('text-white px-4 py-3 rounded-2xl shadow-xl flex items-start gap-3 pointer-events-auto', bg)}
+                  className={cn(
+                    "text-white px-4 py-3 rounded-2xl shadow-xl flex items-start gap-3 pointer-events-auto",
+                    bg,
+                  )}
                 >
                   <div className="bg-white/20 p-1.5 rounded-full shrink-0">
                     <Icon size={16} className={iconColor} />
@@ -175,6 +193,6 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
 
 export function useToast(): ToastContextType {
   const ctx = useContext(ToastContext);
-  if (!ctx) throw new Error('useToast must be used within ToastProvider');
+  if (!ctx) throw new Error("useToast must be used within ToastProvider");
   return ctx;
 }

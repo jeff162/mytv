@@ -3,18 +3,18 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from 'express';
-import crypto from 'crypto';
-import { db } from '../db';
-import { authMiddleware, type AuthedRequest } from '../auth';
-import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from '../updateClause';
-import { cleanupCachedImage } from '../imageCache';
-import { refreshRecommendationDetails } from '../services/recommendationDetails';
-import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from '../services/tmdb';
-import { recordServerSyncOperation } from '../services/syncLog';
-import type { ShowRow } from '../db/types';
-import { findInvalidTimestampField } from '../timestamps';
-import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from '../showProgress';
+import { Router } from "express";
+import crypto from "crypto";
+import { db } from "../db";
+import { authMiddleware, type AuthedRequest } from "../auth";
+import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from "../updateClause";
+import { cleanupCachedImage } from "../imageCache";
+import { refreshRecommendationDetails } from "../services/recommendationDetails";
+import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
+import { recordServerSyncOperation } from "../services/syncLog";
+import type { ShowRow } from "../db/types";
+import { findInvalidTimestampField } from "../timestamps";
+import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 
 const router = Router();
 
@@ -22,23 +22,32 @@ const router = Router();
 // active profile.
 // Iterates serially — TMDB rate-limits aggressively, and serial
 // requests keep us under their per-second cap without bookkeeping.
-router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res) => {
-  if (!tmdbApiKey()) return res.status(400).json({ error: 'TMDB API Key not configured' });
+router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
+  if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
 
-  const shows = db.prepare('SELECT id, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL').all(req.profileId) as Pick<
-    ShowRow,
-    'id' | 'tmdbId' | 'title' | 'currentSeason'
-  >[];
+  const shows = db
+    .prepare(
+      "SELECT id, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
+    )
+    .all(req.profileId) as Pick<ShowRow, "id" | "tmdbId" | "title" | "currentSeason">[];
 
   let updatedCount = 0;
   for (const show of shows) {
     if (show.tmdbId == null) continue; // SQL filter already handles this; the guard narrows TS.
     try {
-      const details = await fetchShowDetailsWithProviders(show.tmdbId, undefined, show.currentSeason);
+      const details = await fetchShowDetailsWithProviders(
+        show.tmdbId,
+        undefined,
+        show.currentSeason,
+      );
       if (!details) continue;
 
-      const nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
-      const lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
+      const nextEpisodeDate = details.next_episode_to_air
+        ? details.next_episode_to_air.air_date
+        : null;
+      const lastAiredDate = details.last_episode_to_air
+        ? details.last_episode_to_air.air_date
+        : null;
       const posterUrl = tmdbPosterProxyUrl(details.poster_path);
       const service = details.service ?? null;
 
@@ -59,7 +68,16 @@ router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res
           service = COALESCE(?, service)
         WHERE id = ?
       `);
-      updateStmt.run(nextEpisodeDate, lastAiredDate, details.number_of_seasons, details.number_of_episodes, JSON.stringify(details), posterUrl, service, show.id);
+      updateStmt.run(
+        nextEpisodeDate,
+        lastAiredDate,
+        details.number_of_seasons,
+        details.number_of_episodes,
+        JSON.stringify(details),
+        posterUrl,
+        service,
+        show.id,
+      );
       updatedCount++;
     } catch (e) {
       console.error(`Failed to refresh show ${show.title}:`, e);
@@ -72,12 +90,14 @@ router.post('/api/shows/refresh', authMiddleware, async (req: AuthedRequest, res
   res.json({ success: true, updatedCount, updatedRecommendations });
 });
 
-router.get('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
-  const shows = db.prepare('SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC').all(req.profileId);
+router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
+  const shows = db
+    .prepare("SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC")
+    .all(req.profileId);
   res.json(shows);
 });
 
-router.post('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
+router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   const {
     id: requestedId,
     title,
@@ -97,8 +117,11 @@ router.post('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
     rating,
     comments,
   } = req.body;
-  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
-  const posterProxy = posterUrl && !posterUrl.includes('/api/image-proxy') ? `/api/image-proxy?url=${encodeURIComponent(posterUrl)}` : posterUrl || '';
+  const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  const posterProxy =
+    posterUrl && !posterUrl.includes("/api/image-proxy")
+      ? `/api/image-proxy?url=${encodeURIComponent(posterUrl)}`
+      : posterUrl || "";
 
   const stmt = db.prepare(`
     INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments)
@@ -128,11 +151,11 @@ router.post('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
   const row = selectShowForSync(id, req.profileId);
   if (row) {
     recordServerSyncOperation({
-      accountId: req.accountId ?? 'local',
+      accountId: req.accountId ?? "local",
       profileId: req.profileId ?? row.profileId,
-      entityType: 'show',
+      entityType: "show",
       entityId: id,
-      action: 'create',
+      action: "create",
       payload: showSyncPayload(row),
       createdAt: row.updatedAt,
       requestMethod: req.method,
@@ -142,7 +165,7 @@ router.post('/api/shows', authMiddleware, (req: AuthedRequest, res) => {
   res.json({ id, ...req.body, posterUrl: posterProxy });
 });
 
-router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
+router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const updates = req.body;
   const invalidTimestamp = findInvalidTimestampField(updates ?? {});
@@ -156,7 +179,8 @@ router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
   delete updates.baseVersions;
   delete updates.progressVersion;
 
-  const changesProgress = updates.currentEpisode !== undefined || updates.currentSeason !== undefined;
+  const changesProgress =
+    updates.currentEpisode !== undefined || updates.currentSeason !== undefined;
   if (changesProgress && baseProgressVersion != null) {
     const existing = selectShowForSync(id, req.profileId);
     if (existing && isStaleShowProgressEdit(updates, baseProgressVersion, existing)) {
@@ -165,28 +189,34 @@ router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
   }
 
   // If updating progress OR archiving, also update lastWatchedAt
-  if (updates.currentEpisode !== undefined || updates.currentSeason !== undefined || updates.isArchived === 1) {
+  if (
+    updates.currentEpisode !== undefined ||
+    updates.currentSeason !== undefined ||
+    updates.isArchived === 1
+  ) {
     if (!updates.lastWatchedAt) {
       updates.lastWatchedAt = Date.now();
     }
   }
   if (changesProgress) {
-    updates.progressVersion = sqlExpression('progressVersion + 1');
+    updates.progressVersion = sqlExpression("progressVersion + 1");
   }
 
   const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
-  if (!built) return res.json({ success: true, status: 'no updates' });
-  const stmt = db.prepare(`UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`);
+  if (!built) return res.json({ success: true, status: "no updates" });
+  const stmt = db.prepare(
+    `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+  );
   const result = stmt.run(...built.values, Date.now(), id, req.profileId);
   if (result.changes > 0) {
     const row = selectShowForSync(id, req.profileId);
     if (row) {
       recordServerSyncOperation({
-        accountId: req.accountId ?? 'local',
+        accountId: req.accountId ?? "local",
         profileId: req.profileId ?? row.profileId,
-        entityType: 'show',
+        entityType: "show",
         entityId: id,
-        action: 'update',
+        action: "update",
         payload: showSyncPayload(row),
         createdAt: row.updatedAt,
         requestMethod: req.method,
@@ -197,20 +227,22 @@ router.patch('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
   res.json({ success: true });
 });
 
-router.delete('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
+router.delete("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const show = selectShowForSync(req.params.id, req.profileId);
-  const result = db.prepare('DELETE FROM shows WHERE id = ? AND profileId = ?').run(req.params.id, req.profileId);
+  const result = db
+    .prepare("DELETE FROM shows WHERE id = ? AND profileId = ?")
+    .run(req.params.id, req.profileId);
 
   if (show && show.posterUrl) {
     cleanupCachedImage(show.posterUrl);
   }
   if (show && result.changes > 0) {
     recordServerSyncOperation({
-      accountId: req.accountId ?? 'local',
+      accountId: req.accountId ?? "local",
       profileId: req.profileId ?? show.profileId,
-      entityType: 'show',
+      entityType: "show",
       entityId: req.params.id,
-      action: 'delete',
+      action: "delete",
       payload: {
         id: req.params.id,
         profileId: show.profileId,
@@ -227,8 +259,8 @@ router.delete('/api/shows/:id', authMiddleware, (req: AuthedRequest, res) => {
 function selectShowForSync(id: string, profileId: string | undefined): ShowRow | null {
   if (!profileId) return null;
   return (
-    (db.prepare('SELECT * FROM shows WHERE id = ? AND profileId = ?').get(id, profileId) as ShowRow | undefined) ??
-    null
+    (db.prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?").get(id, profileId) as
+      ShowRow | undefined) ?? null
   );
 }
 
@@ -241,9 +273,9 @@ function showSyncPayload(row: ShowRow): Record<string, unknown> {
 }
 
 function readBaseProgressVersion(baseVersions: unknown): number | null {
-  if (!baseVersions || typeof baseVersions !== 'object') return null;
+  if (!baseVersions || typeof baseVersions !== "object") return null;
   const progress = (baseVersions as { progress?: unknown }).progress;
-  return typeof progress === 'number' && Number.isFinite(progress) ? progress : null;
+  return typeof progress === "number" && Number.isFinite(progress) ? progress : null;
 }
 
 function parseJsonColumn(value: string | null): unknown {

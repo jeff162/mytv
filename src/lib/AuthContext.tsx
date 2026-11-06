@@ -14,9 +14,9 @@
 // behavior, and profile-header scheme as everything else in the app.
 
 /// <reference types="vite/client" />
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import { api } from './api';
-import type { AppConfig, Profile } from './types';
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { api } from "./api";
+import type { AppConfig, Profile } from "./types";
 
 interface AuthContextType {
   activeProfile: Profile | null;
@@ -24,7 +24,10 @@ interface AuthContextType {
   profiles: Profile[];
   serverConfig: AppConfig | null;
   switchProfile: (profile: Profile | null) => void;
-  updateProfile: (id: string, updates: { name?: string, avatar?: string, initials?: string }) => Promise<void>;
+  updateProfile: (
+    id: string,
+    updates: { name?: string; avatar?: string; initials?: string },
+  ) => Promise<void>;
   createProfile: (name: string, avatar?: string) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
 }
@@ -53,7 +56,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const init = async () => {
       try {
-        let config: AppConfig = { hasTmdb: false, serverName: 'MyTV' };
+        let config: AppConfig = { hasTmdb: false, serverName: "MyTV" };
         try {
           config = await api.getConfig();
         } catch (err: any) {
@@ -62,7 +65,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setServerConfig(config);
 
         const localProfiles = await fetchProfiles();
-        const savedProfileId = localStorage.getItem('mytv_profile_id');
+        const savedProfileId = localStorage.getItem("mytv_profile_id");
         const profile = localProfiles.find((p) => p.id === savedProfileId);
         setActiveProfile(profile ?? null);
       } catch (err) {
@@ -77,17 +80,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const switchProfile = (profile: Profile | null) => {
     if (profile) {
-      localStorage.setItem('mytv_profile_id', profile.id);
+      localStorage.setItem("mytv_profile_id", profile.id);
       setActiveProfile(profile);
     } else {
-      localStorage.removeItem('mytv_profile_id');
+      localStorage.removeItem("mytv_profile_id");
       setActiveProfile(null);
     }
     // Need to trigger a refresh across the app so API loads user data
-    window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
+    window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
   };
 
-  const updateProfile = async (id: string, updates: { name?: string, avatar?: string, initials?: string }) => {
+  const updateProfile = async (
+    id: string,
+    updates: { name?: string; avatar?: string; initials?: string },
+  ) => {
     try {
       const updated = await api.updateProfile(id, updates);
       await fetchProfiles();
@@ -112,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       // than a real Profile. Skip the auto-switch in that case so we
       // don't activate a placeholder; the real profile will surface
       // after the queue flushes.
-      if (newProfile && 'name' in newProfile && !activeProfile) {
+      if (newProfile && "name" in newProfile && !activeProfile) {
         switchProfile(newProfile);
       }
     } catch (e) {
@@ -133,16 +139,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{
-      activeProfile,
-      loading,
-      profiles,
-      serverConfig,
-      switchProfile,
-      updateProfile,
-      createProfile,
-      deleteProfile
-    }}>
+    <AuthContext.Provider
+      value={{
+        activeProfile,
+        loading,
+        profiles,
+        serverConfig,
+        switchProfile,
+        updateProfile,
+        createProfile,
+        deleteProfile,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -151,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 export function useAuth() {
   const context = useContext(AuthContext);
   if (context === undefined) {
-    throw new Error('useAuth must be used within an AuthProvider');
+    throw new Error("useAuth must be used within an AuthProvider");
   }
   return context;
 }

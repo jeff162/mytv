@@ -67,7 +67,10 @@ test("browser storage from before schema 20 is converted once", () => {
     JSON.stringify([
       {
         url: "/api/shows/s1",
-        options: { method: "PATCH", body: JSON.stringify({ lastWatchedAt: "2026-11-01T01:25:41.073Z" }) },
+        options: {
+          method: "PATCH",
+          body: JSON.stringify({ lastWatchedAt: "2026-11-01T01:25:41.073Z" }),
+        },
         timestamp: 1793496341073,
         operation: { operationId: "op2", createdAt: "2026-11-01T01:25:41.073Z", payload: null },
       },
@@ -85,7 +88,11 @@ test("browser storage from before schema 20 is converted once", () => {
     lastAiredDate: "2026-10-26",
     tmdbData: { first_air_date: "2013-07-01" },
   });
-  assert.deepEqual(snapshot.sources[0], { id: "src1", suspendedAt: null, updatedAt: Date.UTC(2026, 4, 2, 16, 16, 14) });
+  assert.deepEqual(snapshot.sources[0], {
+    id: "src1",
+    suspendedAt: null,
+    updatedAt: Date.UTC(2026, 4, 2, 16, 16, 14),
+  });
   assert.equal(storage.getItem("mytv_local_library_seeded_p1"), "1");
 
   const [operation] = json(storage, "mytv_local_ops_p1");

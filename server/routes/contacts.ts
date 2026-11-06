@@ -16,15 +16,24 @@ const router = Router();
 // Suggest contact additions: comma-separated names that appear in
 // the recommendations table but don't yet match an existing contact.
 router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res) => {
-  const recs = db.prepare("SELECT recommender FROM recommendations WHERE profileId = ? AND recommender IS NOT NULL AND recommender != ''").all(req.profileId) as Pick<RecommendationRow, 'recommender'>[];
-  const contacts = db.prepare("SELECT name FROM contacts WHERE profileId = ?").all(req.profileId) as Pick<ContactRow, 'name'>[];
+  const recs = db
+    .prepare(
+      "SELECT recommender FROM recommendations WHERE profileId = ? AND recommender IS NOT NULL AND recommender != ''",
+    )
+    .all(req.profileId) as Pick<RecommendationRow, "recommender">[];
+  const contacts = db
+    .prepare("SELECT name FROM contacts WHERE profileId = ?")
+    .all(req.profileId) as Pick<ContactRow, "name">[];
 
-  const existingNames = new Set(contacts.map(c => c.name.toLowerCase().trim()));
+  const existingNames = new Set(contacts.map((c) => c.name.toLowerCase().trim()));
   const suggestions = new Set<string>();
 
-  recs.forEach(r => {
+  recs.forEach((r) => {
     if (!r.recommender) return;
-    const names = r.recommender.split(',').map((n: string) => n.trim()).filter((n: string) => n);
+    const names = r.recommender
+      .split(",")
+      .map((n: string) => n.trim())
+      .filter((n: string) => n);
     names.forEach((name: string) => {
       if (name && !existingNames.has(name.toLowerCase())) {
         suggestions.add(name);
@@ -36,7 +45,9 @@ router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res
 });
 
 router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
-  const contacts = db.prepare("SELECT * FROM contacts WHERE profileId = ? ORDER BY name ASC").all(req.profileId);
+  const contacts = db
+    .prepare("SELECT * FROM contacts WHERE profileId = ? ORDER BY name ASC")
+    .all(req.profileId);
   res.json(contacts);
 });
 
@@ -52,9 +63,10 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   }
   const name = rawName.trim();
   const friendId = friendProfileId ?? profileId ?? null;
-  const id = typeof requestedId === 'string' && requestedId ? requestedId : crypto.randomUUID();
-  db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, accountId, activeProfileId, name, friendId, secret);
+  const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  db.prepare(
+    "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?, ?)",
+  ).run(id, accountId, activeProfileId, name, friendId, secret);
   const row = selectContactForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
@@ -76,23 +88,23 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const payload = req.body as Record<string, unknown>;
-  if (payload.name !== undefined && (typeof payload.name !== 'string' || !payload.name.trim())) {
+  if (payload.name !== undefined && (typeof payload.name !== "string" || !payload.name.trim())) {
     return res.status(400).json({ error: "name must be a non-empty string when provided" });
   }
 
   const updates: Record<string, unknown> = { updatedAt: Date.now() };
   if (payload.name !== undefined) {
-    updates.name = typeof payload.name === 'string' ? payload.name.trim() : payload.name;
+    updates.name = typeof payload.name === "string" ? payload.name.trim() : payload.name;
   }
   if (payload.friendProfileId !== undefined) {
-    updates.friendProfileId = typeof payload.friendProfileId === 'string' && payload.friendProfileId.trim()
-      ? payload.friendProfileId.trim()
-      : null;
+    updates.friendProfileId =
+      typeof payload.friendProfileId === "string" && payload.friendProfileId.trim()
+        ? payload.friendProfileId.trim()
+        : null;
   }
   if (payload.secret !== undefined) {
-    updates.secret = typeof payload.secret === 'string' && payload.secret.trim()
-      ? payload.secret.trim()
-      : null;
+    updates.secret =
+      typeof payload.secret === "string" && payload.secret.trim() ? payload.secret.trim() : null;
   }
 
   const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
@@ -127,7 +139,9 @@ router.delete("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => 
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
   const row = selectContactForSync(req.params.id, activeProfileId);
-  const result = db.prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?").run(req.params.id, activeProfileId);
+  const result = db
+    .prepare("DELETE FROM contacts WHERE id = ? AND profileId = ?")
+    .run(req.params.id, activeProfileId);
   if (row && result.changes > 0) {
     recordServerSyncOperation({
       accountId,
@@ -152,8 +166,7 @@ export default router;
 function selectContactForSync(id: string, profileId: string): ContactRow | null {
   return (
     (db.prepare("SELECT * FROM contacts WHERE id = ? AND profileId = ?").get(id, profileId) as
-      | ContactRow
-      | undefined) ?? null
+      ContactRow | undefined) ?? null
   );
 }
 
