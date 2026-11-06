@@ -391,16 +391,17 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     // Tailwind `sm` breakpoint: below it the web's modal sits at the bottom.
     final isPhone = size.width < 640;
     final manual = _step == _Step.manual;
+    final palette = MyTvPalette.of(context);
 
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
       insetPadding: const EdgeInsets.all(16),
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 24,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: MyTvColors.zinc200),
+        side: BorderSide(color: palette.borderStrong),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -420,10 +421,10 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                 trailing: IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.close,
                     size: 20,
-                    color: MyTvColors.zinc400,
+                    color: palette.textTertiary,
                   ),
                 ),
               ),
@@ -450,6 +451,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
               : untracked.take(3).toList());
     final hasHidden = !_showAllResults && _results.length > visible.length;
     final hasQuery = _searchController.text.trim().isNotEmpty;
+    final palette = MyTvPalette.of(context);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -463,15 +465,15 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             _onSearchChanged(value);
           },
           onSubmitted: (_) => unawaited(_searchAndOpen()),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w700,
-            color: MyTvColors.zinc900,
+            color: palette.text,
           ),
           decoration: myTvInputDecoration(
+            context,
             hint: 'Show title...',
-            fillColor: MyTvColors.zinc50,
-            borderColor: MyTvColors.zinc100,
+            inset: true,
             radius: 16,
             contentPadding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
             suffixIcon: Padding(
@@ -487,10 +489,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
         ),
         if (_error != null) ...[
           const SizedBox(height: 8),
-          Text(
-            _error!,
-            style: const TextStyle(fontSize: 12, color: MyTvColors.red600),
-          ),
+          Text(_error!, style: TextStyle(fontSize: 12, color: palette.danger)),
         ],
         if (visible.isNotEmpty) ...[
           const SizedBox(height: 8),
@@ -521,7 +520,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     final hasEpisodePicker = confirm && episodes.isNotEmpty;
     // A dropdown's explicit style replaces the theme's font rather than
     // merging with it, so start from the theme.
-    final fieldText = Theme.of(context).textTheme.titleSmall!.merge(_fieldText);
+    final fieldText = Theme.of(context).textTheme.titleSmall!
+        .merge(_fieldText)
+        .copyWith(color: MyTvPalette.of(context).text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -538,10 +539,10 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           if (_manualNote case final note?) ...[
             Text(
               note,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12,
                 fontStyle: FontStyle.italic,
-                color: MyTvColors.zinc500,
+                color: MyTvPalette.of(context).textSecondary,
               ),
             ),
             const SizedBox(height: 12),
@@ -552,7 +553,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             autofocus: true,
             onChanged: (_) => setState(() {}),
             style: fieldText,
-            decoration: _fieldDecoration(hint: 'Title...', radius: 16),
+            decoration: _fieldDecoration(context, hint: 'Title...', radius: 16),
           ),
         ],
         const SizedBox(height: 16),
@@ -581,7 +582,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                           initialValue: containsSeason(seasons, _season)
                               ? _season
                               : null,
-                          decoration: _fieldDecoration(),
+                          decoration: _fieldDecoration(context),
                           style: fieldText,
                           items: [
                             for (final season in seasons)
@@ -608,7 +609,10 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                           keyboardType: TextInputType.number,
                           textAlign: TextAlign.center,
                           style: fieldText,
-                          decoration: _fieldDecoration(hint: 'Season #'),
+                          decoration: _fieldDecoration(
+                            context,
+                            hint: 'Season #',
+                          ),
                         ),
                     ],
                   ),
@@ -627,7 +631,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                           initialValue: containsEpisode(episodes, _episode)
                               ? _episode
                               : 0,
-                          decoration: _fieldDecoration(),
+                          decoration: _fieldDecoration(context),
                           style: fieldText,
                           items: [
                             DropdownMenuItem(
@@ -658,7 +662,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                         DropdownButtonFormField<int>(
                           isExpanded: true,
                           initialValue: 0,
-                          decoration: _fieldDecoration(),
+                          decoration: _fieldDecoration(context),
                           style: fieldText,
                           items: const [
                             DropdownMenuItem(
@@ -674,7 +678,10 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                           keyboardType: TextInputType.number,
                           textAlign: TextAlign.center,
                           style: fieldText,
-                          decoration: _fieldDecoration(hint: 'Not started'),
+                          decoration: _fieldDecoration(
+                            context,
+                            hint: 'Not started',
+                          ),
                         ),
                     ],
                   ),
@@ -694,7 +701,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             TextButton(
               onPressed: _back,
               style: TextButton.styleFrom(
-                foregroundColor: MyTvColors.zinc400,
+                foregroundColor: MyTvPalette.of(context).textTertiary,
                 padding: const EdgeInsets.symmetric(horizontal: 16),
               ),
               child: const Text(
@@ -715,17 +722,17 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   }
 }
 
-const _fieldText = TextStyle(
-  fontSize: 14,
-  fontWeight: FontWeight.w700,
-  color: MyTvColors.zinc900,
-);
+const _fieldText = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
 
-InputDecoration _fieldDecoration({String? hint, double radius = 12}) {
+InputDecoration _fieldDecoration(
+  BuildContext context, {
+  String? hint,
+  double radius = 12,
+}) {
   return myTvInputDecoration(
+    context,
     hint: hint,
-    fillColor: MyTvColors.zinc50,
-    borderColor: MyTvColors.zinc100,
+    inset: true,
     radius: radius,
     contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
   );
@@ -742,11 +749,11 @@ class _FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 4),
       child: Text(
         text.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.4,
-          color: MyTvColors.zinc400,
+          color: MyTvPalette.of(context).textTertiary,
         ),
       ),
     );
@@ -761,10 +768,11 @@ class _ArrowButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: onPressed == null && !busy ? 0.3 : 1,
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
@@ -774,18 +782,18 @@ class _ArrowButton extends StatelessWidget {
             height: 40,
             child: Center(
               child: busy
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 18,
                       height: 18,
                       child: CircularProgressIndicator(
                         strokeWidth: 2,
-                        color: Colors.white,
+                        color: palette.onAccent,
                       ),
                     )
-                  : const Icon(
+                  : Icon(
                       Icons.arrow_forward,
                       size: 20,
-                      color: Colors.white,
+                      color: palette.onAccent,
                       semanticLabel: 'Search',
                     ),
             ),
@@ -817,16 +825,17 @@ class _ResultsList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: myTvShadowSm,
+        boxShadow: palette.shadowSm,
       ),
       child: Material(
-        color: Colors.white,
+        color: palette.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: MyTvColors.zinc100),
+          side: BorderSide(color: palette.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: Column(
@@ -839,7 +848,7 @@ class _ResultsList extends StatelessWidget {
                 shrinkWrap: true,
                 itemCount: results.length,
                 separatorBuilder: (_, _) =>
-                    const Divider(height: 1, color: MyTvColors.zinc50),
+                    Divider(height: 1, color: palette.surfaceInset),
                 itemBuilder: (context, index) {
                   final result = results[index];
                   final status = trackedStatusByTmdbId[result.tmdbId];
@@ -853,7 +862,7 @@ class _ResultsList extends StatelessWidget {
             ),
             if (totalCount != null)
               Material(
-                color: MyTvColors.zinc50,
+                color: palette.surfaceInset,
                 child: InkWell(
                   onTap: onShowAll,
                   child: Padding(
@@ -861,11 +870,11 @@ class _ResultsList extends StatelessWidget {
                     child: Text(
                       'SEE ALL $totalCount RESULTS',
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1.6,
-                        color: MyTvColors.indigo600,
+                        color: palette.accent,
                       ),
                     ),
                   ),
@@ -895,6 +904,7 @@ class _ResultRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final posterUrl = result.posterUrl;
     final status = trackedStatus;
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: status == null ? 1 : 0.6,
       child: InkWell(
@@ -909,7 +919,7 @@ class _ResultRow extends StatelessWidget {
                   width: 40,
                   height: 56,
                   child: ColoredBox(
-                    color: MyTvColors.zinc100,
+                    color: palette.surfaceMuted,
                     // Search thumbnails are throwaway, so they skip the
                     // poster cache (see `posterCacheManager`).
                     child: posterUrl == null
@@ -931,10 +941,10 @@ class _ResultRow extends StatelessWidget {
                       result.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: MyTvColors.zinc900,
+                        color: palette.text,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -942,10 +952,10 @@ class _ResultRow extends StatelessWidget {
                       children: [
                         Text(
                           result.year ?? '',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w500,
-                            color: MyTvColors.zinc500,
+                            color: palette.textSecondary,
                           ),
                         ),
                         if (status != null) ...[
@@ -972,17 +982,18 @@ class _TrackedBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tint = MyTvPalette.of(context).statusCompleted;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.indigo100,
+        color: tint.background,
         borderRadius: BorderRadius.circular(2),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Text(
           label.toUpperCase(),
-          style: const TextStyle(
-            color: MyTvColors.indigo700,
+          style: TextStyle(
+            color: tint.foreground,
             fontSize: 9,
             fontWeight: FontWeight.w900,
             letterSpacing: 0.9,
@@ -1000,15 +1011,16 @@ class _SkipSearchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return CustomPaint(
-      painter: const DashedBorderPainter(color: MyTvColors.zinc100),
+      painter: DashedBorderPainter(color: palette.border),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(16),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Text(
               'SKIP SEARCH AND ENTER MANUALLY',
               textAlign: TextAlign.center,
@@ -1016,7 +1028,7 @@ class _SkipSearchButton extends StatelessWidget {
                 fontSize: 10,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.6,
-                color: MyTvColors.zinc400,
+                color: palette.textTertiary,
               ),
             ),
           ),
@@ -1043,12 +1055,13 @@ class _ShowSummary extends StatelessWidget {
     final description = overview == null || overview!.trim().isEmpty
         ? 'No description available.'
         : overview!;
+    final palette = MyTvPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: MyTvColors.zinc50,
+        color: palette.surfaceInset,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc100),
+        border: Border.all(color: palette.border),
       ),
       child: Row(
         children: [
@@ -1058,7 +1071,7 @@ class _ShowSummary extends StatelessWidget {
               width: 56,
               height: 80,
               child: ColoredBox(
-                color: MyTvColors.zinc200,
+                color: palette.surfaceStrong,
                 child: poster == null
                     ? null
                     : Image.network(
@@ -1078,11 +1091,11 @@ class _ShowSummary extends StatelessWidget {
                   title.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
-                    color: MyTvColors.zinc900,
+                    color: palette.text,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -1090,11 +1103,11 @@ class _ShowSummary extends StatelessWidget {
                   description,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontStyle: FontStyle.italic,
                     height: 1.25,
-                    color: MyTvColors.zinc500,
+                    color: palette.textSecondary,
                   ),
                 ),
               ],
@@ -1114,12 +1127,13 @@ class _CaughtUpSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return MergeSemantics(
       child: Row(
         children: [
-          const Expanded(
+          Expanded(
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: 4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1129,7 +1143,7 @@ class _CaughtUpSwitch extends StatelessWidget {
                       fontSize: 12,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 1.2,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                   Text(
@@ -1137,25 +1151,15 @@ class _CaughtUpSwitch extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: MyTvColors.zinc400,
+                      color: palette.textTertiary,
                     ),
                   ),
                 ],
               ),
             ),
           ),
-          Switch(
-            value: value,
-            onChanged: onChanged,
-            activeTrackColor: MyTvColors.indigo600,
-            inactiveTrackColor: MyTvColors.zinc100,
-            inactiveThumbColor: Colors.white,
-            trackOutlineColor: WidgetStateProperty.resolveWith(
-              (states) => states.contains(WidgetState.selected)
-                  ? MyTvColors.indigo600
-                  : MyTvColors.zinc200,
-            ),
-          ),
+          // Colored by the theme's switch theme.
+          Switch(value: value, onChanged: onChanged),
         ],
       ),
     );
@@ -1169,16 +1173,17 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: onPressed == null ? 0.3 : 1,
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onPressed,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 14),
             child: Text(
               'ADD TO LIBRARY',
               textAlign: TextAlign.center,
@@ -1186,7 +1191,7 @@ class _AddButton extends StatelessWidget {
                 fontSize: 14,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.6,
-                color: Colors.white,
+                color: palette.onAccent,
               ),
             ),
           ),

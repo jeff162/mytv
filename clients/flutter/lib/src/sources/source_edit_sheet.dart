@@ -150,6 +150,7 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
     final selectedId = options.any((s) => s.id == _relatedSourceId)
         ? _relatedSourceId
         : null;
+    final palette = MyTvPalette.of(context);
 
     return PopScope(
       canPop: !_saving,
@@ -164,9 +165,9 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
           child: Container(
             clipBehavior: Clip.antiAlias,
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: MyTvColors.zinc200),
+              border: Border.all(color: palette.borderStrong),
               boxShadow: myTvShadow2xl,
             ),
             child: SingleChildScrollView(
@@ -190,8 +191,8 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
                             const SourceFieldLabel('Service Name'),
                             TextField(
                               controller: _name,
-                              style: sourceFieldText,
-                              decoration: sourceFieldDecoration(),
+                              style: sourceFieldText(context),
+                              decoration: sourceFieldDecoration(context),
                             ),
                           ],
                         ),
@@ -206,8 +207,8 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
                               const SourceFieldLabel('Network (Optional)'),
                               TextField(
                                 controller: _network,
-                                style: sourceFieldText,
-                                decoration: sourceFieldDecoration(),
+                                style: sourceFieldText(context),
+                                decoration: sourceFieldDecoration(context),
                               ),
                             ],
                           ),
@@ -254,10 +255,9 @@ class _SourceEditSheetState extends State<_SourceEditSheet> {
                                 hint: const Text('Select a source'),
                                 // The dropdown replaces the theme's text
                                 // style rather than merging, losing the font.
-                                style: Theme.of(
-                                  context,
-                                ).textTheme.titleMedium?.merge(sourceFieldText),
-                                decoration: sourceFieldDecoration(),
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.merge(sourceFieldText(context)),
+                                decoration: sourceFieldDecoration(context),
                                 borderRadius: BorderRadius.circular(12),
                                 items: [
                                   for (final option in options)
@@ -319,9 +319,10 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: MyTvColors.zinc200)),
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.borderStrong)),
       ),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(24, 24, 12, 24),
@@ -332,31 +333,31 @@ class _Header extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
+                  Text(
                     'EDIT SOURCE',
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 4,
-                      color: MyTvColors.zinc500,
+                      color: palette.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 12),
                   Text(
                     name,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     'Use “Same as” for synonyms like Max and HBO Max. Use “Provided by” for channels that only exist through a provider like DirecTV or Fubo.',
                     style: TextStyle(
                       fontSize: 14,
                       height: 1.43,
-                      color: MyTvColors.zinc600,
+                      color: palette.textMedium,
                     ),
                   ),
                 ],
@@ -366,7 +367,7 @@ class _Header extends StatelessWidget {
               tooltip: 'Close',
               onPressed: onClose,
               icon: const Icon(Icons.close, size: 20),
-              color: MyTvColors.zinc500,
+              color: palette.textSecondary,
             ),
           ],
         ),
@@ -389,17 +390,16 @@ class _ChoiceButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: selected ? MyTvColors.indigo500 : MyTvColors.zinc200,
-      ),
+      side: BorderSide(color: selected ? palette.focus : palette.borderStrong),
     );
     return Semantics(
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? MyTvColors.indigo50 : Colors.white,
+        color: selected ? palette.accentTint : palette.surface,
         shape: shape,
         child: InkWell(
           onTap: onTap,
@@ -412,7 +412,7 @@ class _ChoiceButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
-                color: selected ? MyTvColors.indigo600 : MyTvColors.zinc500,
+                color: selected ? palette.accent : palette.textSecondary,
               ),
             ),
           ),

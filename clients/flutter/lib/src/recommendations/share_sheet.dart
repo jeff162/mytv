@@ -251,6 +251,7 @@ class _ShareSheetState extends State<_ShareSheet> {
     // Tailwind `sm` breakpoint: below it the web shows a tall bottom sheet.
     final isPhone = size.width < 640;
     final result = _result;
+    final palette = MyTvPalette.of(context);
     final body = SingleChildScrollView(
       child: result == null ? _buildPicker() : _buildResult(result),
     );
@@ -258,7 +259,7 @@ class _ShareSheetState extends State<_ShareSheet> {
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
       insetPadding: const EdgeInsets.all(16),
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 24,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -311,6 +312,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   }
 
   Widget _buildHeader() {
+    final palette = MyTvPalette.of(context);
     return Row(
       children: [
         if (_result != null || widget.canGoBack) ...[
@@ -320,15 +322,15 @@ class _ShareSheetState extends State<_ShareSheet> {
                 ? _backToPicker
                 : () => Navigator.of(context).pop({..._selectedShowIds}),
             visualDensity: VisualDensity.compact,
-            icon: const Icon(
+            icon: Icon(
               Icons.chevron_left,
               size: 20,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
           const SizedBox(width: 4),
         ],
-        const Expanded(
+        Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -339,17 +341,17 @@ class _ShareSheetState extends State<_ShareSheet> {
                   height: 1,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 2,
-                  color: MyTvColors.zinc900,
+                  color: palette.text,
                 ),
               ),
-              SizedBox(height: 4),
+              const SizedBox(height: 4),
               Text(
                 'SEND YOUR FAVORITES TO A FRIEND',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.25,
-                  color: MyTvColors.zinc500,
+                  color: palette.textSecondary,
                 ),
               ),
             ],
@@ -358,18 +360,19 @@ class _ShareSheetState extends State<_ShareSheet> {
         IconButton(
           tooltip: 'Close',
           onPressed: () => Navigator.of(context).pop(),
-          icon: const Icon(Icons.close, size: 20, color: MyTvColors.zinc400),
+          icon: Icon(Icons.close, size: 20, color: palette.textTertiary),
         ),
       ],
     );
   }
 
   Widget _buildModeToggle() {
+    final palette = MyTvPalette.of(context);
     Widget button(String label, _ShareMode mode) {
       final selected = _mode == mode;
       return Expanded(
         child: Material(
-          color: selected ? MyTvColors.indigo600 : MyTvColors.zinc100,
+          color: selected ? palette.accent : palette.surfaceMuted,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             borderRadius: BorderRadius.circular(12),
@@ -388,7 +391,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: selected ? Colors.white : MyTvColors.zinc500,
+                  color: selected ? palette.onAccent : palette.textSecondary,
                 ),
               ),
             ),
@@ -483,6 +486,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   Widget _buildFooter() {
     final count = _selectedShowIds.length;
     final shows = '$count ${count == 1 ? 'SHOW' : 'SHOWS'}';
+    final palette = MyTvPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Column(
@@ -494,13 +498,13 @@ class _ShareSheetState extends State<_ShareSheet> {
               child: Text(
                 _error!,
                 textAlign: TextAlign.center,
-                style: const TextStyle(fontSize: 12, color: MyTvColors.red600),
+                style: TextStyle(fontSize: 12, color: palette.danger),
               ),
             ),
           Opacity(
             opacity: _canSend ? 1 : .5,
             child: Material(
-              color: MyTvColors.indigo600,
+              color: palette.accent,
               borderRadius: BorderRadius.circular(16),
               child: InkWell(
                 borderRadius: BorderRadius.circular(16),
@@ -511,10 +515,10 @@ class _ShareSheetState extends State<_ShareSheet> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       if (!_busy) ...[
-                        const Icon(
+                        Icon(
                           Icons.send_outlined,
                           size: 18,
-                          color: Colors.white,
+                          color: palette.onAccent,
                         ),
                         const SizedBox(width: 8),
                       ],
@@ -525,11 +529,11 @@ class _ShareSheetState extends State<_ShareSheet> {
                               : _mode == _ShareMode.friends
                               ? 'SEND TO FRIENDS ($shows)'
                               : 'SHARE LOCALLY ($shows)',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 1.5,
-                            color: Colors.white,
+                            color: palette.onAccent,
                           ),
                         ),
                       ),
@@ -547,6 +551,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   Widget _buildResult(ShareCode result) {
     final bundle = result.bundle;
     final count = bundle.shows.length;
+    final palette = MyTvPalette.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 16),
       child: Column(
@@ -557,24 +562,24 @@ class _ShareSheetState extends State<_ShareSheet> {
               Container(
                 width: 32,
                 height: 32,
-                decoration: const BoxDecoration(
-                  color: MyTvColors.green100,
+                decoration: BoxDecoration(
+                  color: palette.statusWatching.background,
                   shape: BoxShape.circle,
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.check,
                   size: 16,
-                  color: MyTvColors.green700,
+                  color: palette.statusWatching.foreground,
                 ),
               ),
               const SizedBox(width: 12),
-              const Text(
+              Text(
                 'BUNDLE READY',
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 2,
-                  color: MyTvColors.zinc900,
+                  color: palette.text,
                 ),
               ),
             ],
@@ -589,16 +594,16 @@ class _ShareSheetState extends State<_ShareSheet> {
                   : 'Copy the message and send it with your favorite messaging '
                         'app. Your friend opens it with Import in MyTV.',
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
           ),
           const SizedBox(height: 24),
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: MyTvColors.zinc50,
+              color: palette.surfaceInset,
               borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: MyTvColors.zinc200),
+              border: Border.all(color: palette.borderStrong),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -626,8 +631,8 @@ class _ShareSheetState extends State<_ShareSheet> {
                     builder: (anchor) => FilledButton.icon(
                       onPressed: () => _shareNatively(anchor),
                       style: FilledButton.styleFrom(
-                        backgroundColor: MyTvColors.zinc900,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.inverse,
+                        foregroundColor: palette.onInverse,
                         minimumSize: const Size.fromHeight(44),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(12),
@@ -645,10 +650,10 @@ class _ShareSheetState extends State<_ShareSheet> {
                   const SizedBox(height: 8),
                 ],
                 Material(
-                  color: Colors.white,
+                  color: palette.surface,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),
-                    side: const BorderSide(color: MyTvColors.zinc200),
+                    side: BorderSide(color: palette.borderStrong),
                   ),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(12),
@@ -661,18 +666,16 @@ class _ShareSheetState extends State<_ShareSheet> {
                           Icon(
                             _copied ? Icons.check : Icons.copy,
                             size: 14,
-                            color: _copied
-                                ? MyTvColors.green500
-                                : MyTvColors.zinc900,
+                            color: _copied ? palette.success : palette.text,
                           ),
                           const SizedBox(width: 8),
                           Text(
                             _copied ? 'COPIED' : 'COPY FULL MESSAGE',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 1.5,
-                              color: MyTvColors.zinc900,
+                              color: palette.text,
                             ),
                           ),
                         ],
@@ -686,13 +689,13 @@ class _ShareSheetState extends State<_ShareSheet> {
           const SizedBox(height: 24),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
-            child: const Text(
+            child: Text(
               'DONE',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 2.4,
-                color: MyTvColors.zinc400,
+                color: palette.textTertiary,
               ),
             ),
           ),
@@ -710,22 +713,23 @@ class _SectionLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final color = MyTvPalette.of(context).textTertiary;
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Row(
         children: [
-          Icon(icon, size: 12, color: MyTvColors.zinc400),
+          Icon(icon, size: 12, color: color),
           const SizedBox(width: 8),
           Flexible(
             child: Text(
               text,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1,
-                color: MyTvColors.zinc400,
+                color: color,
               ),
             ),
           ),
@@ -771,7 +775,10 @@ class _Note extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+      style: TextStyle(
+        fontSize: 12,
+        color: MyTvPalette.of(context).textSecondary,
+      ),
     );
   }
 }
@@ -793,7 +800,7 @@ class _Poster extends StatelessWidget {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            const ColoredBox(color: MyTvColors.zinc100),
+            ColoredBox(color: MyTvPalette.of(context).surfaceMuted),
             if (url != null && url.isNotEmpty)
               PosterImage(
                 url: url,
@@ -810,17 +817,14 @@ class _Poster extends StatelessWidget {
   }
 }
 
-const _rowTitleStyle = TextStyle(
-  fontSize: 14,
-  fontWeight: FontWeight.w700,
-  color: MyTvColors.zinc900,
-);
+TextStyle _rowTitleStyle(MyTvPalette palette) =>
+    TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: palette.text);
 
-const _rowSubtitleStyle = TextStyle(
+TextStyle _rowSubtitleStyle(MyTvPalette palette) => TextStyle(
   fontSize: 10,
   fontWeight: FontWeight.w900,
   letterSpacing: 1,
-  color: MyTvColors.zinc400,
+  color: palette.textTertiary,
 );
 
 class _ShowPickRow extends StatelessWidget {
@@ -840,6 +844,7 @@ class _ShowPickRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return _SelectableRow(
       selected: selected,
       onTap: onTap,
@@ -849,8 +854,8 @@ class _ShowPickRow extends StatelessWidget {
           url: posterUrl,
           overlay: selected
               ? ColoredBox(
-                  color: MyTvColors.indigo600.withValues(alpha: .8),
-                  child: const Icon(Icons.check, size: 20, color: Colors.white),
+                  color: palette.accent.faded(.8),
+                  child: Icon(Icons.check, size: 20, color: palette.onAccent),
                 )
               : null,
         ),
@@ -863,15 +868,15 @@ class _ShowPickRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: selected
-                    ? _rowTitleStyle.copyWith(color: MyTvColors.indigo700)
-                    : _rowTitleStyle,
+                style: _rowTitleStyle(
+                  palette,
+                ).copyWith(color: selected ? palette.accentStrong : null),
               ),
               Text(
                 subtitle.toUpperCase(),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _rowSubtitleStyle,
+                style: _rowSubtitleStyle(palette),
               ),
             ],
           ),
@@ -895,12 +900,13 @@ class _RecipientPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = selected ? Colors.white : MyTvColors.zinc700;
+    final palette = MyTvPalette.of(context);
+    final foreground = selected ? palette.onAccent : palette.textStrong;
     return Semantics(
       selected: selected,
       button: true,
       child: Material(
-        color: selected ? MyTvColors.indigo600 : MyTvColors.zinc100,
+        color: selected ? palette.accent : palette.surfaceMuted,
         shape: const StadiumBorder(),
         child: InkWell(
           customBorder: const StadiumBorder(),
@@ -952,12 +958,13 @@ class _SelectableRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Material(
-      color: selected ? MyTvColors.indigo50 : Colors.white,
+      color: selected ? palette.accentTint : palette.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: selected ? MyTvColors.indigo200 : MyTvColors.zinc100,
+          color: selected ? palette.accentFaint : palette.border,
         ),
       ),
       child: InkWell(
@@ -986,6 +993,7 @@ class _BundleShowRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final service = this.service;
+    final palette = MyTvPalette.of(context);
     return Row(
       children: [
         _Poster(url: posterUrl),
@@ -998,14 +1006,14 @@ class _BundleShowRow extends StatelessWidget {
                 title,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: _rowTitleStyle,
+                style: _rowTitleStyle(palette),
               ),
               if (service != null && service.isNotEmpty)
                 Text(
                   service.toUpperCase(),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: _rowSubtitleStyle,
+                  style: _rowSubtitleStyle(palette),
                 ),
             ],
           ),

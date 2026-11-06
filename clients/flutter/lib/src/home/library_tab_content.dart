@@ -81,12 +81,13 @@ class LibraryTabContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final shareSelection = this.shareSelection;
+    final palette = MyTvPalette.of(context);
     return CustomScrollView(
       slivers: [
         // The web pins the Library header while the list scrolls under it.
         PinnedHeaderSliver(
           child: ColoredBox(
-            color: MyTvColors.zinc50.withValues(alpha: 0.9),
+            color: palette.page.faded(0.9),
             child: shareSelection != null
                 ? _ShareModeHeader(
                     selectedCount: shareSelection.length,
@@ -198,7 +199,8 @@ class LibraryTabContent extends StatelessWidget {
   ) {
     // The web marks this header sticky, but its page header is sticky at
     // the same offset and covers it, so on screen it scrolls with the list.
-    const rule = ColoredBox(color: MyTvColors.zinc200);
+    final palette = MyTvPalette.of(context);
+    final rule = ColoredBox(color: palette.borderStrong);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -206,20 +208,20 @@ class LibraryTabContent extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
           child: Row(
             children: [
-              const SizedBox(width: 16, height: 1, child: rule),
+              SizedBox(width: 16, height: 1, child: rule),
               const SizedBox(width: 8),
               Text(
                 title.toUpperCase(),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   height: 1.5,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 1,
-                  color: MyTvColors.zinc500,
+                  color: palette.textSecondary,
                 ),
               ),
               const SizedBox(width: 8),
-              const Expanded(child: SizedBox(height: 1, child: rule)),
+              Expanded(child: SizedBox(height: 1, child: rule)),
             ],
           ),
         ),
@@ -268,6 +270,7 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
       child: Column(
@@ -277,21 +280,21 @@ class _EmptyState extends StatelessWidget {
               width: 64,
               height: 64,
               decoration: BoxDecoration(
-                color: MyTvColors.zinc50,
+                color: palette.surfaceInset,
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(color: MyTvColors.zinc100),
+                border: Border.all(color: palette.border),
               ),
-              child: Icon(icon, size: 32, color: MyTvColors.zinc300),
+              child: Icon(icon, size: 32, color: palette.textFaint),
             ),
             const SizedBox(height: 16),
           ],
           Text(
             message,
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               fontStyle: FontStyle.italic,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
         ],
@@ -322,22 +325,23 @@ class _LibrarySectionTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
           for (var index = 0; index < labels.length; index++)
-            if (visible[index]) Expanded(child: _buildTab(index)),
+            if (visible[index]) Expanded(child: _buildTab(palette, index)),
         ],
       ),
     );
   }
 
-  Widget _buildTab(int index) {
+  Widget _buildTab(MyTvPalette palette, int index) {
     final selected = index == selectedIndex;
     final newCount = newCounts[index];
     final filtering = selected && filterNewOnly;
@@ -345,24 +349,24 @@ class _LibrarySectionTabs extends StatelessWidget {
     final Color? background;
     final Color foreground;
     if (filtering) {
-      background = MyTvColors.emerald600;
-      foreground = Colors.white;
+      background = palette.positive;
+      foreground = palette.onPositive;
     } else if (selected) {
-      background = Colors.white;
-      foreground = MyTvColors.zinc900;
+      background = palette.segmentSelected;
+      foreground = palette.text;
     } else if (newCount > 0) {
-      background = MyTvColors.emerald50;
-      foreground = MyTvColors.emerald600;
+      background = palette.positiveTint;
+      foreground = palette.positive;
     } else {
       background = null;
-      foreground = MyTvColors.zinc500;
+      foreground = palette.textSecondary;
     }
 
     final (Color badgeBackground, Color badgeForeground) = filtering
-        ? (Colors.white, MyTvColors.emerald600)
+        ? (palette.onPositive, palette.positive)
         : selected
-        ? (MyTvColors.indigo600, Colors.white)
-        : (MyTvColors.emerald600, Colors.white);
+        ? (palette.accent, palette.onAccent)
+        : (palette.positive, palette.onPositive);
 
     return Material(
       type: MaterialType.transparency,
@@ -374,7 +378,7 @@ class _LibrarySectionTabs extends StatelessWidget {
           decoration: BoxDecoration(
             color: background,
             borderRadius: BorderRadius.circular(8),
-            boxShadow: selected ? myTvShadowSm : null,
+            boxShadow: selected ? palette.shadowSm : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -482,15 +486,15 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     final presentation = widget.presentation;
 
     final selected = widget.shareState == _CardShareState.selected;
+    final palette = MyTvPalette.of(context);
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(24),
         // A selected card gets the web's two-pixel indigo ring.
         boxShadow: [
-          if (selected)
-            const BoxShadow(color: MyTvColors.indigo100, spreadRadius: 2),
-          ...myTvShadowSm,
+          if (selected) BoxShadow(color: palette.accentBorder, spreadRadius: 2),
+          ...palette.shadowSm,
         ],
       ),
       // Drawn over the content so the poster does not cover it, as the
@@ -498,7 +502,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
       foregroundDecoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
         border: Border.all(
-          color: selected ? MyTvColors.indigo400 : MyTvColors.zinc100,
+          color: selected ? palette.accentMuted : palette.border,
         ),
       ),
       child: ClipRRect(
@@ -507,7 +511,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _buildPoster(),
+              _buildPoster(palette),
               Expanded(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -515,16 +519,16 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _buildTitleRow(),
+                      _buildTitleRow(palette),
                       if (presentation.lastWatchedLabel != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 4),
                           child: Text(
                             'Last watched: ${presentation.lastWatchedLabel}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 8,
                               fontWeight: FontWeight.w500,
-                              color: MyTvColors.zinc400,
+                              color: palette.textTertiary,
                             ),
                           ),
                         ),
@@ -532,10 +536,10 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                         Container(
                           margin: const EdgeInsets.only(top: 2),
                           padding: const EdgeInsets.only(left: 8),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             border: Border(
                               left: BorderSide(
-                                color: MyTvColors.indigo100,
+                                color: palette.accentBorder,
                                 width: 2,
                               ),
                             ),
@@ -544,20 +548,20 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                             '"${presentation.commentsLabel}"',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontStyle: FontStyle.italic,
-                              color: MyTvColors.zinc500,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ),
                       const SizedBox(height: 4),
-                      _buildActions(),
+                      _buildActions(palette),
                     ],
                   ),
                 ),
               ),
-              _buildDeleteRail(),
+              _buildDeleteRail(palette),
             ],
           ),
         ),
@@ -565,7 +569,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     );
   }
 
-  Widget _buildPoster() {
+  Widget _buildPoster(MyTvPalette palette) {
     final presentation = widget.presentation;
     final url = presentation.posterUrl;
     return SizedBox(
@@ -573,7 +577,10 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          const ColoredBox(color: MyTvColors.zinc100, child: SizedBox.expand()),
+          ColoredBox(
+            color: palette.surfaceMuted,
+            child: const SizedBox.expand(),
+          ),
           // Positioned, so the card's height comes from the text column and
           // the poster fills it, like the web's `h-full` image.
           if (url != null && url.isNotEmpty)
@@ -587,6 +594,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
               ),
             ),
           // The web dims every archived poster and shows the rating on it.
+          // Both sit on the image, so they keep fixed colors in dark mode.
           if (widget.show.isArchived)
             Positioned.fill(
               child: ColoredBox(
@@ -611,7 +619,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     );
   }
 
-  Widget _buildTitleRow() {
+  Widget _buildTitleRow(MyTvPalette palette) {
     final show = widget.show;
     final presentation = widget.presentation;
     return Row(
@@ -627,13 +635,13 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                   show.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
                     height: 20 / 14,
                     fontWeight: FontWeight.w700,
                     fontStyle: FontStyle.italic,
                     letterSpacing: -0.35,
-                    color: MyTvColors.zinc900,
+                    color: palette.text,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -648,19 +656,19 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                         presentation.serviceLabel.toUpperCase(),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 9,
                           fontWeight: FontWeight.w900,
                           letterSpacing: 0.9,
-                          color: MyTvColors.zinc400,
+                          color: palette.textTertiary,
                         ),
                       ),
                     ),
                     Container(
                       width: 4,
                       height: 4,
-                      decoration: const BoxDecoration(
-                        color: MyTvColors.zinc200,
+                      decoration: BoxDecoration(
+                        color: palette.borderStrong,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -668,17 +676,17 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                       message: 'Update Progress',
                       child: InkWell(
                         onTap: widget.onUpdateProgress,
-                        hoverColor: MyTvColors.indigo50,
+                        hoverColor: palette.accentTint,
                         borderRadius: BorderRadius.circular(4),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           child: Text(
                             presentation.progressLabel,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               height: 1.5,
                               fontWeight: FontWeight.w900,
-                              color: MyTvColors.indigo600,
+                              color: palette.accent,
                             ),
                           ),
                         ),
@@ -704,14 +712,14 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     );
   }
 
-  Widget _buildActions() {
+  Widget _buildActions(MyTvPalette palette) {
     final show = widget.show;
     final presentation = widget.presentation;
     return Row(
       children: [
         _TextAction(
           label: presentation.hasReview ? 'Edit Review' : 'Review',
-          color: MyTvColors.zinc400,
+          color: palette.textTertiary,
           trailingChevron: true,
           onTap: widget.onReview,
         ),
@@ -726,13 +734,13 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                 child: show.isArchived
                     ? _TextAction(
                         label: 'Unarchive',
-                        color: MyTvColors.emerald600,
+                        color: palette.positive,
                         leadingIcon: Icons.restore,
                         onTap: widget.onRestore,
                       )
                     : _TextAction(
                         label: presentation.archiveActionLabel,
-                        color: MyTvColors.indigo600,
+                        color: palette.accent,
                         trailingChevron: true,
                         onTap: widget.onArchive,
                       ),
@@ -745,8 +753,8 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                   _CardShareState.selected => 'Selected',
                 },
                 color: widget.shareState == _CardShareState.selected
-                    ? MyTvColors.indigo600
-                    : MyTvColors.zinc400,
+                    ? palette.accent
+                    : palette.textTertiary,
                 leadingIcon: widget.shareState == _CardShareState.selected
                     ? Icons.check
                     : Icons.share_outlined,
@@ -759,15 +767,15 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     );
   }
 
-  Widget _buildDeleteRail() {
+  Widget _buildDeleteRail(MyTvPalette palette) {
     final confirming = _confirmingDelete;
     return Tooltip(
       message: confirming ? 'Tap again to delete' : 'Delete from history',
       child: Material(
-        color: confirming ? MyTvColors.red600 : Colors.transparent,
+        color: confirming ? palette.danger : Colors.transparent,
         child: InkWell(
           onTap: _onDeleteTap,
-          hoverColor: confirming ? null : MyTvColors.red50,
+          hoverColor: confirming ? null : palette.dangerTint,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             width: confirming ? 80 : 48,
@@ -777,17 +785,17 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                 Icon(
                   Icons.delete_outline,
                   size: confirming ? 20 : 18,
-                  color: confirming ? Colors.white : MyTvColors.zinc300,
+                  color: confirming ? palette.onDanger : palette.textFaint,
                 ),
                 if (confirming)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 4),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       'CONFIRM',
                       style: TextStyle(
                         fontSize: 8,
                         fontWeight: FontWeight.w900,
-                        color: Colors.white,
+                        color: palette.onDanger,
                       ),
                     ),
                   ),
@@ -818,10 +826,11 @@ class _ShareModeHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final enabled = selectedCount > 0;
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
-      decoration: const BoxDecoration(
-        border: Border(bottom: BorderSide(color: MyTvColors.zinc200)),
-        boxShadow: myTvShadowSm,
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.borderStrong)),
+        boxShadow: palette.shadowSm,
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -830,18 +839,18 @@ class _ShareModeHeader extends StatelessWidget {
             Tooltip(
               message: 'Cancel sharing',
               child: Material(
-                color: MyTvColors.zinc200,
+                color: palette.surfaceStrong,
                 shape: const CircleBorder(),
                 child: InkWell(
                   customBorder: const CircleBorder(),
                   onTap: onCancel,
-                  child: const SizedBox(
+                  child: SizedBox(
                     width: 40,
                     height: 40,
                     child: Icon(
                       Icons.close,
                       size: 18,
-                      color: MyTvColors.zinc500,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ),
@@ -854,22 +863,22 @@ class _ShareModeHeader extends StatelessWidget {
                 children: [
                   Text(
                     '$selectedCount Selected',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 18,
                       height: 1,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.45,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                   const SizedBox(height: 4),
-                  const Text(
+                  Text(
                     'SHARE MODE',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                       letterSpacing: 1,
-                      color: MyTvColors.zinc500,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ],
@@ -878,28 +887,31 @@ class _ShareModeHeader extends StatelessWidget {
             Opacity(
               opacity: enabled ? 1 : .5,
               child: Material(
-                color: MyTvColors.indigo600,
+                color: palette.accent,
                 borderRadius: BorderRadius.circular(16),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
                   onTap: enabled ? onNext : null,
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 10,
+                    ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.share_outlined,
                           size: 16,
-                          color: Colors.white,
+                          color: palette.onAccent,
                         ),
-                        SizedBox(width: 8),
+                        const SizedBox(width: 8),
                         Text(
                           'Next',
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: Colors.white,
+                            color: palette.onAccent,
                           ),
                         ),
                       ],
@@ -1122,25 +1134,14 @@ class _StatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (Color background, Color foreground, Color? border) = switch (tone) {
-      _StatusTone.newContent => (
-        MyTvColors.amber100,
-        MyTvColors.amber700,
-        null,
-      ),
-      _StatusTone.watching => (MyTvColors.green100, MyTvColors.green700, null),
-      _StatusTone.caughtUp => (MyTvColors.blue100, MyTvColors.blue700, null),
-      _StatusTone.completed => (
-        MyTvColors.indigo100,
-        MyTvColors.indigo700,
-        null,
-      ),
-      _StatusTone.archived => (MyTvColors.zinc100, MyTvColors.zinc700, null),
-      _StatusTone.upcoming => (
-        MyTvColors.indigo100.withValues(alpha: 0.5),
-        MyTvColors.indigo700,
-        MyTvColors.indigo200,
-      ),
+    final palette = MyTvPalette.of(context);
+    final MyTvTint(:background, :foreground, :border) = switch (tone) {
+      _StatusTone.newContent => palette.statusNew,
+      _StatusTone.watching => palette.statusWatching,
+      _StatusTone.caughtUp => palette.statusCaughtUp,
+      _StatusTone.completed => palette.statusCompleted,
+      _StatusTone.archived => palette.statusNeutral,
+      _StatusTone.upcoming => palette.statusUpcoming,
     };
 
     return Container(

@@ -234,17 +234,18 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     final reviewOnly = widget.reviewOnly;
     // Tailwind `sm` breakpoint: below it the web pins the modal low.
     final isPhone = MediaQuery.sizeOf(context).width < 640;
-    const labelStyle = TextStyle(
+    final palette = MyTvPalette.of(context);
+    final labelStyle = TextStyle(
       fontSize: 10,
       fontWeight: FontWeight.w700,
       letterSpacing: 1,
-      color: MyTvColors.zinc400,
+      color: palette.textTertiary,
     );
 
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
       insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 24,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
@@ -266,9 +267,9 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                       alignment: Alignment.center,
                       margin: const EdgeInsets.only(bottom: 16),
                       decoration: BoxDecoration(
-                        color: MyTvColors.indigo50,
+                        color: palette.accentTint,
                         borderRadius: BorderRadius.circular(24),
-                        border: Border.all(color: MyTvColors.indigo100),
+                        border: Border.all(color: palette.accentBorder),
                       ),
                       child: reviewOnly
                           ? const Icon(
@@ -276,23 +277,23 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                               size: 36,
                               color: MyTvColors.yellow500,
                             )
-                          : const Icon(
+                          : Icon(
                               Icons.archive_outlined,
                               size: 32,
-                              color: MyTvColors.indigo600,
+                              color: palette.onAccentTint,
                             ),
                     ),
                   ),
                   Text(
                     '${reviewOnly ? 'Review' : 'Archive'} "${show.title}"',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 24,
                       height: 1.33,
                       fontWeight: FontWeight.w700,
                       fontStyle: FontStyle.italic,
                       letterSpacing: -0.6,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                   const SizedBox(height: 4),
@@ -301,14 +302,14 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                         ? 'Share your thoughts on this show'
                         : 'Review and move to your collection',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
-                      color: MyTvColors.zinc500,
+                      color: palette.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 32),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text('FINAL RATING', style: labelStyle),
                   ),
                   const SizedBox(height: 12),
@@ -326,8 +327,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text('REVIEW / FINAL THOUGHTS', style: labelStyle),
                   ),
                   const SizedBox(height: 8),
@@ -339,16 +340,16 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                         controller: _comments,
                         minLines: 4,
                         maxLines: 4,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w500,
-                          color: MyTvColors.zinc900,
+                          color: palette.text,
                         ),
                         decoration: InputDecoration(
                           hintText: 'What did you think of the show?',
-                          hintStyle: const TextStyle(color: MyTvColors.zinc400),
+                          hintStyle: TextStyle(color: palette.textTertiary),
                           filled: true,
-                          fillColor: MyTvColors.zinc50,
+                          fillColor: palette.surfaceInset,
                           contentPadding: const EdgeInsets.fromLTRB(
                             48,
                             12,
@@ -357,27 +358,27 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                           ),
                           enabledBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(
-                              color: MyTvColors.zinc100,
+                            borderSide: BorderSide(
+                              color: palette.border,
                               width: 2,
                             ),
                           ),
                           focusedBorder: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(16),
-                            borderSide: const BorderSide(
-                              color: MyTvColors.indigo500,
+                            borderSide: BorderSide(
+                              color: palette.focus,
                               width: 2,
                             ),
                           ),
                         ),
                       ),
-                      const Positioned(
+                      Positioned(
                         left: 16,
                         top: 16,
                         child: Icon(
                           Icons.chat_bubble_outline,
                           size: 18,
-                          color: MyTvColors.zinc300,
+                          color: palette.textFaint,
                         ),
                       ),
                     ],
@@ -394,12 +395,13 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                                 ? null
                                 : _save,
                             style: FilledButton.styleFrom(
-                              backgroundColor: MyTvColors.zinc900,
-                              foregroundColor: Colors.white,
-                              disabledBackgroundColor: MyTvColors.zinc900
-                                  .withValues(alpha: 0.5),
-                              disabledForegroundColor: Colors.white.withValues(
-                                alpha: 0.5,
+                              backgroundColor: palette.inverse,
+                              foregroundColor: palette.onInverse,
+                              disabledBackgroundColor: palette.inverse.faded(
+                                0.5,
+                              ),
+                              disabledForegroundColor: palette.onInverse.faded(
+                                0.5,
                               ),
                               padding: const EdgeInsets.symmetric(vertical: 16),
                               shape: RoundedRectangleBorder(
@@ -427,7 +429,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                           SizedBox(
                             width: 64,
                             child: Material(
-                              color: MyTvColors.zinc100,
+                              color: palette.surfaceMuted,
                               borderRadius: BorderRadius.circular(16),
                               child: Builder(
                                 builder: (anchor) => InkWell(
@@ -443,8 +445,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                                           : Icons.share_outlined,
                                       size: 20,
                                       color: _copied
-                                          ? MyTvColors.green500
-                                          : MyTvColors.zinc900,
+                                          ? palette.success
+                                          : palette.text,
                                     ),
                                   ),
                                 ),
@@ -465,7 +467,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                 tooltip: 'Close',
                 onPressed: () => Navigator.of(context).pop(),
                 icon: const Icon(Icons.close, size: 20),
-                color: MyTvColors.zinc400,
+                color: palette.textTertiary,
                 padding: const EdgeInsets.all(8),
                 constraints: const BoxConstraints(),
               ),
@@ -492,7 +494,9 @@ class _RatingStar extends StatelessWidget {
       child: Icon(
         filled ? Icons.star_rounded : Icons.star_border_rounded,
         size: 36,
-        color: filled ? MyTvColors.yellow400 : MyTvColors.zinc200,
+        color: filled
+            ? MyTvColors.yellow400
+            : MyTvPalette.of(context).borderStrong,
         shadows: filled
             ? [
                 Shadow(

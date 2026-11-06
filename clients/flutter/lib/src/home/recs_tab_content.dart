@@ -110,6 +110,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
   Widget build(BuildContext context) {
     final widget = this.widget;
     final libraryMatches = _LibraryMatcher(widget.shows);
+    final palette = MyTvPalette.of(context);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -126,8 +127,8 @@ class _RecsTabContentState extends State<RecsTabContent> {
                 icon: Icons.people_outline,
                 tooltip: 'Friend Network',
                 onPressed: () => widget.onOpenFriendNetwork(),
-                background: MyTvColors.zinc100,
-                foreground: MyTvColors.zinc600,
+                background: palette.surfaceMuted,
+                foreground: palette.textMedium,
               ),
               PageIconButton(
                 icon: Icons.upload,
@@ -150,10 +151,8 @@ class _RecsTabContentState extends State<RecsTabContent> {
                 onPressed: () => setState(
                   () => _panel = _adding ? _RecsPanel.none : _RecsPanel.add,
                 ),
-                background: _adding
-                    ? MyTvColors.indigo600
-                    : MyTvColors.indigo50,
-                foreground: _adding ? Colors.white : MyTvColors.indigo600,
+                background: _adding ? palette.accent : palette.accentTint,
+                foreground: _adding ? palette.onAccent : palette.onAccentTint,
                 shadow: true,
               ),
             ],
@@ -223,6 +222,7 @@ class _CountBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (count <= 0) return child;
+    final palette = MyTvPalette.of(context);
     return Stack(
       clipBehavior: Clip.none,
       children: [
@@ -235,17 +235,17 @@ class _CountBadge extends StatelessWidget {
               width: 20,
               height: 20,
               alignment: Alignment.center,
-              decoration: const BoxDecoration(
-                color: MyTvColors.red500,
+              decoration: BoxDecoration(
+                color: palette.badge,
                 shape: BoxShape.circle,
               ),
               child: Text(
                 '$count',
                 semanticsLabel: '$count waiting',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
-                  color: Colors.white,
+                  color: palette.onDanger,
                 ),
               ),
             ),
@@ -332,14 +332,15 @@ class _RecCard extends StatelessWidget {
     );
     final recommender = recommendation.recommender?.trim() ?? '';
     final notes = recommendation.notes?.trim() ?? '';
+    final palette = MyTvPalette.of(context);
 
     // The web card is `bg-white rounded-2xl border border-zinc-100` with no
     // shadow, unlike the shared [SurfaceCard].
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc100),
+        border: Border.all(color: palette.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -364,11 +365,11 @@ class _RecCard extends StatelessWidget {
                                 recommendation.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 16,
                                   height: 1.25,
                                   fontWeight: FontWeight.w700,
-                                  color: MyTvColors.zinc900,
+                                  color: palette.text,
                                 ),
                               ),
                               if (duplicateBadge != null)
@@ -411,11 +412,11 @@ class _RecCard extends StatelessWidget {
                         '"$notes"',
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           height: 1.625,
                           fontStyle: FontStyle.italic,
-                          color: MyTvColors.zinc500,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ),
@@ -436,20 +437,20 @@ class _DetailsLine extends StatelessWidget {
 
   final TmdbShowSummary summary;
 
-  static const _style = TextStyle(
-    fontSize: 10,
-    fontWeight: FontWeight.w500,
-    color: MyTvColors.zinc500,
-  );
-
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final style = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w500,
+      color: palette.textSecondary,
+    );
     final seasons = summary.seasonsCount;
     final rating = summary.rating;
     final parts = <Widget>[
-      if (summary.year != null) Text(summary.year!, style: _style),
+      if (summary.year != null) Text(summary.year!, style: style),
       if (seasons != null)
-        Text('$seasons Season${seasons == 1 ? '' : 's'}', style: _style),
+        Text('$seasons Season${seasons == 1 ? '' : 's'}', style: style),
       if (rating != null)
         Row(
           mainAxisSize: MainAxisSize.min,
@@ -460,7 +461,7 @@ class _DetailsLine extends StatelessWidget {
               size: 10,
               color: MyTvColors.yellow400,
             ),
-            Text('$rating%', style: _style),
+            Text('$rating%', style: style),
           ],
         ),
     ];
@@ -472,9 +473,9 @@ class _DetailsLine extends StatelessWidget {
         children: [
           for (final (index, part) in parts.indexed) ...[
             if (index > 0)
-              const Text(
+              Text(
                 '•',
-                style: TextStyle(fontSize: 10, color: MyTvColors.zinc300),
+                style: TextStyle(fontSize: 10, color: palette.textFaint),
               ),
             part,
           ],
@@ -519,17 +520,18 @@ class _RecPoster extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const placeholder = Center(
+    final palette = MyTvPalette.of(context);
+    final placeholder = Center(
       child: Icon(
         Icons.chat_bubble_outline,
         size: 24,
-        color: MyTvColors.zinc300,
+        color: palette.textFaint,
       ),
     );
     return ClipRRect(
       borderRadius: BorderRadius.circular(8),
       child: ColoredBox(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         child: SizedBox(
           width: _width,
           height: _height,
@@ -555,15 +557,15 @@ class _MetaLine extends StatelessWidget {
   final String serviceName;
   final String recommender;
 
-  static const _style = TextStyle(
-    fontSize: 10,
-    fontWeight: FontWeight.w900,
-    letterSpacing: -0.5,
-    color: MyTvColors.indigo600,
-  );
-
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final style = TextStyle(
+      fontSize: 10,
+      fontWeight: FontWeight.w900,
+      letterSpacing: -0.5,
+      color: palette.accent,
+    );
     return Row(
       children: [
         if (serviceName.isNotEmpty) ...[
@@ -572,25 +574,25 @@ class _MetaLine extends StatelessWidget {
               serviceName.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _style,
+              style: style,
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(
               '•',
-              style: TextStyle(fontSize: 10, color: MyTvColors.zinc300),
+              style: TextStyle(fontSize: 10, color: palette.textFaint),
             ),
           ),
         ],
-        const Icon(Icons.person_outline, size: 10, color: MyTvColors.indigo600),
+        Icon(Icons.person_outline, size: 10, color: palette.accent),
         const SizedBox(width: 6),
         Flexible(
           child: Text(
             recommender.toUpperCase(),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: _style,
+            style: style,
           ),
         ),
       ],
@@ -620,17 +622,18 @@ class _AcceptButtonState extends State<_AcceptButton> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Tooltip(
       message: 'Accept & Watch Now',
       child: Material(
-        color: MyTvColors.indigo50,
+        color: palette.accentTint,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: _accepting ? null : _onTap,
           borderRadius: BorderRadius.circular(8),
-          child: const Padding(
-            padding: EdgeInsets.all(6),
-            child: Icon(Icons.check, size: 14, color: MyTvColors.indigo400),
+          child: Padding(
+            padding: const EdgeInsets.all(6),
+            child: Icon(Icons.check, size: 14, color: palette.accentMuted),
           ),
         ),
       ),
@@ -643,13 +646,14 @@ class _EmptyState extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 24, vertical: 80),
+    final palette = MyTvPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 80),
       child: Column(
         children: [
           DecoratedBox(
             decoration: BoxDecoration(
-              color: MyTvColors.indigo50,
+              color: palette.accentTint,
               shape: BoxShape.circle,
             ),
             child: SizedBox(
@@ -658,11 +662,11 @@ class _EmptyState extends StatelessWidget {
               child: Icon(
                 Icons.people_outline,
                 size: 40,
-                color: MyTvColors.indigo200,
+                color: palette.accentFaint,
               ),
             ),
           ),
-          SizedBox(height: 24),
+          const SizedBox(height: 24),
           Text(
             'NO RECOMMENDATIONS',
             textAlign: TextAlign.center,
@@ -670,10 +674,10 @@ class _EmptyState extends StatelessWidget {
               fontSize: 14,
               fontWeight: FontWeight.w900,
               letterSpacing: 1.4,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
-          SizedBox(height: 8),
+          const SizedBox(height: 8),
           SizedBox(
             width: 200,
             child: Text(
@@ -683,7 +687,7 @@ class _EmptyState extends StatelessWidget {
                 fontSize: 12,
                 height: 1.625,
                 fontStyle: FontStyle.italic,
-                color: MyTvColors.zinc500,
+                color: palette.textSecondary,
               ),
             ),
           ),

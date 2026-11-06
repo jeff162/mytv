@@ -29,6 +29,7 @@ class PageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(bottom: 24),
       child: Row(
@@ -49,13 +50,13 @@ class PageHeader extends StatelessWidget {
                         title,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 24,
                           height: 1.33,
                           fontWeight: FontWeight.w700,
                           fontStyle: FontStyle.italic,
                           letterSpacing: -0.6,
-                          color: MyTvColors.zinc900,
+                          color: palette.text,
                         ),
                       ),
                     ),
@@ -70,11 +71,11 @@ class PageHeader extends StatelessWidget {
                   subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                     letterSpacing: 1,
-                    color: MyTvColors.zinc500,
+                    color: palette.textSecondary,
                   ),
                 ),
               ],
@@ -88,20 +89,21 @@ class PageHeader extends StatelessWidget {
 }
 
 /// The small square icon buttons the web puts at the right of a page header
-/// (`p-1.5 rounded-lg`). Each page picks the colors its web counterpart uses.
+/// (`p-1.5 rounded-lg`). Each page picks the colors its web counterpart uses;
+/// with none given it is the accent-tinted button.
 class PageIconButton extends StatelessWidget {
   const PageIconButton({
     super.key,
     required this.icon,
     required this.tooltip,
     required this.onPressed,
-    this.background = MyTvColors.indigo50,
-    this.foreground = MyTvColors.indigo600,
+    this.background,
+    this.foreground,
     this.border,
     this.iconSize = 18,
     this.shadow = false,
     this.busy = false,
-  });
+  }) : outlined = false;
 
   /// The web's white bordered variant, used for Library's Manage Sources and
   /// Settings' Refresh.
@@ -111,9 +113,10 @@ class PageIconButton extends StatelessWidget {
     required this.tooltip,
     required this.onPressed,
     this.busy = false,
-  }) : background = Colors.white,
-       foreground = MyTvColors.zinc400,
-       border = MyTvColors.zinc100,
+  }) : background = null,
+       foreground = null,
+       border = null,
+       outlined = true,
        iconSize = 14,
        shadow = true;
 
@@ -122,9 +125,12 @@ class PageIconButton extends StatelessWidget {
 
   /// Null disables the button.
   final VoidCallback? onPressed;
-  final Color background;
-  final Color foreground;
+  final Color? background;
+  final Color? foreground;
   final Color? border;
+
+  /// The surface-colored, bordered look of [PageIconButton.outlined].
+  final bool outlined;
   final double iconSize;
 
   /// Tailwind `shadow-sm`, which the web gives only to some of these buttons.
@@ -135,7 +141,13 @@ class PageIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final border = this.border;
+    final palette = MyTvPalette.of(context);
+    final background =
+        this.background ?? (outlined ? palette.surface : palette.accentTint);
+    final foreground =
+        this.foreground ??
+        (outlined ? palette.textTertiary : palette.onAccentTint);
+    final border = this.border ?? (outlined ? palette.border : null);
     return Tooltip(
       message: tooltip,
       child: DecoratedBox(
@@ -145,7 +157,7 @@ class PageIconButton extends StatelessWidget {
           color: background,
           borderRadius: BorderRadius.circular(8),
           border: border == null ? null : Border.all(color: border),
-          boxShadow: shadow ? myTvShadowSm : null,
+          boxShadow: shadow ? palette.shadowSm : null,
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -181,12 +193,13 @@ class PageAddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return PageIconButton(
       icon: Icons.add,
       tooltip: tooltip ?? 'Add',
       onPressed: onPressed,
-      background: MyTvColors.indigo600,
-      foreground: Colors.white,
+      background: palette.accent,
+      foreground: palette.onAccent,
       iconSize: 20,
       shadow: true,
     );

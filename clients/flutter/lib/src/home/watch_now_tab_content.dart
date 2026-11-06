@@ -13,9 +13,9 @@ import 'page_header.dart';
 
 /// Watch Now, styled after the web `WatchNow` page: an in-page header,
 /// pinned "New Releases" and "Available Now" section headers (the web's
-/// sticky headers), and the same card treatments. Colors and sizes come from
-/// the web Tailwind classes via [MyTvColors] so the two can be compared
-/// directly.
+/// sticky headers), and the same card treatments. Sizes come from the web
+/// Tailwind classes, and colors from [MyTvPalette] roles whose light values
+/// are the web's, so the two can be compared directly.
 class WatchNowTabContent extends StatelessWidget {
   const WatchNowTabContent({
     super.key,
@@ -46,6 +46,7 @@ class WatchNowTabContent extends StatelessWidget {
       shows,
       sources,
     );
+    final palette = MyTvPalette.of(context);
 
     return CustomScrollView(
       slivers: [
@@ -69,9 +70,15 @@ class WatchNowTabContent extends StatelessWidget {
               PinnedHeaderSliver(
                 child: _SectionHeader(
                   label: 'NEW RELEASES',
-                  background: MyTvColors.indigo50.withValues(alpha: 0.9),
-                  border: MyTvColors.indigo100.withValues(alpha: 0.5),
-                  foreground: MyTvColors.indigo600,
+                  // Blended onto the page first: content scrolls under this
+                  // pinned header, and a dark palette's tint is see-through.
+                  background: Color.alphaBlend(
+                    palette.accentTint,
+                    palette.page,
+                  ).faded(0.9),
+                  border: palette.accentBorder.faded(0.5),
+                  foreground: palette.accent,
+                  countForeground: palette.onAccent,
                   showDot: true,
                   count: newReleases.length,
                 ),
@@ -92,14 +99,14 @@ class WatchNowTabContent extends StatelessWidget {
             PinnedHeaderSliver(
               child: _SectionHeader(
                 label: 'AVAILABLE NOW',
-                background: MyTvColors.zinc50.withValues(alpha: 0.9),
-                border: MyTvColors.zinc100.withValues(alpha: 0.5),
-                foreground: MyTvColors.zinc400,
+                background: palette.page.faded(0.9),
+                border: palette.border.faded(0.5),
+                foreground: palette.textTertiary,
               ),
             ),
             if (activeShows.isEmpty)
-              const SliverPadding(
-                padding: EdgeInsets.symmetric(vertical: 32),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
                 sliver: SliverToBoxAdapter(
                   child: Text(
                     'No shows marked as currently watching.',
@@ -107,7 +114,7 @@ class WatchNowTabContent extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontStyle: FontStyle.italic,
-                      color: MyTvColors.zinc400,
+                      color: palette.textTertiary,
                     ),
                   ),
                 ),
@@ -119,7 +126,7 @@ class WatchNowTabContent extends StatelessWidget {
                   itemCount: activeShows.length,
                   separatorBuilder: (_, _) => const SizedBox(height: 16),
                   itemBuilder: (context, index) =>
-                      _buildWatchNowCard(activeShows[index]),
+                      _buildWatchNowCard(context, activeShows[index]),
                 ),
               ),
           ],
@@ -129,6 +136,7 @@ class WatchNowTabContent extends StatelessWidget {
   }
 
   Widget _buildNewReleaseCard(BuildContext context, LocalShow show) {
+    final palette = MyTvPalette.of(context);
     final presentation = _buildShowPresentation(show);
     final isSuspended = SourceHelper.isShowSuspended(show, sources);
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
@@ -144,9 +152,9 @@ class WatchNowTabContent extends StatelessWidget {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.indigo50.withValues(alpha: 0.3),
+        color: palette.accentTint.faded(0.3),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.indigo100),
+        border: Border.all(color: palette.accentBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -158,7 +166,7 @@ class WatchNowTabContent extends StatelessWidget {
               width: 48,
               height: 64,
               radius: 8,
-              placeholderColor: MyTvColors.indigo100,
+              placeholderColor: palette.accentBorder,
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -176,10 +184,10 @@ class WatchNowTabContent extends StatelessWidget {
                               show.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w700,
-                                color: MyTvColors.zinc900,
+                                color: palette.text,
                               ),
                             ),
                             if (badgeLabel != null)
@@ -192,17 +200,17 @@ class WatchNowTabContent extends StatelessWidget {
                                   children: [
                                     Text(
                                       badgeLabel.toUpperCase(),
-                                      style: const TextStyle(
-                                        color: MyTvColors.indigo600,
+                                      style: TextStyle(
+                                        color: palette.accent,
                                         fontSize: 10,
                                         fontWeight: FontWeight.w900,
                                       ),
                                     ),
                                     if (isNewSeason)
-                                      const _SmallBadge(
+                                      _SmallBadge(
                                         label: 'NEW SEASON',
-                                        background: MyTvColors.red500,
-                                        foreground: Colors.white,
+                                        background: palette.badge,
+                                        foreground: palette.onDanger,
                                         fontSize: 8,
                                       ),
                                   ],
@@ -215,8 +223,8 @@ class WatchNowTabContent extends StatelessWidget {
                         onPressed: () => onDismissNewRelease(show),
                         style: TextButton.styleFrom(
                           foregroundColor: isSuspended
-                              ? MyTvColors.indigo600
-                              : MyTvColors.zinc400,
+                              ? palette.accent
+                              : palette.textTertiary,
                           visualDensity: VisualDensity.compact,
                           padding: const EdgeInsets.symmetric(horizontal: 4),
                           minimumSize: const Size(0, 24),
@@ -244,10 +252,10 @@ class WatchNowTabContent extends StatelessWidget {
                             ? null
                             : () => onStartWatchingNewRelease(show),
                         style: FilledButton.styleFrom(
-                          backgroundColor: MyTvColors.indigo600,
-                          foregroundColor: Colors.white,
-                          disabledBackgroundColor: MyTvColors.zinc200,
-                          disabledForegroundColor: MyTvColors.zinc400,
+                          backgroundColor: palette.accent,
+                          foregroundColor: palette.onAccent,
+                          disabledBackgroundColor: palette.surfaceStrong,
+                          disabledForegroundColor: palette.textTertiary,
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
                             vertical: 4,
@@ -269,18 +277,18 @@ class WatchNowTabContent extends StatelessWidget {
                         ),
                       ),
                       if (isSuspended)
-                        const _SmallBadge(
+                        _SmallBadge(
                           label: 'SOURCE SUSPENDED',
-                          background: MyTvColors.amber50,
-                          foreground: MyTvColors.amber600,
-                          border: MyTvColors.amber100,
+                          background: palette.warning.background,
+                          foreground: palette.warning.foreground,
+                          border: palette.warning.border,
                           fontSize: 8,
                         ),
                       if (show.isArchived)
-                        const _SmallBadge(
+                        _SmallBadge(
                           label: 'ARCHIVED',
-                          background: MyTvColors.zinc100,
-                          foreground: MyTvColors.zinc500,
+                          background: palette.surfaceMuted,
+                          foreground: palette.textSecondary,
                           fontSize: 8,
                         ),
                     ],
@@ -294,11 +302,12 @@ class WatchNowTabContent extends StatelessWidget {
     );
   }
 
-  Widget _buildWatchNowCard(LocalShow show) {
+  Widget _buildWatchNowCard(BuildContext context, LocalShow show) {
+    final palette = MyTvPalette.of(context);
     final presentation = _buildShowPresentation(show);
     final serviceName = SourceHelper.displaySourceName(show.service, sources);
-    const statStyle = TextStyle(
-      color: MyTvColors.zinc400,
+    final statStyle = TextStyle(
+      color: palette.textTertiary,
       fontSize: 9,
       fontWeight: FontWeight.w700,
     );
@@ -315,27 +324,27 @@ class WatchNowTabContent extends StatelessWidget {
                   width: 64,
                   height: 96,
                   radius: 12,
-                  placeholderColor: MyTvColors.zinc100,
+                  placeholderColor: palette.surfaceMuted,
                   placeholderLabel: show.title,
                 ),
                 if (_isRecentlyAired(show))
-                  const Positioned(
+                  Positioned(
                     top: 0,
                     left: 0,
                     right: 0,
                     child: ClipRRect(
-                      borderRadius: BorderRadius.vertical(
+                      borderRadius: const BorderRadius.vertical(
                         top: Radius.circular(12),
                       ),
                       child: ColoredBox(
-                        color: MyTvColors.indigo600,
+                        color: palette.accent,
                         child: Padding(
-                          padding: EdgeInsets.symmetric(vertical: 2),
+                          padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Text(
                             'NEW',
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              color: Colors.white,
+                              color: palette.onAccent,
                               fontSize: 8,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 1.6,
@@ -359,8 +368,8 @@ class WatchNowTabContent extends StatelessWidget {
                       if (serviceName.isNotEmpty)
                         _SmallBadge(
                           label: serviceName.toUpperCase(),
-                          background: MyTvColors.zinc100,
-                          foreground: MyTvColors.zinc500,
+                          background: palette.surfaceMuted,
+                          foreground: palette.textSecondary,
                           fontSize: 8,
                         ),
                       const SizedBox(height: 4),
@@ -371,11 +380,11 @@ class WatchNowTabContent extends StatelessWidget {
                               show.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 15,
                                 height: 1.25,
                                 fontWeight: FontWeight.w700,
-                                color: MyTvColors.zinc900,
+                                color: palette.text,
                               ),
                             ),
                           ),
@@ -384,8 +393,8 @@ class WatchNowTabContent extends StatelessWidget {
                             tooltip: 'Update show progress',
                             onPressed: () => onUpdateProgress(show),
                             icon: const Icon(Icons.edit_outlined, size: 14),
-                            color: MyTvColors.zinc300,
-                            hoverColor: MyTvColors.indigo50,
+                            color: palette.textFaint,
+                            hoverColor: palette.accentTint,
                             padding: const EdgeInsets.all(4),
                             constraints: const BoxConstraints(),
                             style: IconButton.styleFrom(
@@ -404,8 +413,8 @@ class WatchNowTabContent extends StatelessWidget {
                           Text(
                             presentation.upNextLabel ??
                                 'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
-                            style: const TextStyle(
-                              color: MyTvColors.indigo600,
+                            style: TextStyle(
+                              color: palette.accent,
                               fontSize: 12,
                               fontWeight: FontWeight.w900,
                             ),
@@ -426,7 +435,7 @@ class WatchNowTabContent extends StatelessWidget {
                                   Text(
                                     '• ${presentation.remainingLabel!.toUpperCase()}',
                                     style: statStyle.copyWith(
-                                      color: MyTvColors.emerald600,
+                                      color: palette.positive,
                                     ),
                                   ),
                               ],
@@ -441,8 +450,8 @@ class WatchNowTabContent extends StatelessWidget {
                     child: FilledButton.icon(
                       onPressed: () => onMarkShowWatched(show),
                       style: FilledButton.styleFrom(
-                        backgroundColor: MyTvColors.zinc900,
-                        foregroundColor: Colors.white,
+                        backgroundColor: palette.inverse,
+                        foregroundColor: palette.onInverse,
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         minimumSize: const Size(0, 30),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -564,6 +573,7 @@ class _SectionHeader extends StatelessWidget {
     required this.background,
     required this.border,
     required this.foreground,
+    this.countForeground,
     this.showDot = false,
     this.count,
   });
@@ -572,6 +582,9 @@ class _SectionHeader extends StatelessWidget {
   final Color background;
   final Color border;
   final Color foreground;
+
+  /// The count's text, on a pill of [foreground]. Needed with [count].
+  final Color? countForeground;
   final bool showDot;
   final int? count;
 
@@ -619,8 +632,8 @@ class _SectionHeader extends StatelessWidget {
                   ),
                   child: Text(
                     '$count',
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: countForeground,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
                     ),
@@ -665,8 +678,8 @@ class _Poster extends StatelessWidget {
                   textAlign: TextAlign.center,
                   maxLines: 4,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: MyTvColors.zinc400,
+                  style: TextStyle(
+                    color: MyTvPalette.of(context).textTertiary,
                     fontSize: 10,
                     fontWeight: FontWeight.w700,
                   ),

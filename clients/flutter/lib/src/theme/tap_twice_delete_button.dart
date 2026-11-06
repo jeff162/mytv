@@ -58,15 +58,16 @@ class _TapTwiceDeleteButtonState extends State<TapTwiceDeleteButton> {
   @override
   Widget build(BuildContext context) {
     final confirming = _confirming;
+    final palette = MyTvPalette.of(context);
     return Tooltip(
       message: confirming ? 'Tap again to delete' : widget.tooltip,
       child: Material(
-        color: confirming ? MyTvColors.red600 : Colors.transparent,
+        color: confirming ? palette.danger : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: _onTap,
           borderRadius: BorderRadius.circular(8),
-          hoverColor: confirming ? null : MyTvColors.red50,
+          hoverColor: confirming ? null : palette.dangerTint,
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             constraints: BoxConstraints(minWidth: confirming ? 60 : 0),
@@ -79,17 +80,17 @@ class _TapTwiceDeleteButtonState extends State<TapTwiceDeleteButton> {
                 Icon(
                   Icons.delete_outline,
                   size: confirming ? 16 : 14,
-                  color: confirming ? Colors.white : MyTvColors.zinc300,
+                  color: confirming ? palette.onDanger : palette.textFaint,
                 ),
                 if (confirming)
-                  const Padding(
-                    padding: EdgeInsets.only(top: 2),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
                     child: Text(
                       'CONFIRM',
                       style: TextStyle(
                         fontSize: 7,
                         fontWeight: FontWeight.w900,
-                        color: Colors.white,
+                        color: palette.onDanger,
                       ),
                     ),
                   ),

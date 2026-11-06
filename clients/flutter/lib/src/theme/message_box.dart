@@ -16,13 +16,14 @@ class MessageBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = isError ? MyTvColors.red600 : MyTvColors.green600;
+    final palette = MyTvPalette.of(context);
+    final color = isError ? palette.danger : palette.success;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: isError ? MyTvColors.red50 : MyTvColors.green50,
+        color: isError ? palette.dangerTint : palette.successTint,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isError ? MyTvColors.red200 : MyTvColors.green200,
+          color: isError ? palette.dangerBorder : palette.successBorder,
         ),
       ),
       child: Padding(

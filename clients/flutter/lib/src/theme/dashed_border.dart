@@ -3,15 +3,10 @@
 
 import 'package:flutter/material.dart';
 
-import 'mytv_theme.dart';
-
 /// Tailwind `border-2 border-dashed rounded-*`, which Flutter's borders
 /// cannot draw. Paint it behind the child with `CustomPaint`.
 class DashedBorderPainter extends CustomPainter {
-  const DashedBorderPainter({
-    this.color = MyTvColors.zinc200,
-    this.radius = 16,
-  });
+  const DashedBorderPainter({required this.color, this.radius = 16});
 
   final Color color;
   final double radius;

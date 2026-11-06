@@ -82,8 +82,8 @@ class LocalConfigurationPage extends StatelessWidget {
             const FieldLabel('Device Name'),
             TextField(
               controller: deviceNameController,
-              style: _fieldText,
-              decoration: myTvInputDecoration(hint: 'Kitchen tablet'),
+              style: _fieldText(context),
+              decoration: myTvInputDecoration(context, hint: 'Kitchen tablet'),
             ),
             const SizedBox(height: 16),
             const FieldLabel('TMDB API Key (optional)'),
@@ -98,8 +98,8 @@ class LocalConfigurationPage extends StatelessWidget {
             const FieldLabel('TMDB Watch Region'),
             TextField(
               controller: tmdbWatchRegionController,
-              style: _fieldText,
-              decoration: myTvInputDecoration(hint: 'US'),
+              style: _fieldText(context),
+              decoration: myTvInputDecoration(context, hint: 'US'),
             ),
             const SizedBox(height: 24),
             WideButton(
@@ -131,8 +131,8 @@ class LocalConfigurationPage extends StatelessWidget {
         UtilitySection(
           icon: Icons.bug_report_outlined,
           title: 'Debug Status',
-          iconBackground: MyTvColors.zinc100,
-          iconColor: MyTvColors.zinc600,
+          iconBackground: MyTvPalette.of(context).surfaceMuted,
+          iconColor: MyTvPalette.of(context).textMedium,
           description:
               'SQLite local-first layer is initialized for shows/sources/recommendations/contacts.',
           children: [_DebugStatus(data: data)],
@@ -142,7 +142,8 @@ class LocalConfigurationPage extends StatelessWidget {
   }
 }
 
-const _fieldText = TextStyle(fontSize: 16, color: MyTvColors.zinc900);
+TextStyle _fieldText(BuildContext context) =>
+    TextStyle(fontSize: 16, color: MyTvPalette.of(context).text);
 
 /// What the local database holds and which server session this device has,
 /// as label and value rows in a white card.
@@ -162,12 +163,13 @@ class _DebugStatus extends StatelessWidget {
         : (data.useHouseholdSources
               ? 'Household shared sources'
               : 'Server per-profile sources');
+    final palette = MyTvPalette.of(context);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
@@ -179,7 +181,7 @@ class _DebugStatus extends StatelessWidget {
             _StatusRow('Recommendations', '${counts.recommendations}'),
             _StatusRow('Contacts', '${counts.contacts}'),
             _StatusRow('Queued operations', '${counts.queuedOperations}'),
-            const Divider(height: 16, color: MyTvColors.zinc100),
+            Divider(height: 16, color: palette.border),
             _StatusRow('Account', session.accountId),
             if (connected) _StatusRow('Server', session.serverName),
             if (connected) _StatusRow('Server instance', session.instanceId),
@@ -200,6 +202,7 @@ class _StatusRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
@@ -207,17 +210,17 @@ class _StatusRow extends StatelessWidget {
         children: [
           Text(
             label,
-            style: const TextStyle(fontSize: 14, color: MyTvColors.zinc500),
+            style: TextStyle(fontSize: 14, color: palette.textSecondary),
           ),
           const SizedBox(width: 16),
           Expanded(
             child: SelectableText(
               value,
               textAlign: TextAlign.right,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
             ),
           ),
@@ -241,13 +244,14 @@ class _RejectedSyncReportNotice extends StatelessWidget {
         : '${report.count} local changes';
     final verb = report.count == 1 ? 'was' : 'were';
     final detail = report.detail;
-    const body = TextStyle(fontSize: 14, color: MyTvColors.red600);
-    const small = TextStyle(fontSize: 12, color: MyTvColors.red600);
+    final palette = MyTvPalette.of(context);
+    final body = TextStyle(fontSize: 14, color: palette.danger);
+    final small = TextStyle(fontSize: 12, color: palette.danger);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.red50,
-        border: Border.all(color: MyTvColors.red200),
+        color: palette.dangerTint,
+        border: Border.all(color: palette.dangerBorder),
         borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(
@@ -255,19 +259,19 @@ class _RejectedSyncReportNotice extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.sync_problem, size: 20, color: MyTvColors.red600),
+            Icon(Icons.sync_problem, size: 20, color: palette.danger),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 spacing: 4,
                 children: [
-                  const Text(
+                  Text(
                     'Local changes not applied',
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: MyTvColors.red600,
+                      color: palette.danger,
                     ),
                   ),
                   Text(
@@ -341,13 +345,14 @@ class _TmdbApiKeyFieldState extends State<_TmdbApiKeyField> {
   @override
   Widget build(BuildContext context) {
     final hasKey = widget.controller.text.trim().isNotEmpty;
-    const iconColor = MyTvColors.zinc400;
+    final iconColor = MyTvPalette.of(context).textTertiary;
 
     return TextField(
       controller: widget.controller,
       obscureText: !_showApiKey,
-      style: _fieldText,
+      style: _fieldText(context),
       decoration: myTvInputDecoration(
+        context,
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -418,6 +423,7 @@ class _ServerConfiguration extends StatelessWidget {
   Widget build(BuildContext context) {
     final configuredUrl = serverUrlController.text.trim();
     final connected = session.instanceId.isNotEmpty;
+    final palette = MyTvPalette.of(context);
     final serverLabel = connected
         ? 'Connected to: ${session.serverName}'
         : configuredUrl.isEmpty
@@ -429,10 +435,10 @@ class _ServerConfiguration extends StatelessWidget {
       children: [
         Text(
           serverLabel,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 14,
             fontWeight: FontWeight.w600,
-            color: MyTvColors.zinc700,
+            color: palette.textStrong,
           ),
         ),
         if (connected && configuredUrl.isNotEmpty)
@@ -440,10 +446,10 @@ class _ServerConfiguration extends StatelessWidget {
             padding: const EdgeInsets.only(top: 2),
             child: Text(
               configuredUrl,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 fontFamily: 'monospace',
-                color: MyTvColors.zinc500,
+                color: palette.textSecondary,
               ),
             ),
           ),
@@ -458,10 +464,7 @@ class _ServerConfiguration extends StatelessWidget {
                       : discoveredServers.isEmpty
                       ? 'No MyTV servers discovered yet.'
                       : 'Discovered MyTV servers',
-                  style: const TextStyle(
-                    fontSize: 12,
-                    color: MyTvColors.zinc500,
-                  ),
+                  style: TextStyle(fontSize: 12, color: palette.textSecondary),
                 ),
               ),
               PageIconButton.outlined(
@@ -518,14 +521,15 @@ class _DiscoveredServerTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      side: const BorderSide(color: MyTvColors.zinc200),
+      side: BorderSide(color: palette.borderStrong),
     );
     return Opacity(
       opacity: onTap == null ? 0.5 : 1,
       child: Material(
-        color: Colors.white,
+        color: palette.surface,
         shape: shape,
         child: InkWell(
           onTap: onTap,
@@ -537,13 +541,13 @@ class _DiscoveredServerTile extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
-                    color: MyTvColors.indigo50,
+                    color: palette.accentTint,
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: const Icon(
+                  child: Icon(
                     Icons.dns_outlined,
                     size: 18,
-                    color: MyTvColors.indigo600,
+                    color: palette.onAccentTint,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -553,26 +557,26 @@ class _DiscoveredServerTile extends StatelessWidget {
                     children: [
                       Text(
                         server.serverName,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: MyTvColors.zinc900,
+                          color: palette.text,
                         ),
                       ),
                       Text(
                         server.displayHost,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12,
-                          color: MyTvColors.zinc500,
+                          color: palette.textSecondary,
                         ),
                       ),
                     ],
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.chevron_right,
                   size: 20,
-                  color: MyTvColors.zinc400,
+                  color: palette.textTertiary,
                 ),
               ],
             ),
@@ -595,13 +599,13 @@ class _ManualServerDialog extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Server Address',
             textAlign: TextAlign.center,
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w900,
-              color: MyTvColors.zinc900,
+              color: MyTvPalette.of(context).text,
             ),
           ),
           const SizedBox(height: 16),
@@ -609,8 +613,11 @@ class _ManualServerDialog extends StatelessWidget {
             controller: controller,
             autofocus: true,
             keyboardType: TextInputType.url,
-            style: _fieldText,
-            decoration: myTvInputDecoration(hint: 'http://mytv.local:3000'),
+            style: _fieldText(context),
+            decoration: myTvInputDecoration(
+              context,
+              hint: 'http://mytv.local:3000',
+            ),
             onSubmitted: (_) => Navigator.of(context).pop(true),
           ),
           const SizedBox(height: 24),

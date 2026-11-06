@@ -3,6 +3,10 @@
 
 import 'package:flutter/material.dart';
 
+import 'mytv_palette.dart';
+
+export 'mytv_palette.dart';
+
 /// Palette ported from the web client's Tailwind classes, so a Flutter
 /// screen can be checked against the web one class by class. Names match
 /// Tailwind (`zinc400` is `text-zinc-400`).
@@ -34,25 +38,31 @@ class MyTvColors {
   static const emerald500 = Color(0xFF10B981);
   static const emerald600 = Color(0xFF059669);
   static const emerald700 = Color(0xFF047857);
+  static const emerald950 = Color(0xFF022C22);
 
   static const amber50 = Color(0xFFFFFBEB);
   static const amber100 = Color(0xFFFEF3C7);
+  static const amber300 = Color(0xFFFCD34D);
   static const amber400 = Color(0xFFFBBF24);
   static const amber600 = Color(0xFFD97706);
   static const amber700 = Color(0xFFB45309);
 
   static const orange50 = Color(0xFFFFF7ED);
   static const orange100 = Color(0xFFFFEDD5);
+  static const orange300 = Color(0xFFFDBA74);
   static const orange500 = Color(0xFFF97316);
 
   static const green50 = Color(0xFFF0FDF4);
   static const green100 = Color(0xFFDCFCE7);
   static const green200 = Color(0xFFBBF7D0);
+  static const green300 = Color(0xFF86EFAC);
   static const green500 = Color(0xFF22C55E);
   static const green600 = Color(0xFF16A34A);
   static const green700 = Color(0xFF15803D);
+  static const green950 = Color(0xFF052E16);
 
   static const blue100 = Color(0xFFDBEAFE);
+  static const blue300 = Color(0xFF93C5FD);
   static const blue700 = Color(0xFF1D4ED8);
 
   static const yellow400 = Color(0xFFFACC15);
@@ -80,15 +90,18 @@ const myTvShadow2xl = <BoxShadow>[
   ),
 ];
 
-/// The web's text field, with a border that turns indigo while
+/// The web's text field, with a border that turns to the accent while
 /// focused. The defaults are the common `bg-white border-zinc-200
-/// rounded-xl px-4 py-3`; callers pass their web field's colors, radius and
-/// padding.
-InputDecoration myTvInputDecoration({
+/// rounded-xl px-4 py-3`, and [inset] is the `bg-zinc-50 border-zinc-100`
+/// field set into a card or dialog; callers pass their web field's radius
+/// and padding.
+InputDecoration myTvInputDecoration(
+  BuildContext context, {
   String? hint,
   Widget? suffixIcon,
-  Color borderColor = MyTvColors.zinc200,
-  Color fillColor = Colors.white,
+  bool inset = false,
+  Color? borderColor,
+  Color? fillColor,
   double radius = 12,
   EdgeInsetsGeometry contentPadding = const EdgeInsets.symmetric(
     horizontal: 16,
@@ -96,6 +109,7 @@ InputDecoration myTvInputDecoration({
   ),
   bool isDense = true,
 }) {
+  final palette = MyTvPalette.of(context);
   OutlineInputBorder border(Color color, double width) => OutlineInputBorder(
     borderRadius: BorderRadius.circular(radius),
     borderSide: BorderSide(color: color, width: width),
@@ -103,12 +117,15 @@ InputDecoration myTvInputDecoration({
   return InputDecoration(
     isDense: isDense,
     hintText: hint,
-    hintStyle: const TextStyle(color: MyTvColors.zinc400),
+    hintStyle: TextStyle(color: palette.textTertiary),
     filled: true,
-    fillColor: fillColor,
+    fillColor: fillColor ?? (inset ? palette.surfaceInset : palette.surface),
     contentPadding: contentPadding,
-    enabledBorder: border(borderColor, 1),
-    focusedBorder: border(MyTvColors.indigo500, 2),
+    enabledBorder: border(
+      borderColor ?? (inset ? palette.border : palette.borderStrong),
+      1,
+    ),
+    focusedBorder: border(palette.focus, 2),
     suffixIcon: suffixIcon,
   );
 }
@@ -127,18 +144,20 @@ class SurfaceCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc100),
-        boxShadow: myTvShadowSm,
+        border: Border.all(color: palette.border),
+        boxShadow: palette.shadowSm,
       ),
       child: Padding(padding: padding, child: child),
     );
   }
 }
 
+/// The web look, which light mode keeps.
 ThemeData buildMyTvTheme() {
   final colorScheme = ColorScheme.fromSeed(
     seedColor: MyTvColors.indigo600,
@@ -147,32 +166,117 @@ ThemeData buildMyTvTheme() {
     surface: MyTvColors.zinc50,
     onSurface: MyTvColors.zinc900,
   );
+  const palette = MyTvPalette.light;
+  return _buildTheme(
+    colorScheme,
+    palette,
+    // The web's toggle: indigo when on, a pale bordered track when off.
+    switchTheme: _switchTheme(
+      onTrack: palette.accent,
+      offTrack: palette.surfaceMuted,
+      offThumb: Colors.white,
+      offOutline: palette.borderStrong,
+    ),
+  );
+}
 
+/// Dark mode looks native to the device rather than like the web's dark
+/// mode: Apple's dark colors on iPhone and Mac, Material's elsewhere.
+ThemeData buildMyTvDarkTheme(TargetPlatform platform) {
+  final material = ColorScheme.fromSeed(
+    seedColor: MyTvColors.indigo600,
+    brightness: Brightness.dark,
+  );
+  if (!usesAppleDarkPalette(platform)) {
+    // Flutter's own Material switch is already the native look here.
+    return _buildTheme(material, MyTvPalette.materialDark(material));
+  }
+  const palette = MyTvPalette.appleDark;
+  // Material widgets that read the scheme directly (dialogs, menus,
+  // switches, spinners) get Apple's grey surfaces and indigo too.
+  final apple = material.copyWith(
+    primary: palette.accent,
+    onPrimary: palette.onAccent,
+    primaryContainer: palette.accentTint,
+    onPrimaryContainer: palette.onAccentTint,
+    error: palette.danger,
+    onError: palette.onDanger,
+    surface: palette.page,
+    onSurface: palette.text,
+    onSurfaceVariant: palette.textSecondary,
+    surfaceContainerLowest: palette.page,
+    surfaceContainerLow: palette.surface,
+    surfaceContainer: palette.surface,
+    surfaceContainerHigh: palette.surfaceMuted,
+    surfaceContainerHighest: palette.surfaceMuted,
+    outline: palette.borderStrong,
+    outlineVariant: palette.border,
+  );
+  return _buildTheme(
+    apple,
+    palette,
+    // iOS's toggle: a white thumb on a grey track, with no outline.
+    switchTheme: _switchTheme(
+      onTrack: palette.accent,
+      offTrack: palette.surfaceStrong,
+      offThumb: Colors.white,
+      offOutline: Colors.transparent,
+    ),
+  );
+}
+
+SwitchThemeData _switchTheme({
+  required Color onTrack,
+  required Color offTrack,
+  required Color offThumb,
+  required Color offOutline,
+}) {
+  bool on(Set<WidgetState> states) => states.contains(WidgetState.selected);
+  return SwitchThemeData(
+    thumbColor: WidgetStateProperty.resolveWith(
+      (states) => on(states) ? Colors.white : offThumb,
+    ),
+    trackColor: WidgetStateProperty.resolveWith(
+      (states) => on(states) ? onTrack : offTrack,
+    ),
+    trackOutlineColor: WidgetStateProperty.resolveWith(
+      (states) => on(states) ? onTrack : offOutline,
+    ),
+  );
+}
+
+ThemeData _buildTheme(
+  ColorScheme colorScheme,
+  MyTvPalette palette, {
+  SwitchThemeData? switchTheme,
+}) {
   return ThemeData(
     colorScheme: colorScheme,
-    scaffoldBackgroundColor: MyTvColors.zinc50,
-    appBarTheme: const AppBarTheme(
-      backgroundColor: MyTvColors.zinc50,
+    extensions: [palette],
+    switchTheme: switchTheme,
+    scaffoldBackgroundColor: palette.page,
+    appBarTheme: AppBarTheme(
+      backgroundColor: palette.page,
       surfaceTintColor: Colors.transparent,
     ),
     cardTheme: CardThemeData(
-      color: Colors.white,
+      color: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: MyTvColors.zinc100),
+        side: BorderSide(color: palette.border),
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       indicatorColor: Colors.transparent,
       iconTheme: WidgetStateProperty.resolveWith(
         (states) => IconThemeData(
           color: states.contains(WidgetState.selected)
-              ? MyTvColors.indigo600
-              : MyTvColors.zinc400,
+              ? palette.accent
+              : palette.textTertiary,
         ),
       ),
       labelTextStyle: WidgetStateProperty.resolveWith(
@@ -181,8 +285,8 @@ ThemeData buildMyTvTheme() {
           fontWeight: FontWeight.w700,
           letterSpacing: 0.8,
           color: states.contains(WidgetState.selected)
-              ? MyTvColors.indigo600
-              : MyTvColors.zinc400,
+              ? palette.accent
+              : palette.textTertiary,
         ),
       ),
     ),

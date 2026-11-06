@@ -32,11 +32,13 @@ class HouseholdInboxPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final tint = palette.successSoft;
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.green50,
+        color: tint.background,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.green100),
+        border: Border.all(color: tint.border!),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -46,30 +48,26 @@ class HouseholdInboxPanel extends StatelessWidget {
             Row(
               spacing: 8,
               children: [
-                const Icon(
-                  Icons.people_outline,
-                  size: 12,
-                  color: MyTvColors.green600,
-                ),
+                Icon(Icons.people_outline, size: 12, color: palette.success),
                 Text(
                   'LOCAL RECOMMENDATIONS (${items.length})',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1,
-                    color: MyTvColors.green600,
+                    color: palette.success,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             if (offline) ...[
-              const Text(
+              Text(
                 "You're offline, household sharing requires a connection.",
                 style: TextStyle(
                   fontSize: 12,
                   fontStyle: FontStyle.italic,
-                  color: MyTvColors.green700,
+                  color: tint.foreground,
                 ),
               ),
               const SizedBox(height: 12),
@@ -142,11 +140,12 @@ class _InboxItemCardState extends State<_InboxItemCard> {
     final shown = _expanded || shows.length <= _preview + 1
         ? shows
         : shows.take(_preview).toList();
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -155,15 +154,15 @@ class _InboxItemCardState extends State<_InboxItemCard> {
           children: [
             Text(
               'From ${widget.item.senderName}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
             ),
             Text(
               _sentDate,
-              style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
             const SizedBox(height: 8),
             Column(
@@ -194,10 +193,10 @@ class _InboxItemCardState extends State<_InboxItemCard> {
                             show.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               fontWeight: FontWeight.w500,
-                              color: MyTvColors.zinc900,
+                              color: palette.text,
                             ),
                           ),
                         ),
@@ -208,7 +207,7 @@ class _InboxItemCardState extends State<_InboxItemCard> {
                   ),
                 if (shown.length < shows.length)
                   Material(
-                    color: MyTvColors.zinc50,
+                    color: palette.surfaceInset,
                     borderRadius: BorderRadius.circular(8),
                     child: InkWell(
                       onTap: () => setState(() => _expanded = true),
@@ -220,9 +219,9 @@ class _InboxItemCardState extends State<_InboxItemCard> {
                         ),
                         child: Text(
                           '+${shows.length - shown.length} more',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: MyTvColors.zinc500,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ),
@@ -237,16 +236,16 @@ class _InboxItemCardState extends State<_InboxItemCard> {
                 Expanded(
                   child: _InboxButton(
                     label: 'Accept',
-                    background: MyTvColors.green600,
-                    foreground: Colors.white,
+                    background: palette.success,
+                    foreground: palette.onSuccess,
                     onPressed: widget.onAccept,
                   ),
                 ),
                 Expanded(
                   child: _InboxButton(
                     label: 'Decline',
-                    background: MyTvColors.zinc200,
-                    foreground: MyTvColors.zinc700,
+                    background: palette.surfaceStrong,
+                    foreground: palette.textStrong,
                     onPressed: widget.onDecline,
                   ),
                 ),
@@ -272,10 +271,10 @@ class _PosterPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const SizedBox(
+    return SizedBox(
       width: 24,
       height: 32,
-      child: ColoredBox(color: MyTvColors.zinc200),
+      child: ColoredBox(color: MyTvPalette.of(context).surfaceStrong),
     );
   }
 }
@@ -292,7 +291,7 @@ class _Chip extends StatelessWidget {
       opacity: opacity,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: MyTvColors.zinc50,
+          color: MyTvPalette.of(context).surfaceInset,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Padding(
@@ -357,20 +356,21 @@ class ExistingShowBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         borderRadius: BorderRadius.circular(6),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
         child: Text(
           label.toUpperCase(),
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.w700,
             letterSpacing: 0.9,
-            color: MyTvColors.zinc500,
+            color: palette.textSecondary,
           ),
         ),
       ),

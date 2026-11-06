@@ -21,17 +21,16 @@ passes should close rows in this file rather than relying on memory.
 Every row below is closed. This is the work left, in the order it is planned. Not all of it is strictly
 parity; remove an item here when it is done.
 
-1. Flutter dark mode ([backlog](backlog/misc.md#flutter-dark-mode)).
-2. Shared tests for the two [logic cases](#logic-cases-to-verify) that no fixture covers yet: service and
+1. Shared tests for the two [logic cases](#logic-cases-to-verify) that no fixture covers yet: service and
    source display rules, and changes made in one client appearing in the other after sync.
-3. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
+2. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
    [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
    and
    [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
-4. The Tag Friends step when sharing, once [sent history](backlog/sent-history.md) is designed.
-5. Change Manually saves a server address without trying it, so a mistyped address fails silently
+3. The Tag Friends step when sharing, once [sent history](backlog/sent-history.md) is designed.
+4. Change Manually saves a server address without trying it, so a mistyped address fails silently
    ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-6. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+5. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
 
 ## Status Legend
@@ -82,6 +81,12 @@ Primary Flutter surfaces:
   `clients/flutter/lib/src/recommendations/` for Recs
 - `clients/flutter/lib/src/sources/sources_page.dart` and
   `source_helper.dart` for Sources
+
+## Dark Mode
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Dark mode | Follows the device's light/dark setting. Each element sets its own Tailwind `dark:` colors. | intentional | Flutter also follows the device setting, but in dark mode it looks native to the device rather than like the web's dark mode: Apple's dark system colors on iPhone and Mac, Material's dark scheme elsewhere. Light mode stays matched to the web. Colors come from `MyTvPalette` roles (`lib/src/theme/mytv_palette.dart`), so a widget built from them is right in both. Windows uses the Material look for now ([backlog](backlog/misc.md#windows-dark-palette)). |
 
 ## Watch Now Page
 
@@ -313,7 +318,11 @@ These cases should drive tests and manual comparison:
 
 ### Working notes for later passes
 
-- Build from the shared pieces (`MyTvColors`, `SurfaceCard`, `PageHeader`,
+- Take colors from `MyTvPalette.of(context)` roles rather than `MyTvColors`
+  shades, so the widget also works in dark mode. A role's light value is the
+  web's shade; where no role has the shade a widget needs, add one rather
+  than shift the light color.
+- Build from the shared pieces (`SurfaceCard`, `PageHeader`,
   `PageIconButton`, `MessageBox`, `TapTwiceDeleteButton` in `lib/src/theme/`
   and `lib/src/home/`; `UtilityPage`, `UtilitySection`, `WideButton`,
   `WebDialogCard` in `lib/src/theme/web_widgets.dart`;
@@ -332,8 +341,8 @@ These cases should drive tests and manual comparison:
   MaterialIcons from the Flutter SDK's `material_fonts`; monospace text
   renders as boxes there, which is only the test. An animated border can look
   stale in a render taken one frame after a rebuild.
-- Use the web's Tailwind shadows as `BoxShadow`s (`myTvShadowSm` and
-  friends), not Material `elevation`, which renders much heavier.
+- Use the web's Tailwind shadows as `BoxShadow`s (`palette.shadowSm`,
+  `myTvShadow2xl`), not Material `elevation`, which renders much heavier.
 - Widget tests in dialogs and sheets should `ensureVisible` before tapping:
   a tap on something scrolled out of view misses silently and can make a
   "nothing happened" test pass. Items of a lazily built list need

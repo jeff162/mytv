@@ -80,11 +80,12 @@ while, then wants to keep that list as everyone's per-profile baseline before tu
 
 ## Flutter parity and polish
 
-### Flutter dark mode
+### Windows dark palette
 
-The web supports dark mode; Flutter has only the light theme. `buildMyTvTheme` and `MyTvColors` are the
-place to add a dark variant, and the hard-coded colors in ported widgets would need to move to theme
-lookups first.
+Flutter's dark mode follows the device (see the Dark Mode row in
+[flutter-parity.md](../flutter-parity.md#dark-mode)). Windows uses Material's dark palette, whose greys
+are tinted toward the indigo. If that looks wrong next to Windows 11's neutral greys, add a Windows
+palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
 ### Change Manually saves a server address without trying it
 

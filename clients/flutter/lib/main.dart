@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -101,6 +102,8 @@ class _MyTvAppState extends State<MyTvApp> {
     return MaterialApp(
       title: 'MyTV',
       theme: buildMyTvTheme(),
+      darkTheme: buildMyTvDarkTheme(defaultTargetPlatform),
+      themeMode: ThemeMode.system,
       // Toasts sit above the navigator, so a message shows over every
       // screen, page and dialog, not only the home screen.
       builder: (context, child) =>
@@ -2303,12 +2306,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 // Recs was last opened.
                 icon: Badge(
                   isLabelVisible: _householdInbox.unseenCount > 0,
-                  backgroundColor: MyTvColors.red500,
+                  backgroundColor: MyTvPalette.of(context).badge,
                   child: const Icon(Icons.tips_and_updates_outlined),
                 ),
                 selectedIcon: Badge(
                   isLabelVisible: _householdInbox.unseenCount > 0,
-                  backgroundColor: MyTvColors.red500,
+                  backgroundColor: MyTvPalette.of(context).badge,
                   child: const Icon(Icons.tips_and_updates),
                 ),
                 label: 'Recs',
@@ -2347,6 +2350,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final session = data.session;
     final label = _activeProfileName(session) ?? 'Profile';
     final connected = session.instanceId.isNotEmpty && !data.keptOnDevice;
+    final palette = MyTvPalette.of(context);
 
     return Tooltip(
       message: connected
@@ -2360,8 +2364,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           children: [
             CircleAvatar(
               radius: 16,
-              backgroundColor: MyTvColors.zinc100,
-              foregroundColor: MyTvColors.zinc500,
+              backgroundColor: palette.surfaceMuted,
+              foregroundColor: palette.textSecondary,
               child: Text(
                 _profileInitials(label),
                 style: const TextStyle(
@@ -2379,9 +2383,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
-                    color: MyTvColors.emerald500,
+                    color: palette.online,
                     shape: BoxShape.circle,
-                    border: Border.all(color: Colors.white, width: 2),
+                    border: Border.all(color: palette.surface, width: 2),
                   ),
                 ),
               ),

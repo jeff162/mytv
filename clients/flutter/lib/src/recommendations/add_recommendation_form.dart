@@ -163,11 +163,12 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.zinc50,
+        color: palette.surfaceInset,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -235,6 +236,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
     // Counted as part of the title field, so tapping a suggestion does not
     // first take focus away and close the list (the web's `onMouseDown`
     // preventDefault).
+    final palette = MyTvPalette.of(context);
     return TextFieldTapRegion(
       child: Container(
         width: _suggestionsWidth(),
@@ -243,10 +245,10 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
           boxShadow: _shadowXl,
         ),
         child: Material(
-          color: Colors.white,
+          color: palette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: const BorderSide(color: MyTvColors.zinc100),
+            side: BorderSide(color: palette.border),
           ),
           clipBehavior: Clip.antiAlias,
           child: ConstrainedBox(
@@ -256,7 +258,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
               shrinkWrap: true,
               itemCount: _suggestions.length,
               separatorBuilder: (_, _) =>
-                  const Divider(height: 1, color: MyTvColors.zinc50),
+                  Divider(height: 1, color: palette.surfaceInset),
               itemBuilder: (context, index) {
                 final result = _suggestions[index];
                 return _SuggestionRow(
@@ -304,7 +306,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
             boxShadow: _shadowXl,
           ),
           child: Material(
-            color: Colors.white,
+            color: MyTvPalette.of(context).surface,
             borderRadius: BorderRadius.circular(12),
             clipBehavior: Clip.antiAlias,
             child: ConstrainedBox(
@@ -323,9 +325,9 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
                         ),
                         child: Text(
                           name,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
-                            color: MyTvColors.zinc900,
+                            color: MyTvPalette.of(context).text,
                           ),
                         ),
                       ),
@@ -391,8 +393,9 @@ class _FormInput extends StatelessWidget {
         expands: multiline,
         textAlignVertical: multiline ? TextAlignVertical.top : null,
         keyboardType: multiline ? TextInputType.multiline : null,
-        style: const TextStyle(fontSize: 16, color: MyTvColors.zinc900),
+        style: TextStyle(fontSize: 16, color: MyTvPalette.of(context).text),
         decoration: myTvInputDecoration(
+          context,
           hint: hint,
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 16,
@@ -413,6 +416,7 @@ class _SuggestionRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final posterUrl = result.posterUrl;
+    final palette = MyTvPalette.of(context);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -425,7 +429,7 @@ class _SuggestionRow extends StatelessWidget {
                 width: 32,
                 height: 48,
                 child: ColoredBox(
-                  color: MyTvColors.zinc100,
+                  color: palette.surfaceMuted,
                   // Search thumbnails are throwaway, so they skip the
                   // poster cache (see `posterCacheManager`).
                   child: posterUrl == null
@@ -447,18 +451,18 @@ class _SuggestionRow extends StatelessWidget {
                     result.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w700,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                   Text(
                     result.year ?? '',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w500,
-                      color: MyTvColors.zinc500,
+                      color: palette.textSecondary,
                     ),
                   ),
                 ],
@@ -480,6 +484,7 @@ class _SaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
@@ -499,20 +504,20 @@ class _SaveButton extends StatelessWidget {
         ],
       ),
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: saving ? null : onPressed,
           borderRadius: BorderRadius.circular(12),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 10),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
             child: Text(
               'Save Recommendation',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: Colors.white,
+                color: palette.onAccent,
               ),
             ),
           ),

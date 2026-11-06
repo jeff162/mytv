@@ -116,9 +116,9 @@ class ManageDataPage extends StatelessWidget {
         UtilitySection(
           icon: Icons.warning_amber_rounded,
           title: 'Danger Zone',
-          titleColor: MyTvColors.red600,
-          iconBackground: MyTvColors.red50,
-          iconColor: MyTvColors.red600,
+          titleColor: MyTvPalette.of(context).danger,
+          iconBackground: MyTvPalette.of(context).dangerTint,
+          iconColor: MyTvPalette.of(context).danger,
           description:
               "Permanently delete this profile's data (shows, sources, recommendations, friends). Other profiles are unaffected. This cannot be undone unless you have an exported backup.",
           children: [
@@ -131,12 +131,12 @@ class ManageDataPage extends StatelessWidget {
             ),
             if (deleteNote != null) ...[
               const SizedBox(height: 8),
-              Text(deleteNote, style: _noteStyle),
+              Text(deleteNote, style: _noteStyle(context)),
             ],
             const SizedBox(height: 24),
-            const Text(
+            Text(
               'Clear everything this app keeps on this device: profiles, shows, sources, recommendations, friends, settings, the TMDB key, and changes not yet synced. Your household server is not affected.',
-              style: _descriptionStyle,
+              style: _descriptionStyle(context),
             ),
             const SizedBox(height: 16),
             _TapTwiceButton(
@@ -194,17 +194,18 @@ class _TapTwiceButtonState extends State<_TapTwiceButton> {
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onConfirmed != null;
+    final palette = MyTvPalette.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
       side: BorderSide(
-        color: _confirming ? MyTvColors.red600 : MyTvColors.red200,
+        color: _confirming ? palette.danger : palette.dangerBorder,
       ),
     );
-    final foreground = _confirming ? Colors.white : MyTvColors.red600;
+    final foreground = _confirming ? palette.onDanger : palette.danger;
     return Opacity(
       opacity: enabled ? 1 : 0.5,
       child: Material(
-        color: _confirming ? MyTvColors.red600 : MyTvColors.red50,
+        color: _confirming ? palette.danger : palette.dangerTint,
         shape: shape,
         child: InkWell(
           onTap: enabled ? _onTap : null,
@@ -297,9 +298,9 @@ class _ExportOptionsDialogState extends State<_ExportOptionsDialog> {
 
     return _OptionsDialog(
       title: 'Export Options',
-      intro: const Text(
+      intro: Text(
         "Choose what data you'd like to export.",
-        style: _introStyle,
+        style: _introStyle(context),
       ),
       options: [
         for (final (choice, title, description) in options)
@@ -411,9 +412,9 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
             const TextSpan(text: 'You are about to import '),
             TextSpan(
               text: '${widget.showCount}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.indigo600,
+                color: MyTvPalette.of(context).accent,
               ),
             ),
             const TextSpan(
@@ -421,7 +422,7 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
             ),
           ],
         ),
-        style: _introStyle,
+        style: _introStyle(context),
       ),
       options: [
         _OptionCard(
@@ -470,11 +471,12 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
-                    color: MyTvColors.zinc900,
+                    color: MyTvPalette.of(context).text,
                   ),
                   decoration: myTvInputDecoration(
+                    context,
                     hint: 'e.g. Backup, John Doe',
-                    fillColor: MyTvColors.zinc100,
+                    fillColor: MyTvPalette.of(context).surfaceMuted,
                     borderColor: Colors.transparent,
                   ),
                 ),
@@ -492,16 +494,18 @@ enum _Choice { replace, merge, recommendations }
 const _replaceDescription =
     "Erase this profile's existing data and use the backup as the source of truth.";
 
-const _introStyle = TextStyle(fontSize: 14, color: MyTvColors.zinc500);
+TextStyle _introStyle(BuildContext context) =>
+    TextStyle(fontSize: 14, color: MyTvPalette.of(context).textSecondary);
 
 // UtilitySection's description, for the Danger Zone's second action.
-const _descriptionStyle = TextStyle(
+TextStyle _descriptionStyle(BuildContext context) => TextStyle(
   fontSize: 14,
   height: 1.625,
-  color: MyTvColors.zinc500,
+  color: MyTvPalette.of(context).textSecondary,
 );
 
-const _noteStyle = TextStyle(fontSize: 13, color: MyTvColors.zinc500);
+TextStyle _noteStyle(BuildContext context) =>
+    TextStyle(fontSize: 13, color: MyTvPalette.of(context).textSecondary);
 
 /// The web's choice dialog: a title, a line of explanation, radio cards,
 /// and a grey footer with Cancel and the confirm button.
@@ -531,6 +535,7 @@ class _OptionsDialog extends StatelessWidget {
     final buttonText = Theme.of(
       context,
     ).textTheme.labelLarge?.copyWith(fontSize: 16, fontWeight: FontWeight.w700);
+    final palette = MyTvPalette.of(context);
     return Dialog(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -541,7 +546,7 @@ class _OptionsDialog extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: palette.surface,
             borderRadius: BorderRadius.circular(24),
             boxShadow: myTvShadow2xl,
           ),
@@ -557,10 +562,10 @@ class _OptionsDialog extends StatelessWidget {
                     children: [
                       Text(
                         title,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 20,
                           fontWeight: FontWeight.w900,
-                          color: MyTvColors.zinc900,
+                          color: palette.text,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -579,9 +584,9 @@ class _OptionsDialog extends StatelessWidget {
                 ),
               ),
               DecoratedBox(
-                decoration: const BoxDecoration(
-                  color: MyTvColors.zinc50,
-                  border: Border(top: BorderSide(color: MyTvColors.zinc100)),
+                decoration: BoxDecoration(
+                  color: palette.surfaceInset,
+                  border: Border(top: BorderSide(color: palette.border)),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(16),
@@ -593,7 +598,7 @@ class _OptionsDialog extends StatelessWidget {
                         child: TextButton(
                           onPressed: () => Navigator.of(context).pop(),
                           style: TextButton.styleFrom(
-                            foregroundColor: MyTvColors.zinc600,
+                            foregroundColor: palette.textMedium,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
                               vertical: 10,
@@ -607,7 +612,8 @@ class _OptionsDialog extends StatelessWidget {
                         child: FilledButton(
                           onPressed: onConfirm,
                           style: FilledButton.styleFrom(
-                            backgroundColor: MyTvColors.indigo600,
+                            backgroundColor: palette.accent,
+                            foregroundColor: palette.onAccent,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 20,
                               vertical: 10,
@@ -650,11 +656,10 @@ class _OptionCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(12),
-      side: BorderSide(
-        color: selected ? MyTvColors.indigo500 : MyTvColors.zinc200,
-      ),
+      side: BorderSide(color: selected ? palette.focus : palette.borderStrong),
     );
     return Semantics(
       selected: selected,
@@ -662,7 +667,7 @@ class _OptionCard extends StatelessWidget {
       child: Opacity(
         opacity: enabled ? 1 : 0.5,
         child: Material(
-          color: selected ? MyTvColors.indigo50 : Colors.white,
+          color: selected ? palette.accentTint : palette.surface,
           shape: shape,
           child: InkWell(
             onTap: enabled ? onTap : null,
@@ -679,9 +684,7 @@ class _OptionCard extends StatelessWidget {
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked,
                       size: 18,
-                      color: selected
-                          ? MyTvColors.indigo600
-                          : MyTvColors.zinc400,
+                      color: selected ? palette.accent : palette.textTertiary,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -691,18 +694,18 @@ class _OptionCard extends StatelessWidget {
                       children: [
                         Text(
                           title,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: MyTvColors.zinc900,
+                            color: palette.text,
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
                           description,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: MyTvColors.zinc500,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ],

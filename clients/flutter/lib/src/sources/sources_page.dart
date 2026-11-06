@@ -283,18 +283,18 @@ class _SourcesPageState extends State<SourcesPage> {
                     children: [
                       TextSpan(
                         text: '  ${groupItems.length}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           letterSpacing: 0,
-                          color: MyTvColors.zinc300,
+                          color: MyTvPalette.of(context).textFaint,
                         ),
                       ),
                     ],
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 3,
-                    color: MyTvColors.zinc400,
+                    color: MyTvPalette.of(context).textTertiary,
                   ),
                 ),
               ),
@@ -387,11 +387,12 @@ class _SourceTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final suspended = added && !active;
+    final palette = MyTvPalette.of(context);
     final borderColor = confirmingSuspend
-        ? MyTvColors.amber400
+        ? palette.warningEmphasis
         : active
-        ? MyTvColors.emerald300
-        : MyTvColors.zinc200;
+        ? palette.positiveBorder
+        : palette.borderStrong;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
       side: BorderSide(color: borderColor, width: confirmingSuspend ? 2 : 1),
@@ -403,10 +404,10 @@ class _SourceTile extends StatelessWidget {
     final tile = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: active ? myTvShadowSm : null,
+        boxShadow: active ? palette.shadowSm : null,
       ),
       child: Material(
-        color: suspended ? MyTvColors.zinc100 : Colors.white,
+        color: suspended ? palette.surfaceMuted : palette.surface,
         shape: shape,
         child: InkWell(
           onTap: onTap,
@@ -424,9 +425,7 @@ class _SourceTile extends StatelessWidget {
                         Icon(
                           type == 'ota' ? Icons.tv : Icons.movie_outlined,
                           size: 24,
-                          color: active
-                              ? MyTvColors.indigo600
-                              : MyTvColors.zinc400,
+                          color: active ? palette.accent : palette.textTertiary,
                         ),
                         const SizedBox(height: 6),
                         Text(
@@ -436,9 +435,7 @@ class _SourceTile extends StatelessWidget {
                             fontSize: 14,
                             height: 1.25,
                             fontWeight: FontWeight.w700,
-                            color: active
-                                ? MyTvColors.zinc900
-                                : MyTvColors.zinc600,
+                            color: active ? palette.text : palette.textMedium,
                           ),
                         ),
                         if (relationshipLabel != null) ...[
@@ -446,10 +443,10 @@ class _SourceTile extends StatelessWidget {
                           Text(
                             relationshipLabel,
                             textAlign: TextAlign.center,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               height: 1.25,
-                              color: MyTvColors.zinc500,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ],
@@ -464,17 +461,17 @@ class _SourceTile extends StatelessWidget {
                     child: Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(
-                        color: MyTvColors.emerald500,
+                      decoration: BoxDecoration(
+                        color: palette.online,
                         shape: BoxShape.circle,
                       ),
                     ),
                   ),
                 if (!added)
-                  const Positioned(
+                  Positioned(
                     top: 8,
                     left: 8,
-                    child: Icon(Icons.add, size: 12, color: MyTvColors.zinc300),
+                    child: Icon(Icons.add, size: 12, color: palette.textFaint),
                   ),
                 if (onEdit != null)
                   Positioned(
@@ -500,7 +497,7 @@ class _SourceTile extends StatelessWidget {
                     ),
                   ),
                 if (confirmingSuspend)
-                  const Positioned(
+                  Positioned(
                     left: 0,
                     right: 0,
                     bottom: 6,
@@ -511,7 +508,7 @@ class _SourceTile extends StatelessWidget {
                         fontSize: 9,
                         fontWeight: FontWeight.w900,
                         letterSpacing: 1,
-                        color: MyTvColors.amber600,
+                        color: palette.warning.foreground,
                       ),
                     ),
                   ),
@@ -547,10 +544,11 @@ class _CornerButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Tooltip(
       message: tooltip,
       child: Material(
-        color: danger ? MyTvColors.red600 : Colors.transparent,
+        color: danger ? palette.danger : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,
@@ -560,7 +558,7 @@ class _CornerButton extends StatelessWidget {
             child: Icon(
               icon,
               size: danger ? 14 : 12,
-              color: danger ? Colors.white : MyTvColors.zinc300,
+              color: danger ? palette.onDanger : palette.textFaint,
             ),
           ),
         ),
@@ -578,10 +576,11 @@ class _SortButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Tooltip(
       message: 'Toggle sort order',
       child: Material(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,
@@ -592,18 +591,14 @@ class _SortButton extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               spacing: 6,
               children: [
-                const Icon(
-                  Icons.swap_vert,
-                  size: 12,
-                  color: MyTvColors.zinc500,
-                ),
+                Icon(Icons.swap_vert, size: 12, color: palette.textSecondary),
                 Text(
                   mode == _SortMode.inUse ? 'IN USE' : 'A-Z',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1,
-                    color: MyTvColors.zinc500,
+                    color: palette.textSecondary,
                   ),
                 ),
               ],
@@ -669,12 +664,13 @@ class _AddSourceFormState extends State<_AddSourceForm> {
   @override
   Widget build(BuildContext context) {
     final canAdd = _name.text.trim().isNotEmpty;
+    final palette = MyTvPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
         // Tailwind `shadow-xl`.
         boxShadow: const [
           BoxShadow(
@@ -706,10 +702,11 @@ class _AddSourceFormState extends State<_AddSourceForm> {
               TextField(
                 controller: _name,
                 focusNode: _nameFocus,
-                style: sourceFieldText,
+                style: sourceFieldText(context),
                 textInputAction: TextInputAction.done,
                 onSubmitted: (_) => _submit(),
                 decoration: sourceFieldDecoration(
+                  context,
                   hint: 'e.g. Plex, Criterion...',
                 ),
               ),
@@ -722,14 +719,17 @@ class _AddSourceFormState extends State<_AddSourceForm> {
                 const SourceFieldLabel('Network (Optional)'),
                 TextField(
                   controller: _network,
-                  style: sourceFieldText,
-                  decoration: sourceFieldDecoration(hint: 'e.g. CBS, ABC...'),
+                  style: sourceFieldText(context),
+                  decoration: sourceFieldDecoration(
+                    context,
+                    hint: 'e.g. CBS, ABC...',
+                  ),
                 ),
               ],
             ),
-          const Text(
+          Text(
             'Add it first, then use Edit to mark it as the same service as another source or as a channel carried by one of your providers.',
-            style: TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+            style: TextStyle(fontSize: 12, color: palette.textSecondary),
           ),
           Padding(
             padding: const EdgeInsets.only(top: 8),
@@ -766,26 +766,27 @@ class _AddCustomButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return CustomPaint(
-      painter: const DashedBorderPainter(),
+      painter: DashedBorderPainter(color: palette.borderStrong),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(16),
-          child: const Padding(
-            padding: EdgeInsets.all(16),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               spacing: 8,
               children: [
-                Icon(Icons.add, size: 18, color: MyTvColors.zinc500),
+                Icon(Icons.add, size: 18, color: palette.textSecondary),
                 Text(
                   'Add Custom Source',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
-                    color: MyTvColors.zinc500,
+                    color: palette.textSecondary,
                   ),
                 ),
               ],

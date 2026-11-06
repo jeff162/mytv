@@ -439,16 +439,17 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     final size = MediaQuery.sizeOf(context);
     // Tailwind `sm` breakpoint: below it the web's sheet sits at the bottom.
     final isPhone = size.width < 640;
+    final palette = MyTvPalette.of(context);
 
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
       insetPadding: const EdgeInsets.all(16),
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 24,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: MyTvColors.zinc200),
+        side: BorderSide(color: palette.borderStrong),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -471,10 +472,10 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 trailing: IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.close,
                     size: 20,
-                    color: MyTvColors.zinc400,
+                    color: palette.textTertiary,
                   ),
                 ),
               ),
@@ -505,30 +506,31 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     final secret = _secret;
     final profileId = widget.profileId;
     final canInvite = secret != null && profileId != null;
+    final palette = MyTvPalette.of(context);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.indigo50,
+        color: palette.accentTint,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.indigo100),
+        border: Border.all(color: palette.accentBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const _SectionLabel(
+            _SectionLabel(
               icon: Icons.info_outline,
               text: 'YOUR CONNECTION INFO',
-              color: MyTvColors.indigo600,
+              color: palette.onAccentTint,
             ),
             const SizedBox(height: 12),
-            const Text(
+            Text(
               'Give these to a friend so they can add you as a trusted source.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.625,
-                color: MyTvColors.zinc600,
+                color: palette.textMedium,
               ),
             ),
             const SizedBox(height: 16),
@@ -583,7 +585,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
               child: _SectionLabel(
                 icon: Icons.people_outline,
                 text: 'YOUR FRIENDS (${contacts.length})',
-                color: MyTvColors.zinc400,
+                color: MyTvPalette.of(context).textTertiary,
               ),
             ),
             if (!_adding && !_importing) ...[
@@ -640,12 +642,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     final submitLabel = preview == null
         ? (_importBusy ? 'Checking...' : 'Import')
         : (_importBusy ? 'Saving...' : 'Confirm Import');
+    final palette = MyTvPalette.of(context);
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.indigo50,
+        color: palette.accentTint,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.indigo100),
+        border: Border.all(color: palette.accentBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -660,13 +663,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 spacing: 4,
                 children: [
-                  const Text(
+                  Text(
                     'PASTE BUNDLE',
                     style: TextStyle(
                       fontSize: 9,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 0.9,
-                      color: MyTvColors.indigo600,
+                      color: palette.onAccentTint,
                     ),
                   ),
                   SizedBox(
@@ -677,12 +680,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                       expands: true,
                       maxLines: null,
                       textAlignVertical: TextAlignVertical.top,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 16,
                         fontFamily: 'monospace',
-                        color: MyTvColors.zinc900,
+                        color: palette.text,
                       ),
                       decoration: importTextBoxDecoration(
+                        context,
                         'Paste recommend/invite bundle here...',
                       ),
                     ),
@@ -697,16 +701,16 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 Expanded(
                   child: _FormButton(
                     label: 'Cancel',
-                    background: MyTvColors.zinc200,
-                    foreground: MyTvColors.zinc600,
+                    background: palette.surfaceStrong,
+                    foreground: palette.textMedium,
                     onPressed: _closeImportForm,
                   ),
                 ),
                 Expanded(
                   child: _FormButton(
                     label: submitLabel,
-                    background: MyTvColors.indigo600,
-                    foreground: Colors.white,
+                    background: palette.accent,
+                    foreground: palette.onAccent,
                     onPressed: canSubmit
                         ? () => unawaited(_submitImport())
                         : null,
@@ -721,12 +725,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   }
 
   Widget _buildAddForm(List<String> suggestions) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       key: _addFormKey,
       decoration: BoxDecoration(
-        color: MyTvColors.zinc50,
+        color: palette.surfaceInset,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -782,7 +787,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                   child: TextButton(
                     onPressed: _closeAddForm,
                     style: TextButton.styleFrom(
-                      foregroundColor: MyTvColors.zinc500,
+                      foregroundColor: palette.textSecondary,
                       padding: const EdgeInsets.symmetric(vertical: 8),
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -815,6 +820,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   }
 
   Widget _buildRenameRow(LocalContact contact) {
+    final palette = MyTvPalette.of(context);
     return _FriendRowFrame(
       key: ValueKey(contact.id),
       children: [
@@ -827,14 +833,15 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
               controller: _editController,
               autofocus: true,
               onSubmitted: (_) => unawaited(_commitRename(contact)),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
               decoration: myTvInputDecoration(
+                context,
                 hint: "Friend's name",
-                borderColor: MyTvColors.indigo200,
+                borderColor: palette.accentFaint,
                 radius: 8,
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 8,
@@ -847,13 +854,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
         _RowIconButton(
           icon: Icons.check,
           tooltip: 'Save',
-          color: MyTvColors.indigo600,
+          color: palette.accent,
           onPressed: () => unawaited(_commitRename(contact)),
         ),
         _RowIconButton(
           icon: Icons.close,
           tooltip: 'Cancel',
-          color: MyTvColors.zinc400,
+          color: palette.textTertiary,
           onPressed: _cancelRename,
         ),
       ],
@@ -871,6 +878,7 @@ class _SaveFriendButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: onPressed == null ? 0.5 : 1,
       child: DecoratedBox(
@@ -878,7 +886,7 @@ class _SaveFriendButton extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           boxShadow: [
             BoxShadow(
-              color: MyTvColors.indigo500.withValues(alpha: 0.2),
+              color: palette.focus.withValues(alpha: 0.2),
               offset: const Offset(0, 10),
               blurRadius: 15,
               spreadRadius: -3,
@@ -886,7 +894,7 @@ class _SaveFriendButton extends StatelessWidget {
           ],
         ),
         child: Material(
-          color: MyTvColors.indigo600,
+          color: palette.accent,
           borderRadius: BorderRadius.circular(12),
           child: InkWell(
             onTap: onPressed,
@@ -896,10 +904,10 @@ class _SaveFriendButton extends StatelessWidget {
               child: Text(
                 saving ? 'Adding...' : 'Save Friend',
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: Colors.white,
+                  color: palette.onAccent,
                 ),
               ),
             ),
@@ -925,20 +933,21 @@ class _ImportPreviewCard extends StatelessWidget {
         preview.freshCount +
         preview.receivedBeforeCount +
         preview.duplicateCount;
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: MyTvColors.indigo100),
+        border: Border.all(color: palette.accentBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
           spacing: 8,
           children: [
-            const DecoratedBox(
+            DecoratedBox(
               decoration: BoxDecoration(
-                color: MyTvColors.indigo100,
+                color: palette.accentBorder,
                 shape: BoxShape.circle,
               ),
               child: SizedBox(
@@ -947,16 +956,16 @@ class _ImportPreviewCard extends StatelessWidget {
                 child: Icon(
                   Icons.content_paste,
                   size: 20,
-                  color: MyTvColors.indigo600,
+                  color: palette.accent,
                 ),
               ),
             ),
-            const Text(
+            Text(
               'Import Recommendations',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
             ),
             Text.rich(
@@ -972,7 +981,7 @@ class _ImportPreviewCard extends StatelessWidget {
                 ],
               ),
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: MyTvColors.zinc500),
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
             ),
             if (shows.isNotEmpty)
               Wrap(
@@ -1000,9 +1009,10 @@ class _TitleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         borderRadius: BorderRadius.circular(4),
       ),
       child: Padding(
@@ -1013,7 +1023,7 @@ class _TitleChip extends StatelessWidget {
             label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontSize: 10, color: MyTvColors.zinc900),
+            style: TextStyle(fontSize: 10, color: palette.text),
           ),
         ),
       ),
@@ -1038,7 +1048,7 @@ class _HeaderTextButton extends StatelessWidget {
     return TextButton.icon(
       onPressed: onPressed,
       style: TextButton.styleFrom(
-        foregroundColor: MyTvColors.indigo600,
+        foregroundColor: MyTvPalette.of(context).accent,
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         minimumSize: Size.zero,
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -1137,18 +1147,19 @@ class _InviteButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: onPressed == null ? 0.5 : 1,
       child: DecoratedBox(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(12),
-          boxShadow: myTvShadowSm,
+          boxShadow: palette.shadowSm,
         ),
         child: Material(
-          color: Colors.white,
+          color: palette.surface,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
-            side: const BorderSide(color: MyTvColors.indigo200, width: 2),
+            side: BorderSide(color: palette.accentFaint, width: 2),
           ),
           child: InkWell(
             onTap: onPressed,
@@ -1157,23 +1168,19 @@ class _InviteButton extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               child: Row(
                 children: [
-                  const DecoratedBox(
+                  DecoratedBox(
                     decoration: BoxDecoration(
-                      color: MyTvColors.indigo100,
-                      borderRadius: BorderRadius.all(Radius.circular(8)),
+                      color: palette.accentBorder,
+                      borderRadius: const BorderRadius.all(Radius.circular(8)),
                     ),
                     child: SizedBox(
                       width: 32,
                       height: 32,
-                      child: Icon(
-                        Icons.copy,
-                        size: 16,
-                        color: MyTvColors.indigo600,
-                      ),
+                      child: Icon(Icons.copy, size: 16, color: palette.accent),
                     ),
                   ),
                   const SizedBox(width: 12),
-                  const Expanded(
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -1183,7 +1190,7 @@ class _InviteButton extends StatelessWidget {
                             fontSize: 10,
                             fontWeight: FontWeight.w900,
                             letterSpacing: 1,
-                            color: MyTvColors.indigo600,
+                            color: palette.accent,
                           ),
                         ),
                         Text(
@@ -1191,32 +1198,32 @@ class _InviteButton extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: MyTvColors.zinc900,
+                            color: palette.text,
                           ),
                         ),
                       ],
                     ),
                   ),
                   if (copied)
-                    const Row(
+                    Row(
                       children: [
-                        Icon(Icons.check, size: 14, color: MyTvColors.green600),
-                        SizedBox(width: 4),
+                        Icon(Icons.check, size: 14, color: palette.success),
+                        const SizedBox(width: 4),
                         Text(
                           'READY TO PASTE',
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: MyTvColors.green600,
+                            color: palette.success,
                           ),
                         ),
                       ],
                     )
                   else
-                    const Icon(
+                    Icon(
                       Icons.chevron_right,
                       size: 16,
-                      color: MyTvColors.zinc300,
+                      color: palette.textFaint,
                     ),
                 ],
               ),
@@ -1248,16 +1255,17 @@ class _CopyField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 9,
             fontWeight: FontWeight.w900,
             letterSpacing: -0.45,
-            color: MyTvColors.zinc400,
+            color: palette.textTertiary,
           ),
         ),
         const SizedBox(height: 4),
@@ -1266,9 +1274,9 @@ class _CopyField extends StatelessWidget {
             Expanded(
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: palette.surface,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: MyTvColors.zinc200),
+                  border: Border.all(color: palette.borderStrong),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.all(8),
@@ -1280,7 +1288,7 @@ class _CopyField extends StatelessWidget {
                       fontSize: 12,
                       fontFamily: 'monospace',
                       letterSpacing: spaced ? 1.2 : null,
-                      color: MyTvColors.zinc900,
+                      color: palette.text,
                     ),
                   ),
                 ),
@@ -1292,7 +1300,7 @@ class _CopyField extends StatelessWidget {
               child: Tooltip(
                 message: 'Copy',
                 child: Material(
-                  color: MyTvColors.indigo600,
+                  color: palette.accent,
                   borderRadius: BorderRadius.circular(8),
                   child: InkWell(
                     onTap: onCopy,
@@ -1302,7 +1310,7 @@ class _CopyField extends StatelessWidget {
                       child: Icon(
                         copied ? Icons.check : Icons.copy,
                         size: 14,
-                        color: Colors.white,
+                        color: palette.onAccent,
                       ),
                     ),
                   ),
@@ -1322,25 +1330,23 @@ class _FieldLabel extends StatelessWidget {
   final String text;
   final bool optional;
 
-  static const _style = TextStyle(
-    fontSize: 9,
-    fontWeight: FontWeight.w900,
-    color: MyTvColors.zinc500,
-  );
-
   @override
   Widget build(BuildContext context) {
+    final color = MyTvPalette.of(context).textSecondary;
+    final style = TextStyle(
+      fontSize: 9,
+      fontWeight: FontWeight.w900,
+      color: color,
+    );
     return Text.rich(
       TextSpan(
         text: text,
-        style: _style,
+        style: style,
         children: [
           if (optional)
             TextSpan(
               text: ' (OPTIONAL)',
-              style: _style.copyWith(
-                color: MyTvColors.zinc500.withValues(alpha: 0.6),
-              ),
+              style: style.copyWith(color: color.faded(0.6)),
             ),
         ],
       ),
@@ -1375,9 +1381,10 @@ class _FormField extends StatelessWidget {
         fontSize: 16,
         fontFamily: monospace ? 'monospace' : null,
         letterSpacing: spaced ? 1.6 : null,
-        color: MyTvColors.zinc900,
+        color: MyTvPalette.of(context).text,
       ),
       decoration: myTvInputDecoration(
+        context,
         hint: hint,
         radius: 8,
         contentPadding: const EdgeInsets.all(8),
@@ -1394,8 +1401,9 @@ class _SuggestionChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Material(
-      color: MyTvColors.zinc200,
+      color: palette.surfaceStrong,
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         onTap: onTap,
@@ -1404,7 +1412,7 @@ class _SuggestionChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
           child: Text(
             label,
-            style: const TextStyle(fontSize: 12, color: MyTvColors.zinc900),
+            style: TextStyle(fontSize: 12, color: palette.text),
           ),
         ),
       ),
@@ -1417,15 +1425,16 @@ class _EmptyFriends extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const CustomPaint(
-      painter: DashedBorderPainter(color: MyTvColors.zinc100),
+    final palette = MyTvPalette.of(context);
+    return CustomPaint(
+      painter: DashedBorderPainter(color: palette.border),
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: MyTvColors.zinc50,
-          borderRadius: BorderRadius.all(Radius.circular(16)),
+          color: palette.surfaceInset,
+          borderRadius: const BorderRadius.all(Radius.circular(16)),
         ),
         child: Padding(
-          padding: EdgeInsets.symmetric(vertical: 32),
+          padding: const EdgeInsets.symmetric(vertical: 32),
           child: Text(
             'No friends added yet.',
             textAlign: TextAlign.center,
@@ -1433,7 +1442,7 @@ class _EmptyFriends extends StatelessWidget {
               fontSize: 12,
               fontWeight: FontWeight.w500,
               fontStyle: FontStyle.italic,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
         ),
@@ -1449,11 +1458,12 @@ class _FriendRowFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc100),
+        border: Border.all(color: palette.border),
       ),
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -1477,6 +1487,7 @@ class _FriendRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return _FriendRowFrame(
       children: [
         Expanded(
@@ -1487,20 +1498,20 @@ class _FriendRow extends StatelessWidget {
                 contact.name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc900,
+                  color: palette.text,
                 ),
               ),
               Text(
                 contact.friendProfileId ?? '',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontFamily: 'monospace',
-                  color: MyTvColors.zinc500,
+                  color: palette.textSecondary,
                 ),
               ),
             ],
@@ -1509,7 +1520,7 @@ class _FriendRow extends StatelessWidget {
         _RowIconButton(
           icon: Icons.edit_outlined,
           tooltip: 'Rename',
-          color: MyTvColors.zinc300,
+          color: palette.textFaint,
           onPressed: onRename,
         ),
         TapTwiceDeleteButton(

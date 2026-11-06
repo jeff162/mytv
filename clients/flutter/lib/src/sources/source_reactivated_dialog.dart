@@ -35,6 +35,7 @@ class _SourceReactivatedDialog extends StatelessWidget {
   Widget build(BuildContext context) {
     final count = shows.length;
     final maxListHeight = MediaQuery.sizeOf(context).height * 0.55;
+    final palette = MyTvPalette.of(context);
 
     return Dialog(
       backgroundColor: Colors.transparent,
@@ -46,9 +47,9 @@ class _SourceReactivatedDialog extends StatelessWidget {
         child: Container(
           clipBehavior: Clip.antiAlias,
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: palette.surface,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: MyTvColors.zinc200),
+            border: Border.all(color: palette.borderStrong),
             boxShadow: myTvShadow2xl,
           ),
           child: Column(
@@ -56,8 +57,10 @@ class _SourceReactivatedDialog extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               DecoratedBox(
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: MyTvColors.zinc200)),
+                decoration: BoxDecoration(
+                  border: Border(
+                    bottom: BorderSide(color: palette.borderStrong),
+                  ),
                 ),
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(24, 24, 12, 24),
@@ -68,31 +71,31 @@ class _SourceReactivatedDialog extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Text(
+                            Text(
                               'SOURCE REACTIVATED',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 4,
-                                color: MyTvColors.zinc500,
+                                color: palette.textSecondary,
                               ),
                             ),
                             const SizedBox(height: 12),
                             Text(
                               '$sourceName is available again',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 18,
                                 fontWeight: FontWeight.w700,
-                                color: MyTvColors.zinc900,
+                                color: palette.text,
                               ),
                             ),
                             const SizedBox(height: 8),
                             Text(
                               'We restored $count completed show${count == 1 ? '' : 's'} because new episodes aired while this source chain was unavailable.',
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 14,
                                 height: 1.43,
-                                color: MyTvColors.zinc600,
+                                color: palette.textMedium,
                               ),
                             ),
                           ],
@@ -102,7 +105,7 @@ class _SourceReactivatedDialog extends StatelessWidget {
                         tooltip: 'Close summary',
                         onPressed: () => Navigator.of(context).pop(),
                         icon: const Icon(Icons.close, size: 20),
-                        color: MyTvColors.zinc500,
+                        color: palette.textSecondary,
                       ),
                     ],
                   ),
@@ -122,20 +125,20 @@ class _SourceReactivatedDialog extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                 child: Material(
-                  color: MyTvColors.indigo600,
+                  color: palette.accent,
                   borderRadius: BorderRadius.circular(16),
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onTap: () => Navigator.of(context).pop(),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 12),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
                       child: Text(
                         'Got it',
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: Colors.white,
+                          color: palette.onAccent,
                         ),
                       ),
                     ),
@@ -157,12 +160,13 @@ class _RestoredShowRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: MyTvColors.zinc50,
+        color: palette.surfaceInset,
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Row(
         children: [
@@ -172,16 +176,16 @@ class _RestoredShowRow extends StatelessWidget {
               children: [
                 Text(
                   show.title,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: MyTvColors.zinc900,
+                    color: palette.text,
                   ),
                 ),
                 const SizedBox(height: 4),
-                const Text(
+                Text(
                   'Restored to active tracking',
-                  style: TextStyle(fontSize: 11, color: MyTvColors.zinc500),
+                  style: TextStyle(fontSize: 11, color: palette.textSecondary),
                 ),
               ],
             ),
@@ -191,17 +195,17 @@ class _RestoredShowRow extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               decoration: BoxDecoration(
-                color: MyTvColors.emerald100,
+                color: palette.positiveSoft.background,
                 borderRadius: BorderRadius.circular(999),
               ),
               child: Text(
                 show.badgeLabel.toUpperCase(),
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
                   letterSpacing: 3,
-                  color: MyTvColors.emerald700,
+                  color: palette.positiveSoft.foreground,
                 ),
               ),
             ),

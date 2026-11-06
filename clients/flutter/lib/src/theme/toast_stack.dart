@@ -179,6 +179,8 @@ class _ToastCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final foreground = palette.onAccent;
     // Slides down into place on first build, like the web's motion entry.
     return TweenAnimationBuilder<double>(
       tween: Tween(begin: 0, end: 1),
@@ -194,7 +196,7 @@ class _ToastCard extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Material(
-          color: MyTvColors.indigo600,
+          color: palette.accent,
           elevation: 8,
           shadowColor: Colors.black45,
           borderRadius: BorderRadius.circular(16),
@@ -205,15 +207,15 @@ class _ToastCard extends StatelessWidget {
               children: [
                 DecoratedBox(
                   decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.2),
+                    color: foreground.withValues(alpha: 0.2),
                     shape: BoxShape.circle,
                   ),
-                  child: const Padding(
-                    padding: EdgeInsets.all(6),
+                  child: Padding(
+                    padding: const EdgeInsets.all(6),
                     child: Icon(
                       Icons.info_outline,
                       size: 16,
-                      color: Colors.white,
+                      color: foreground,
                     ),
                   ),
                 ),
@@ -223,8 +225,8 @@ class _ToastCard extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       toast.message,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: foreground,
                         fontSize: 14,
                         fontWeight: FontWeight.w500,
                         height: 1.35,
@@ -237,8 +239,8 @@ class _ToastCard extends StatelessWidget {
                   TextButton.icon(
                     onPressed: () => controller.handleUndo(toast.id),
                     style: TextButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      backgroundColor: Colors.white.withValues(alpha: 0.15),
+                      foregroundColor: foreground,
+                      backgroundColor: foreground.withValues(alpha: 0.15),
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 4,
@@ -266,7 +268,7 @@ class _ToastCard extends StatelessWidget {
                   tooltip: 'Dismiss',
                   onPressed: () => controller.dismiss(toast.id),
                   icon: const Icon(Icons.close, size: 16),
-                  color: Colors.white70,
+                  color: foreground.withValues(alpha: 0.7),
                   padding: const EdgeInsets.all(4),
                   constraints: const BoxConstraints(),
                   style: IconButton.styleFrom(

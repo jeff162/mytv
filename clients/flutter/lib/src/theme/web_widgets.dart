@@ -14,6 +14,7 @@ class WebDialogCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Dialog(
       backgroundColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
@@ -23,9 +24,9 @@ class WebDialogCard extends StatelessWidget {
         constraints: const BoxConstraints(maxWidth: 384),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: Colors.white,
+            color: palette.surface,
             borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: MyTvColors.zinc200),
+            border: Border.all(color: palette.borderStrong),
             boxShadow: myTvShadow2xl,
           ),
           child: SingleChildScrollView(
@@ -124,18 +125,17 @@ class _WebButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final foreground = primary ? Colors.white : MyTvColors.zinc700;
+    final palette = MyTvPalette.of(context);
+    final foreground = primary ? palette.onAccent : palette.textStrong;
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(16),
-      side: primary
-          ? BorderSide.none
-          : const BorderSide(color: MyTvColors.zinc200),
+      side: primary ? BorderSide.none : BorderSide(color: palette.borderStrong),
     );
     final icon = this.icon;
     return Opacity(
       opacity: onPressed == null ? 0.5 : 1,
       child: Material(
-        color: primary ? MyTvColors.indigo600 : Colors.white,
+        color: primary ? palette.accent : palette.surface,
         shape: shape,
         child: InkWell(
           onTap: onPressed,
@@ -203,15 +203,16 @@ class UtilityPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Scaffold(
-      backgroundColor: MyTvColors.zinc50,
+      backgroundColor: palette.page,
       body: SafeArea(
         child: Column(
           children: [
             DecoratedBox(
-              decoration: const BoxDecoration(
-                color: Colors.white,
-                border: Border(bottom: BorderSide(color: MyTvColors.zinc100)),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border(bottom: BorderSide(color: palette.border)),
               ),
               child: SizedBox(
                 height: 64,
@@ -221,10 +222,10 @@ class UtilityPage extends StatelessWidget {
                     IconButton(
                       tooltip: 'Back',
                       onPressed: () => Navigator.of(context).maybePop(),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.chevron_left,
                         size: 28,
-                        color: MyTvColors.zinc500,
+                        color: palette.textSecondary,
                       ),
                     ),
                     Expanded(
@@ -236,24 +237,24 @@ class UtilityPage extends StatelessWidget {
                             title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 24,
                               height: 1.33,
                               fontWeight: FontWeight.w700,
                               fontStyle: FontStyle.italic,
                               letterSpacing: -0.6,
-                              color: MyTvColors.zinc900,
+                              color: palette.text,
                             ),
                           ),
                           Text(
                             subtitle,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                               letterSpacing: 1,
-                              color: MyTvColors.zinc500,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ],
@@ -295,23 +296,24 @@ class UtilitySection extends StatelessWidget {
     required this.title,
     required this.children,
     this.description,
-    this.iconBackground = MyTvColors.indigo50,
-    this.iconColor = MyTvColors.indigo600,
-    this.titleColor = MyTvColors.zinc800,
+    this.iconBackground,
+    this.iconColor,
+    this.titleColor,
   });
 
   final IconData icon;
   final String title;
   final String? description;
-  final Color iconBackground;
-  final Color iconColor;
+  final Color? iconBackground;
+  final Color? iconColor;
 
   /// Red for the web's Danger Zone.
-  final Color titleColor;
+  final Color? titleColor;
   final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     final description = this.description;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -321,10 +323,14 @@ class UtilitySection extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: iconBackground,
+                color: iconBackground ?? palette.accentTint,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Icon(icon, size: 20, color: iconColor),
+              child: Icon(
+                icon,
+                size: 20,
+                color: iconColor ?? palette.onAccentTint,
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -333,7 +339,7 @@ class UtilitySection extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: titleColor,
+                  color: titleColor ?? palette.textHeading,
                 ),
               ),
             ),
@@ -343,10 +349,10 @@ class UtilitySection extends StatelessWidget {
         if (description != null) ...[
           Text(
             description,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 14,
               height: 1.625,
-              color: MyTvColors.zinc500,
+              color: palette.textSecondary,
             ),
           ),
           const SizedBox(height: 16),
@@ -369,11 +375,11 @@ class FieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 8),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.6,
-          color: MyTvColors.zinc700,
+          color: MyTvPalette.of(context).textStrong,
         ),
       ),
     );

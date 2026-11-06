@@ -170,11 +170,12 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: MyTvColors.indigo50,
+        color: palette.accentTint,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.indigo100),
+        border: Border.all(color: palette.accentBorder),
       ),
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -187,25 +188,25 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
               MessageBox(message: _success!, isError: false),
             Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
                     'IMPORT RECOMMENDATION',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 1,
-                      color: MyTvColors.indigo600,
+                      color: palette.onAccentTint,
                     ),
                   ),
                 ),
                 GestureDetector(
                   onTap: widget.onClose,
-                  child: const Text(
+                  child: Text(
                     'CANCEL',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
-                      color: MyTvColors.zinc400,
+                      color: palette.textTertiary,
                     ),
                   ),
                 ),
@@ -224,12 +225,13 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
                   expands: true,
                   maxLines: null,
                   textAlignVertical: TextAlignVertical.top,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 16,
                     fontFamily: 'monospace',
-                    color: MyTvColors.zinc900,
+                    color: MyTvPalette.of(context).text,
                   ),
                   decoration: importTextBoxDecoration(
+                    context,
                     'Paste the code your friend sent you here...',
                   ),
                 ),
@@ -244,7 +246,7 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
               TextButton(
                 onPressed: () => setState(() => _showManualPaste = true),
                 style: TextButton.styleFrom(
-                  foregroundColor: MyTvColors.indigo500,
+                  foregroundColor: palette.focus,
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   minimumSize: Size.zero,
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -275,6 +277,7 @@ class _WideButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(12),
@@ -288,7 +291,7 @@ class _WideButton extends StatelessWidget {
         ],
       ),
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           onTap: onPressed,
@@ -299,16 +302,16 @@ class _WideButton extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 if (icon != null) ...[
-                  Icon(icon, size: 14, color: Colors.white),
+                  Icon(icon, size: 14, color: palette.onAccent),
                   const SizedBox(width: 8),
                 ],
                 Text(
                   label,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.2,
-                    color: Colors.white,
+                    color: palette.onAccent,
                   ),
                 ),
               ],

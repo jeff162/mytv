@@ -249,16 +249,17 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         _service.isNotEmpty &&
         displayedService.isNotEmpty &&
         displayedService.toLowerCase() != _service.toLowerCase();
+    final palette = MyTvPalette.of(context);
 
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
       insetPadding: EdgeInsets.fromLTRB(16, 16, 16, isPhone ? 96 : 16),
-      backgroundColor: Colors.white,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       elevation: 24,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(24),
-        side: const BorderSide(color: MyTvColors.zinc200),
+        side: BorderSide(color: palette.borderStrong),
       ),
       clipBehavior: Clip.antiAlias,
       child: ConstrainedBox(
@@ -301,18 +302,15 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
                       children: [
                         TextSpan(
                           text: displayedService,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.w700,
-                            color: MyTvColors.zinc500,
+                            color: palette.textSecondary,
                           ),
                         ),
                         const TextSpan(text: '.'),
                       ],
                     ),
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: MyTvColors.zinc400,
-                    ),
+                    style: TextStyle(fontSize: 10, color: palette.textTertiary),
                   ),
                 ),
               const SizedBox(height: 24),
@@ -328,10 +326,10 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
     // A dropdown's explicit style replaces the theme's font rather than
     // merging with it, so start from the theme.
     final fieldText = Theme.of(context).textTheme.titleSmall!.merge(
-      const TextStyle(
+      TextStyle(
         fontSize: 14,
         fontWeight: FontWeight.w700,
-        color: MyTvColors.zinc900,
+        color: MyTvPalette.of(context).text,
       ),
     );
     final episodes = episodeOptionsForSeason(_tmdbData, _season);
@@ -342,7 +340,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
       seasonField = DropdownButtonFormField<int>(
         isExpanded: true,
         initialValue: containsSeason(seasons, _season) ? _season : null,
-        decoration: _fieldDecoration(),
+        decoration: _fieldDecoration(context),
         style: fieldText,
         items: [
           for (final season in seasons)
@@ -367,6 +365,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         isExpanded: true,
         initialValue: containsEpisode(episodes, _episode) ? _episode : 0,
         decoration: _fieldDecoration(
+          context,
           suffixIcon: _loadingEpisodes ? const _SmallSpinner() : null,
         ),
         style: fieldText,
@@ -398,14 +397,14 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
         style: fieldText,
-        decoration: _fieldDecoration(hint: 'Season #'),
+        decoration: _fieldDecoration(context, hint: 'Season #'),
       );
       episodeField = TextField(
         controller: _episodeController,
         keyboardType: TextInputType.number,
         textAlign: TextAlign.center,
         style: fieldText,
-        decoration: _fieldDecoration(hint: 'No episodes watched'),
+        decoration: _fieldDecoration(context, hint: 'No episodes watched'),
       );
     }
 
@@ -430,11 +429,15 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
   }
 }
 
-InputDecoration _fieldDecoration({String? hint, Widget? suffixIcon}) {
+InputDecoration _fieldDecoration(
+  BuildContext context, {
+  String? hint,
+  Widget? suffixIcon,
+}) {
   return myTvInputDecoration(
+    context,
     hint: hint,
-    fillColor: MyTvColors.zinc50,
-    borderColor: MyTvColors.zinc100,
+    inset: true,
     suffixIcon: suffixIcon,
   );
 }
@@ -447,19 +450,20 @@ class _Header extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Row(
       children: [
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
+              Text(
                 'UPDATE SHOW',
                 style: TextStyle(
                   fontSize: 20,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.5,
-                  color: MyTvColors.zinc900,
+                  color: palette.text,
                 ),
               ),
               const SizedBox(height: 2),
@@ -470,7 +474,7 @@ class _Header extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc500.withValues(alpha: 0.6),
+                  color: palette.textSecondary.faded(0.6),
                 ),
               ),
             ],
@@ -479,7 +483,7 @@ class _Header extends StatelessWidget {
         IconButton(
           tooltip: 'Close',
           onPressed: onClose,
-          icon: const Icon(Icons.close, size: 24, color: MyTvColors.zinc400),
+          icon: Icon(Icons.close, size: 24, color: palette.textTertiary),
         ),
       ],
     );
@@ -497,10 +501,10 @@ class _Label extends StatelessWidget {
       padding: const EdgeInsets.only(left: 4, bottom: 6),
       child: Text(
         text.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w700,
-          color: MyTvColors.zinc400,
+          color: MyTvPalette.of(context).textTertiary,
         ),
       ),
     );
@@ -522,6 +526,7 @@ class _StatusToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     Widget option(String label, bool selected, VoidCallback onTap) {
       return Expanded(
         child: Semantics(
@@ -531,9 +536,9 @@ class _StatusToggle extends StatelessWidget {
           // would draw over the fill and grey it.
           child: DecoratedBox(
             decoration: BoxDecoration(
-              color: selected ? Colors.white : Colors.transparent,
+              color: selected ? palette.segmentSelected : Colors.transparent,
               borderRadius: BorderRadius.circular(12),
-              boxShadow: selected ? myTvShadowSm : null,
+              boxShadow: selected ? palette.shadowSm : null,
             ),
             child: Material(
               type: MaterialType.transparency,
@@ -548,7 +553,7 @@ class _StatusToggle extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 14,
                       fontWeight: FontWeight.w800,
-                      color: selected ? MyTvColors.zinc900 : MyTvColors.zinc400,
+                      color: selected ? palette.text : palette.textTertiary,
                     ),
                   ),
                 ),
@@ -562,7 +567,7 @@ class _StatusToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
+        color: palette.surfaceMuted,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Row(
@@ -581,14 +586,16 @@ class _CaughtUpBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final tint = palette.successSoft;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: MyTvColors.green50,
+        color: tint.background,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.green100),
+        border: Border.all(color: tint.border!),
       ),
-      child: const Column(
+      child: Column(
         children: [
           Text(
             'Status: Caught Up',
@@ -596,14 +603,14 @@ class _CaughtUpBanner extends StatelessWidget {
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.w700,
-              color: MyTvColors.green700,
+              color: tint.foreground,
             ),
           ),
-          SizedBox(height: 2),
+          const SizedBox(height: 2),
           Text(
             'Watching flow will resume when new episodes air.',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: MyTvColors.green600),
+            style: TextStyle(fontSize: 12, color: palette.success),
           ),
         ],
       ),
@@ -616,14 +623,14 @@ class _SmallSpinner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(14),
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: SizedBox(
         width: 14,
         height: 14,
         child: CircularProgressIndicator(
           strokeWidth: 2,
-          color: MyTvColors.indigo500,
+          color: MyTvPalette.of(context).focus,
         ),
       ),
     );
@@ -637,30 +644,31 @@ class _SaveButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: myTvShadowSm,
+        boxShadow: palette.shadowSm,
       ),
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(16),
         child: InkWell(
           borderRadius: BorderRadius.circular(16),
           onTap: onPressed,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               spacing: 8,
               children: [
-                Icon(Icons.save_outlined, size: 20, color: Colors.white),
+                Icon(Icons.save_outlined, size: 20, color: palette.onAccent),
                 Text(
                   'Save Changes',
                   style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w900,
-                    color: Colors.white,
+                    color: palette.onAccent,
                   ),
                 ),
               ],

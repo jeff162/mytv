@@ -99,10 +99,10 @@ class _ServicePickerState extends State<ServicePicker> {
             padding: const EdgeInsets.only(left: 4, bottom: 6),
             child: Text(
               widget.label.toUpperCase(),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.zinc400,
+                color: MyTvPalette.of(context).textTertiary,
               ),
             ),
           ),
@@ -143,22 +143,23 @@ class _ServicePickerState extends State<ServicePicker> {
     final suggestion = _offered;
     final selectedSource = _sourceNamed(value);
     final isOta = selectedSource?.type == 'ota';
+    final palette = MyTvPalette.of(context);
     final (iconBg, iconColor) = selectedSource == null
-        ? (MyTvColors.zinc200, MyTvColors.zinc500)
+        ? (palette.surfaceStrong, palette.textSecondary)
         : isOta
-        ? (MyTvColors.amber100, MyTvColors.amber600)
-        : (MyTvColors.indigo100, MyTvColors.indigo600);
+        ? (palette.warning.border!, palette.warning.foreground)
+        : (palette.accentBorder, palette.accent);
     final showOverride =
         value.isNotEmpty &&
         suggestion != null &&
         !_isSameService(value, suggestion);
 
     return Material(
-      color: MyTvColors.zinc50,
+      color: palette.surfaceInset,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: _open ? MyTvColors.indigo500 : MyTvColors.zinc100,
+          color: _open ? palette.focus : palette.border,
           width: 2,
         ),
       ),
@@ -194,10 +195,10 @@ class _ServicePickerState extends State<ServicePicker> {
               AnimatedRotation(
                 turns: _open ? 0.5 : 0,
                 duration: const Duration(milliseconds: 150),
-                child: const Icon(
+                child: Icon(
                   Icons.keyboard_arrow_down,
                   size: 18,
-                  color: MyTvColors.zinc400,
+                  color: palette.textTertiary,
                 ),
               ),
             ],
@@ -208,10 +209,10 @@ class _ServicePickerState extends State<ServicePicker> {
   }
 
   Widget _buildFieldText(String value, String? suggestion) {
-    const style = TextStyle(
+    final style = TextStyle(
       fontWeight: FontWeight.w700,
       fontSize: 16,
-      color: MyTvColors.zinc900,
+      color: MyTvPalette.of(context).text,
     );
     final text = value.isNotEmpty
         ? value
@@ -222,19 +223,20 @@ class _ServicePickerState extends State<ServicePicker> {
   }
 
   Widget _buildPanel() {
+    final palette = MyTvPalette.of(context);
     return Container(
       key: _panelKey,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
         // A light shadow: the list opens in place, so the web's floating
         // `shadow-2xl` would show as a grey band below it.
-        boxShadow: myTvShadowSm,
+        boxShadow: palette.shadowSm,
       ),
       child: Material(
-        color: Colors.white,
+        color: palette.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: MyTvColors.zinc100),
+          side: BorderSide(color: palette.border),
         ),
         clipBehavior: Clip.antiAlias,
         child: ConstrainedBox(
@@ -281,14 +283,15 @@ class _ServicePickerState extends State<ServicePicker> {
           ..sort(
             (a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()),
           );
+    final palette = MyTvPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (hint != null && _sourceNamed(hint) == null)
           _PanelRow(
             icon: Icons.auto_fix_high,
-            iconBg: MyTvColors.indigo100,
-            iconColor: MyTvColors.indigo600,
+            iconBg: palette.accentBorder,
+            iconColor: palette.accent,
             caption: 'AI Suggestion',
             name: hint,
             selected: widget.value == hint,
@@ -305,20 +308,20 @@ class _ServicePickerState extends State<ServicePicker> {
         InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: () => setState(() => _addView = true),
-          child: const Padding(
-            padding: EdgeInsets.symmetric(vertical: 16),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 16),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Icon(Icons.add, size: 16, color: MyTvColors.indigo600),
-                SizedBox(width: 8),
+                Icon(Icons.add, size: 16, color: palette.accent),
+                const SizedBox(width: 8),
                 Text(
                   'ADD OR SEARCH MORE',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w900,
                     letterSpacing: 1.2,
-                    color: MyTvColors.indigo600,
+                    color: palette.accent,
                   ),
                 ),
               ],
@@ -331,10 +334,11 @@ class _ServicePickerState extends State<ServicePicker> {
 
   Widget _sourceRow(LocalSource source) {
     final isOta = source.type == 'ota';
+    final palette = MyTvPalette.of(context);
     return _PanelRow(
       icon: isOta ? Icons.tv : Icons.movie_outlined,
-      iconBg: isOta ? MyTvColors.amber50 : MyTvColors.indigo50,
-      iconColor: isOta ? MyTvColors.amber600 : MyTvColors.indigo600,
+      iconBg: isOta ? palette.warning.background : palette.accentTint,
+      iconColor: isOta ? palette.warning.foreground : palette.onAccentTint,
       name: source.name,
       selected: widget.value == source.name,
       highlightSelected: true,
@@ -347,6 +351,7 @@ class _ServicePickerState extends State<ServicePicker> {
       for (final service in SourceHelper.majorServices)
         if (_sourceNamed(service.name) == null) service.name,
     ];
+    final palette = MyTvPalette.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -355,20 +360,24 @@ class _ServicePickerState extends State<ServicePicker> {
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
             onTap: () => setState(() => _addView = false),
-            child: const Padding(
-              padding: EdgeInsets.fromLTRB(8, 4, 8, 8),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.chevron_left, size: 14, color: MyTvColors.zinc400),
-                  SizedBox(width: 4),
+                  Icon(
+                    Icons.chevron_left,
+                    size: 14,
+                    color: palette.textTertiary,
+                  ),
+                  const SizedBox(width: 4),
                   Text(
                     'BACK TO SOURCES',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w900,
                       letterSpacing: 1.2,
-                      color: MyTvColors.zinc400,
+                      color: palette.textTertiary,
                     ),
                   ),
                 ],
@@ -421,14 +430,14 @@ class _ServicePickerState extends State<ServicePicker> {
                   autofocus: true,
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _addCustom(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 14,
-                    color: MyTvColors.zinc900,
+                    color: MyTvPalette.of(context).text,
                   ),
                   decoration: myTvInputDecoration(
+                    context,
                     hint: 'e.g. Plex, Criterion...',
-                    fillColor: MyTvColors.zinc50,
-                    borderColor: MyTvColors.zinc100,
+                    inset: true,
                     contentPadding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 10,
@@ -461,11 +470,11 @@ class _PanelHeading extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
       child: Text(
         text.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 9,
           fontWeight: FontWeight.w900,
           letterSpacing: 1.4,
-          color: MyTvColors.zinc400,
+          color: MyTvPalette.of(context).textTertiary,
         ),
       ),
     );
@@ -498,14 +507,15 @@ class _PanelRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const nameStyle = TextStyle(
+    final palette = MyTvPalette.of(context);
+    final nameStyle = TextStyle(
       fontWeight: FontWeight.w700,
       fontSize: 16,
-      color: MyTvColors.zinc900,
+      color: palette.text,
     );
     return Material(
       color: selected && highlightSelected
-          ? MyTvColors.zinc100
+          ? palette.surfaceMuted
           : Colors.transparent,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
@@ -532,11 +542,11 @@ class _PanelRow extends StatelessWidget {
                         children: [
                           Text(
                             caption!.toUpperCase(),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 9,
                               fontWeight: FontWeight.w900,
                               letterSpacing: 1.4,
-                              color: MyTvColors.indigo600,
+                              color: palette.accent,
                             ),
                           ),
                           const SizedBox(height: 4),
@@ -544,8 +554,7 @@ class _PanelRow extends StatelessWidget {
                         ],
                       ),
               ),
-              if (selected)
-                const Icon(Icons.check, size: 16, color: MyTvColors.indigo600),
+              if (selected) Icon(Icons.check, size: 16, color: palette.accent),
             ],
           ),
         ),
@@ -567,12 +576,13 @@ class _PopularTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Material(
-      color: selected ? MyTvColors.indigo50 : Colors.transparent,
+      color: selected ? palette.accentTint : Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
         side: BorderSide(
-          color: selected ? MyTvColors.indigo200 : Colors.transparent,
+          color: selected ? palette.accentFaint : Colors.transparent,
         ),
       ),
       child: InkWell(
@@ -588,7 +598,7 @@ class _PopularTile extends StatelessWidget {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: selected ? MyTvColors.indigo600 : MyTvColors.zinc600,
+                color: selected ? palette.onAccentTint : palette.textMedium,
               ),
             ),
           ),
@@ -606,25 +616,26 @@ class _OverrideChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tint = MyTvPalette.of(context).caution;
     return Tooltip(
       message: 'Use TMDB suggestion: $suggestion',
       child: Material(
-        color: MyTvColors.orange50,
+        color: tint.background,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(4),
-          side: const BorderSide(color: MyTvColors.orange100),
+          side: BorderSide(color: tint.border!),
         ),
         child: InkWell(
           borderRadius: BorderRadius.circular(4),
           onTap: onTap,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
             child: Text(
               'Override',
               style: TextStyle(
                 fontSize: 10,
                 fontWeight: FontWeight.w700,
-                color: MyTvColors.orange500,
+                color: tint.foreground,
               ),
             ),
           ),
@@ -641,23 +652,24 @@ class _AddButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Opacity(
       opacity: onPressed == null ? 0.5 : 1,
       child: Material(
-        color: MyTvColors.indigo600,
+        color: palette.accent,
         borderRadius: BorderRadius.circular(12),
         child: InkWell(
           borderRadius: BorderRadius.circular(12),
           onTap: onPressed,
-          child: const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Text(
               'ADD',
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w900,
                 letterSpacing: 1.2,
-                color: Colors.white,
+                color: palette.onAccent,
               ),
             ),
           ),

@@ -66,6 +66,7 @@ class SettingsTab extends StatelessWidget {
     final usingLocalProfiles = session.instanceId.isEmpty;
     final householdSourcesAvailable =
         !usingLocalProfiles && session.accountSettings.householdSources;
+    final palette = MyTvPalette.of(context);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -86,16 +87,16 @@ class SettingsTab extends StatelessWidget {
           children: [
             _ToggleRow(
               icon: Icons.auto_awesome,
-              iconBackground: MyTvColors.indigo50,
-              iconColor: MyTvColors.indigo600,
+              iconBackground: palette.accentTint,
+              iconColor: palette.onAccentTint,
               label: 'Search for Matches When Adding Shows',
               value: searchForMatchesWhenAddingShows,
               onChanged: onSearchForMatchesWhenAddingShowsChanged,
             ),
             _ToggleRow(
               icon: Icons.home_outlined,
-              iconBackground: MyTvColors.zinc100,
-              iconColor: MyTvColors.zinc600,
+              iconBackground: palette.surfaceMuted,
+              iconColor: palette.textMedium,
               label: 'Household Sources',
               // The web always has a server; Flutter offers the switch only
               // while connected to one with household sources turned on.
@@ -109,14 +110,14 @@ class SettingsTab extends StatelessWidget {
             ),
           ],
         ),
-        const Padding(
-          padding: EdgeInsets.fromLTRB(4, 12, 4, 0),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(4, 12, 4, 0),
           child: Text(
             'Disabling show search will use manual entry by default. Household Sources shares one source list across the household when both the server and this device opt in.',
             style: TextStyle(
               fontSize: 10,
               height: 1.625,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
         ),
@@ -225,6 +226,7 @@ class _HouseholdSourcesConfirmDialogState
               'household. Sources already added to the shared list stay '
               'there.';
 
+    final palette = MyTvPalette.of(context);
     return PopScope(
       canPop: !_saving,
       child: WebDialogCard(
@@ -236,32 +238,32 @@ class _HouseholdSourcesConfirmDialogState
               height: 48,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: MyTvColors.indigo50,
+                color: palette.accentTint,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.home_outlined,
                 size: 22,
-                color: MyTvColors.indigo600,
+                color: palette.onAccentTint,
               ),
             ),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
             ),
             const SizedBox(height: 12),
             Text(
               body,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 height: 1.625,
-                color: MyTvColors.zinc500,
+                color: palette.textSecondary,
               ),
             ),
             const SizedBox(height: 24),
@@ -331,7 +333,8 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
     final serverName = widget.serverName;
     final serverHost = widget.serverHost;
     final repoUrl = Uri.tryParse(myTvRepoUrl);
-    const smallGrey = TextStyle(fontSize: 12, color: MyTvColors.zinc500);
+    final palette = MyTvPalette.of(context);
+    final smallGrey = TextStyle(fontSize: 12, color: palette.textSecondary);
 
     return WebDialogCard(
       child: Column(
@@ -342,25 +345,25 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
             height: 56,
             margin: const EdgeInsets.only(bottom: 16),
             decoration: BoxDecoration(
-              color: MyTvColors.indigo600,
+              color: palette.accent,
               borderRadius: BorderRadius.circular(16),
               // Tailwind `shadow-lg shadow-indigo-200`.
-              boxShadow: const [
+              boxShadow: [
                 BoxShadow(
-                  color: MyTvColors.indigo200,
-                  offset: Offset(0, 10),
+                  color: palette.accentFaint,
+                  offset: const Offset(0, 10),
                   blurRadius: 15,
                   spreadRadius: -3,
                 ),
                 BoxShadow(
-                  color: MyTvColors.indigo200,
-                  offset: Offset(0, 4),
+                  color: palette.accentFaint,
+                  offset: const Offset(0, 4),
                   blurRadius: 6,
                   spreadRadius: -4,
                 ),
               ],
             ),
-            child: const Icon(Icons.tv, size: 28, color: Colors.white),
+            child: Icon(Icons.tv, size: 28, color: palette.onAccent),
           ),
           if (serverName != null && serverName.isNotEmpty)
             Padding(
@@ -368,10 +371,10 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
               child: Text(
                 serverName,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc700,
+                  color: palette.textStrong,
                 ),
               ),
             ),
@@ -381,31 +384,31 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
               child: SelectableText(
                 serverHost,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontFamily: 'monospace',
-                  color: MyTvColors.zinc500,
+                  color: palette.textSecondary,
                 ),
               ),
             ),
           const SizedBox(height: 12),
-          const Text(
+          Text(
             'MyTV Tracker',
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w900,
               letterSpacing: -0.45,
-              color: MyTvColors.zinc900,
+              color: palette.text,
             ),
           ),
           const SizedBox(height: 4),
           Text(
             myTvDisplayVersion.toUpperCase(),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
               letterSpacing: 1.2,
-              color: MyTvColors.zinc400,
+              color: palette.textTertiary,
             ),
           ),
           const SizedBox(height: 4),
@@ -418,17 +421,17 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
                   ? 'Build $myTvBuildStamp'
                   : 'Build: unstamped (dev)',
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 fontFamily: 'monospace',
-                color: MyTvColors.zinc400,
+                color: palette.textTertiary,
               ),
             ),
           ),
           const SizedBox(height: 20),
-          const Text('© 2026 Jeffrey Orlin', style: smallGrey),
+          Text('© 2026 Jeffrey Orlin', style: smallGrey),
           const SizedBox(height: 4),
-          const Text(
+          Text(
             'Licensed under $myTvLicenseName',
             textAlign: TextAlign.center,
             style: smallGrey,
@@ -454,10 +457,10 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
                 ],
               ),
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 height: 1.625,
-                color: MyTvColors.zinc400,
+                color: palette.textTertiary,
               ),
             ),
           ),
@@ -484,7 +487,7 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
           TextButton(
             onPressed: () => Navigator.of(context).pop(),
             style: TextButton.styleFrom(
-              foregroundColor: MyTvColors.zinc400,
+              foregroundColor: palette.textTertiary,
               minimumSize: Size.zero,
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
             ),
@@ -512,19 +515,20 @@ class _SettingsGroup extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: MyTvColors.zinc200),
+        border: Border.all(color: palette.borderStrong),
       ),
       child: Material(
         type: MaterialType.transparency,
         child: Column(
           children: [
             for (var i = 0; i < children.length; i++) ...[
-              if (i > 0) const Divider(height: 1, color: MyTvColors.zinc100),
+              if (i > 0) Divider(height: 1, color: palette.border),
               children[i],
             ],
           ],
@@ -564,6 +568,7 @@ class _ToggleRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
     final note = this.note;
+    final palette = MyTvPalette.of(context);
     return MergeSemantics(
       child: Semantics(
         toggled: value,
@@ -589,19 +594,19 @@ class _ToggleRow extends StatelessWidget {
                     children: [
                       Text(
                         label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: MyTvColors.zinc700,
+                          color: palette.textStrong,
                         ),
                       ),
                       if (note != null) ...[
                         const SizedBox(height: 2),
                         Text(
                           note,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
-                            color: MyTvColors.zinc400,
+                            color: palette.textTertiary,
                           ),
                         ),
                       ],
@@ -637,7 +642,9 @@ class _Toggle extends StatelessWidget {
         height: 24,
         padding: const EdgeInsets.all(4),
         decoration: BoxDecoration(
-          color: value ? MyTvColors.indigo600 : MyTvColors.zinc200,
+          color: value
+              ? MyTvPalette.of(context).accent
+              : MyTvPalette.of(context).surfaceStrong,
           borderRadius: BorderRadius.circular(12),
         ),
         child: AnimatedAlign(
@@ -668,11 +675,11 @@ class _SectionTitle extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 12,
           fontWeight: FontWeight.w700,
           letterSpacing: 1.2,
-          color: MyTvColors.zinc400,
+          color: MyTvPalette.of(context).textTertiary,
         ),
       ),
     );
@@ -687,25 +694,26 @@ class _AboutPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Material(
-      color: MyTvColors.zinc100,
+      color: palette.surfaceMuted,
       shape: const StadiumBorder(),
       child: InkWell(
         onTap: onTap,
         customBorder: const StadiumBorder(),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.info_outline, size: 12, color: MyTvColors.zinc500),
-              SizedBox(width: 8),
+              Icon(Icons.info_outline, size: 12, color: palette.textSecondary),
+              const SizedBox(width: 8),
               Text(
                 'About',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc500,
+                  color: palette.textSecondary,
                 ),
               ),
             ],
@@ -730,8 +738,9 @@ class _AboutLinkButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Material(
-      color: MyTvColors.zinc100,
+      color: palette.surfaceMuted,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -742,13 +751,13 @@ class _AboutLinkButton extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             spacing: 8,
             children: [
-              Icon(icon, size: 14, color: MyTvColors.zinc700),
+              Icon(icon, size: 14, color: palette.textStrong),
               Text(
                 label,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 14,
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc700,
+                  color: palette.textStrong,
                 ),
               ),
             ],

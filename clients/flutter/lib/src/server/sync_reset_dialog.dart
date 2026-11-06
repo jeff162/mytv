@@ -148,6 +148,12 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
         : "Reloading drops $changesText on this device that haven't synced.";
     final busy = _busy != null;
 
+    final palette = MyTvPalette.of(context);
+    final bodyStyle = TextStyle(
+      fontSize: 14,
+      height: 1.625,
+      color: palette.textSecondary,
+    );
     return PopScope(
       canPop: false,
       child: WebDialogCard(
@@ -159,34 +165,34 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
               height: 48,
               margin: const EdgeInsets.only(bottom: 16),
               decoration: BoxDecoration(
-                color: MyTvColors.amber50,
+                color: palette.warning.background,
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: const Icon(
+              child: Icon(
                 Icons.sync_problem,
                 size: 22,
-                color: MyTvColors.amber600,
+                color: palette.warning.foreground,
               ),
             ),
             Text(
               title,
               textAlign: TextAlign.center,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w900,
-                color: MyTvColors.zinc900,
+                color: palette.text,
               ),
             ),
             const SizedBox(height: 12),
-            Text(body, textAlign: TextAlign.center, style: _bodyStyle),
+            Text(body, textAlign: TextAlign.center, style: bodyStyle),
             if (loss != null) ...[
               const SizedBox(height: 12),
               Text(
                 loss,
                 textAlign: TextAlign.center,
-                style: _bodyStyle.copyWith(
+                style: bodyStyle.copyWith(
                   fontWeight: FontWeight.w700,
-                  color: MyTvColors.zinc700,
+                  color: palette.textStrong,
                 ),
               ),
             ],
@@ -221,9 +227,3 @@ class _SyncResetDialogState extends State<_SyncResetDialog> {
     );
   }
 }
-
-const _bodyStyle = TextStyle(
-  fontSize: 14,
-  height: 1.625,
-  color: MyTvColors.zinc500,
-);

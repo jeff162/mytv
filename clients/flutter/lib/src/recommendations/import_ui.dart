@@ -47,10 +47,11 @@ Future<bool> confirmAddUnknownSender(
 }
 
 /// The paste box's look on the web: white, a light indigo border, rounded.
-InputDecoration importTextBoxDecoration(String hint) {
+InputDecoration importTextBoxDecoration(BuildContext context, String hint) {
   return myTvInputDecoration(
+    context,
     hint: hint,
-    borderColor: MyTvColors.indigo100,
+    borderColor: MyTvPalette.of(context).accentBorder,
     isDense: false,
   );
 }

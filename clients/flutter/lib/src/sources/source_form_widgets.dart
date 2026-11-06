@@ -6,15 +6,12 @@ import 'package:flutter/material.dart';
 import '../theme/mytv_theme.dart';
 
 /// The web source form's field: `bg-zinc-50 border-zinc-100 rounded-xl`.
-InputDecoration sourceFieldDecoration({String? hint}) {
-  return myTvInputDecoration(
-    hint: hint,
-    borderColor: MyTvColors.zinc100,
-    fillColor: MyTvColors.zinc50,
-  );
+InputDecoration sourceFieldDecoration(BuildContext context, {String? hint}) {
+  return myTvInputDecoration(context, hint: hint, inset: true);
 }
 
-const sourceFieldText = TextStyle(fontSize: 16, color: MyTvColors.zinc900);
+TextStyle sourceFieldText(BuildContext context) =>
+    TextStyle(fontSize: 16, color: MyTvPalette.of(context).text);
 
 /// The web source form's small grey label above a field.
 class SourceFieldLabel extends StatelessWidget {
@@ -28,11 +25,11 @@ class SourceFieldLabel extends StatelessWidget {
       padding: const EdgeInsets.only(bottom: 6),
       child: Text(
         label.toUpperCase(),
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w700,
           letterSpacing: 0.5,
-          color: MyTvColors.zinc400,
+          color: MyTvPalette.of(context).textTertiary,
         ),
       ),
     );
@@ -56,7 +53,7 @@ class SourceTypeToggle extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(4),
       decoration: BoxDecoration(
-        color: MyTvColors.zinc100,
+        color: MyTvPalette.of(context).surfaceMuted,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
@@ -92,14 +89,15 @@ class _Segment extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
     return Semantics(
       selected: selected,
       button: true,
       child: DecoratedBox(
         decoration: BoxDecoration(
-          color: selected ? Colors.white : Colors.transparent,
+          color: selected ? palette.segmentSelected : Colors.transparent,
           borderRadius: BorderRadius.circular(8),
-          boxShadow: selected ? myTvShadowSm : null,
+          boxShadow: selected ? palette.shadowSm : null,
         ),
         child: Material(
           type: MaterialType.transparency,
@@ -114,7 +112,7 @@ class _Segment extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: selected ? MyTvColors.indigo600 : MyTvColors.zinc500,
+                  color: selected ? palette.accent : palette.textSecondary,
                 ),
               ),
             ),
