@@ -106,6 +106,7 @@ class ShowMutationService {
     required String? service,
     required String status,
     TmdbShowBundle? tmdbBundle,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -121,6 +122,7 @@ class ShowMutationService {
       updatedAt: now,
       existingPayload: const <String, Object?>{},
       tmdbBundle: tmdbBundle,
+      payloadUpdates: payloadUpdates,
     );
 
     await database.upsertShow(

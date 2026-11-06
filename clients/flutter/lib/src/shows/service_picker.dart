@@ -226,7 +226,9 @@ class _ServicePickerState extends State<ServicePicker> {
       key: _panelKey,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(16),
-        boxShadow: myTvShadow2xl,
+        // A light shadow: the list opens in place, so the web's floating
+        // `shadow-2xl` would show as a grey band below it.
+        boxShadow: myTvShadowSm,
       ),
       child: Material(
         color: Colors.white,

@@ -9,8 +9,8 @@ import 'package:flutter/services.dart';
 import '../device/native_share.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
-import '../tmdb/tmdb_models.dart';
 import '../theme/mytv_theme.dart';
+import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
 
@@ -20,20 +20,6 @@ const _showStatusOptions = <String>[
   'archived',
   'completed',
 ];
-
-class CreateShowRequest {
-  const CreateShowRequest({
-    required this.title,
-    required this.service,
-    required this.status,
-    required this.tmdbBundle,
-  });
-
-  final String title;
-  final String? service;
-  final String status;
-  final TmdbShowBundle? tmdbBundle;
-}
 
 class EditShowRequest {
   const EditShowRequest({
@@ -69,341 +55,6 @@ class ArchiveShowRequest {
   final String status;
   final bool isArchived;
   final Map<String, Object?> payloadUpdates;
-}
-
-/// Badge for a search result already in the library, by its status. The web
-/// `AddShowModal` uses the same labels.
-String trackedShowLabel(String status) {
-  return switch (status) {
-    'caught-up' => 'Caught Up',
-    'archived' => 'Archived',
-    'completed' => 'Completed',
-    _ => 'Tracking',
-  };
-}
-
-/// Add Show dialog, following the web `AddShowModal` search rules:
-/// - Results already in the library (matched by TMDB id through
-///   [trackedStatusByTmdbId]) show a status badge, are dimmed, and cannot be
-///   picked, so the same show is not added twice.
-/// - Only three results show at first, preferring ones not yet tracked, with
-///   a "See all" button for the rest. When everything is tracked (or there is
-///   a single result) the first three show so the user can see why.
-Future<CreateShowRequest?> showCreateShowDialog({
-  required BuildContext context,
-  required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
-  required Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle,
-  required List<LocalSource> sources,
-  Map<int, String> trackedStatusByTmdbId = const <int, String>{},
-}) async {
-  final titleController = TextEditingController();
-  final serviceController = TextEditingController();
-  var searchResults = <TmdbSearchResult>[];
-  var showAllResults = false;
-  TmdbSearchResult? selectedResult;
-  var searchError = '';
-  var isSearching = false;
-  var isSaving = false;
-  Timer? searchDebounce;
-  var latestSearchId = 0;
-
-  final request = await showDialog<CreateShowRequest>(
-    context: context,
-    builder: (context) {
-      return StatefulBuilder(
-        builder: (context, setDialogState) {
-          Future<void> runTmdbSearch() async {
-            if (searchShows == null) {
-              return;
-            }
-            final query = titleController.text.trim();
-            final searchId = ++latestSearchId;
-            if (query.length < 2) {
-              setDialogState(() {
-                searchResults = <TmdbSearchResult>[];
-                showAllResults = false;
-                selectedResult = null;
-                searchError = '';
-              });
-              return;
-            }
-
-            setDialogState(() {
-              isSearching = true;
-              searchError = '';
-            });
-
-            try {
-              final results = await searchShows(query);
-              if (searchId != latestSearchId) {
-                return;
-              }
-              setDialogState(() {
-                searchResults = results;
-                selectedResult = null;
-              });
-            } catch (e) {
-              if (searchId != latestSearchId) {
-                return;
-              }
-              setDialogState(() {
-                searchResults = <TmdbSearchResult>[];
-                searchError = e.toString();
-              });
-            } finally {
-              setDialogState(() {
-                isSearching = false;
-              });
-            }
-          }
-
-          void scheduleTmdbSearch() {
-            if (searchShows == null) {
-              return;
-            }
-            searchDebounce?.cancel();
-            searchDebounce = Timer(const Duration(milliseconds: 350), () {
-              runTmdbSearch();
-            });
-          }
-
-          bool isTracked(TmdbSearchResult result) =>
-              trackedStatusByTmdbId.containsKey(result.tmdbId);
-          final untracked = searchResults
-              .where((result) => !isTracked(result))
-              .toList();
-          final visibleResults = showAllResults
-              ? searchResults
-              : (untracked.isEmpty || searchResults.length == 1
-                    ? searchResults.take(3).toList()
-                    : untracked.take(3).toList());
-          final hasHiddenResults =
-              !showAllResults && searchResults.length > visibleResults.length;
-
-          return Dialog(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 560),
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Add Show',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: titleController,
-                        autofocus: true,
-                        onChanged: (_) {
-                          scheduleTmdbSearch();
-                        },
-                        decoration: InputDecoration(
-                          labelText: 'Title',
-                          border: const OutlineInputBorder(),
-                          suffixIcon: searchShows == null
-                              ? null
-                              : IconButton(
-                                  onPressed: isSearching ? null : runTmdbSearch,
-                                  icon: isSearching
-                                      ? const SizedBox(
-                                          width: 18,
-                                          height: 18,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                          ),
-                                        )
-                                      : const Icon(Icons.search),
-                                ),
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: serviceController,
-                        decoration: const InputDecoration(
-                          labelText: 'Service (optional)',
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                      if (searchError.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          searchError,
-                          style: const TextStyle(color: Colors.redAccent),
-                        ),
-                      ],
-                      if (searchResults.isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        const Text(
-                          'TMDB Results',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 8),
-                        ConstrainedBox(
-                          constraints: BoxConstraints(
-                            maxHeight: showAllResults ? 320 : 240,
-                          ),
-                          child: ListView.builder(
-                            shrinkWrap: true,
-                            itemCount: visibleResults.length,
-                            itemBuilder: (context, index) {
-                              final result = visibleResults[index];
-                              final trackedStatus =
-                                  trackedStatusByTmdbId[result.tmdbId];
-                              final isSelected =
-                                  selectedResult?.tmdbId == result.tmdbId;
-                              return Opacity(
-                                opacity: trackedStatus == null ? 1 : 0.6,
-                                child: Card(
-                                  color: isSelected
-                                      ? Theme.of(
-                                          context,
-                                        ).colorScheme.secondaryContainer
-                                      : null,
-                                  child: ListTile(
-                                    leading: _buildShowPoster(result.posterUrl),
-                                    title: Text(result.title),
-                                    subtitle: Wrap(
-                                      spacing: 8,
-                                      runSpacing: 4,
-                                      crossAxisAlignment:
-                                          WrapCrossAlignment.center,
-                                      children: [
-                                        Text(result.year ?? 'Unknown year'),
-                                        if (trackedStatus != null)
-                                          _TrackedBadge(
-                                            label: trackedShowLabel(
-                                              trackedStatus,
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    trailing: isSelected
-                                        ? const Icon(Icons.check_circle)
-                                        : null,
-                                    onTap: trackedStatus != null
-                                        ? null
-                                        : () {
-                                            searchDebounce?.cancel();
-                                            setDialogState(() {
-                                              selectedResult = result;
-                                              titleController.text =
-                                                  result.title;
-                                            });
-                                          },
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                        if (hasHiddenResults)
-                          TextButton(
-                            onPressed: () {
-                              setDialogState(() {
-                                showAllResults = true;
-                              });
-                            },
-                            child: Text(
-                              'SEE ALL ${searchResults.length} RESULTS',
-                              style: const TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 1.6,
-                              ),
-                            ),
-                          ),
-                      ],
-                      const SizedBox(height: 12),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          TextButton(
-                            onPressed: isSaving
-                                ? null
-                                : () => Navigator.of(context).pop(),
-                            child: const Text('Cancel'),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: isSaving
-                                ? null
-                                : () async {
-                                    final title = titleController.text.trim();
-                                    final service = serviceController.text
-                                        .trim();
-                                    if (title.isEmpty) {
-                                      return;
-                                    }
-
-                                    setDialogState(() {
-                                      isSaving = true;
-                                      searchError = '';
-                                    });
-
-                                    try {
-                                      TmdbShowBundle? tmdbBundle;
-                                      var resolvedTitle = title;
-                                      var resolvedService = service.isEmpty
-                                          ? null
-                                          : service;
-                                      if (selectedResult != null) {
-                                        tmdbBundle = await fetchShowBundle(
-                                          selectedResult!.tmdbId,
-                                        );
-                                        resolvedTitle =
-                                            ShowPayloadHelper.asStringValue(
-                                              tmdbBundle.rawDetails['name'],
-                                            ) ??
-                                            resolvedTitle;
-                                        // Picked for the user only when
-                                        // exactly one of their sources
-                                        // carries the show.
-                                        resolvedService ??=
-                                            SourceHelper.suggestServices(
-                                              tmdbBundle.rawDetails,
-                                              sources,
-                                            ).single;
-                                      }
-
-                                      if (!context.mounted) return;
-                                      Navigator.of(context).pop(
-                                        CreateShowRequest(
-                                          title: resolvedTitle,
-                                          service: resolvedService,
-                                          status: 'watching',
-                                          tmdbBundle: tmdbBundle,
-                                        ),
-                                      );
-                                    } catch (e) {
-                                      setDialogState(() {
-                                        searchError = e.toString();
-                                        isSaving = false;
-                                      });
-                                    }
-                                  },
-                            child: Text(isSaving ? 'Saving...' : 'Save'),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          );
-        },
-      );
-    },
-  );
-
-  _disposeControllersAfterRouteTransition([titleController, serviceController]);
-  searchDebounce?.cancel();
-
-  return request;
 }
 
 Future<EditShowRequest?> showEditShowDialog({
@@ -511,7 +162,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   final isActuallyCaughtUp = show.status == 'caught-up' && !initialHasNew;
   final seasonController = TextEditingController();
   final episodeController = TextEditingController();
-  final seasonOptions = _seasonOptions(tmdbData);
+  final seasons = seasonOptions(tmdbData);
   var selectedSeason =
       ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1;
   var selectedEpisode =
@@ -580,11 +231,11 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
               service.isNotEmpty &&
               displayedService.isNotEmpty &&
               displayedService.toLowerCase() != service.toLowerCase();
-          final episodeOptions = _episodeOptionsForSeason(
+          final episodeOptions = episodeOptionsForSeason(
             tmdbData,
             selectedSeason,
           );
-          final hasSeasonPicker = seasonOptions.isNotEmpty;
+          final hasSeasonPicker = seasons.isNotEmpty;
           final hasEpisodePicker = episodeOptions.isNotEmpty;
 
           void markCaughtUp() {
@@ -649,8 +300,8 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
                                   ? DropdownButtonFormField<int>(
                                       isExpanded: true,
                                       initialValue:
-                                          _containsSeason(
-                                            seasonOptions,
+                                          containsSeason(
+                                            seasons,
                                             selectedSeason,
                                           )
                                           ? selectedSeason
@@ -659,7 +310,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
                                         labelText: 'Season',
                                         border: OutlineInputBorder(),
                                       ),
-                                      items: seasonOptions
+                                      items: seasons
                                           .map(
                                             (season) => DropdownMenuItem<int>(
                                               value: season.number,
@@ -695,7 +346,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
                                   ? DropdownButtonFormField<int>(
                                       isExpanded: true,
                                       initialValue:
-                                          _containsEpisode(
+                                          containsEpisode(
                                             episodeOptions,
                                             selectedEpisode,
                                           )
@@ -862,152 +513,6 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   ]);
 
   return request;
-}
-
-class _SeasonOption {
-  const _SeasonOption({required this.number, required this.label});
-
-  final int number;
-  final String label;
-}
-
-class _EpisodeOption {
-  const _EpisodeOption({
-    required this.number,
-    required this.label,
-    required this.isAired,
-  });
-
-  final int number;
-  final String label;
-  final bool isAired;
-}
-
-List<_SeasonOption> _seasonOptions(Map<String, Object?>? tmdbData) {
-  final seasonsValue = tmdbData?['seasons'];
-  if (seasonsValue is! List<dynamic>) return const [];
-
-  final seasons =
-      seasonsValue
-          .whereType<Map>()
-          .map((season) => season.cast<String, Object?>())
-          .map((season) {
-            final number =
-                ShowPayloadHelper.asIntValue(season['season_number']) ??
-                ShowPayloadHelper.asIntValue(season['seasonNumber']);
-            if (number == null || number <= 0) return null;
-            final name = ShowPayloadHelper.asStringValue(season['name']);
-            final year = ShowPayloadHelper.asStringValue(
-              season['air_date'] ?? season['airDate'],
-            )?.split('-').first;
-            final defaultName = RegExp(
-              r'^Season \d+$',
-              caseSensitive: false,
-            ).hasMatch(name ?? '');
-            final base = name == null || defaultName ? 'Season $number' : name;
-            final label = year == null ? base : '$base ($year)';
-            return _SeasonOption(number: number, label: label);
-          })
-          .whereType<_SeasonOption>()
-          .toList()
-        ..sort((a, b) => a.number.compareTo(b.number));
-  return seasons;
-}
-
-List<_EpisodeOption> _episodeOptionsForSeason(
-  Map<String, Object?>? tmdbData,
-  int seasonNumber,
-) {
-  final seasonsValue = tmdbData?['seasons'];
-  if (seasonsValue is! List<dynamic>) return const [];
-
-  Map<String, Object?>? selectedSeason;
-  for (final season in seasonsValue.whereType<Map>()) {
-    final seasonMap = season.cast<String, Object?>();
-    final number =
-        ShowPayloadHelper.asIntValue(seasonMap['season_number']) ??
-        ShowPayloadHelper.asIntValue(seasonMap['seasonNumber']);
-    if (number == seasonNumber) {
-      selectedSeason = seasonMap;
-      break;
-    }
-  }
-  if (selectedSeason == null) return const [];
-
-  final episodes = selectedSeason['episodes'];
-  if (episodes is List<dynamic> && episodes.isNotEmpty) {
-    return episodes
-        .whereType<Map>()
-        .map((episode) => episode.cast<String, Object?>())
-        .map((episode) {
-          final number =
-              ShowPayloadHelper.asIntValue(episode['episode_number']) ??
-              ShowPayloadHelper.asIntValue(episode['episodeNumber']);
-          if (number == null || number <= 0) return null;
-          final name = ShowPayloadHelper.asStringValue(episode['name']);
-          final airDate = ShowPayloadHelper.asStringValue(
-            episode['air_date'] ?? episode['airDate'],
-          );
-          final defaultName = RegExp(
-            r'^Episode \d+$',
-            caseSensitive: false,
-          ).hasMatch(name ?? '');
-          final suffix = airDate != null && !_hasAiredByDate(airDate)
-              ? ' - $airDate'
-              : (!defaultName && name != null ? ': $name' : '');
-          return _EpisodeOption(
-            number: number,
-            label: 'Ep $number$suffix',
-            isAired: _hasAiredByDate(airDate),
-          );
-        })
-        .whereType<_EpisodeOption>()
-        .toList()
-      ..sort((a, b) => a.number.compareTo(b.number));
-  }
-
-  final count =
-      ShowPayloadHelper.asIntValue(selectedSeason['episode_count']) ??
-      ShowPayloadHelper.asIntValue(selectedSeason['episodeCount']) ??
-      0;
-  if (count <= 0) return const [];
-  final airDate = ShowPayloadHelper.asStringValue(
-    selectedSeason['air_date'] ?? selectedSeason['airDate'],
-  );
-  final seasonHasAired = airDate == null || _hasAiredByDate(airDate);
-  if (!seasonHasAired) {
-    return const [];
-  }
-  return List.generate(
-    count,
-    (index) => _EpisodeOption(
-      number: index + 1,
-      label: 'Ep ${index + 1}',
-      isAired: true,
-    ),
-  );
-}
-
-bool _containsSeason(List<_SeasonOption> seasons, int seasonNumber) {
-  return seasons.any((season) => season.number == seasonNumber);
-}
-
-bool _containsEpisode(List<_EpisodeOption> episodes, int episodeNumber) {
-  return episodeNumber == 0 ||
-      episodes.any((episode) => episode.number == episodeNumber);
-}
-
-bool _hasAiredByDate(String? airDate) {
-  if (airDate == null || airDate.isEmpty) return true;
-  final parts = airDate.split('-').map(int.tryParse).toList();
-  if (parts.length < 3 ||
-      parts[0] == null ||
-      parts[1] == null ||
-      parts[2] == null) {
-    return true;
-  }
-  final localAirDate = DateTime(parts[0]!, parts[1]!, parts[2]!);
-  return !localAirDate.isAfter(DateTime.now());
 }
 
 /// Archive / Review dialog, ported from the web `ArchiveModal`. A rating is
@@ -1452,60 +957,6 @@ class _DialogSectionLabel extends StatelessWidget {
       ),
     );
   }
-}
-
-class _TrackedBadge extends StatelessWidget {
-  const _TrackedBadge({required this.label});
-
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: MyTvColors.indigo100,
-        borderRadius: BorderRadius.circular(2),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-        child: Text(
-          label.toUpperCase(),
-          style: const TextStyle(
-            color: MyTvColors.indigo700,
-            fontSize: 9,
-            fontWeight: FontWeight.w900,
-            letterSpacing: 0.9,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-Widget _buildShowPoster(String? posterUrl) {
-  if (posterUrl == null || posterUrl.isEmpty) {
-    return const CircleAvatar(child: Icon(Icons.movie_outlined));
-  }
-
-  return ClipRRect(
-    borderRadius: BorderRadius.circular(10),
-    child: Image.network(
-      posterUrl,
-      width: 46,
-      height: 64,
-      fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) {
-        return const SizedBox(
-          width: 46,
-          height: 64,
-          child: ColoredBox(
-            color: Color(0xFFDCE7E3),
-            child: Icon(Icons.broken_image_outlined),
-          ),
-        );
-      },
-    ),
-  );
 }
 
 void _disposeControllersAfterRouteTransition(

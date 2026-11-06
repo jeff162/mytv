@@ -43,6 +43,7 @@ import 'src/server/sync_reset_dialog.dart';
 import 'src/shows/library_ordering.dart';
 import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
+import 'src/shows/add_show_dialog.dart';
 import 'src/shows/show_dialogs.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
@@ -790,6 +791,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ? _tmdbService.searchShows
           : null,
       fetchShowBundle: _tmdbService.fetchShowBundle,
+      fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
       sources: data.sources,
       trackedStatusByTmdbId: {
         for (final show in data.shows)
@@ -798,18 +800,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
 
     if (request == null) return;
-    // Like the web's Add Show, a service not yet in Sources is added.
+    // Like the web's Add Show, a service not yet in Sources is added, and
+    // there is no message after.
     await _maybeCreateServiceSource(request.service, data.sources);
     await _createLocalShow(
       title: request.title,
       service: request.service,
       status: request.status,
       tmdbBundle: request.tmdbBundle,
+      payloadUpdates: request.payloadUpdates,
     );
-
-    if (mounted) {
-      _toasts.show('Show created locally and queued for sync.');
-    }
   }
 
   Future<void> _showUpdateProgressDialog(LocalShow show) async {
@@ -916,12 +916,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String? service,
     required String status,
     TmdbShowBundle? tmdbBundle,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
     await _showMutationService.createShow(
       title: title,
       service: service,
       status: status,
       tmdbBundle: tmdbBundle,
+      payloadUpdates: payloadUpdates,
     );
 
     _refreshSnapshot();

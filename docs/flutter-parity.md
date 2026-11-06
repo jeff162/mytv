@@ -74,7 +74,7 @@ Primary Flutter surfaces:
 | New Releases section | Shows eligible archived/caught-up/watching items with newly available episodes. | partial | Flutter has a New Releases section, but eligibility must be checked against the server helper rules, including future-dated episodes. |
 | Available Now section | Shows watchable active items, sorted like the server version. | partial | Recent sort work exists, but needs fixture-level comparison with the server list. |
 | Empty states | Uses server copy and placement for no available shows / no new releases. | matched | Available Now empty copy and its centered italic treatment match the server. When there are no new releases, the section is hidden, as on the web. |
-| Add show action | Opens the same add/search flow semantics as the server. | partial | Search-as-type and manual behavior need a server-flow comparison. |
+| Add show action | Opens the same add/search flow semantics as the server. | matched | Opens the shared Add Show dialog; its rows are under Add Show Workflow. |
 
 ## Watch Now Cards
 
@@ -176,7 +176,7 @@ Primary Flutter surfaces:
 | Single shared dialog | Home and Library use the same update-progress workflow. | matched | Watch Now and Library now call the shared Flutter update-progress dialog. |
 | Status selector | Watching/Caught Up choices match server labels and save behavior. | partial | Flutter has a status control, but it must be checked against server semantics. |
 | Season picker | Uses a picker populated from show metadata, with sensible fallback when metadata is absent. | matched | Flutter uses stored TMDB season metadata when present and falls back to numeric entry when metadata is absent. |
-| Episode picker | Uses a picker based on selected season episodes and respects future availability rules. | partial | Flutter uses stored TMDB episode metadata and labels future episodes without allowing them to be selected. It does not yet fetch missing season details live the way the server modal can. |
+| Episode picker | Uses a picker based on selected season episodes and respects future availability rules. | partial | Flutter uses stored TMDB episode metadata, lists seasons in the web's order (extras first), and labels future episodes without allowing them to be selected. It does not yet fetch missing season details live; `TmdbService.fetchSeasonEpisodes`, which Add Show uses, is the piece to wire in. |
 | Service picker | The web's `ServicePicker`, fed by `suggestServices` (the profile's sources the show is on, or TMDB's top provider when none match): with no service chosen the field shows a single suggestion as a hint without choosing it. The list offers matching sources under Available On, then the other sources (or TMDB's pick first when nothing matches); Add or Search More offers popular services that are not sources and a custom name. Override switches to the single suggestion. | intentional | Ported as `service_picker.dart`, with widget tests; the matching rule is `SourceHelper.suggestServices`, held to the web's by `test/fixtures/service-suggestions.json`. Intentional difference: the list opens in place below the field instead of floating over the dialog, because the field sits near the foot of a scrolling dialog and a floating list would run off a phone screen. |
 | Save semantics | Produces the same show payload as the server for watching, caught-up, completed, and newly released states. | partial | `ShowPayloadHelper` is the mirror point, but cases need to be server-derived. Covered so far: caught-up shows with a newly aired season open at the new season like the server modal; same-season new releases can be marked caught up; future-dated episode rows do not pull caught-up shows into watching; missing-metadata manual season/episode saves keep manual progress. |
 
@@ -194,10 +194,12 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Search-as-type | Adding a show searches as the user types when enabled. | partial | Flutter was corrected earlier, but both Home and Recs entry points need verification. |
-| Manual fallback | Manual entry exists when search is disabled or no match is chosen. | partial | Need parity check with server copy and save behavior. |
-| Source selection | Adding a show picks a service only when exactly one of the profile's sources carries it, and a service not yet in Sources is added on save. | partial | Both follow the matching rule, and the service is added to Sources like the web. Add Show still has a plain text field, where a typed service now wins over the match; it moves to `ServicePicker` with the web's confirm step. |
-| Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | partial | Flutter matches by TMDB id like the web, with a widget test. Manual entry (no TMDB match) does not check for duplicates in either client. |
+| Steps | Search (when "search for matches" is on), then a confirm step for the picked show; "Skip search and enter manually" and a search with no match go to Manual Entry with the title filled in. Back returns to search, or clears the form when search is off. No message after adding. | intentional | Ported as `add_show_dialog.dart`, on a phone low on the screen like the web's sheet, with widget tests. Intentional difference: a picked suggestion opens that show, where the web searches its title again and takes the first match; Enter takes the first result not already in the library. |
+| Search-as-type | Suggestions from three characters, 400 ms after typing stops. | matched | |
+| Confirm step | The show's poster, title and description; service; season and last episode; "I'm Caught Up", which saves the latest aired episode. A show found on TMDB acknowledges its latest aired episode, so it does not show as new straight away. A new show starts at its first regular season. | intentional | Season and episode pickers are shared with Update Progress (`season_options.dart`), in the web's season order, and a season stored with only a count loads its episodes from TMDB as the web does. Intentional difference: the episode list names episodes and does not let a future episode be picked, as Flutter's Update Progress does, where the web's Add Show lists numbers only and allows them. |
+| Manual fallback | Title, service, and season and episode numbers. | matched | |
+| Source selection | Adding a show picks a service only when exactly one of the profile's sources carries it, and a service not yet in Sources is added on save. | matched | Both use the matching rule and the shared `ServicePicker`. |
+| Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | matched | Matched by TMDB id in both. Manual entry (no TMDB match) does not check for duplicates in either client. |
 
 ## Logic Cases To Verify
 
@@ -252,7 +254,7 @@ These cases should drive tests and manual comparison:
 6. Manage Data: done. Export, Merge & Update, Import as Recommendations,
    Replace and the Danger Zone are ported; Delete All My Data is in the
    [backlog](backlog/misc.md#flutter-delete-all-my-data).
-7. The remaining `partial` rows: Update Progress, Add Show, and Archive.
+7. The remaining `partial` rows: Update Progress and Archive. Add Show: done.
 
 ### Manage Data: where things are
 

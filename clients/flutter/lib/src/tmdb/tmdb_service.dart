@@ -162,6 +162,30 @@ class TmdbService {
     );
   }
 
+  /// One season's episodes, in the shape stored under a season's
+  /// `episodes` in a show's TMDB data.
+  Future<List<Map<String, Object?>>> fetchSeasonEpisodes(
+    int tmdbId,
+    int seasonNumber,
+  ) async {
+    final seasonDetails = await _getJson(
+      '/tv/$tmdbId/season/$seasonNumber',
+      queryParameters: {'api_key': await _requireApiKey(), 'language': 'en-US'},
+    );
+    final episodes = seasonDetails['episodes'];
+    if (episodes is! List<dynamic>) return const [];
+    return episodes
+        .whereType<Map<String, dynamic>>()
+        .map(
+          (episode) => <String, Object?>{
+            'episode_number': episode['episode_number'],
+            'name': episode['name'],
+            'air_date': episode['air_date'],
+          },
+        )
+        .toList();
+  }
+
   Future<Map<String, Object?>> _withEpisodeDates(
     Map<String, Object?> details, {
     int? currentSeason,
@@ -178,26 +202,10 @@ class TmdbService {
     final episodesBySeason = <int, List<Map<String, Object?>>>{};
     for (final seasonNumber in targets) {
       try {
-        final seasonDetails = await _getJson(
-          '/tv/$tmdbId/season/$seasonNumber',
-          queryParameters: {
-            'api_key': await _requireApiKey(),
-            'language': 'en-US',
-          },
+        episodesBySeason[seasonNumber] = await fetchSeasonEpisodes(
+          tmdbId,
+          seasonNumber,
         );
-        final episodes = seasonDetails['episodes'];
-        if (episodes is List<dynamic>) {
-          episodesBySeason[seasonNumber] = episodes
-              .whereType<Map<String, dynamic>>()
-              .map(
-                (episode) => <String, Object?>{
-                  'episode_number': episode['episode_number'],
-                  'name': episode['name'],
-                  'air_date': episode['air_date'],
-                },
-              )
-              .toList();
-        }
       } catch (_) {
         // Missing season details should not prevent the show itself from saving.
       }

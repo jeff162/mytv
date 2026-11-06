@@ -2,7 +2,6 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:async';
-import 'dart:ui' show PathMetric;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -12,6 +11,7 @@ import '../local/local_models.dart';
 import '../recommendations/import_ui.dart';
 import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
+import '../theme/dashed_border.dart';
 import '../theme/message_box.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/tap_twice_delete_button.dart';
@@ -1418,7 +1418,7 @@ class _EmptyFriends extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return const CustomPaint(
-      painter: _DashedBorderPainter(color: MyTvColors.zinc100, radius: 16),
+      painter: DashedBorderPainter(color: MyTvColors.zinc100),
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: MyTvColors.zinc50,
@@ -1440,38 +1440,6 @@ class _EmptyFriends extends StatelessWidget {
       ),
     );
   }
-}
-
-/// The web's `border-2 border-dashed`, which Flutter's borders cannot draw.
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter({required this.color, required this.radius});
-
-  final Color color;
-  final double radius;
-
-  static const _strokeWidth = 2.0;
-  static const _dash = 6.0;
-  static const _gap = 4.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth;
-    final rect = (Offset.zero & size).deflate(_strokeWidth / 2);
-    final path = Path()
-      ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
-    for (final PathMetric metric in path.computeMetrics()) {
-      for (var start = 0.0; start < metric.length; start += _dash + _gap) {
-        canvas.drawPath(metric.extractPath(start, start + _dash), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
 }
 
 class _FriendRowFrame extends StatelessWidget {

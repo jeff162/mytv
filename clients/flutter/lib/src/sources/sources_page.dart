@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 
 import '../local/local_models.dart';
 import '../shows/library_ordering.dart';
+import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
 import 'source_edit_sheet.dart';
@@ -766,7 +767,7 @@ class _AddCustomButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
-      painter: const _DashedBorderPainter(),
+      painter: const DashedBorderPainter(),
       child: Material(
         type: MaterialType.transparency,
         child: InkWell(
@@ -794,35 +795,4 @@ class _AddCustomButton extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Tailwind `border-2 border-dashed border-zinc-200 rounded-2xl`.
-class _DashedBorderPainter extends CustomPainter {
-  const _DashedBorderPainter();
-
-  static const _dash = 6.0;
-  static const _gap = 4.0;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = MyTvColors.zinc200
-      ..strokeWidth = 2
-      ..style = PaintingStyle.stroke;
-    final outline = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(
-          (Offset.zero & size).deflate(1),
-          const Radius.circular(16),
-        ),
-      );
-    for (final metric in outline.computeMetrics()) {
-      for (var start = 0.0; start < metric.length; start += _dash + _gap) {
-        canvas.drawPath(metric.extractPath(start, start + _dash), paint);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_DashedBorderPainter oldDelegate) => false;
 }

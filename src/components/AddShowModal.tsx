@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "motion/react";
 import PageHeader from "./PageHeader";
 import {
   cn,
+  firstRegularSeason,
   getLatestEpisodeFromData,
   hasAiredByDate,
   parseTmdbData,
@@ -93,9 +94,7 @@ export default function AddShowModal({
     try {
       const result = await api.searchShow(query);
       setDetails(result);
-      // Default to Season 1 if available
-      const initialSeason =
-        result.seasons && result.seasons.length > 0 ? result.seasons[0].seasonNumber : 1;
+      const initialSeason = firstRegularSeason(result.seasons ?? []) ?? 1;
 
       // A service is picked for the user only when exactly one of their
       // sources carries the show; otherwise the picker offers the choices.

@@ -105,19 +105,21 @@ export function getSeasonLabel(
   return format === "long" ? `Season ${seasonNumber}` : `S${seasonNumber}`;
 }
 
+type PickerSeason = { airDate?: string | null; seasonNumber?: number; name?: string };
+
+function isExtraSeason(s: PickerSeason): boolean {
+  if (s.seasonNumber === 0) return true;
+  const name = s.name?.trim();
+  return !!(name && !/^Season \d+$/i.test(name));
+}
+
 // Sort seasons for the progress picker. Extras (season_number 0
 // or any season whose name doesn't match the default "Season N"
 // pattern, e.g. "Specials" / "Flux") are grouped first, sorted by
 // air date among themselves; regular numbered seasons follow,
 // also air-date sorted with season_number as fallback.
-export function sortSeasonsByAirDate<
-  T extends { airDate?: string | null; seasonNumber?: number; name?: string },
->(seasons: T[]): T[] {
-  const isExtra = (s: T) => {
-    if (s.seasonNumber === 0) return true;
-    const name = s.name?.trim();
-    return !!(name && !/^Season \d+$/i.test(name));
-  };
+export function sortSeasonsByAirDate<T extends PickerSeason>(seasons: T[]): T[] {
+  const isExtra = isExtraSeason;
   const byAirDate = (a: T, b: T) => {
     const aDate = a.airDate ? new Date(a.airDate).getTime() : NaN;
     const bDate = b.airDate ? new Date(b.airDate).getTime() : NaN;
@@ -134,6 +136,13 @@ export function sortSeasonsByAirDate<
     if (aExtra !== bExtra) return aExtra ? -1 : 1;
     return byAirDate(a, b);
   });
+}
+
+// Where a new show starts: the first regular season, because the picker
+// lists specials and extras first.
+export function firstRegularSeason(seasons: PickerSeason[]): number | undefined {
+  const sorted = sortSeasonsByAirDate(seasons);
+  return (sorted.find((s) => !isExtraSeason(s)) ?? sorted[0])?.seasonNumber;
 }
 
 // Aggregate watch progress against TMDB-aired episodes. Used for the
