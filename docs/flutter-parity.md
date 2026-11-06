@@ -105,7 +105,7 @@ Primary Flutter surfaces:
 | --- | --- | --- | --- |
 | Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: archived shows read Completed when fully watched and Archived otherwise, never Caught Up. |
 | Progress label | Shows server-equivalent "Up Next" or "Last watched" text. | partial | Flutter uses the same label shape; Jamie profile sync data now matches the server for 3 Body Problem/Foundation. Remaining risk is render-helper parity, not row divergence. |
-| Update progress action | Opens the same update-progress workflow used by Watch Now. | partial | Library is closer than Home, but it still lacks server-equivalent pickers. |
+| Update progress action | Opens the same update-progress workflow used by Watch Now. | matched | Its rows are under Update Progress Workflow. |
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | partial | Flutter matches the server rule that caught-up returning shows archive early rather than becoming completed. The dialog itself is tracked under Archive and Review Workflow. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
 | Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
@@ -173,12 +173,12 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Single shared dialog | Home and Library use the same update-progress workflow. | matched | Watch Now and Library now call the shared Flutter update-progress dialog. |
-| Status selector | Watching/Caught Up choices match server labels and save behavior. | partial | Flutter has a status control, but it must be checked against server semantics. |
-| Season picker | Uses a picker populated from show metadata, with sensible fallback when metadata is absent. | matched | Flutter uses stored TMDB season metadata when present and falls back to numeric entry when metadata is absent. |
-| Episode picker | Uses a picker based on selected season episodes and respects future availability rules. | partial | Flutter uses stored TMDB episode metadata, lists seasons in the web's order (extras first), and labels future episodes without allowing them to be selected. It does not yet fetch missing season details live; `TmdbService.fetchSeasonEpisodes`, which Add Show uses, is the piece to wire in. |
+| Single shared dialog | Home and Library use the same update-progress workflow. | matched | Watch Now and Library open `update_progress_dialog.dart`, styled like the web's modal (low on a phone, above the navigation bar), with widget tests. |
+| Status selector | Watching / Caught Up. Caught Up moves the position to the latest aired episode and shows the Caught Up banner in place of the pickers; Watching keeps the position. | matched | |
+| Season picker | Uses a picker populated from show metadata, with sensible fallback when metadata is absent. | intentional | Seasons in the web's order (extras first), shared with Add Show (`season_options.dart`); numeric entry without TMDB data. Intentional difference: seasons come from the stored TMDB data, which the daily refresh keeps current, so the dialog works offline; the web asks TMDB each time it opens. |
+| Episode picker | Lists the chosen season's episodes, with names, and dates for ones not yet aired. | intentional | Stored episodes are used; a season stored with only a count loads its episodes from TMDB as the web does, and keeps a numbered list when offline. Intentional difference: an episode that has not aired cannot be picked, where the web allows it. |
 | Service picker | The web's `ServicePicker`, fed by `suggestServices` (the profile's sources the show is on, or TMDB's top provider when none match): with no service chosen the field shows a single suggestion as a hint without choosing it. The list offers matching sources under Available On, then the other sources (or TMDB's pick first when nothing matches); Add or Search More offers popular services that are not sources and a custom name. Override switches to the single suggestion. | intentional | Ported as `service_picker.dart`, with widget tests; the matching rule is `SourceHelper.suggestServices`, held to the web's by `test/fixtures/service-suggestions.json`. Intentional difference: the list opens in place below the field instead of floating over the dialog, because the field sits near the foot of a scrolling dialog and a floating list would run off a phone screen. |
-| Save semantics | Produces the same show payload as the server for watching, caught-up, completed, and newly released states. | partial | `ShowPayloadHelper` is the mirror point, but cases need to be server-derived. Covered so far: caught-up shows with a newly aired season open at the new season like the server modal; same-season new releases can be marked caught up; future-dated episode rows do not pull caught-up shows into watching; missing-metadata manual season/episode saves keep manual progress. |
+| Save semantics | The status follows the saved position: at or past the latest aired episode is caught up and acknowledges that episode; earlier is watching. A caught-up show with a newly aired season opens at that season. | matched | The web's `handleSave` rule, with tests in `update_progress_dialog_test.dart` for a newly aired season, a same-season release, a future-dated episode and numeric entry. |
 
 ## Archive and Review Workflow
 
@@ -254,7 +254,7 @@ These cases should drive tests and manual comparison:
 6. Manage Data: done. Export, Merge & Update, Import as Recommendations,
    Replace and the Danger Zone are ported; Delete All My Data is in the
    [backlog](backlog/misc.md#flutter-delete-all-my-data).
-7. The remaining `partial` rows: Update Progress and Archive. Add Show: done.
+7. The remaining `partial` rows: Archive, then the Watch Now and Library checks. Add Show and Update Progress: done.
 
 ### Manage Data: where things are
 

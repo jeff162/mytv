@@ -142,7 +142,7 @@ List<EpisodeOption> episodeOptionsForSeason(
             caseSensitive: false,
           ).hasMatch(name ?? '');
           final suffix = airDate != null && !_hasAiredByDate(airDate)
-              ? ' - $airDate'
+              ? ' — $airDate'
               : (!defaultName && name != null ? ': $name' : '');
           return EpisodeOption(
             number: number,

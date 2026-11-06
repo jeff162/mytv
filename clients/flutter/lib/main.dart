@@ -45,6 +45,7 @@ import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
 import 'src/shows/add_show_dialog.dart';
 import 'src/shows/show_dialogs.dart';
+import 'src/shows/update_progress_dialog.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
 import 'src/sources/source_edit_sheet.dart';
@@ -820,6 +821,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       context: context,
       show: show,
       sources: data.sources,
+      fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
     );
 
     if (request == null) return;
