@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import 'sync_client.dart';
+import 'sync_collisions.dart';
 import 'sync_types.dart';
 
 class LocalSyncService {
@@ -15,16 +16,23 @@ class LocalSyncService {
     required this.database,
     required this.syncClient,
     required this.profileId,
+    required this.cursor,
     this.batchSize = 200,
     this.syncSources = true,
     this.profileGeneration,
     this.householdSourcesGeneration,
+    this.onChangesRefused,
     Uuid? uuid,
   }) : _uuid = uuid ?? const Uuid();
 
   final LocalDatabase database;
   final SyncClient syncClient;
   final String profileId;
+
+  /// How far into the profile's sync log this device has applied changes,
+  /// sent with every push so the server knows what the changes were made
+  /// knowing. The caller moves it on after each pull it applies.
+  int cursor;
   final int batchSize;
 
   /// Whether this device sends and receives the profile's sources. Off
@@ -36,21 +44,25 @@ class LocalSyncService {
   /// push; see [SyncGenerations]. Null leaves that scope unchecked.
   final int? profileGeneration;
   final int? householdSourcesGeneration;
+
+  /// Told, in words for the user, about changes the server refused and this
+  /// device dropped (a stale progress edit losing to a farther position,
+  /// say), so none disappears unseen.
+  final void Function(String detail)? onChangesRefused;
   final Uuid _uuid;
 
   static const sourceEntityTypes = {'source', 'sources'};
 
-  Future<int> pushQueuedOperations() async {
-    final syncableQueued = await database.getQueuedOperations(
-      profileId: profileId,
-      limit: batchSize,
-      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
-    );
-    if (syncableQueued.isEmpty) return 0;
+  /// Sends a batch of queued changes, leaving out those held for the user.
+  /// Changes the server refused as collisions stay queued, and
+  /// [PushResult.conflicted] says to pull, compare and send again.
+  Future<PushResult> pushQueuedOperations() async {
+    final syncableQueued = await _syncableQueue(limit: batchSize);
+    if (syncableQueued.isEmpty) return const PushResult(applied: 0);
 
-    final syncOps = syncableQueued.map(_toSyncOperation).toList();
     final pushResponse = await syncClient.pushOperations(
-      operations: syncOps,
+      operations: syncableQueued.map(_toSyncOperation).toList(),
+      cursor: cursor,
       profileGeneration: profileGeneration,
       householdSourcesGeneration: syncSources
           ? householdSourcesGeneration
@@ -60,59 +72,220 @@ class LocalSyncService {
       (item) => _isSourceEntity(item.entityType.toLowerCase()),
     );
 
-    // The server keeps nothing from an inactive device's push. Its changes
-    // stay queued until the user picks between them and the server's copy.
-    if (pushResponse.deviceInactive) {
+    // The server keeps nothing from a push made before its purge point.
+    // The changes stay queued until the user picks between them and the
+    // server's copy.
+    if (pushResponse.snapshotRequired) {
       throw const SyncResetPending(SyncResetKind.deviceAway);
     }
 
-    // Changes refused for a reset stay queued for the same choice. The
-    // rest of the batch was handled as usual.
-    final resetRefused = <String>{
-      for (final item in syncableQueued)
-        if (_refusedForReset(item, pushResponse)) item.operationId,
-    };
-    final errorOperationIds = pushResponse.errorOperationIds.difference(
-      resetRefused,
-    );
-    if (errorOperationIds.isNotEmpty) {
-      await _discardRejectedQueuedOperations(
-        syncableQueued
-            .where((item) => errorOperationIds.contains(item.operationId))
-            .toList(),
-        kind: 'serverRejectedPushOperations',
-        reason: pushResponse.errorSummary,
-      );
-    }
-
-    final appliedIds = syncableQueued
-        .map((item) => item.operationId)
-        .where(
-          (operationId) =>
-              !errorOperationIds.contains(operationId) &&
-              !resetRefused.contains(operationId),
-        )
-        .toList();
-    await database.markOperationsApplied(appliedIds);
-    await database.purgeAppliedOperations(profileId: profileId);
-
+    final settled = await _settleSentOperations(syncableQueued, pushResponse);
     if (pushResponse.profileResetRequired) {
       throw const SyncResetPending(SyncResetKind.profileRestored);
     }
-    if (pushResponse.householdSourcesResetRequired && resetRefused.isNotEmpty) {
+    if (settled.householdSourcesRefused) {
       throw const SyncResetPending(SyncResetKind.householdSourcesRestored);
     }
 
     if (pushResponse.needsReconcilePull) {
       final pullResult = await pullAndApply();
-      if (errorOperationIds.isNotEmpty) {
+      if (settled.rejected.isNotEmpty) {
         await seedFromServerSnapshot(authoritative: true);
       } else if (pushedSourceOperations && pullResult.appliedCount == 0) {
         await _reconcileCanonicalSources();
       }
     }
 
-    return appliedIds.length;
+    return PushResult(
+      applied: settled.applied,
+      conflicted: pushResponse.conflicts.isNotEmpty,
+    );
+  }
+
+  /// Compares the profile's queued changes with [snapshot], the server's
+  /// current rows (see `sync_collisions.dart`): a change that collides with
+  /// one made elsewhere is held for the user, one the server already has is
+  /// dropped, and a held change whose collision has gone is released.
+  /// Returns how many changes are held afterwards.
+  Future<int> holdCollisions(ProfileSnapshot snapshot) async {
+    final queued = await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
+    );
+    if (queued.isEmpty) return 0;
+    final rows = <String, Map<String, Map<String, Object?>>>{
+      'shows': _byId(snapshot.shows),
+      'sources': _byId(snapshot.sources),
+      'recommendations': _byId(snapshot.recommendations),
+      'contacts': _byId(snapshot.contacts),
+    };
+    final created = <String>{};
+    final alreadyOnServer = <String>[];
+    var held = 0;
+    for (final item in queued) {
+      final table = _tableForEntityType(item.entityType.toLowerCase());
+      final id = item.entityId;
+      if (table == null || id == null) continue;
+      final key = '$table:$id';
+      final check = checkQueuedChange(
+        item,
+        remote: rows[table]?[id],
+        createdHere: created.contains(key),
+      );
+      if (item.action.toLowerCase() == 'create') created.add(key);
+      switch (check) {
+        case HoldForUser(:final collision):
+          await database.holdQueuedOperation(
+            item.operationId,
+            collisionJson: collision.toJsonText(),
+          );
+          held++;
+        case SendAsIs():
+          if (item.isHeld) {
+            await database.releaseQueuedOperation(item.operationId);
+          }
+        case AlreadyOnServer():
+          alreadyOnServer.add(item.operationId);
+        case SendTrimmed(:final payload):
+          await database.releaseQueuedOperation(
+            item.operationId,
+            payloadJson: jsonEncode(payload),
+          );
+      }
+    }
+    await database.markOperationsApplied(alreadyOnServer);
+    await database.purgeAppliedOperations(profileId: profileId);
+    return held;
+  }
+
+  Map<String, Map<String, Object?>> _byId(List<Map<String, Object?>> rows) => {
+    for (final row in rows) ?_asString(row['id']): row,
+  };
+
+  /// Adds this profile to the server in one step, with [profile] (its id,
+  /// name, origin and share secret) and everything queued for it, which is
+  /// then settled as a push's changes are. The caller records the profile
+  /// as on the server, then reports a household sources reset if
+  /// `householdSourcesRefused`: the profile is on the server either way.
+  Future<({AddProfileResponse response, bool householdSourcesRefused})>
+  addProfileToServer(Map<String, Object?> profile) async {
+    final queued = await _syncableQueue(limit: null);
+    final response = await syncClient.addProfile(
+      profile: profile,
+      operations: queued.map(_toSyncOperation).toList(),
+      householdSourcesGeneration: syncSources
+          ? householdSourcesGeneration
+          : null,
+    );
+    final settled = await _settleSentOperations(queued, response.push);
+    return (
+      response: response,
+      householdSourcesRefused: settled.householdSourcesRefused,
+    );
+  }
+
+  /// Stores [snapshot] as this device's copy of a profile it is joining,
+  /// with [settings] (its cursor and generations), in one transaction.
+  /// The profile has nothing on this device yet, so every row is taken
+  /// as the server has it.
+  Future<void> storeJoinedSnapshot(
+    ProfileSnapshot snapshot, {
+    required Map<String, String> settings,
+  }) {
+    Iterable<(String, Map<String, Object?>)> withIds(
+      List<Map<String, Object?>> rows,
+    ) sync* {
+      for (final row in rows) {
+        final id = _asString(row['id']);
+        if (id != null && id.isNotEmpty) yield (id, row);
+      }
+    }
+
+    return database.storeJoinedProfile(
+      shows: [
+        for (final (id, row) in withIds(snapshot.shows))
+          _showFromPayload(
+            id,
+            _normalizeShowPayload(row),
+            _rowTimestamp(row),
+            null,
+          ),
+      ],
+      // A device not syncing sources keeps its own list.
+      sources: syncSources
+          ? [
+              for (final (id, row) in withIds(snapshot.sources))
+                _localSourceFromRow(id, row, _rowTimestamp(row), null),
+            ]
+          : const [],
+      recommendations: [
+        for (final (id, row) in withIds(snapshot.recommendations))
+          _recommendationFromPayload(id, row, _rowTimestamp(row), null),
+      ],
+      contacts: [
+        for (final (id, row) in withIds(snapshot.contacts))
+          _contactFromPayload(id, row, _rowTimestamp(row), null),
+      ],
+      received: [for (final row in snapshot.received) ?_receivedFromRow(row)],
+      settings: settings,
+    );
+  }
+
+  /// The queued changes to send: not those held for the user, nor sources
+  /// while this device is not syncing them.
+  Future<List<LocalSyncQueueItem>> _syncableQueue({required int? limit}) {
+    return database.getQueuedOperations(
+      profileId: profileId,
+      limit: limit,
+      excludeEntityTypes: syncSources ? const {} : sourceEntityTypes,
+      excludeHeld: true,
+    );
+  }
+
+  /// Settles [sent] after the server answered with [response]: changes it
+  /// rejected are dropped into the rejected-changes report, changes it
+  /// refused for a reset or as collisions stay queued for the user's
+  /// choice, and the rest leave the queue.
+  Future<({int applied, Set<String> rejected, bool householdSourcesRefused})>
+  _settleSentOperations(
+    List<LocalSyncQueueItem> sent,
+    SyncPushResponse response,
+  ) async {
+    final resetRefused = <String>{
+      for (final item in sent)
+        if (_refusedForReset(item, response)) item.operationId,
+    };
+    final conflicted = response.conflictOperationIds;
+    final rejected = response.errorOperationIds
+        .difference(resetRefused)
+        .difference(conflicted);
+    if (rejected.isNotEmpty) {
+      await _discardRejectedQueuedOperations(
+        sent.where((item) => rejected.contains(item.operationId)).toList(),
+        kind: 'serverRejectedPushOperations',
+        reason: response.errorSummary,
+        tellUser: true,
+      );
+    }
+
+    final appliedIds = sent
+        .map((item) => item.operationId)
+        .where(
+          (operationId) =>
+              !rejected.contains(operationId) &&
+              !resetRefused.contains(operationId) &&
+              !conflicted.contains(operationId),
+        )
+        .toList();
+    await database.markOperationsApplied(appliedIds);
+    await database.purgeAppliedOperations(profileId: profileId);
+    return (
+      applied: appliedIds.length,
+      rejected: rejected,
+      householdSourcesRefused:
+          response.householdSourcesResetRequired && resetRefused.isNotEmpty,
+    );
   }
 
   /// Drops the profile's queued changes ([entityTypes] only, when given)
@@ -132,10 +305,13 @@ class LocalSyncService {
     return queued.length;
   }
 
+  /// [tellUser] passes the description to [onChangesRefused]: for changes
+  /// the server refused, not ones the user chose to drop.
   Future<void> _discardRejectedQueuedOperations(
     List<LocalSyncQueueItem> queued, {
     required String kind,
     required String reason,
+    bool tellUser = false,
   }) async {
     if (queued.isEmpty) return;
     final operationIds = queued.map((item) => item.operationId).toList();
@@ -153,12 +329,13 @@ class LocalSyncService {
       key: 'sync.lastRejectedOperations.$profileId.reason',
       value: reason,
     );
-    final detail = _describeRejectedOperations(queued, reason);
+    final detail = await _describeRejectedOperations(queued, reason);
     if (detail != null) {
       await database.setSetting(
         key: 'sync.lastRejectedOperations.$profileId.detail',
         value: detail,
       );
+      if (tellUser) onChangesRefused?.call(detail);
     }
     await database.setSetting(
       key: 'sync.lastRejectedOperations.$profileId.at',
@@ -166,10 +343,10 @@ class LocalSyncService {
     );
   }
 
-  String? _describeRejectedOperations(
+  Future<String?> _describeRejectedOperations(
     List<LocalSyncQueueItem> queued,
     String reason,
-  ) {
+  ) async {
     if (queued.isEmpty) return null;
     if (queued.length > 1) {
       return '${queued.length} local updates were skipped because the server had newer data. The device now reflects the server copy.';
@@ -182,7 +359,11 @@ class LocalSyncService {
     } catch (_) {
       payload = null;
     }
-    final title = payload == null ? null : _stringValue(payload['title']);
+    // An update carries only the fields it changed, so the title usually
+    // comes from this device's row.
+    final title =
+        (payload == null ? null : _stringValue(payload['title'])) ??
+        await _storedTitle(item);
     final entityLabel = title == null || title.isEmpty
         ? item.entityType.toLowerCase()
         : '"$title"';
@@ -201,6 +382,14 @@ class LocalSyncService {
     return 'A local ${item.entityType.toLowerCase()} ${item.action} was skipped because the server had newer data. The device now reflects the server copy.';
   }
 
+  Future<String?> _storedTitle(LocalSyncQueueItem item) async {
+    final table = _tableForEntityType(item.entityType.toLowerCase());
+    final id = item.entityId;
+    if (table == null || id == null) return null;
+    final row = await database.getEntityRow(table: table, id: id);
+    return _stringValue(row?['title']) ?? _stringValue(row?['name']);
+  }
+
   String? _progressLabel(Map<String, Object?>? payload) {
     if (payload == null) return null;
     final season = _asInt(payload['currentSeason']);
@@ -214,12 +403,18 @@ class LocalSyncService {
     return null;
   }
 
-  Future<PullApplyResult> pullAndApply({int since = 0}) async {
+  /// Pulls and applies the server's changes after [since]. When the
+  /// server says this device missed changes it no longer holds and
+  /// [applyAfterGap] is false, nothing is applied, so the user can still
+  /// choose between this device's copy and the server's.
+  Future<PullApplyResult> pullAndApply({
+    int since = 0,
+    bool applyAfterGap = true,
+  }) async {
     var cursor = since;
     var latestSequence = since;
     var totalApplied = 0;
     var snapshotRequired = false;
-    var deviceInactive = false;
 
     while (true) {
       final response = await syncClient.pullOperations(
@@ -229,7 +424,14 @@ class LocalSyncService {
       cursor = response.cursor;
       latestSequence = response.latestSequence;
       snapshotRequired = snapshotRequired || response.snapshotRequired;
-      deviceInactive = deviceInactive || response.deviceInactive;
+      if (snapshotRequired && !applyAfterGap) {
+        return PullApplyResult(
+          cursor: since,
+          latestSequence: latestSequence,
+          appliedCount: 0,
+          snapshotRequired: true,
+        );
+      }
 
       for (final operation in response.operations) {
         if (operation.profileId != profileId) continue;
@@ -243,7 +445,6 @@ class LocalSyncService {
           latestSequence: latestSequence,
           appliedCount: totalApplied,
           snapshotRequired: snapshotRequired,
-          deviceInactive: deviceInactive,
         );
       }
     }
@@ -295,16 +496,19 @@ class LocalSyncService {
     await syncClient.updateCursor(cursor: cursor);
   }
 
+  /// Brings this device's copy in line with [snapshot], the server's
+  /// current rows (read now when not given). Rows with a change still
+  /// queued here keep this device's version.
   Future<ProfileSnapshotSeedResult> seedFromServerSnapshot({
     bool authoritative = false,
+    ProfileSnapshot? snapshot,
   }) async {
-    final shows = await syncClient.fetchShows();
-    final sources = syncSources
-        ? await syncClient.fetchSources()
-        : const <Map<String, Object?>>[];
-    final recommendations = await syncClient.fetchRecommendations();
-    final contacts = await syncClient.fetchContacts();
-    final received = await syncClient.fetchReceivedRecommendations();
+    final rows = snapshot ?? await syncClient.fetchSnapshot();
+    final shows = rows.shows;
+    final sources = syncSources ? rows.sources : const <Map<String, Object?>>[];
+    final recommendations = rows.recommendations;
+    final contacts = rows.contacts;
+    final received = rows.received;
 
     var seededShows = 0;
     final showIds = <String>{};
@@ -469,6 +673,18 @@ class LocalSyncService {
     final entityId = operation.entityId ?? _asString(payload['id']);
     if (entityId == null || entityId.isEmpty) return false;
 
+    // A row with a change still queued here keeps this device's version
+    // until the change is sent or settled: the comparison before sending
+    // decides between the two, and the snapshot pass after it brings the
+    // server's row.
+    if (await database.hasPendingOperationForEntity(
+      profileId: profileId,
+      entityType: entityType,
+      entityId: entityId,
+    )) {
+      return false;
+    }
+
     if (_isDeleteAction(action)) {
       final table = _tableForEntityType(entityType);
       if (table == null) return false;
@@ -481,14 +697,6 @@ class LocalSyncService {
       }
       await database.deleteEntity(table: table, id: entityId);
       return true;
-    }
-
-    if (await database.hasPendingDeleteOperationForEntity(
-      profileId: profileId,
-      entityType: entityType,
-      entityId: entityId,
-    )) {
-      return false;
     }
 
     if (entityType == 'show' || entityType == 'shows') {
@@ -517,24 +725,28 @@ class LocalSyncService {
   /// Stores a receipt from the server. One missing the friend or contact
   /// cannot be matched or pushed back, so it is skipped.
   Future<bool> _applyReceived(Map<String, Object?> row) async {
+    final received = _receivedFromRow(row);
+    if (received == null) return false;
+    await database.insertReceivedRecommendation(received);
+    return true;
+  }
+
+  LocalReceivedRecommendation? _receivedFromRow(Map<String, Object?> row) {
     final id = _asString(row['id']);
     final contactId = _asString(row['contactId']);
     final friendProfileId = _asString(row['friendProfileId']);
     if (id == null || contactId == null || friendProfileId == null) {
-      return false;
+      return null;
     }
-    await database.insertReceivedRecommendation(
-      LocalReceivedRecommendation(
-        id: id,
-        profileId: profileId,
-        contactId: contactId,
-        friendProfileId: friendProfileId,
-        receivedAt: _asInt(row['receivedAt']) ?? 0,
-        tmdbId: _asInt(row['tmdbId']),
-        title: _asString(row['title']),
-      ),
+    return LocalReceivedRecommendation(
+      id: id,
+      profileId: profileId,
+      contactId: contactId,
+      friendProfileId: friendProfileId,
+      receivedAt: _asInt(row['receivedAt']) ?? 0,
+      tmdbId: _asInt(row['tmdbId']),
+      title: _asString(row['title']),
     );
-    return true;
   }
 
   Future<void> _applyShow(
@@ -555,30 +767,39 @@ class LocalSyncService {
       return;
     }
     await database.upsertShow(
-      LocalShow(
-        id: id,
-        profileId:
-            _asString(normalizedPayload['profileId']) ??
-            _asString(existing?['profileId']) ??
-            profileId,
-        title:
-            _asString(normalizedPayload['title']) ??
-            _asString(existing?['title']) ??
-            'Unknown',
-        status:
-            _asString(normalizedPayload['status']) ??
-            _asString(existing?['status']) ??
-            'watching',
-        service:
-            _asString(normalizedPayload['service']) ??
-            _asString(existing?['service']),
-        isArchived:
-            _asBool(normalizedPayload['isArchived']) ??
-            _asBool(existing?['isArchived']) ??
-            false,
-        updatedAt: incomingUpdatedAt,
-        rawJson: jsonEncode(normalizedPayload),
-      ),
+      _showFromPayload(id, normalizedPayload, incomingUpdatedAt, existing),
+    );
+  }
+
+  LocalShow _showFromPayload(
+    String id,
+    Map<String, Object?> normalizedPayload,
+    int incomingUpdatedAt,
+    Map<String, Object?>? existing,
+  ) {
+    return LocalShow(
+      id: id,
+      profileId:
+          _asString(normalizedPayload['profileId']) ??
+          _asString(existing?['profileId']) ??
+          profileId,
+      title:
+          _asString(normalizedPayload['title']) ??
+          _asString(existing?['title']) ??
+          'Unknown',
+      status:
+          _asString(normalizedPayload['status']) ??
+          _asString(existing?['status']) ??
+          'watching',
+      service:
+          _asString(normalizedPayload['service']) ??
+          _asString(existing?['service']),
+      isArchived:
+          _asBool(normalizedPayload['isArchived']) ??
+          _asBool(existing?['isArchived']) ??
+          false,
+      updatedAt: incomingUpdatedAt,
+      rawJson: jsonEncode(normalizedPayload),
     );
   }
 
@@ -627,7 +848,10 @@ class LocalSyncService {
     if (sources.isEmpty) return 0;
 
     final operations = sources.map(_sourceCreateOperation).toList();
-    final response = await syncClient.pushOperations(operations: operations);
+    final response = await syncClient.pushOperations(
+      operations: operations,
+      cursor: cursor,
+    );
     final errorIds = response.errorOperationIds;
     var uploaded = 0;
 
@@ -755,51 +979,65 @@ class LocalSyncService {
         )) {
       return;
     }
-    final incomingName =
-        _asString(payload['name']) ?? _asString(existing?['name']) ?? 'Unknown';
-    await _deleteSameNameLocalSourceDuplicate(id, incomingName);
-    await database.upsertSource(
-      LocalSource(
-        id: id,
-        profileId: profileId,
-        name: incomingName,
-        type:
-            _asString(payload['type']) ??
-            _asString(existing?['type']) ??
-            'streaming',
-        isActive:
-            _asBool(payload['isActive']) ??
-            _asBool(existing?['isActive']) ??
-            true,
-        networkName: _nullableStringField(payload, existing, 'networkName'),
-        aliasForSourceId: _nullableStringField(
-          payload,
-          existing,
-          'aliasForSourceId',
-        ),
-        providedBySourceId: _nullableStringField(
-          payload,
-          existing,
-          'providedBySourceId',
-        ),
-        suspendedAt: payload.containsKey('suspendedAt')
-            ? _asInt(payload['suspendedAt'])
-            : _asInt(existing?['suspendedAt']),
-        detailsVersion:
-            _asInt(payload['detailsVersion']) ??
-            _asInt(existing?['detailsVersion']) ??
-            1,
-        availabilityVersion:
-            _asInt(payload['availabilityVersion']) ??
-            _asInt(existing?['availabilityVersion']) ??
-            1,
-        relationshipVersion:
-            _asInt(payload['relationshipVersion']) ??
-            _asInt(existing?['relationshipVersion']) ??
-            1,
-        updatedAt: incomingUpdatedAt,
-        rawJson: jsonEncode(payload),
+    final source = _localSourceFromRow(
+      id,
+      payload,
+      incomingUpdatedAt,
+      existing,
+    );
+    await _deleteSameNameLocalSourceDuplicate(id, source.name);
+    await database.upsertSource(source);
+  }
+
+  LocalSource _localSourceFromRow(
+    String id,
+    Map<String, Object?> payload,
+    int incomingUpdatedAt,
+    Map<String, Object?>? existing,
+  ) {
+    return LocalSource(
+      id: id,
+      profileId: profileId,
+      name:
+          _asString(payload['name']) ??
+          _asString(existing?['name']) ??
+          'Unknown',
+      type:
+          _asString(payload['type']) ??
+          _asString(existing?['type']) ??
+          'streaming',
+      isActive:
+          _asBool(payload['isActive']) ??
+          _asBool(existing?['isActive']) ??
+          true,
+      networkName: _nullableStringField(payload, existing, 'networkName'),
+      aliasForSourceId: _nullableStringField(
+        payload,
+        existing,
+        'aliasForSourceId',
       ),
+      providedBySourceId: _nullableStringField(
+        payload,
+        existing,
+        'providedBySourceId',
+      ),
+      suspendedAt: payload.containsKey('suspendedAt')
+          ? _asInt(payload['suspendedAt'])
+          : _asInt(existing?['suspendedAt']),
+      detailsVersion:
+          _asInt(payload['detailsVersion']) ??
+          _asInt(existing?['detailsVersion']) ??
+          1,
+      availabilityVersion:
+          _asInt(payload['availabilityVersion']) ??
+          _asInt(existing?['availabilityVersion']) ??
+          1,
+      relationshipVersion:
+          _asInt(payload['relationshipVersion']) ??
+          _asInt(existing?['relationshipVersion']) ??
+          1,
+      updatedAt: incomingUpdatedAt,
+      rawJson: jsonEncode(payload),
     );
   }
 
@@ -831,6 +1069,19 @@ class LocalSyncService {
       }
       return;
     }
+    await database.upsertRecommendation(
+      _recommendationFromPayload(id, payload, incomingUpdatedAt, existing),
+    );
+  }
+
+  /// Incoming rows without TMDB details keep the device's.
+  LocalRecommendation _recommendationFromPayload(
+    String id,
+    Map<String, Object?> payload,
+    int incomingUpdatedAt,
+    Map<String, Object?>? existing,
+  ) {
+    final incomingTmdbData = recommendationTmdbData(payload);
     final localTmdbData = existing == null
         ? null
         : LocalRecommendation.fromRow(existing).tmdbData;
@@ -839,26 +1090,23 @@ class LocalSyncService {
     } else if (localTmdbData != null) {
       payload = {...payload, 'tmdbData': localTmdbData};
     }
-    await database.upsertRecommendation(
-      LocalRecommendation(
-        id: id,
-        profileId:
-            _asString(payload['profileId']) ??
-            _asString(existing?['profileId']) ??
-            profileId,
-        title:
-            _asString(payload['title']) ??
-            _asString(existing?['title']) ??
-            'Unknown',
-        recommender:
-            _asString(payload['recommender']) ??
-            _asString(existing?['recommender']),
-        notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
-        service:
-            _asString(payload['service']) ?? _asString(existing?['service']),
-        updatedAt: incomingUpdatedAt,
-        rawJson: jsonEncode(payload),
-      ),
+    return LocalRecommendation(
+      id: id,
+      profileId:
+          _asString(payload['profileId']) ??
+          _asString(existing?['profileId']) ??
+          profileId,
+      title:
+          _asString(payload['title']) ??
+          _asString(existing?['title']) ??
+          'Unknown',
+      recommender:
+          _asString(payload['recommender']) ??
+          _asString(existing?['recommender']),
+      notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
+      service: _asString(payload['service']) ?? _asString(existing?['service']),
+      updatedAt: incomingUpdatedAt,
+      rawJson: jsonEncode(payload),
     );
   }
 
@@ -878,23 +1126,32 @@ class LocalSyncService {
       return;
     }
     await database.upsertContact(
-      LocalContact(
-        id: id,
-        profileId:
-            _asString(payload['profileId']) ??
-            _asString(existing?['profileId']) ??
-            profileId,
-        name:
-            _asString(payload['name']) ??
-            _asString(existing?['name']) ??
-            'Unknown',
-        friendProfileId:
-            _asString(payload['friendProfileId']) ??
-            _asString(existing?['friendProfileId']),
-        secret: _asString(payload['secret']) ?? _asString(existing?['secret']),
-        updatedAt: incomingUpdatedAt,
-        rawJson: jsonEncode(payload),
-      ),
+      _contactFromPayload(id, payload, incomingUpdatedAt, existing),
+    );
+  }
+
+  LocalContact _contactFromPayload(
+    String id,
+    Map<String, Object?> payload,
+    int incomingUpdatedAt,
+    Map<String, Object?>? existing,
+  ) {
+    return LocalContact(
+      id: id,
+      profileId:
+          _asString(payload['profileId']) ??
+          _asString(existing?['profileId']) ??
+          profileId,
+      name:
+          _asString(payload['name']) ??
+          _asString(existing?['name']) ??
+          'Unknown',
+      friendProfileId:
+          _asString(payload['friendProfileId']) ??
+          _asString(existing?['friendProfileId']),
+      secret: _asString(payload['secret']) ?? _asString(existing?['secret']),
+      updatedAt: incomingUpdatedAt,
+      rawJson: jsonEncode(payload),
     );
   }
 
@@ -1078,20 +1335,29 @@ class ProfileSnapshotSeedResult {
   final int prunedContacts;
 }
 
+class PushResult {
+  const PushResult({required this.applied, this.conflicted = false});
+
+  /// How many changes the server took.
+  final int applied;
+
+  /// Whether the server refused some as collisions with changes made since
+  /// this device pulled. They stay queued.
+  final bool conflicted;
+}
+
 class PullApplyResult {
   const PullApplyResult({
     required this.cursor,
     required this.latestSequence,
     required this.appliedCount,
     required this.snapshotRequired,
-    required this.deviceInactive,
   });
 
   final int cursor;
   final int latestSequence;
   final int appliedCount;
   final bool snapshotRequired;
-  final bool deviceInactive;
 }
 
 class HouseholdSourceMergeResult {

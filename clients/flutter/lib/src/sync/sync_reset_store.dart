@@ -32,23 +32,28 @@ class SyncResetStore {
   /// The profile generation this device last synced against, or null before
   /// its first sync with this server.
   Future<int?> profileGeneration(String profileId) async =>
-      _readInt('sync.generation.profile.${await _scope(profileId)}');
+      _readInt(await profileGenerationKey(profileId));
 
   /// The household sources generation this device last synced against, or
   /// null while it does not share the household list.
   Future<int?> householdSourcesGeneration(String profileId) async =>
-      _readInt('sync.generation.householdSources.${await _scope(profileId)}');
+      _readInt(await householdSourcesGenerationKey(profileId));
 
   Future<void> setProfileGeneration(String profileId, int? value) async =>
-      _writeInt('sync.generation.profile.${await _scope(profileId)}', value);
+      _writeInt(await profileGenerationKey(profileId), value);
 
   Future<void> setHouseholdSourcesGeneration(
     String profileId,
     int? value,
-  ) async => _writeInt(
-    'sync.generation.householdSources.${await _scope(profileId)}',
-    value,
-  );
+  ) async => _writeInt(await householdSourcesGenerationKey(profileId), value);
+
+  /// The settings the generations are kept under, for writing them in the
+  /// same transaction as the data they describe.
+  Future<String> profileGenerationKey(String profileId) async =>
+      'sync.generation.profile.${await _scope(profileId)}';
+
+  Future<String> householdSourcesGenerationKey(String profileId) async =>
+      'sync.generation.householdSources.${await _scope(profileId)}';
 
   /// Makes the next sync of [profileId] with this server ask, as after a
   /// reset, whether to reload it or keep this device's copy: used when this

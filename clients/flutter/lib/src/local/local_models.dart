@@ -233,6 +233,7 @@ class LocalSyncQueueItem {
     this.entityId,
     this.payloadJson,
     this.appliedAt,
+    this.collisionJson,
   });
 
   final String operationId;
@@ -243,6 +244,13 @@ class LocalSyncQueueItem {
   final String? entityId;
   final String? payloadJson;
   final int? appliedAt;
+
+  /// Set while the change is held back because it collides with one made
+  /// elsewhere, until the user decides: the collision's kind and the other
+  /// version (see `SyncCollision`). Held changes are not sent.
+  final String? collisionJson;
+
+  bool get isHeld => collisionJson != null;
 }
 
 class LocalEntityCounts {

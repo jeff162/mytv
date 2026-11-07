@@ -22,10 +22,10 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Devices, the sync cursor and conflicts](backlog/local-first-sync.md#devices-the-sync-cursor-and-conflicts-designed-not-built),
-   designed and not yet built: joining and adding a profile that finish or fail whole, a sync that
-   pulls and compares before it pushes so collisions reach the user, and the gap rule, which lets
-   absent devices' records and old tombstones be removed. Plan the implementation before starting.
+1. [Devices, the sync cursor and conflicts](backlog/local-first-sync.md#devices-the-sync-cursor-and-conflicts-in-progress),
+   in progress, following the implementation plan there: the screen where the user decides held
+   collisions. The gap rule, joining and adding a profile that finish or fail whole, and a sync that
+   pulls and compares before it pushes, holding collisions, are built.
 2. A shared fixture for the [logic case](#logic-cases-to-verify) of service and source display rules
    (`src/lib/sourceGraph.ts` and `clients/flutter/lib/src/sources/source_helper.dart`), read by both
    clients' tests like `test/fixtures/service-suggestions.json`. Where the clients disagree, ask which is

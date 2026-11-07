@@ -13,6 +13,15 @@ import {
   getSyncGenerations,
   type SyncGenerations,
 } from "../services/syncGenerations";
+import { insertProfile } from "../services/profileCreation";
+import { pruneFieldEdits } from "../services/fieldEdits";
+import {
+  listContacts,
+  listReceived,
+  listRecommendations,
+  listShows,
+  listSources,
+} from "../services/profileSnapshot";
 import { findInvalidTimestampField, isEpochMs } from "../timestamps";
 
 interface IncomingSyncOperation {
@@ -36,9 +45,11 @@ const router = Router();
 // Sync carries one profile's data, so it is refused for a profile this
 // server does not have. Without this a device-only profile's data was
 // stored under an id no profile list shows: invisible to the web and
-// to sharing. A device adds its profile first (`POST /api/profiles`
-// with the profile's id), then syncs.
+// to sharing. A device adds its profile, with its data, through
+// `POST /api/sync/profiles`, the one sync route for a profile the
+// server does not have yet.
 router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
+  if (req.method === "POST" && req.path === "/profiles") return next();
   const known = req.profileId
     ? db.prepare("SELECT id FROM profiles WHERE id = ?").get(req.profileId)
     : undefined;
@@ -53,6 +64,7 @@ router.use("/api/sync", authMiddleware, (req: AuthedRequest, res, next) => {
 const MAX_PULL_LIMIT = 500;
 const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_SYNC_DEVICE_ACTIVE_DAYS = 30;
+const CURSOR_GAP_ERROR = "changes since this device's last sync are gone; snapshot required";
 const TIMESTAMP_FORMAT_ERROR =
   "timestamps must be epoch milliseconds; this app version is too old for the server";
 const RESET_ERRORS: Record<keyof SyncGenerations, string> = {
@@ -125,9 +137,7 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
 
 // The profile's current sync generations, read before a device pushes or
 // pulls so it can tell whether the server's data was replaced since its
-// last sync. It does not mark the device as seen: a device away long
-// enough to be inactive must still be found inactive by the push or
-// pull that follows.
+// last sync.
 router.get("/api/sync/generations", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
     return res.status(400).json({ error: "A profile must be selected before syncing." });
@@ -147,19 +157,21 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "Expected body.operations to be an array." });
   }
   const pushingDeviceId = asString(req.body?.deviceId);
-  const incomingDeviceIds = new Set<string>();
-  if (pushingDeviceId) incomingDeviceIds.add(pushingDeviceId);
-  operations.forEach((operation) => {
-    const deviceId = asString(operation.deviceId);
-    if (deviceId) incomingDeviceIds.add(deviceId);
-  });
 
-  const inactiveDeviceId = Array.from(incomingDeviceIds).find((deviceId) => {
-    const device = getDevice(accountId, profileId, deviceId);
-    return device ? isDeviceInactive(device) : false;
-  });
-  if (inactiveDeviceId) {
-    const cursor = getLatestSequence(accountId, profileId);
+  // A push carries the cursor its changes were made knowing. One older
+  // than the purge point comes from a device that missed changes the
+  // server no longer holds, so nothing is stored and the device asks its
+  // user to reload or keep its copy. A push without a cursor is checked
+  // against the device's acknowledged one, or 0 for a device the server
+  // does not know.
+  const claimedCursor = parseNonNegativeInt(req.body?.cursor, -1);
+  const knownCursor =
+    claimedCursor >= 0
+      ? claimedCursor
+      : pushingDeviceId
+        ? (getDevice(accountId, profileId, pushingDeviceId)?.lastPulledSequence ?? 0)
+        : 0;
+  if (hasCursorGap(accountId, profileId, knownCursor)) {
     return res.json({
       success: true,
       accepted: 0,
@@ -168,10 +180,9 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
       skipped: operations.length,
       errors: operations.map((operation) => ({
         operationId: asString(operation.operationId),
-        error: "device inactive; snapshot required",
+        error: CURSOR_GAP_ERROR,
       })),
-      cursor,
-      deviceInactive: true,
+      cursor: getLatestSequence(accountId, profileId),
       snapshotRequired: true,
       generations: getSyncGenerations(accountId, profileId),
     });
@@ -183,126 +194,126 @@ router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   // and not stored. A generation left out (a first sync, or an app from
   // before generations) is not checked.
   const generations = getSyncGenerations(accountId, profileId);
-  const knownGenerations = parseKnownGenerations(req.body?.generations);
-  const resetRequired = {
-    profile: differsFrom(knownGenerations.profile, generations.profile),
-    householdSources: differsFrom(knownGenerations.householdSources, generations.householdSources),
-  };
+  const resetRequired = resetRequiredFor(req.body?.generations, generations);
 
-  if (pushingDeviceId)
-    ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
-
-  const insert = db.prepare(`
-    INSERT OR IGNORE INTO sync_operations (
-      operationId,
-      accountId,
-      profileId,
-      deviceId,
-      entityType,
-      entityId,
-      action,
-      payload,
-      createdAt,
-      appliedAt,
-      requestMethod,
-      requestUrl
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  let accepted = 0;
-  let applied = 0;
-  let skipped = 0;
-  let storedOnly = 0;
-  const errors: Array<{ operationId: string | null; error: string }> = [];
-
-  const transaction = db.transaction(() => {
-    for (const operation of operations) {
-      const normalized = normalizeOperation(operation, profileId);
-      if (!normalized.ok) {
-        errors.push({ operationId: normalized.operationId, error: normalized.error });
-        continue;
-      }
-      ensureDevice(accountId, profileId, normalized.operation.deviceId, null);
-
-      const scope = generationScopeForOperation(accountId, normalized.operation.entityType);
-      if (resetRequired[scope]) {
-        skipped++;
-        errors.push({ operationId: normalized.operation.operationId, error: RESET_ERRORS[scope] });
-        continue;
-      }
-
-      const result = insert.run(
-        normalized.operation.operationId,
-        accountId,
-        profileId,
-        normalized.operation.deviceId,
-        normalized.operation.entityType,
-        normalized.operation.entityId,
-        normalized.operation.action,
-        JSON.stringify(normalized.operation.payload ?? null),
-        normalized.operation.createdAt,
-        normalized.operation.appliedAt,
-        normalized.operation.requestMethod,
-        normalized.operation.requestUrl,
-      );
-
-      if (result.changes === 0) {
-        skipped++;
-        continue;
-      }
-
-      accepted++;
-      const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
-      if (applyResult.status === "applied") {
-        applied++;
-        const appliedAt = Date.now();
-        if (applyResult.canonicalPayload) {
-          db.prepare(
-            "UPDATE sync_operations SET payload = ?, appliedAt = ? WHERE operationId = ?",
-          ).run(
-            JSON.stringify(applyResult.canonicalPayload),
-            appliedAt,
-            normalized.operation.operationId,
-          );
-        } else {
-          db.prepare("UPDATE sync_operations SET appliedAt = ? WHERE operationId = ?").run(
-            appliedAt,
-            normalized.operation.operationId,
-          );
-        }
-      } else if (isRejectedSyncOperation(applyResult.reason)) {
-        skipped++;
-        errors.push({
-          operationId: normalized.operation.operationId,
-          error: applyResult.reason ?? "sync operation rejected",
-        });
-        db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
-          normalized.operation.operationId,
-        );
-      } else {
-        storedOnly++;
-      }
-    }
-  });
-
+  let result: AppliedOperations;
   try {
-    transaction();
+    result = db.transaction(() => {
+      if (pushingDeviceId) {
+        ensureDevice(accountId, profileId, pushingDeviceId, asString(req.body?.deviceName));
+      }
+      return applyOperations(accountId, profileId, operations, resetRequired);
+    })();
   } catch (error) {
     console.error("[sync] Failed to push sync operations:", error);
     return res.status(500).json({ error: "Failed to push sync operations." });
   }
 
-  const cursor = getLatestSequence(accountId, profileId);
   return res.json({
     success: true,
-    accepted,
-    applied,
-    storedOnly,
-    skipped,
-    errors,
-    cursor,
-    deviceInactive: false,
+    ...result,
+    cursor: getLatestSequence(accountId, profileId),
+    snapshotRequired: false,
+    generations,
+    resetRequired,
+  });
+});
+
+// The profile's current rows, cursor and generations from one read, so
+// a device joining the profile starts from a copy that matches the
+// cursor exactly. The device registers when it acknowledges that cursor,
+// after it has stored the copy: the server learns of it only once it
+// holds the profile.
+router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
+  if (!req.accountId || !req.profileId) {
+    return res.status(400).json({ error: "A profile must be selected before syncing." });
+  }
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+  const snapshot = db.transaction(() => ({
+    shows: listShows(profileId),
+    sources: listSources(accountId, profileId),
+    recommendations: listRecommendations(profileId),
+    contacts: listContacts(profileId),
+    received: listReceived(profileId),
+    cursor: getLatestSequence(accountId, profileId),
+    generations: getSyncGenerations(accountId, profileId),
+  }))();
+  return res.json({ success: true, ...snapshot });
+});
+
+// A device adds a profile it made, with everything it holds for it, in
+// one step: the profile, its queued changes and the device's record
+// arrive together or not at all, so nobody sees a half-built profile and
+// the device never syncs a profile the server does not know it holds.
+// The device's cursor is set past its own changes, because it already
+// has them.
+//
+// Repeating it is safe: a device whose response was lost sends the same
+// request again, the profile is not created twice and its changes are
+// skipped by operation id. A request for a profile id the server already
+// has is treated as that repeat.
+router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
+  const accountId = req.accountId || "local";
+  const profileBody = req.body?.profile;
+  const profileId =
+    profileBody && typeof profileBody === "object" ? asString(profileBody.id) : null;
+  if (!profileId || profileId !== req.profileId) {
+    return res
+      .status(400)
+      .json({ error: "The profile's id must match the profile the request acts as." });
+  }
+  const operations = parseOperations(req.body?.operations);
+  if (!operations) {
+    return res.status(400).json({ error: "Expected body.operations to be an array." });
+  }
+  const deviceId = asString(req.body?.deviceId);
+  if (!deviceId) return res.status(400).json({ error: "deviceId is required." });
+
+  const generations = getSyncGenerations(accountId, profileId);
+  // The profile is new to the server, so only the household list can
+  // have been reset since this device last synced with it.
+  const resetRequired = resetRequiredFor(
+    { householdSources: req.body?.generations?.householdSources },
+    generations,
+  );
+
+  let outcome:
+    { ok: true; result: AppliedOperations; cursor: number } | { ok: false; error: string };
+  try {
+    outcome = db.transaction(() => {
+      const exists = db.prepare("SELECT id FROM profiles WHERE id = ?").get(profileId);
+      if (!exists) {
+        const created = insertProfile(accountId, profileBody as Record<string, unknown>);
+        if (!created.ok) return created;
+      }
+      ensureDevice(accountId, profileId, deviceId, asString(req.body?.deviceName));
+      const result = applyOperations(accountId, profileId, operations, resetRequired);
+      const cursor = getLatestSequence(accountId, profileId);
+      db.prepare(
+        `
+        UPDATE sync_devices SET lastPulledSequence = MAX(lastPulledSequence, ?)
+        WHERE accountId = ? AND profileId = ? AND deviceId = ?
+      `,
+      ).run(cursor, accountId, profileId, deviceId);
+      return { ok: true as const, result, cursor };
+    })();
+  } catch (error) {
+    console.error("[sync] Failed to add a profile:", error);
+    return res.status(500).json({ error: "Failed to add the profile." });
+  }
+  if (!outcome.ok) return res.status(400).json({ error: outcome.error });
+
+  const profile = db
+    .prepare(
+      "SELECT id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt FROM profiles WHERE id = ?",
+    )
+    .get(profileId);
+  return res.json({
+    success: true,
+    profile,
+    ...outcome.result,
+    cursor: outcome.cursor,
     snapshotRequired: false,
     generations,
     resetRequired,
@@ -322,13 +333,9 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
   const excludeDeviceId =
     typeof req.query.excludeDeviceId === "string" ? req.query.excludeDeviceId : deviceId;
   const device = deviceId ? getDevice(accountId, profileId, deviceId) : null;
-  const deviceInactive = device ? isDeviceInactive(device) : false;
   const deviceCursor = device?.lastPulledSequence ?? 0;
   const effectiveSince = Math.max(since, deviceCursor);
-  const firstRetainedSequence = getFirstRetainedSequence(accountId, profileId);
-  const snapshotRequired =
-    deviceInactive ||
-    (firstRetainedSequence !== null && effectiveSince < firstRetainedSequence - 1);
+  const snapshotRequired = hasCursorGap(accountId, profileId, effectiveSince);
 
   const rows = db
     .prepare(
@@ -366,13 +373,180 @@ router.get("/api/sync/pull", authMiddleware, (req: AuthedRequest, res) => {
     cursor,
     latestSequence,
     hasMore,
-    firstRetainedSequence,
     snapshotRequired,
-    deviceInactive,
     generations: getSyncGenerations(accountId, profileId),
     operations,
   });
 });
+
+interface AppliedOperations {
+  accepted: number;
+  applied: number;
+  storedOnly: number;
+  skipped: number;
+  errors: Array<{ operationId: string | null; error: string }>;
+  /** Changes that collide with one made elsewhere; see isCollision. */
+  conflicts: Array<{ operationId: string; error: string }>;
+}
+
+/**
+ * Stores and applies pushed operations for the profile. Call inside a
+ * transaction. An operation already stored (a repeated push) is skipped;
+ * one refused for a reset is not stored; one the applier rejects is
+ * removed again so it is never broadcast.
+ */
+function applyOperations(
+  accountId: string,
+  profileId: string,
+  operations: IncomingSyncOperation[],
+  resetRequired: Record<keyof SyncGenerations, boolean>,
+): AppliedOperations {
+  const insert = db.prepare(`
+    INSERT OR IGNORE INTO sync_operations (
+      operationId,
+      accountId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId,
+      action,
+      payload,
+      createdAt,
+      appliedAt,
+      requestMethod,
+      requestUrl
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+  const counts: AppliedOperations = {
+    accepted: 0,
+    applied: 0,
+    storedOnly: 0,
+    skipped: 0,
+    errors: [],
+    conflicts: [],
+  };
+
+  for (const operation of operations) {
+    const normalized = normalizeOperation(operation, profileId);
+    if (!normalized.ok) {
+      counts.errors.push({ operationId: normalized.operationId, error: normalized.error });
+      continue;
+    }
+    ensureDevice(accountId, profileId, normalized.operation.deviceId, null);
+
+    const scope = generationScopeForOperation(accountId, normalized.operation.entityType);
+    if (resetRequired[scope]) {
+      counts.skipped++;
+      counts.errors.push({
+        operationId: normalized.operation.operationId,
+        error: RESET_ERRORS[scope],
+      });
+      continue;
+    }
+
+    const result = insert.run(
+      normalized.operation.operationId,
+      accountId,
+      profileId,
+      normalized.operation.deviceId,
+      normalized.operation.entityType,
+      normalized.operation.entityId,
+      normalized.operation.action,
+      JSON.stringify(normalized.operation.payload ?? null),
+      normalized.operation.createdAt,
+      normalized.operation.appliedAt,
+      normalized.operation.requestMethod,
+      normalized.operation.requestUrl,
+    );
+
+    if (result.changes === 0) {
+      counts.skipped++;
+      continue;
+    }
+
+    counts.accepted++;
+    const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
+    if (applyResult.status === "applied") {
+      counts.applied++;
+      const appliedAt = Date.now();
+      if (applyResult.canonicalPayload) {
+        db.prepare(
+          "UPDATE sync_operations SET payload = ?, appliedAt = ? WHERE operationId = ?",
+        ).run(
+          JSON.stringify(applyResult.canonicalPayload),
+          appliedAt,
+          normalized.operation.operationId,
+        );
+      } else {
+        db.prepare("UPDATE sync_operations SET appliedAt = ? WHERE operationId = ?").run(
+          appliedAt,
+          normalized.operation.operationId,
+        );
+      }
+    } else if (isCollision(applyResult.reason)) {
+      counts.conflicts.push({
+        operationId: normalized.operation.operationId,
+        error: applyResult.reason ?? "sync operation collided",
+      });
+      db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
+        normalized.operation.operationId,
+      );
+    } else if (isRejectedSyncOperation(applyResult.reason)) {
+      counts.skipped++;
+      counts.errors.push({
+        operationId: normalized.operation.operationId,
+        error: applyResult.reason ?? "sync operation rejected",
+      });
+      db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run(
+        normalized.operation.operationId,
+      );
+    } else {
+      counts.storedOnly++;
+    }
+  }
+  return counts;
+}
+
+function resetRequiredFor(
+  knownGenerationsBody: unknown,
+  generations: SyncGenerations,
+): Record<keyof SyncGenerations, boolean> {
+  const known = parseKnownGenerations(knownGenerationsBody);
+  return {
+    profile: differsFrom(known.profile, generations.profile),
+    householdSources: differsFrom(known.householdSources, generations.householdSources),
+  };
+}
+
+// A change that collides with one made elsewhere which no rule settles: a
+// stale version of a source's details, availability or links, an update
+// to a row deleted since, or a delete of a row edited since. It is refused
+// but not discarded: the device keeps it, pulls, and holds it for its user
+// to decide (docs/backlog/local-first-sync.md, "Decisions"). Devices
+// compare before they push, so this catches a change that landed while the
+// device was syncing; each kind here must be one the device's comparison
+// also finds, or the device would retry it forever. A stale progress edit
+// is not one: the farther position wins, by rule, as the newest of other
+// edits does. Nor is a create of a deleted id, which the device cannot
+// see coming.
+const COLLISION_REASONS = new Set([
+  "stale source availability version",
+  "stale source details version",
+  "stale source relationship version",
+  "stale show update after delete",
+  "stale source update after delete",
+  "stale recommendation update after delete",
+  "stale contact update after delete",
+  "stale show delete",
+  "stale source delete",
+  "stale recommendation delete",
+  "stale contact delete",
+]);
+
+function isCollision(reason: string | undefined): boolean {
+  return typeof reason === "string" && COLLISION_REASONS.has(reason);
+}
 
 function isRejectedSyncOperation(reason: string | undefined): boolean {
   return (
@@ -411,39 +585,83 @@ function getDevice(accountId: string, profileId: string, deviceId: string): Sync
   );
 }
 
+// Purges the log up to the oldest cursor among the profile's devices,
+// after forgetting devices away longer than the active-device window so
+// they stop holding it back. A forgotten device that returns has a
+// cursor older than the purge point, which the gap rule catches, so its
+// record is not needed.
+//
+// Field edit times of rows deleted since go too.
+//
+// Tombstones go with the log: one whose delete was purged protects
+// nothing, because any device that could still send a stale change to
+// that row has a cursor before the purge point. Household source
+// tombstones are kept, because other profiles' devices learn of those
+// deletes from the source list rather than from this profile's log.
 function purgeAcknowledgedSyncOperations(accountId: string, profileId: string): number {
-  const floor = getActiveDeviceCursorFloor(accountId, profileId);
-  if (floor === null) return 0;
-  const result = db
-    .prepare(
+  return db.transaction(() => {
+    db.prepare(
+      "DELETE FROM sync_devices WHERE accountId = ? AND profileId = ? AND lastSeenAt < ?",
+    ).run(accountId, profileId, Date.now() - syncDeviceActiveMs());
+    const { floor } = db
+      .prepare(
+        `
+      SELECT MIN(lastPulledSequence) AS floor
+      FROM sync_devices
+      WHERE accountId = ? AND profileId = ?
+    `,
+      )
+      .get(accountId, profileId) as { floor: number | null };
+    if (floor === null) return 0;
+
+    const purged = db
+      .prepare(
+        "DELETE FROM sync_operations WHERE accountId = ? AND profileId = ? AND sequence <= ?",
+      )
+      .run(accountId, profileId, floor).changes;
+    db.prepare(
       `
-    DELETE FROM sync_operations
-    WHERE accountId = ?
-      AND profileId = ?
-      AND sequence <= ?
-  `,
-    )
-    .run(accountId, profileId, floor);
-  return result.changes;
+      INSERT INTO sync_log_floors (accountId, profileId, purgedThroughSequence, updatedAt)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(accountId, profileId) DO UPDATE SET
+        purgedThroughSequence = MAX(sync_log_floors.purgedThroughSequence, excluded.purgedThroughSequence),
+        updatedAt = excluded.updatedAt
+    `,
+    ).run(accountId, profileId, floor, Date.now());
+    db.prepare(
+      `
+      DELETE FROM sync_tombstones
+      WHERE accountId = ?
+        AND profileId = ?
+        AND (
+          operationId IS NULL
+          OR operationId NOT IN (
+            SELECT operationId FROM sync_operations WHERE accountId = ? AND profileId = ?
+          )
+        )
+    `,
+    ).run(accountId, profileId, accountId, profileId);
+    pruneFieldEdits(profileId);
+    return purged;
+  })();
 }
 
-function getActiveDeviceCursorFloor(accountId: string, profileId: string): number | null {
+// The sequence the profile's log has been purged through; 0 if never.
+function getPurgedThrough(accountId: string, profileId: string): number {
   const row = db
     .prepare(
-      `
-    SELECT MIN(lastPulledSequence) AS sequence
-    FROM sync_devices
-    WHERE accountId = ?
-      AND profileId = ?
-      AND lastSeenAt >= ?
-  `,
+      "SELECT purgedThroughSequence FROM sync_log_floors WHERE accountId = ? AND profileId = ?",
     )
-    .get(accountId, profileId, Date.now() - syncDeviceActiveMs()) as { sequence: number | null };
-  return row.sequence ?? null;
+    .get(accountId, profileId) as { purgedThroughSequence: number } | undefined;
+  return row?.purgedThroughSequence ?? 0;
 }
 
-function isDeviceInactive(device: SyncDeviceRow): boolean {
-  return Date.now() - device.lastSeenAt > syncDeviceActiveMs();
+// The gap rule: a device whose cursor is older than the purge point
+// missed changes the server no longer holds, so it cannot catch up or
+// have its changes compared, and must reload or keep its copy. How long
+// it was away does not matter.
+function hasCursorGap(accountId: string, profileId: string, cursor: number): boolean {
+  return cursor < getPurgedThrough(accountId, profileId);
 }
 
 function syncDeviceActiveMs(): number {
@@ -579,20 +797,8 @@ function getLatestSequence(accountId: string, profileId: string): number {
   `,
     )
     .get(accountId, profileId) as { sequence: number };
-  return row.sequence;
-}
-
-function getFirstRetainedSequence(accountId: string, profileId: string): number | null {
-  const row = db
-    .prepare(
-      `
-    SELECT MIN(sequence) as sequence
-    FROM sync_operations
-    WHERE accountId = ? AND profileId = ?
-  `,
-    )
-    .get(accountId, profileId) as { sequence: number | null };
-  return row.sequence ?? null;
+  // Purging usually empties the log; the cursor must not fall back to 0.
+  return Math.max(row.sequence, getPurgedThrough(accountId, profileId));
 }
 
 function parsePayload(value: string | null): unknown {

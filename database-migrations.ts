@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 26;
+export const LATEST_SCHEMA_VERSION = 28;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -283,6 +283,23 @@ export function buildBaseSchema(db: Database.Database): void {
       generation INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (accountId, scopeId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_log_floors (
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      purgedThroughSequence INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      PRIMARY KEY (accountId, profileId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_field_edits (
+      profileId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT NOT NULL,
+      field TEXT NOT NULL,
+      editedAt INTEGER NOT NULL,
+      PRIMARY KEY (profileId, entityType, entityId, field)
     );
 
     CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
@@ -1197,6 +1214,45 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       console.log("[DB] Migration v26: Dropping handled household sends");
       db.prepare("DELETE FROM pending_recommendations WHERE status IS NOT 'pending'").run();
       db.prepare("ALTER TABLE pending_recommendations DROP COLUMN status").run();
+    },
+    27: (db) => {
+      // How far each profile's sync log has been purged. A device whose
+      // cursor is older missed changes that are gone (the gap rule in
+      // server/routes/sync.ts). It cannot be read from the log itself,
+      // because purging usually empties it.
+      console.log("[DB] Migration v27: Adding sync log floors");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_log_floors (
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          purgedThroughSequence INTEGER NOT NULL,
+          updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+          PRIMARY KEY (accountId, profileId)
+        )
+      `,
+      ).run();
+    },
+    28: (db) => {
+      // When each user-edited field of a show, recommendation or friend
+      // was last edited, so the newest edit wins field by field rather
+      // than for the whole row (server/services/fieldEdits.ts). Kept apart
+      // from the rows so backups, which export rows whole, do not carry
+      // it. Existing rows start with no times: any edit replaces a field
+      // whose last edit is unknown.
+      console.log("[DB] Migration v28: Adding sync field edit times");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_field_edits (
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT NOT NULL,
+          field TEXT NOT NULL,
+          editedAt INTEGER NOT NULL,
+          PRIMARY KEY (profileId, entityType, entityId, field)
+        );
+      `,
+      ).run();
     },
   };
 

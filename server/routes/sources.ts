@@ -25,17 +25,14 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { listSources } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
 
 const router = Router();
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const scopeId = getSourceScopeId(req.accountId, req.profileId);
-    const sources = db
-      .prepare("SELECT * FROM sources WHERE profileId = ? ORDER BY name ASC")
-      .all(scopeId);
-    res.json(sources);
+    res.json(listSources(req.accountId, req.profileId));
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }

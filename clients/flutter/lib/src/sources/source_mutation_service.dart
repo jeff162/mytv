@@ -121,6 +121,10 @@ class SourceMutationService {
     final nextRelationshipVersion = changesRelationships
         ? source.relationshipVersion + 1
         : source.relationshipVersion;
+    // Nothing changed, so there is nothing to save or send.
+    if (!changesDetails && !changesAvailability && !changesRelationships) {
+      return;
+    }
     final payload = <String, Object?>{
       'id': source.id,
       'profileId': source.profileId,
@@ -131,14 +135,36 @@ class SourceMutationService {
       'aliasForSourceId': normalizedAliasForSourceId,
       'providedBySourceId': normalizedProvidedBySourceId,
       'suspendedAt': suspendedAt,
+      'detailsVersion': nextDetailsVersion,
+      'availabilityVersion': nextAvailabilityVersion,
+      'relationshipVersion': nextRelationshipVersion,
+      'updatedAt': now,
+    };
+    // The server applies every field it is sent, so the update carries only
+    // the groups that changed, each whole and with the version it started
+    // from. Sending the others would write this device's copy of them over
+    // newer changes from elsewhere (a rename would undo a suspend).
+    final operation = <String, Object?>{
+      'id': source.id,
+      'profileId': source.profileId,
+      if (changesDetails) ...{
+        'name': name,
+        'type': type,
+        'networkName': networkName,
+      },
+      if (changesAvailability) ...{
+        'isActive': isActive,
+        'suspendedAt': suspendedAt,
+      },
+      if (changesRelationships) ...{
+        'aliasForSourceId': normalizedAliasForSourceId,
+        'providedBySourceId': normalizedProvidedBySourceId,
+      },
       'baseVersions': {
         if (changesDetails) 'details': source.detailsVersion,
         if (changesAvailability) 'availability': source.availabilityVersion,
         if (changesRelationships) 'relationships': source.relationshipVersion,
       },
-      'detailsVersion': nextDetailsVersion,
-      'availabilityVersion': nextAvailabilityVersion,
-      'relationshipVersion': nextRelationshipVersion,
       'updatedAt': now,
     };
 
@@ -168,7 +194,7 @@ class SourceMutationService {
         entityType: 'source',
         entityId: source.id,
         action: 'update',
-        payloadJson: jsonEncode(payload),
+        payloadJson: jsonEncode(operation),
         createdAt: now,
       ),
     );

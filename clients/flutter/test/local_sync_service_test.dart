@@ -64,6 +64,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _buildSyncClient(
             profileId: profileId,
@@ -129,6 +130,7 @@ void main() {
 
       final service = LocalSyncService(
         database: database,
+        cursor: 0,
         profileId: profileId,
         syncClient: _buildSyncClient(
           profileId: profileId,
@@ -171,6 +173,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _buildSyncClient(
             profileId: profileId,
@@ -179,9 +182,7 @@ void main() {
               'cursor': 12,
               'latestSequence': 12,
               'hasMore': false,
-              'firstRetainedSequence': 10,
               'snapshotRequired': true,
-              'deviceInactive': true,
               'operations': [],
             },
           ),
@@ -193,18 +194,17 @@ void main() {
         expect(result.latestSequence, 12);
         expect(result.appliedCount, 0);
         expect(result.snapshotRequired, isTrue);
-        expect(result.deviceInactive, isTrue);
       },
     );
 
     test(
-      'an inactive device keeps its queued changes for the user to decide',
+      'a push older than the server purge point keeps its changes for the user to decide',
       () async {
-        final suffix = '${DateTime.now().microsecondsSinceEpoch}-inactive-push';
+        final suffix = '${DateTime.now().microsecondsSinceEpoch}-gap-push';
         final profileId = 'profile-$suffix';
         await database.enqueueOperation(
           LocalSyncQueueItem(
-            operationId: 'queued-inactive-$suffix',
+            operationId: 'queued-gap-$suffix',
             profileId: profileId,
             entityType: 'show',
             entityId: 'show-$suffix',
@@ -219,8 +219,10 @@ void main() {
           ),
         );
 
+        Object? pushedCursor;
         final service = LocalSyncService(
           database: database,
+          cursor: 7,
           profileId: profileId,
           syncClient: SyncClient(
             baseUrl: 'http://localhost:3000',
@@ -228,8 +230,9 @@ void main() {
             authTokenProvider: () async => null,
             accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
+            httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
+                pushedCursor = (jsonDecode(request.body) as Map)['cursor'];
                 return http.Response(
                   jsonEncode({
                     'success': true,
@@ -238,12 +241,11 @@ void main() {
                     'storedOnly': 0,
                     'skipped': 1,
                     'cursor': 12,
-                    'deviceInactive': true,
                     'snapshotRequired': true,
                     'errors': [
                       {
-                        'operationId': 'queued-inactive-$suffix',
-                        'error': 'device inactive; snapshot required',
+                        'operationId': 'queued-gap-$suffix',
+                        'error': 'snapshot required',
                       },
                     ],
                   }),
@@ -266,6 +268,7 @@ void main() {
           ),
         );
 
+        expect(pushedCursor, 7);
         final counts = await database.getCounts(profileId: profileId);
         expect(counts.queuedOperations, 1);
         expect(
@@ -324,6 +327,7 @@ void main() {
 
       final service = LocalSyncService(
         database: database,
+        cursor: 0,
         profileId: profileId,
         syncClient: SyncClient(
           baseUrl: 'http://localhost:3000',
@@ -331,7 +335,7 @@ void main() {
           authTokenProvider: () async => null,
           accountIdProvider: () async => 'local',
           profileIdProvider: () async => profileId,
-          httpClient: MockClient((http.Request request) async {
+          httpClient: _withSnapshot((http.Request request) async {
             if (request.url.path == '/api/sync/push') {
               return http.Response(
                 jsonEncode({
@@ -392,7 +396,7 @@ void main() {
         ),
       );
 
-      final pushed = await service.pushQueuedOperations();
+      final pushed = (await service.pushQueuedOperations()).applied;
 
       final counts = await database.getCounts(profileId: profileId);
       expect(pushed, 0);
@@ -504,6 +508,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: SyncClient(
             baseUrl: 'http://localhost:3000',
@@ -511,7 +516,7 @@ void main() {
             authTokenProvider: () async => null,
             accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
+            httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
                 return http.Response(
                   jsonEncode({
@@ -567,7 +572,7 @@ void main() {
           ),
         );
 
-        final pushed = await service.pushQueuedOperations();
+        final pushed = (await service.pushQueuedOperations()).applied;
 
         expect(pushed, 1);
         final row = await database.getEntityRow(table: 'sources', id: sourceId);
@@ -639,6 +644,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: SyncClient(
             baseUrl: 'http://localhost:3000',
@@ -646,7 +652,7 @@ void main() {
             authTokenProvider: () async => null,
             accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
+            httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sources') {
                 sourceFetchCount++;
                 final sources = [
@@ -787,6 +793,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncSources: false,
           syncClient: SyncClient(
@@ -795,7 +802,7 @@ void main() {
             authTokenProvider: () async => null,
             accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
+            httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
                 final body = jsonDecode(request.body) as Map<String, dynamic>;
                 pushedOperations = body['operations'] as List<dynamic>;
@@ -817,7 +824,7 @@ void main() {
           ),
         );
 
-        final pushed = await service.pushQueuedOperations();
+        final pushed = (await service.pushQueuedOperations()).applied;
         final queued = await database.getQueuedOperations(profileId: profileId);
 
         expect(pushed, 1);
@@ -870,6 +877,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _buildSyncClient(
             profileId: profileId,
@@ -970,6 +978,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: SyncClient(
             baseUrl: 'http://localhost:3000',
@@ -977,7 +986,7 @@ void main() {
             authTokenProvider: () async => null,
             accountIdProvider: () async => 'local',
             profileIdProvider: () async => profileId,
-            httpClient: MockClient((http.Request request) async {
+            httpClient: _withSnapshot((http.Request request) async {
               if (request.url.path == '/api/sync/push') {
                 return http.Response(
                   jsonEncode({
@@ -1028,7 +1037,7 @@ void main() {
           ),
         );
 
-        final pushed = await service.pushQueuedOperations();
+        final pushed = (await service.pushQueuedOperations()).applied;
 
         final localDuplicate = await database.getEntityRow(
           table: 'sources',
@@ -1056,6 +1065,7 @@ void main() {
 
       final service = LocalSyncService(
         database: database,
+        cursor: 0,
         profileId: profileId,
         syncClient: SyncClient(
           baseUrl: 'http://localhost:3000',
@@ -1063,7 +1073,7 @@ void main() {
           authTokenProvider: () async => null,
           accountIdProvider: () async => 'local',
           profileIdProvider: () async => profileId,
-          httpClient: MockClient((request) async {
+          httpClient: _withSnapshot((request) async {
             switch (request.url.path) {
               case '/api/shows':
                 return http.Response(
@@ -1178,6 +1188,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _snapshotSyncClient(
             profileId: profileId,
@@ -1258,6 +1269,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _snapshotSyncClient(
             profileId: profileId,
@@ -1319,6 +1331,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _snapshotSyncClient(
             profileId: profileId,
@@ -1372,6 +1385,7 @@ void main() {
 
         final service = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _snapshotSyncClient(profileId: profileId),
         );
@@ -1410,6 +1424,7 @@ void main() {
 
         final seeded = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _snapshotSyncClient(
             profileId: profileId,
@@ -1420,6 +1435,7 @@ void main() {
 
         final pulled = LocalSyncService(
           database: database,
+          cursor: 0,
           profileId: profileId,
           syncClient: _buildSyncClient(
             profileId: profileId,
@@ -1495,6 +1511,7 @@ void main() {
 
       final service = LocalSyncService(
         database: database,
+        cursor: 0,
         profileId: profileId,
         syncClient: _snapshotSyncClient(
           profileId: profileId,
@@ -1539,7 +1556,7 @@ SyncClient _buildSyncClient({
     authTokenProvider: () async => null,
     accountIdProvider: () async => 'local',
     profileIdProvider: () async => profileId,
-    httpClient: MockClient((http.Request request) async {
+    httpClient: _withSnapshot((http.Request request) async {
       if (request.url.path == '/api/sync/pull') {
         return http.Response(jsonEncode(responseBody), 200);
       }
@@ -1561,7 +1578,7 @@ SyncClient _snapshotSyncClient({
     authTokenProvider: () async => null,
     accountIdProvider: () async => 'local',
     profileIdProvider: () async => profileId,
-    httpClient: MockClient((http.Request request) async {
+    httpClient: _withSnapshot((http.Request request) async {
       switch (request.url.path) {
         case '/api/shows':
           return http.Response(jsonEncode(shows), 200);
@@ -1577,4 +1594,34 @@ SyncClient _snapshotSyncClient({
       return http.Response(jsonEncode({'success': true}), 200);
     }),
   );
+}
+
+/// A mock that also answers `GET /api/sync/snapshot`, from what [handler]
+/// answers for the list routes the snapshot gathers, so mocks written per
+/// route serve both.
+MockClient _withSnapshot(Future<http.Response> Function(http.Request) handler) {
+  return MockClient((request) async {
+    if (request.url.path != '/api/sync/snapshot') return handler(request);
+    Future<List<Object?>> rows(String path) async {
+      final response = await handler(
+        http.Request('GET', request.url.replace(path: path)),
+      );
+      final decoded = jsonDecode(response.body);
+      return decoded is List ? decoded : const [];
+    }
+
+    return http.Response(
+      jsonEncode({
+        'success': true,
+        'shows': await rows('/api/shows'),
+        'sources': await rows('/api/sources'),
+        'recommendations': await rows('/api/recommendations'),
+        'contacts': await rows('/api/contacts'),
+        'received': await rows('/api/share/received'),
+        'cursor': 0,
+        'generations': {'profile': 0, 'householdSources': 0},
+      }),
+      200,
+    );
+  });
 }

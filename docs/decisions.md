@@ -210,8 +210,8 @@ A restore or wipe on the server (Replace import, Delete All My Data) raises a
 generation number for each scope it replaced: the profile, or the household
 source list. A device that synced against a different generation has its
 queued changes for that scope refused, and asks its user whether to reload from
-the server or keep its own copy apart. A device that has been away long enough
-to be inactive is asked the same when it has unsynced changes.
+the server or keep its own copy apart. A device that missed changes the server
+has since purged (ADR-021) is asked the same when it has unsynced changes.
 
 Logging every deleted and restored row as a sync operation was the
 alternative. It has to cover every table, both source scopes and every restore
@@ -344,3 +344,26 @@ What is accepted with it:
 
 The React app stays the browser UI and the behavioral reference (ADR-002).
 Household features need the server in every client.
+
+## ADR-021: A device's cursor, not its absence, decides whether it can catch up
+
+**Status:** Accepted
+
+The server purges a profile's sync log up to the oldest cursor among its
+devices and records how far it purged. A device whose cursor is older than
+that point missed changes that are gone: its pull is answered with a snapshot
+refresh, and its push, which carries its cursor, is refused whole. With
+unsynced changes it asks its user to reload or keep its copy (ADR-016).
+
+The rule it replaces judged a device by how long ago it was last seen
+(`MYTV_SYNC_DEVICE_ACTIVE_DAYS`). That window still decides how long an absent
+device holds back the purge, and when the server forgets it. But absence only
+approximates what matters: a device away a long time loses nothing if the log
+still holds what it missed, and the server could not forget a device's record,
+because a returning device without a record looked new and its stale queue
+went through. With the cursor on every push, a forgotten device needs no
+special case: it stopped holding the purge back when it was forgotten, so its
+cursor is older than the purge point.
+
+The purge point is stored rather than read from the log, because purging
+usually empties the log, and an empty log hid every gap.

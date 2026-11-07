@@ -68,13 +68,29 @@ class ContactMutationService {
     required String? friendProfileId,
     required String? secret,
   }) async {
+    final changes = <String, Object?>{
+      if (name != contact.name) 'name': name,
+      if (friendProfileId != contact.friendProfileId)
+        'friendProfileId': friendProfileId,
+      if (secret != contact.secret) 'secret': secret,
+    };
+    // Nothing changed, so there is nothing to save or send.
+    if (changes.isEmpty) return;
     final now = DateTime.now().millisecondsSinceEpoch;
     final payload = <String, Object?>{
+      ..._storedFields(contact),
       'id': contact.id,
       'profileId': contact.profileId,
       'name': name,
       'friendProfileId': friendProfileId,
       'secret': secret,
+      'updatedAt': now,
+    };
+    // Only what changed is sent, as for every update.
+    final operation = <String, Object?>{
+      'id': contact.id,
+      'profileId': contact.profileId,
+      ...changes,
       'updatedAt': now,
     };
 
@@ -97,7 +113,7 @@ class ContactMutationService {
         entityType: 'contact',
         entityId: contact.id,
         action: 'update',
-        payloadJson: jsonEncode(payload),
+        payloadJson: jsonEncode(operation),
         createdAt: now,
       ),
     );
@@ -122,4 +138,17 @@ class ContactMutationService {
       ),
     );
   }
+}
+
+/// The contact's stored row, so fields this edit does not touch are kept.
+Map<String, Object?> _storedFields(LocalContact contact) {
+  final raw = contact.rawJson;
+  if (raw == null || raw.isEmpty) return const {};
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is Map) return decoded.cast<String, Object?>();
+  } on FormatException {
+    // An unreadable row keeps only the fields set here.
+  }
+  return const {};
 }

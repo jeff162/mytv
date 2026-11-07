@@ -24,7 +24,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM pending_recommendations;",
+    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_log_floors; DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM pending_recommendations;",
   );
   // Requests without x-profile-id act as the first profile, or as
   // `primary-user` when there is none. Sync refuses unknown profiles, so
@@ -207,71 +207,30 @@ test("sync pull completes when only same-device operations remain", async () => 
   }
 });
 
-test("sync pull marks stale cursors when retained history starts later", async () => {
-  const insertedAt = 1782046800000;
-  const insertOperation = db.prepare(
-    `
-    INSERT INTO sync_operations (
-      operationId,
-      accountId,
-      profileId,
-      deviceId,
-      entityType,
-      entityId,
-      action,
-      payload,
-      createdAt,
-      appliedAt
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `,
-  );
-
-  insertOperation.run(
-    "op-retained-old",
-    "local",
-    "primary-user",
-    "__server__",
-    "show",
-    "show-retained-old",
-    "update",
-    JSON.stringify({ id: "show-retained-old", title: "Purged" }),
-    insertedAt,
-    insertedAt,
-  );
-  insertOperation.run(
-    "op-retained-current",
-    "local",
-    "primary-user",
-    "__server__",
-    "show",
-    "show-retained-current",
-    "update",
-    JSON.stringify({ id: "show-retained-current", title: "Retained" }),
-    insertedAt,
-    insertedAt,
-  );
-  db.prepare("DELETE FROM sync_operations WHERE operationId = ?").run("op-retained-old");
-
-  const retained = db.prepare("SELECT MIN(sequence) AS sequence FROM sync_operations").get() as {
-    sequence: number;
-  };
+test("an emptied log still catches a device that missed purged changes", async () => {
+  seedSyncOperation("op-gap-1", "show-gap-1");
+  seedSyncOperation("op-gap-2", "show-gap-2");
+  const latest = latestSequence();
+  seedSyncDevice("phone-current", 0);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
-    assert.equal(pullResponse.status, 200);
-    const pullBody = (await pullResponse.json()) as {
-      firstRetainedSequence: number;
-      snapshotRequired: boolean;
-      operations: Array<{ operationId: string }>;
+    const ackBody = await acknowledge(baseUrl, "phone-current", latest);
+    assert.equal(ackBody.purgedOperations, 2);
+    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
     };
-    assert.equal(pullBody.firstRetainedSequence, retained.sequence);
-    assert.equal(pullBody.snapshotRequired, true);
-    assert.deepEqual(
-      pullBody.operations.map((operation) => operation.operationId),
-      ["op-retained-current"],
-    );
+    assert.equal(retained.count, 0);
+
+    // A device that never saw the purged changes has a gap...
+    const stale = await pull(baseUrl, "phone-new", 0);
+    assert.equal(stale.snapshotRequired, true);
+    assert.equal(stale.cursor, latest);
+
+    // ...and one that applied them does not, and its cursor does not fall back.
+    const current = await pull(baseUrl, "phone-current", latest);
+    assert.equal(current.snapshotRequired, false);
+    assert.equal(current.cursor, latest);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -307,44 +266,25 @@ test("active devices hold the sync log purge floor", async () => {
   }
 });
 
-test("inactive devices are ignored for purge and require snapshot on return", async () => {
+test("devices away longer than the window are forgotten and have a gap on return", async () => {
   process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
   seedSyncOperation("op-purge-1", "show-purge-1");
   seedSyncOperation("op-purge-2", "show-purge-2");
-  const latest = db.prepare("SELECT MAX(sequence) AS sequence FROM sync_operations").get() as {
-    sequence: number;
-  };
+  const latest = latestSequence();
   seedSyncDevice("phone-current", 0);
   seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-current/cursor`, {
-      method: "PATCH",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ cursor: latest.sequence }),
-    });
-    assert.equal(ackResponse.status, 200);
-    const ackBody = (await ackResponse.json()) as { purgedOperations: number };
+    const ackBody = await acknowledge(baseUrl, "phone-current", latest);
     assert.equal(ackBody.purgedOperations, 2);
-
-    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
-      count: number;
-    };
-    assert.equal(retained.count, 0);
-
-    db.prepare("UPDATE sync_devices SET lastSeenAt = ? WHERE deviceId = ?").run(
-      Date.now() - THIRTY_ONE_DAYS_MS,
-      "phone-old",
+    assert.equal(
+      db.prepare("SELECT deviceId FROM sync_devices WHERE deviceId = ?").get("phone-old"),
+      undefined,
     );
-    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-old&since=0`);
-    assert.equal(pullResponse.status, 200);
-    const pullBody = (await pullResponse.json()) as {
-      snapshotRequired: boolean;
-      deviceInactive: boolean;
-    };
+
+    const pullBody = await pull(baseUrl, "phone-old", 0);
     assert.equal(pullBody.snapshotRequired, true);
-    assert.equal(pullBody.deviceInactive, true);
   } finally {
     delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
     await new Promise<void>((resolve, reject) =>
@@ -353,71 +293,308 @@ test("inactive devices are ignored for purge and require snapshot on return", as
   }
 });
 
-test("inactive device pushes are rejected without applying operations", async () => {
-  process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
-  seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
+test("a push made before the purge point is refused without applying", async () => {
+  seedSyncOperation("op-before-gap", "show-before-gap");
+  const latest = latestSequence();
+  seedSyncDevice("phone-current", 0);
 
   const { server, baseUrl } = await startApp([syncRoutes]);
   try {
-    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+    await acknowledge(baseUrl, "phone-current", latest);
+
+    const stalePush = await pushShowCreate(baseUrl, "phone-old", 0, "show-from-gap");
+    assert.equal(stalePush.accepted, 0);
+    assert.equal(stalePush.applied, 0);
+    assert.equal(stalePush.skipped, 1);
+    assert.equal(stalePush.snapshotRequired, true);
+    assert.deepEqual(
+      stalePush.errors.map((error) => error.operationId),
+      ["op-show-from-gap"],
+    );
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = ?").get("show-from-gap"), undefined);
+    assert.equal(
+      db
+        .prepare("SELECT operationId FROM sync_operations WHERE operationId = ?")
+        .get("op-show-from-gap"),
+      undefined,
+    );
+
+    const currentPush = await pushShowCreate(baseUrl, "phone-current", latest, "show-current");
+    assert.equal(currentPush.applied, 1);
+    assert.equal(currentPush.snapshotRequired, false);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("tombstones are pruned with the log they belong to", async () => {
+  seedSyncOperation("op-delete-old", "show-deleted-old");
+  const oldSequence = latestSequence();
+  seedSyncOperation("op-delete-new", "show-deleted-new");
+  const newSequence = latestSequence();
+  const insertTombstone = db.prepare(
+    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt, operationId) VALUES ('local', ?, ?, ?, 1782046800000, ?)",
+  );
+  insertTombstone.run("primary-user", "show", "show-deleted-old", "op-delete-old");
+  insertTombstone.run("primary-user", "show", "show-deleted-new", "op-delete-new");
+  insertTombstone.run("__household__", "source", "source-deleted", "op-delete-old");
+  seedSyncDevice("phone-1", 0);
+  seedSyncDevice("phone-2", 0);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    await acknowledge(baseUrl, "phone-1", newSequence);
+    await acknowledge(baseUrl, "phone-2", oldSequence);
+
+    const remaining = db
+      .prepare("SELECT entityId FROM sync_tombstones ORDER BY entityId")
+      .all() as Array<{ entityId: string }>;
+    assert.deepEqual(
+      remaining.map((row) => row.entityId),
+      ["show-deleted-new", "source-deleted"],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a web edit records its fields, so an older device edit to them loses", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
+  try {
+    const created = (await (
+      await fetch(`${baseUrl}/api/shows`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Severance", rating: 3 }),
+      })
+    ).json()) as { id: string };
+    const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ rating: 4 }),
+    });
+    assert.equal(patched.status, 200);
+
+    // A device's offline edit from before the web's, sent after it.
+    const before = Date.now() - 60_000;
+    const push = await fetch(`${baseUrl}/api/sync/push`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        deviceId: "phone-old",
+        deviceId: "phone-1",
+        cursor: latestSequence(),
         operations: [
           {
-            operationId: "op-inactive-create",
-            deviceId: "phone-old",
+            operationId: "op-old-rating",
+            deviceId: "phone-1",
             profileId: "primary-user",
             entityType: "show",
-            entityId: "show-inactive-create",
-            action: "create",
-            payload: {
-              id: "show-inactive-create",
-              title: "Inactive stale show",
-              updatedAt: 1782046800000,
-            },
-            createdAt: 1782046800000,
+            entityId: created.id,
+            action: "update",
+            payload: { id: created.id, rating: 1, comments: "offline note", updatedAt: before },
+            createdAt: before,
           },
         ],
       }),
     });
-    assert.equal(pushResponse.status, 200);
-    const pushBody = (await pushResponse.json()) as {
-      accepted: number;
-      applied: number;
-      skipped: number;
-      deviceInactive: boolean;
-      snapshotRequired: boolean;
-      errors: Array<{ operationId: string; error: string }>;
-    };
-    assert.equal(pushBody.accepted, 0);
-    assert.equal(pushBody.applied, 0);
-    assert.equal(pushBody.skipped, 1);
-    assert.equal(pushBody.deviceInactive, true);
-    assert.equal(pushBody.snapshotRequired, true);
-    assert.deepEqual(pushBody.errors, [
-      {
-        operationId: "op-inactive-create",
-        error: "device inactive; snapshot required",
-      },
-    ]);
-
-    const show = db.prepare("SELECT id FROM shows WHERE id = ?").get("show-inactive-create");
-    assert.equal(show, undefined);
-    const operation = db
-      .prepare("SELECT operationId FROM sync_operations WHERE operationId = ?")
-      .get("op-inactive-create");
-    assert.equal(operation, undefined);
+    assert.equal(push.status, 200);
+    assert.deepEqual(
+      db.prepare("SELECT rating, comments FROM shows WHERE id = ?").get(created.id),
+      { rating: 4, comments: "offline note" },
+    );
   } finally {
-    delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
   }
 });
 
-test("stale source availability sync operations are not broadcast", async () => {
+test("a sync snapshot returns the profile's rows with the cursor they match", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, contactsRoutes, syncRoutes]);
+  try {
+    const created = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Severance", currentSeason: 1, currentEpisode: 0 }),
+    });
+    assert.equal(created.status, 200);
+    const snapshotResponse = await fetch(`${baseUrl}/api/sync/snapshot`);
+    assert.equal(snapshotResponse.status, 200);
+    const snapshot = (await snapshotResponse.json()) as {
+      shows: Array<{ title: string }>;
+      sources: unknown[];
+      recommendations: unknown[];
+      contacts: unknown[];
+      received: unknown[];
+      cursor: number;
+      generations: { profile: number; householdSources: number };
+    };
+    assert.deepEqual(
+      snapshot.shows.map((show) => show.title),
+      ["Severance"],
+    );
+    assert.deepEqual(snapshot.contacts, []);
+    // The show's creation is the latest change the copy includes.
+    assert.equal(snapshot.cursor, latestSequence());
+    assert.deepEqual(snapshot.generations, { profile: 0, householdSources: 0 });
+    // Reading a snapshot does not register a device.
+    const devices = db.prepare("SELECT COUNT(*) AS count FROM sync_devices").get() as {
+      count: number;
+    };
+    assert.equal(devices.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a device adds its profile, its data and itself in one step", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const body = addProfileBody("device-profile", "show-from-device");
+    const first = await postAddProfile(baseUrl, body);
+    assert.equal(first.status, 200);
+    const added = (await first.json()) as {
+      profile: { id: string; name: string; originKind: string };
+      applied: number;
+      cursor: number;
+    };
+    assert.equal(added.profile.name, "Jo");
+    assert.equal(added.profile.originKind, "device");
+    assert.equal(added.applied, 1);
+    const show = db.prepare("SELECT profileId FROM shows WHERE id = ?").get("show-from-device") as {
+      profileId: string;
+    };
+    assert.equal(show.profileId, "device-profile");
+    const secret = db
+      .prepare("SELECT shareSecret FROM profiles WHERE id = ?")
+      .get("device-profile") as { shareSecret: string };
+    assert.equal(secret.shareSecret, "JOSECRET");
+    const device = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ? AND profileId = ?")
+      .get("phone-1", "device-profile") as { lastPulledSequence: number };
+    assert.equal(device.lastPulledSequence, added.cursor);
+
+    // A repeat, as after a lost response, changes nothing.
+    const repeat = await postAddProfile(baseUrl, body);
+    assert.equal(repeat.status, 200);
+    const repeated = (await repeat.json()) as { applied: number; skipped: number };
+    assert.equal(repeated.applied, 0);
+    assert.equal(repeated.skipped, 1);
+    const profiles = db
+      .prepare("SELECT COUNT(*) AS count FROM profiles WHERE id = ?")
+      .get("device-profile") as { count: number };
+    assert.equal(profiles.count, 1);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a refused profile add leaves nothing behind", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const body = addProfileBody("nameless-profile", "show-nameless");
+    (body.profile as Record<string, unknown>).name = "  ";
+    const response = await postAddProfile(baseUrl, body);
+    assert.equal(response.status, 400);
+    assert.equal(
+      db.prepare("SELECT id FROM profiles WHERE id = ?").get("nameless-profile"),
+      undefined,
+    );
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = ?").get("show-nameless"), undefined);
+    assert.equal(
+      db.prepare("SELECT deviceId FROM sync_devices WHERE profileId = ?").get("nameless-profile"),
+      undefined,
+    );
+
+    // Other sync routes still refuse a profile the server does not have.
+    const push = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": "nameless-profile" },
+      body: JSON.stringify({ deviceId: "phone-1", cursor: 0, operations: [] }),
+    });
+    assert.equal(push.status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("edits to deleted rows and deletes of edited rows are conflicts; stale progress is not", async () => {
+  const insertShow = db.prepare(
+    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, createdAt, updatedAt)
+     VALUES (?, 'local', 'primary-user', ?, 1, 5, 3, 'watching', 1000, ?)`,
+  );
+  insertShow.run("show-edited", "Edited elsewhere", 5000);
+  insertShow.run("show-progressed", "Progressed elsewhere", 1000);
+  db.prepare(
+    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt) VALUES ('local', 'primary-user', 'show', 'show-deleted', 4000)",
+  ).run();
+  const op = (id: string, entityId: string, action: string, payload: Record<string, unknown>) => ({
+    operationId: id,
+    deviceId: "phone-1",
+    profileId: "primary-user",
+    entityType: "show",
+    entityId,
+    action,
+    payload: { id: entityId, updatedAt: 3000, ...payload },
+    createdAt: 3000,
+  });
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const response = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        cursor: 0,
+        operations: [
+          op("op-update-deleted", "show-deleted", "update", { rating: 4 }),
+          op("op-delete-edited", "show-edited", "delete", {}),
+          op("op-stale-progress", "show-progressed", "update", {
+            currentSeason: 1,
+            currentEpisode: 2,
+            baseVersions: { progress: 1 },
+          }),
+        ],
+      }),
+    });
+    const body = (await response.json()) as {
+      errors: Array<{ operationId: string; error: string }>;
+      conflicts: Array<{ operationId: string; error: string }>;
+    };
+    assert.deepEqual(
+      body.conflicts.map((conflict) => conflict.operationId),
+      ["op-update-deleted", "op-delete-edited"],
+    );
+    // The farther position wins by rule, so the device drops its edit.
+    assert.deepEqual(
+      body.errors.map((error) => error.operationId),
+      ["op-stale-progress"],
+    );
+    assert.ok(db.prepare("SELECT id FROM shows WHERE id = 'show-edited'").get());
+    const stored = db
+      .prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE deviceId = 'phone-1'")
+      .get() as { count: number };
+    assert.equal(stored.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a stale source availability change is refused as a conflict and not broadcast", async () => {
   db.prepare(
     `
     INSERT INTO sources (
@@ -464,9 +641,9 @@ test("stale source availability sync operations are not broadcast", async () => 
     });
     assert.equal(pushResponse.status, 200);
     const pushBody = (await pushResponse.json()) as Record<string, unknown>;
-    assert.equal(pushBody.accepted, 1);
-    assert.equal(pushBody.skipped, 1);
-    assert.deepEqual(pushBody.errors, [
+    // A collision the user decides: kept by the device, not dropped.
+    assert.deepEqual(pushBody.errors, []);
+    assert.deepEqual(pushBody.conflicts, [
       {
         operationId: "op-stale-source-availability",
         error: "stale source availability version",
@@ -739,6 +916,99 @@ function seedSyncOperation(operationId: string, entityId: string) {
     timestamp,
     timestamp,
   );
+}
+
+function latestSequence(): number {
+  return (
+    db.prepare("SELECT MAX(sequence) AS sequence FROM sync_operations").get() as {
+      sequence: number;
+    }
+  ).sequence;
+}
+
+async function acknowledge(baseUrl: string, deviceId: string, cursor: number) {
+  const response = await fetch(`${baseUrl}/api/sync/devices/${deviceId}/cursor`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cursor }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as { purgedOperations: number };
+}
+
+async function pull(baseUrl: string, deviceId: string, since: number) {
+  const response = await fetch(`${baseUrl}/api/sync/pull?deviceId=${deviceId}&since=${since}`);
+  assert.equal(response.status, 200);
+  return (await response.json()) as { snapshotRequired: boolean; cursor: number };
+}
+
+async function pushShowCreate(baseUrl: string, deviceId: string, cursor: number, showId: string) {
+  const response = await fetch(`${baseUrl}/api/sync/push`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      deviceId,
+      cursor,
+      operations: [
+        {
+          operationId: `op-${showId}`,
+          deviceId,
+          profileId: "primary-user",
+          entityType: "show",
+          entityId: showId,
+          action: "create",
+          payload: { id: showId, title: showId, updatedAt: 1782046800000 },
+          createdAt: 1782046800000,
+        },
+      ],
+    }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as {
+    accepted: number;
+    applied: number;
+    skipped: number;
+    snapshotRequired: boolean;
+    errors: Array<{ operationId: string; error: string }>;
+  };
+}
+
+function addProfileBody(profileId: string, showId: string): Record<string, unknown> {
+  return {
+    deviceId: "phone-1",
+    deviceName: "Jo's phone",
+    profile: {
+      id: profileId,
+      name: "Jo",
+      originKind: "device",
+      originDeviceId: "phone-1",
+      originDeviceName: "Jo's phone",
+      shareSecret: "JOSECRET",
+    },
+    operations: [
+      {
+        operationId: `op-${showId}`,
+        deviceId: "phone-1",
+        profileId,
+        entityType: "show",
+        entityId: showId,
+        action: "create",
+        payload: { id: showId, title: "From the device", updatedAt: 1782046800000 },
+        createdAt: 1782046800000,
+      },
+    ],
+  };
+}
+
+function postAddProfile(baseUrl: string, body: Record<string, unknown>) {
+  return fetch(`${baseUrl}/api/sync/profiles`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-profile-id": (body.profile as { id: string }).id,
+    },
+    body: JSON.stringify(body),
+  });
 }
 
 const THIRTY_ONE_DAYS_MS = 31 * 24 * 60 * 60 * 1000;

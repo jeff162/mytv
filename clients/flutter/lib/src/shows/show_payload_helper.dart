@@ -615,6 +615,96 @@ class ShowPayloadHelper {
     return !localAirDate.isAfter(now ?? DateTime.now());
   }
 
+  /// Show fields a sync update can change, as the server's sync applier
+  /// accepts them (`normalizeShowUpdatePayload` in
+  /// `server/services/syncApplier.ts`).
+  static const syncedShowFields = [
+    'title',
+    'service',
+    'tmdbId',
+    'status',
+    'posterUrl',
+    'nextEpisodeReleaseDate',
+    'lastAiredDate',
+    'totalSeasons',
+    'totalEpisodes',
+    'tmdbData',
+    'isArchived',
+    'lastAcknowledgedEpisode',
+    'rating',
+    'comments',
+    'lastWatchedAt',
+  ];
+
+  /// The sync update for a show edit from [before] to [after], both whole
+  /// show payloads, or null when nothing the server keeps changed.
+  ///
+  /// It carries only the fields that changed, because the server applies
+  /// every field it is sent: a whole row would write this device's copy of
+  /// fields it did not touch over newer changes from elsewhere (an offline
+  /// rating would wind progress back). Season and episode are one position,
+  /// so a change to either sends both, with the progress version the edit
+  /// started from.
+  static Map<String, Object?>? showUpdateOperation({
+    required Map<String, Object?> before,
+    required Map<String, Object?> after,
+  }) {
+    final changes = <String, Object?>{
+      for (final field in syncedShowFields)
+        if (!_sameShowValue(field, before[field], after[field]))
+          field: after[field],
+    };
+    if (changesProgress(before: before, after: after)) {
+      changes['currentSeason'] = asIntValue(after['currentSeason']) ?? 1;
+      changes['currentEpisode'] = asIntValue(after['currentEpisode']) ?? 0;
+      changes['baseVersions'] = {
+        'progress': asIntValue(before['progressVersion']) ?? 1,
+      };
+    }
+    if (changes.isEmpty) return null;
+    return {
+      'id': after['id'],
+      'profileId': after['profileId'],
+      'updatedAt': after['updatedAt'],
+      ...changes,
+    };
+  }
+
+  /// Whether the watch position differs between two show payloads.
+  static bool changesProgress({
+    required Map<String, Object?> before,
+    required Map<String, Object?> after,
+  }) =>
+      (asIntValue(before['currentSeason']) ?? 1) !=
+          (asIntValue(after['currentSeason']) ?? 1) ||
+      (asIntValue(before['currentEpisode']) ?? 0) !=
+          (asIntValue(after['currentEpisode']) ?? 0);
+
+  // Server rows and device edits spell some values differently: archive as
+  // 0/1 or a bool, TMDB data as JSON text or a map, a rating as 4 or 4.0.
+  static bool _sameShowValue(String field, Object? a, Object? b) {
+    if (field == 'isArchived') {
+      return (asBoolValue(a) ?? false) == (asBoolValue(b) ?? false);
+    }
+    if (field == 'tmdbData') return _jsonText(a) == _jsonText(b);
+    if (a is num && b is num) return a == b;
+    if (a is Map || a is List || b is Map || b is List) {
+      return jsonEncode(a) == jsonEncode(b);
+    }
+    return a == b;
+  }
+
+  static String? _jsonText(Object? value) {
+    if (value is String) {
+      try {
+        return jsonEncode(jsonDecode(value));
+      } on FormatException {
+        return value;
+      }
+    }
+    return value == null ? null : jsonEncode(value);
+  }
+
   static Map<String, Object?> buildShowPayload({
     required String id,
     required String profileId,

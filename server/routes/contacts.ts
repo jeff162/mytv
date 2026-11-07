@@ -10,6 +10,8 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import type { ContactRow, RecommendationRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { listContacts } from "../services/profileSnapshot";
+import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 
 const router = Router();
 
@@ -45,10 +47,7 @@ router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res
 });
 
 router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
-  const contacts = db
-    .prepare("SELECT * FROM contacts WHERE profileId = ? ORDER BY name ASC")
-    .all(req.profileId);
-  res.json(contacts);
+  res.json(listContacts(req.profileId));
 });
 
 router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
@@ -112,12 +111,20 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
     return res.json({ success: true, status: "no updates" });
   }
 
+  const editedAt = Date.now();
   const result = db
     .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-    .run(...built.values, Date.now(), req.params.id, activeProfileId);
+    .run(...built.values, editedAt, req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Contact not found" });
   }
+  recordFieldEdits(
+    activeProfileId,
+    "contact",
+    req.params.id,
+    editedFields(updates, CONTACT_UPDATABLE_COLUMNS),
+    editedAt,
+  );
   const row = selectContactForSync(req.params.id, activeProfileId);
   if (row) {
     recordServerSyncOperation({

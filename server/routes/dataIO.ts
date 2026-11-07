@@ -63,6 +63,25 @@ import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "
 import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
 import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
+import { recordFieldEdits } from "../services/fieldEdits";
+
+// The fields a Merge copies from a backup's newer copy of a show, recorded
+// as edited at the backup row's time so newest edit wins still holds for
+// them (server/services/fieldEdits.ts).
+const MERGED_SHOW_FIELDS = [
+  "currentSeason",
+  "currentEpisode",
+  "status",
+  "posterUrl",
+  "rating",
+  "comments",
+  "lastWatchedAt",
+  "totalSeasons",
+  "totalEpisodes",
+  "tmdbData",
+  "isArchived",
+  "lastAcknowledgedEpisode",
+];
 
 const router = Router();
 
@@ -405,6 +424,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               db.prepare(
                 "UPDATE recommendations SET recommender = ?, updatedAt = ? WHERE id = ?",
               ).run(recommender, importedAt, existingRec.id);
+              recordFieldEdits(
+                req.profileId ?? "",
+                "recommendation",
+                existingRec.id,
+                ["recommender"],
+                importedAt,
+              );
             }
             continue;
           }
@@ -460,6 +486,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                 show.isArchived,
                 show.lastAcknowledgedEpisode,
                 existing.id,
+              );
+              recordFieldEdits(
+                req.profileId ?? "",
+                "show",
+                existing.id,
+                MERGED_SHOW_FIELDS,
+                newTime,
               );
             }
             continue;
@@ -904,6 +937,7 @@ function importFullBackup(
             show.lastAcknowledgedEpisode,
             existing.id,
           );
+          recordFieldEdits(show.profileId, "show", existing.id, MERGED_SHOW_FIELDS, newTime);
         }
         continue;
       }

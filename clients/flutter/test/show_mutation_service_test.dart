@@ -81,9 +81,87 @@ void main() {
 
       expect(payload['currentSeason'], 6);
       expect(payload['currentEpisode'], 2);
-      expect(payload['progressVersion'], 5);
       expect(payload['baseVersions'], {'progress': 4});
+      // Only what changed is sent; the server assigns the new version.
+      expect(payload.containsKey('title'), isFalse);
+      expect(payload.containsKey('progressVersion'), isFalse);
+      final stored = ShowPayloadHelper.decodeObjectMap(
+        (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+      );
+      expect(stored['progressVersion'], 5);
     });
+
+    // An offline rating made at S1E3 after another device reached S1E5 must
+    // not wind the show back: the server applies every field it is sent.
+    test(
+      'an edit that does not move progress sends only what changed',
+      () async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = 1782043200000;
+        final stored = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Rated Show',
+          status: 'watching',
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Rated Show',
+            'status': 'watching',
+            'isArchived': 0,
+            'currentSeason': 1,
+            'currentEpisode': 3,
+            'progressVersion': 4,
+            'rating': 3,
+            'tmdbData': jsonEncode({'id': 1, 'name': 'Rated Show'}),
+            'updatedAt': updatedAt,
+          }),
+        );
+        await database.upsertShow(stored);
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await service.updateShow(
+          stored,
+          title: 'Rated Show',
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'rating': 5},
+        );
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final payload =
+            jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
+        expect(payload.keys.toSet(), {
+          'id',
+          'profileId',
+          'updatedAt',
+          'rating',
+        });
+        expect(payload['rating'], 5);
+
+        // Saving with nothing changed queues nothing.
+        await service.updateShow(
+          stored,
+          title: 'Rated Show',
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'rating': 5},
+        );
+        expect(
+          await database.getQueuedOperations(profileId: profileId),
+          hasLength(1),
+        );
+      },
+    );
 
     test(
       'undoing a watched click builds on the current progress version',
@@ -156,7 +234,6 @@ void main() {
         expect(undoPayload['lastWatchedAt'], 1782086400000);
         // Two Watched clicks took the version from 4 to 6.
         expect(undoPayload['baseVersions'], {'progress': 6});
-        expect(undoPayload['progressVersion'], 7);
 
         final restored = ShowPayloadHelper.decodeObjectMap(
           (await current()).rawJson,

@@ -14,6 +14,7 @@ import {
   type ShareBundleData,
 } from "../services/share";
 import { getProfileShareSecret } from "../shareSecret";
+import { listReceived } from "../services/profileSnapshot";
 import {
   classifyIncomingShow,
   findExistingMatch,
@@ -385,12 +386,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
  * it; new rows reach them through the sync log.
  */
 router.get("/api/share/received", authMiddleware, (req: AuthedRequest, res) => {
-  const rows = db
-    .prepare(
-      "SELECT id, profileId, tmdbId, contactId, receivedAt, friendProfileId, title FROM received_recommendations WHERE profileId = ? ORDER BY receivedAt",
-    )
-    .all(req.profileId);
-  res.json(rows);
+  res.json(listReceived(req.profileId));
 });
 
 export default router;

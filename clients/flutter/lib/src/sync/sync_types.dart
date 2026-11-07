@@ -138,6 +138,77 @@ class SyncGenerations {
   }
 }
 
+/// A profile's current rows on the server, with the cursor and generations
+/// they match, read together (`GET /api/sync/snapshot`) so a device that
+/// joins the profile starts from a consistent copy.
+class ProfileSnapshot {
+  const ProfileSnapshot({
+    required this.shows,
+    required this.sources,
+    required this.recommendations,
+    required this.contacts,
+    required this.received,
+    required this.cursor,
+    required this.generations,
+  });
+
+  final List<Map<String, Object?>> shows;
+  final List<Map<String, Object?>> sources;
+  final List<Map<String, Object?>> recommendations;
+  final List<Map<String, Object?>> contacts;
+  final List<Map<String, Object?>> received;
+  final int cursor;
+  final SyncGenerations generations;
+
+  static ProfileSnapshot? fromJson(Map<String, Object?> json) {
+    final cursor = json['cursor'];
+    final generations = SyncGenerations.fromJson(json['generations']);
+    if (cursor is! num || generations == null) return null;
+    List<Map<String, Object?>> rows(String key) => [
+      for (final row in (json[key] as List<dynamic>? ?? const []))
+        if (row is Map) row.cast<String, Object?>(),
+    ];
+    return ProfileSnapshot(
+      shows: rows('shows'),
+      sources: rows('sources'),
+      recommendations: rows('recommendations'),
+      contacts: rows('contacts'),
+      received: rows('received'),
+      cursor: cursor.toInt(),
+      generations: generations,
+    );
+  }
+}
+
+/// The server's answer to a device adding its profile with its data
+/// (`POST /api/sync/profiles`): how its changes were handled, as for a
+/// push, plus the profile as the server stored it and where this device's
+/// cursor now stands.
+class AddProfileResponse {
+  const AddProfileResponse({
+    required this.push,
+    required this.profile,
+    required this.generations,
+  });
+
+  final SyncPushResponse push;
+  final Map<String, Object?> profile;
+  final SyncGenerations generations;
+
+  int get cursor => push.cursor;
+
+  static AddProfileResponse? fromJson(Map<String, Object?> json) {
+    final profile = json['profile'];
+    final generations = SyncGenerations.fromJson(json['generations']);
+    if (profile is! Map || generations == null) return null;
+    return AddProfileResponse(
+      push: SyncPushResponse.fromJson(json),
+      profile: profile.cast<String, Object?>(),
+      generations: generations,
+    );
+  }
+}
+
 /// Why a sync stopped to ask the user before going on.
 enum SyncResetKind {
   /// The profile was restored or wiped on the server.
@@ -146,8 +217,9 @@ enum SyncResetKind {
   /// The household source list was restored or cleared on the server.
   householdSourcesRestored,
 
-  /// The device was away so long the server no longer keeps the changes it
-  /// missed, and it has changes of its own the server will not take.
+  /// The server no longer keeps the changes this device missed (it was
+  /// away longer than the server holds them), and it has changes of its
+  /// own the server will not take.
   deviceAway,
 }
 
@@ -186,9 +258,9 @@ class SyncPushResponse {
     required this.storedOnly,
     required this.skipped,
     required this.cursor,
-    required this.deviceInactive,
     required this.snapshotRequired,
     required this.errors,
+    this.conflicts = const [],
     this.profileResetRequired = false,
     this.householdSourcesResetRequired = false,
   });
@@ -205,9 +277,22 @@ class SyncPushResponse {
   final int storedOnly;
   final int skipped;
   final int cursor;
-  final bool deviceInactive;
+
+  /// The push's cursor is older than the point the server has purged its
+  /// log to, so this device missed changes that are gone. Nothing was
+  /// stored.
   final bool snapshotRequired;
   final List<SyncPushError> errors;
+
+  /// Changes refused because they collide with one made elsewhere since
+  /// this device last pulled. They were not stored, and stay queued: the
+  /// device pulls, compares and holds them for its user to decide.
+  final List<SyncPushError> conflicts;
+
+  Set<String> get conflictOperationIds => conflicts
+      .map((conflict) => conflict.operationId)
+      .whereType<String>()
+      .toSet();
 
   bool get needsReconcilePull => skipped > 0 || snapshotRequired;
 
@@ -242,9 +327,12 @@ class SyncPushResponse {
       storedOnly: (json['storedOnly'] as num?)?.toInt() ?? 0,
       skipped: (json['skipped'] as num?)?.toInt() ?? 0,
       cursor: (json['cursor'] as num?)?.toInt() ?? 0,
-      deviceInactive: (json['deviceInactive'] as bool?) ?? false,
       snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
       errors: errorsJson
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushError.fromJson)
+          .toList(),
+      conflicts: (json['conflicts'] as List<dynamic>? ?? const [])
           .whereType<Map<String, Object?>>()
           .map(SyncPushError.fromJson)
           .toList(),
@@ -273,18 +361,18 @@ class PullSyncResponse {
     required this.latestSequence,
     required this.hasMore,
     required this.snapshotRequired,
-    required this.deviceInactive,
     required this.operations,
-    this.firstRetainedSequence,
   });
 
   final bool success;
   final int cursor;
   final int latestSequence;
   final bool hasMore;
-  final int? firstRetainedSequence;
+
+  /// The cursor is older than the point the server has purged its log to,
+  /// so the operations returned do not cover everything this device
+  /// missed, and it has to refresh from the server's current rows.
   final bool snapshotRequired;
-  final bool deviceInactive;
   final List<SyncOperationWithSequence> operations;
 
   factory PullSyncResponse.fromJson(Map<String, Object?> json) {
@@ -298,9 +386,7 @@ class PullSyncResponse {
       cursor: (json['cursor'] as num).toInt(),
       latestSequence: (json['latestSequence'] as num).toInt(),
       hasMore: (json['hasMore'] as bool?) ?? false,
-      firstRetainedSequence: (json['firstRetainedSequence'] as num?)?.toInt(),
       snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
-      deviceInactive: (json['deviceInactive'] as bool?) ?? false,
       operations: ops,
     );
   }

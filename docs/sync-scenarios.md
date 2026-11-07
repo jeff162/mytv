@@ -41,10 +41,13 @@ contacts. Start a fresh Flutter installation.
 **Action:** Discover or enter the server, select it, then select the existing
 profile.
 
-**Expected:** Flutter verifies the server identity, records the selected
-profile, seeds its local database from the canonical server rows, and displays
-the existing profile data. The server URL remains a durable hostname/manual
-address where available rather than replacing it with a discovered IP address.
+**Expected:** Flutter verifies the server identity, stores the profile's
+current server rows with the cursor they match in one step, and only then makes
+the profile active and displays its data. If the server becomes unreachable
+partway, the device says the profile could not be loaded, nothing of it is
+kept, and choosing it again retries. The server URL remains a durable
+hostname/manual address where available rather than replacing it with a
+discovered IP address.
 
 ### 3. Device-created profile becomes server-visible
 
@@ -56,9 +59,11 @@ and choose **Add to [server name]**.
 **Expected:** Before the action, the profile stays on the device: Flutter does
 not sync it, and the server refuses sync for a profile it does not have, so
 none of its data reaches the server. After the action, the same stable profile
-ID is registered on the server with device-origin metadata and the profile's
-share secret, and everything queued while it was device-only is pushed. The
-web and other devices then see the profile and its data. Its name may
+ID is on the server with device-origin metadata and the profile's share secret,
+with everything queued while it was device-only, all in one step. The web and
+other devices then see the profile and its data, never the profile without it.
+If the add fails, the profile stays on the device only, with its data, and the
+user is told to try again. Its name may
 duplicate another profile name; the chooser disambiguates the device-created
 profile by client name without treating the name as identity.
 
@@ -71,7 +76,7 @@ next episode.
 
 **Expected:** Flutter advances the local row immediately and displays the
 normal undo notification. The first opportunistic sync attempt begins after a
-short 500 ms debounce, then pushes, pulls, reconciles, and refreshes the
+short 500 ms debounce, then pulls, compares, pushes, reconciles, and refreshes the
 visible snapshot. The web app reflects the resulting progress after its next
 read/refresh.
 
@@ -105,11 +110,12 @@ the server beyond Flutter's local copy. Without first pulling, advance the
 show once in Flutter.
 
 **Expected:** Flutter updates optimistically, then the server rejects the
-stale operation if it does not advance farther than server progress. Flutter
-discards that queued operation, records a readable rejection explaining that
-newer server progress won, refreshes from the canonical snapshot, and updates
-the visible card to the server position. No manual sync should be required to
-make the screen truthful.
+stale operation if it does not advance farther than server progress: the
+farther position wins by rule. Flutter discards that queued operation, tells
+the user in a toast that newer progress from elsewhere won (naming the show),
+records the rejection, refreshes from the canonical snapshot, and updates the
+visible card to the server position. No manual sync should be required to make
+the screen truthful.
 
 ### 8. Concurrent forward watched progress resolves forward
 
@@ -124,6 +130,24 @@ advance. The result must not move a user backward merely because the server's
 version changed first. Test restart/re-watch behavior separately because it is
 not simply "highest episode always wins."
 
+### 8a. A collision no rule settles is held for the user
+
+**Setup:** Two Flutter devices share a profile and a source. Take one offline.
+
+**Action:** On the offline device, rename the source. On the online device,
+rename it differently (or suspend it, for a different part of the source, and
+delete a show the offline device then edits). Bring the offline device back.
+
+**Expected:** The returning device pulls, compares, and holds the rename
+instead of sending it: its own name stays on screen, and its other changes
+sync. A suspend on the other device does not collide with a rename and both
+apply. An edit to a show deleted elsewhere is held too. A held change is not
+sent on later syncs until the user decides (the collision screen, still to be
+built), and is released by itself if the other device's change comes to match
+it. If the other device's rename lands between the returning device's
+comparison and its push, the server refuses the push as a conflict and the
+device compares again and holds it, with nothing lost.
+
 ### 9. New device gets a snapshot, not historical reconstruction
 
 **Setup:** Create profile data through the web app, including rows that predate
@@ -136,19 +160,22 @@ from canonical server endpoints even if no useful retained operations exist
 for them. The newly seeded client then begins incremental sync at the current
 server cursor.
 
-### 10. Returning inactive device refreshes safely
+### 10. A device that missed purged changes refreshes safely
 
-**Setup:** Register a device, make it inactive beyond
-`MYTV_SYNC_DEVICE_ACTIVE_DAYS`, then make server-side changes.
+**Setup:** Register a device, keep it away beyond
+`MYTV_SYNC_DEVICE_ACTIVE_DAYS`, then make server-side changes and let another
+device of the profile sync, so the server forgets the absent device and purges
+past its cursor.
 
 **Action:** Reconnect the old device with queued edits.
 
-**Expected:** The server identifies it as inactive and requires a snapshot
-refresh instead of accepting stale pushes against discarded history. With
-queued edits, Flutter keeps them and asks whether to reload from the server
-(dropping them) or keep this device's copy, as for a reset (scenario 15).
-Without any, it refreshes its canonical copy without asking. An inactive
-device can return; it is not permanently blocked.
+**Expected:** The server finds the device's cursor older than its purge point
+and requires a snapshot refresh instead of accepting stale pushes against
+discarded history. With queued edits, Flutter keeps them and asks whether to
+reload from the server (dropping them) or keep this device's copy, as for a
+reset (scenario 15). Without any, it refreshes its canonical copy without
+asking. The device can return; it is not permanently blocked. A device away
+just as long whose cursor the log still covers syncs normally.
 
 ### 11. Operation-log retention respects active acknowledgments
 
@@ -160,8 +187,9 @@ acknowledge. Repeat for the other device.
 
 **Expected:** Pulling alone does not advance the retention floor. Operations
 remain until every active device has durably acknowledged them. Devices beyond
-the active window no longer hold the floor and recover through a snapshot on
-return.
+the active window are forgotten, no longer hold the floor, and recover through
+a snapshot on return (scenario 10). Tombstones whose delete was purged are
+removed with it.
 
 ### 12. Household sources remain opt-in
 

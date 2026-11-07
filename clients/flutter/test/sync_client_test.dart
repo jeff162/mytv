@@ -26,7 +26,7 @@ void main() {
       );
 
       await expectLater(
-        client.pushOperations(operations: const []),
+        client.pushOperations(operations: const [], cursor: 0),
         throwsA(
           isA<SyncClientException>()
               .having((error) => error.statusCode, 'statusCode', 200)
@@ -44,7 +44,10 @@ void main() {
         (_) => http.Response(jsonEncode({'success': true}), 200),
       );
 
-      await expectLater(client.pushOperations(operations: const []), completes);
+      await expectLater(
+        client.pushOperations(operations: const [], cursor: 0),
+        completes,
+      );
     });
 
     test('parses sync push counts and errors', () async {
@@ -57,7 +60,6 @@ void main() {
             'storedOnly': 0,
             'skipped': 1,
             'cursor': 42,
-            'deviceInactive': true,
             'snapshotRequired': true,
             'errors': [
               {'operationId': 'op-invalid', 'error': 'bad payload'},
@@ -67,13 +69,15 @@ void main() {
         ),
       );
 
-      final response = await client.pushOperations(operations: const []);
+      final response = await client.pushOperations(
+        operations: const [],
+        cursor: 0,
+      );
 
       expect(response.accepted, 2);
       expect(response.applied, 1);
       expect(response.skipped, 1);
       expect(response.cursor, 42);
-      expect(response.deviceInactive, isTrue);
       expect(response.snapshotRequired, isTrue);
       expect(response.needsReconcilePull, isTrue);
       expect(response.errorOperationIds, {'op-invalid'});
@@ -87,9 +91,7 @@ void main() {
             'cursor': 12,
             'latestSequence': 12,
             'hasMore': false,
-            'firstRetainedSequence': 10,
             'snapshotRequired': true,
-            'deviceInactive': true,
             'operations': [],
           }),
           200,
@@ -100,9 +102,7 @@ void main() {
 
       expect(response.cursor, 12);
       expect(response.latestSequence, 12);
-      expect(response.firstRetainedSequence, 10);
       expect(response.snapshotRequired, isTrue);
-      expect(response.deviceInactive, isTrue);
     });
 
     test('fetches source rows as JSON maps', () async {
@@ -122,32 +122,39 @@ void main() {
       expect(sources.single['name'], 'Netflix');
     });
 
-    test('fetches recommendation and contact rows as JSON maps', () async {
+    test('reads a profile snapshot with its cursor and generations', () async {
       final client = buildClient((request) {
-        if (request.url.path == '/api/recommendations') {
+        if (request.url.path == '/api/sync/snapshot') {
           return http.Response(
-            jsonEncode([
-              {'id': 'rec-1', 'title': 'Severance'},
-            ]),
+            jsonEncode({
+              'success': true,
+              'shows': [
+                {'id': 'show-1', 'title': 'Severance'},
+              ],
+              'sources': [],
+              'recommendations': [
+                {'id': 'rec-1', 'title': 'Dark'},
+              ],
+              'contacts': [
+                {'id': 'contact-1', 'name': 'Cathy'},
+              ],
+              'received': [],
+              'cursor': 12,
+              'generations': {'profile': 2, 'householdSources': 0},
+            }),
             200,
           );
         }
-        if (request.url.path == '/api/contacts') {
-          return http.Response(
-            jsonEncode([
-              {'id': 'contact-1', 'name': 'Cathy'},
-            ]),
-            200,
-          );
-        }
-        return http.Response(jsonEncode({'success': true}), 200);
+        return http.Response(jsonEncode({'success': true}), 404);
       });
 
-      final recommendations = await client.fetchRecommendations();
-      final contacts = await client.fetchContacts();
+      final snapshot = await client.fetchSnapshot();
 
-      expect(recommendations.single['title'], 'Severance');
-      expect(contacts.single['name'], 'Cathy');
+      expect(snapshot.shows.single['title'], 'Severance');
+      expect(snapshot.recommendations.single['title'], 'Dark');
+      expect(snapshot.contacts.single['name'], 'Cathy');
+      expect(snapshot.cursor, 12);
+      expect(snapshot.generations.profile, 2);
     });
 
     test(

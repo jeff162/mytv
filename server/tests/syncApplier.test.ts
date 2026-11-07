@@ -17,7 +17,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_tombstones; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM received_recommendations;",
+    "DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM received_recommendations;",
   );
 });
 
@@ -738,6 +738,12 @@ test("skips stale contact updates and preserves newer local data", () => {
     "secret-local",
     1782043200000,
   );
+  // The newer local data was an edit, and edits record their fields' times.
+  for (const field of ["name", "friendProfileId", "secret"]) {
+    db.prepare(
+      "INSERT INTO sync_field_edits (profileId, entityType, entityId, field, editedAt) VALUES ('profile-1', 'contact', 'contact-1', ?, 1782043200000)",
+    ).run(field);
+  }
 
   const result = applySyncOperation(
     {
@@ -1022,4 +1028,148 @@ test("a pushed recommendation create keeps its TMDB details", () => {
     first_air_date: "2022-02-18",
     number_of_seasons: 2,
   });
+});
+
+// Devices send only the fields an edit changed (a rating, a contact's
+// name), so an update must apply without the fields it leaves out and
+// must not touch them.
+test("partial updates apply only the fields they carry", () => {
+  db.prepare(
+    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, createdAt, updatedAt)
+     VALUES ('show-p', 'local', 'profile-1', 'Severance', 1, 5, 6, 'watching', 1000, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO recommendations (id, userId, profileId, title, notes, createdAt, updatedAt)
+     VALUES ('rec-p', 'local', 'profile-1', 'Dark', 'old note', 1000, 1000)`,
+  ).run();
+  db.prepare(
+    `INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
+     VALUES ('contact-p', 'local', 'profile-1', 'Alex', 'alex', 'ALEXSECR', 1000)`,
+  ).run();
+  const context = { accountId: "local", profileId: "profile-1" };
+  const update = (entityType: string, entityId: string, fields: Record<string, unknown>) =>
+    applySyncOperation(
+      {
+        operationId: `op-${entityId}`,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType,
+        entityId,
+        action: "update",
+        payload: { id: entityId, profileId: "profile-1", updatedAt: 2000, ...fields },
+        createdAt: 2000,
+      },
+      context,
+    );
+
+  // An offline rating made at S1E3 after another device reached S1E5.
+  assert.equal(update("show", "show-p", { rating: 5 }).status, "applied");
+  assert.deepEqual(
+    db
+      .prepare(
+        "SELECT rating, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = 'show-p'",
+      )
+      .get(),
+    { rating: 5, currentSeason: 1, currentEpisode: 5, progressVersion: 6 },
+  );
+
+  assert.equal(update("recommendation", "rec-p", { notes: "new note" }).status, "applied");
+  assert.deepEqual(
+    db.prepare("SELECT title, notes FROM recommendations WHERE id = 'rec-p'").get(),
+    {
+      title: "Dark",
+      notes: "new note",
+    },
+  );
+
+  assert.equal(update("contact", "contact-p", { friendProfileId: "alex-2" }).status, "applied");
+  assert.deepEqual(
+    db.prepare("SELECT name, friendProfileId, secret FROM contacts WHERE id = 'contact-p'").get(),
+    { name: "Alex", friendProfileId: "alex-2", secret: "ALEXSECR" },
+  );
+
+  // A name or title that is sent still may not be blank.
+  assert.equal(update("contact", "contact-p", { name: "  " }).status, "skipped");
+});
+
+// Newest edit wins field by field (server/services/fieldEdits.ts), so two
+// devices editing different fields of a show both keep their edits.
+test("newest edit wins per field, not per row", () => {
+  db.prepare(
+    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, rating, comments, createdAt, updatedAt)
+     VALUES ('show-f', 'local', 'profile-1', 'Severance', 1, 3, 1, 'watching', 3, 'old', 1000, 1000)`,
+  ).run();
+  const context = { accountId: "local", profileId: "profile-1" };
+  let n = 0;
+  const edit = (at: number, fields: Record<string, unknown>) =>
+    applySyncOperation(
+      {
+        operationId: `op-f-${++n}`,
+        profileId: "profile-1",
+        deviceId: `device-${n}`,
+        entityType: "show",
+        entityId: "show-f",
+        action: "update",
+        payload: { id: "show-f", updatedAt: at, ...fields },
+        createdAt: at,
+      },
+      context,
+    );
+  const row = () =>
+    db
+      .prepare("SELECT currentEpisode, rating, comments, updatedAt FROM shows WHERE id = 'show-f'")
+      .get();
+
+  // Device B clicks Watched at 3000; device A's rating from 2000 arrives after.
+  assert.equal(
+    edit(3000, { currentSeason: 1, currentEpisode: 4, baseVersions: { progress: 1 } }).status,
+    "applied",
+  );
+  assert.equal(edit(2000, { rating: 5 }).status, "applied");
+  // The row's time does not go back for the older edit.
+  assert.deepEqual(row(), { currentEpisode: 4, rating: 5, comments: "old", updatedAt: 3000 });
+
+  // The same field: the newer edit stays.
+  assert.equal(edit(4000, { comments: "newer" }).status, "applied");
+  const stale = edit(3500, { comments: "older" });
+  assert.equal(stale.status, "skipped");
+  assert.equal(stale.reason, "stale show update");
+
+  // An edit of both kinds keeps what is newer and leaves the rest.
+  assert.equal(edit(3800, { comments: "older", rating: 2 }).status, "applied");
+  assert.deepEqual(row(), { currentEpisode: 4, rating: 2, comments: "newer", updatedAt: 4000 });
+});
+
+test("recommendations and friends follow newest edit per field", () => {
+  db.prepare(
+    `INSERT INTO recommendations (id, userId, profileId, title, notes, service, createdAt, updatedAt)
+     VALUES ('rec-f', 'local', 'profile-1', 'Dark', 'n', 'Netflix', 1000, 1000)`,
+  ).run();
+  const context = { accountId: "local", profileId: "profile-1" };
+  const edit = (id: string, at: number, fields: Record<string, unknown>) =>
+    applySyncOperation(
+      {
+        operationId: `op-${id}-${at}`,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType: "recommendation",
+        entityId: id,
+        action: "update",
+        payload: { id, updatedAt: at, ...fields },
+        createdAt: at,
+      },
+      context,
+    );
+  assert.equal(edit("rec-f", 3000, { service: "Max" }).status, "applied");
+  assert.equal(edit("rec-f", 2000, { notes: "from earlier" }).status, "applied");
+  assert.equal(edit("rec-f", 2500, { service: "Hulu" }).status, "skipped");
+  assert.deepEqual(
+    db.prepare("SELECT notes, service FROM recommendations WHERE id = 'rec-f'").get(),
+    {
+      notes: "from earlier",
+      service: "Max",
+    },
+  );
 });

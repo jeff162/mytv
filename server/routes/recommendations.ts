@@ -13,6 +13,8 @@ import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { listRecommendations } from "../services/profileSnapshot";
+import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import {
   fillRecommendationDetails,
   recommendationPayload,
@@ -21,10 +23,7 @@ import {
 const router = Router();
 
 router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
-  const recs = db
-    .prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC")
-    .all(req.profileId) as RecommendationRow[];
-  res.json(recs.map(recommendationPayload));
+  res.json(listRecommendations(req.profileId));
 });
 
 // Fills in a recommendation's stored TMDB details, for a card that has
@@ -102,10 +101,18 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   const stmt = db.prepare(
     `UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
   );
-  const result = stmt.run(...built.values, Date.now(), req.params.id, activeProfileId);
+  const editedAt = Date.now();
+  const result = stmt.run(...built.values, editedAt, req.params.id, activeProfileId);
   if (result.changes === 0) {
     return res.status(404).json({ error: "Recommendation not found" });
   }
+  recordFieldEdits(
+    activeProfileId,
+    "recommendation",
+    req.params.id,
+    editedFields(updates, RECOMMENDATION_UPDATABLE_COLUMNS),
+    editedAt,
+  );
   const row = selectRecommendationForSync(req.params.id, activeProfileId);
   if (row) {
     recordServerSyncOperation({

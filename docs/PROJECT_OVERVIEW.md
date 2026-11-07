@@ -197,8 +197,8 @@ The sync API covers shows, sources, recommendations, and contacts.
 
 The model is deliberately domain-specific rather than one coarse row version:
 
-- Editable show, recommendation, and contact fields use timestamp-based
-  last-write-wins where appropriate.
+- Editable show, recommendation, and contact fields use newest-edit-wins per
+  field, so edits to different fields on different devices both keep.
 - Show watched progress has a server-owned `progressVersion`. A stale update
   can still advance progress if it is farther ahead than the server's current
   position; an older update cannot move progress backward over newer state.

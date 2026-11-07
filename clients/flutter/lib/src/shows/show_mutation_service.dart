@@ -250,18 +250,19 @@ class ShowMutationService {
       existingPayload: existingPayload,
       payloadUpdates: payloadUpdates,
     );
-    final changesProgress =
-        payloadUpdates.containsKey('currentSeason') ||
-        payloadUpdates.containsKey('currentEpisode');
-    if (changesProgress) {
-      final baseProgressVersion =
-          ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ?? 1;
-      payload['baseVersions'] = {
-        ...((payload['baseVersions'] as Map?)?.cast<String, Object?>() ??
-            const <String, Object?>{}),
-        'progress': baseProgressVersion,
-      };
-      payload['progressVersion'] = baseProgressVersion + 1;
+    final operation = ShowPayloadHelper.showUpdateOperation(
+      before: existingPayload,
+      after: payload,
+    );
+    // Nothing the server keeps changed, so there is nothing to save or send.
+    if (operation == null) return;
+    if (operation.containsKey('baseVersions')) {
+      // The server assigns progress versions; this is the one it will give
+      // the edit, so the next edit made before a sync builds on it.
+      payload['progressVersion'] =
+          (ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ??
+              1) +
+          1;
     }
 
     await database.upsertShow(
@@ -284,7 +285,7 @@ class ShowMutationService {
         entityType: 'show',
         entityId: show.id,
         action: 'update',
-        payloadJson: jsonEncode(payload),
+        payloadJson: jsonEncode(operation),
         createdAt: now,
       ),
     );

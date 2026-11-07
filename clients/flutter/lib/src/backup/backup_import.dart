@@ -437,16 +437,18 @@ class _MergeWriter {
       existingPayload: existingPayload,
       payloadUpdates: updates,
     );
-    // A progress change carries the version it was based on, as any other
-    // progress edit does, so the server can tell it from a stale one.
-    final changesProgress =
-        updates['currentSeason'] != existingPayload['currentSeason'] ||
-        updates['currentEpisode'] != existingPayload['currentEpisode'];
-    if (changesProgress) {
-      final base =
-          ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ?? 1;
-      payload['baseVersions'] = {'progress': base};
-      payload['progressVersion'] = base + 1;
+    // Only what the backup changed is sent, as for any show edit; a
+    // progress change carries the version it was based on.
+    final operation = ShowPayloadHelper.showUpdateOperation(
+      before: existingPayload,
+      after: payload,
+    );
+    if (operation == null) return;
+    if (operation.containsKey('baseVersions')) {
+      payload['progressVersion'] =
+          (ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ??
+              1) +
+          1;
     }
     await database.upsertShow(
       LocalShow(
@@ -460,7 +462,7 @@ class _MergeWriter {
         rawJson: jsonEncode(payload),
       ),
     );
-    await _enqueue('show', show.id, 'update', payload);
+    await _enqueue('show', show.id, 'update', operation);
   }
 
   Future<int> mergeSources(List<Map<String, Object?>> rows) async {

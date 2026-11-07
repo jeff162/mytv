@@ -232,6 +232,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       profileIdProvider: _getStoredActiveProfileId,
       onProfileRemovedFromServer: _handleProfileRemovedFromServer,
       onResetPending: _handleSyncResetPending,
+      // A change the server refused is gone from this device, so the user
+      // is told rather than left to find it in Local Configuration.
+      onChangesRefused: (detail) {
+        if (mounted) _showMessage(detail);
+      },
       serverConnectionService: _serverConnectionService,
     );
     _opportunisticSyncService = OpportunisticSyncService(
@@ -1940,6 +1945,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _activateProfile(String profileId) async {
+    if (await _syncOrchestrator.needsJoin(profileId)) {
+      await _joinProfile(profileId);
+      return;
+    }
     await _sessionProfileService.setActiveProfileId(profileId);
     if (mounted) {
       setState(() {
@@ -1963,6 +1972,44 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             _activeProfileId = profileId;
             _isSyncing = false;
           },
+        );
+      }
+    }
+  }
+
+  /// Joins a server profile this device has never held. It becomes the
+  /// active profile only once its data is stored here; if joining fails,
+  /// nothing changes and the user can try again.
+  Future<void> _joinProfile(String profileId) async {
+    if (mounted) {
+      setState(() {
+        _isSyncing = true;
+      });
+    }
+    var joined = false;
+    var unreachable = false;
+    try {
+      await _syncOrchestrator.joinProfile(profileId);
+      await _sessionProfileService.setActiveProfileId(profileId);
+      joined = true;
+    } on Object catch (error) {
+      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
+      if (mounted) {
+        _showMessage(
+          unreachable
+              ? "Server unavailable, could not load profile. "
+                    "Try again when server is available."
+              : "Couldn't load this profile: $error",
+        );
+      }
+    } finally {
+      if (mounted) {
+        _refreshSnapshot(
+          updateState: () {
+            if (joined) _activeProfileId = profileId;
+            _isSyncing = false;
+          },
+          offline: unreachable,
         );
       }
     }
@@ -2071,9 +2118,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _showMessage('Local profile renamed.');
   }
 
-  /// Puts a device-only profile on the connected server and sends what it
-  /// changed while it was only here. The profile becomes the active one,
-  /// because sync works on the active profile.
+  /// Puts a device-only profile on the connected server with everything it
+  /// changed while it was only here, then makes it the active profile and
+  /// syncs it, so it picks up anything the server adds (such as household
+  /// sources).
   Future<void> _addProfileToServer(
     SessionBootstrapResult session,
     AppProfile profile,
@@ -2082,23 +2130,33 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     setState(() {
       _isSyncing = true;
     });
+    var unreachable = false;
     try {
-      await _sessionProfileService.addProfileToServer(profile);
+      await _syncOrchestrator.addProfileToServer(profile);
       if (_activeProfileId != profile.id) {
         await _sessionProfileService.setActiveProfileId(profile.id);
         _activeProfileId = profile.id;
       }
-      await _syncOrchestrator.uploadAddedProfile();
       _showMessage('${profile.name} is now on ${session.serverName}.');
+      try {
+        await _syncOrchestrator.synchronizeNow();
+      } on Object {
+        // The profile is on the server; the next sync catches up.
+      }
     } on Object catch (error) {
+      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
       _showMessage(
-        'Could not add ${profile.name} to ${session.serverName}: $error',
+        unreachable
+            ? "Couldn't reach ${session.serverName}, so ${profile.name} is "
+                  "still on this device only. Try again when it's back."
+            : "Couldn't add ${profile.name} to ${session.serverName}: $error",
       );
     } finally {
       _refreshSnapshot(
         updateState: () {
           _isSyncing = false;
         },
+        offline: unreachable,
       );
     }
   }

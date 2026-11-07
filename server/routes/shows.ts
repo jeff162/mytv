@@ -12,6 +12,8 @@ import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
 import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { listShows } from "../services/profileSnapshot";
+import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
 import { findInvalidTimestampField } from "../timestamps";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
@@ -91,10 +93,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
 });
 
 router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
-  const shows = db
-    .prepare("SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC")
-    .all(req.profileId);
-  res.json(shows);
+  res.json(listShows(req.profileId));
 });
 
 router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
@@ -207,8 +206,16 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const stmt = db.prepare(
     `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
   );
-  const result = stmt.run(...built.values, Date.now(), id, req.profileId);
+  const editedAt = Date.now();
+  const result = stmt.run(...built.values, editedAt, id, req.profileId);
   if (result.changes > 0) {
+    recordFieldEdits(
+      req.profileId ?? "",
+      "show",
+      id,
+      editedFields(updates, SHOW_UPDATABLE_COLUMNS),
+      editedAt,
+    );
     const row = selectShowForSync(id, req.profileId);
     if (row) {
       recordServerSyncOperation({

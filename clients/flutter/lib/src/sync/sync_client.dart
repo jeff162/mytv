@@ -133,9 +133,57 @@ class SyncClient {
     _expectSuccess(response);
   }
 
-  /// The profile's current sync generations. Reading them does not mark
-  /// this device as seen, so a device away long enough to be inactive is
-  /// still found inactive by the push or pull that follows.
+  /// The profile's current rows, cursor and generations, read together.
+  Future<ProfileSnapshot> fetchSnapshot() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/snapshot'),
+      headers: await _headers(),
+    );
+    final snapshot = ProfileSnapshot.fromJson(_expectSuccess(response));
+    if (snapshot == null) {
+      throw SyncClientException(
+        'The server did not return a profile snapshot',
+        response.statusCode,
+      );
+    }
+    return snapshot;
+  }
+
+  /// Adds the profile this client acts as to the server, with [operations]
+  /// (everything queued for it) and this device's record, in one step.
+  /// [profile] is the profile's id, name, origin and share secret.
+  /// [householdSourcesGeneration] is the household list's generation this
+  /// device last synced against, checked as for a push.
+  Future<AddProfileResponse> addProfile({
+    required Map<String, Object?> profile,
+    required List<SyncOperation> operations,
+    String? deviceName,
+    int? householdSourcesGeneration,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/profiles'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'deviceId': deviceId,
+        'deviceName': ?deviceName,
+        'profile': profile,
+        'generations': {'householdSources': ?householdSourcesGeneration},
+        'operations': operations
+            .map((operation) => operation.toJson())
+            .toList(),
+      }),
+    );
+    final added = AddProfileResponse.fromJson(_expectSuccess(response));
+    if (added == null) {
+      throw SyncClientException(
+        'The server did not confirm the added profile',
+        response.statusCode,
+      );
+    }
+    return added;
+  }
+
+  /// The profile's current sync generations.
   Future<SyncGenerations> fetchGenerations() async {
     final response = await _httpClient.get(
       _uri('/api/sync/generations'),
@@ -158,6 +206,7 @@ class SyncClient {
   /// not checked.
   Future<SyncPushResponse> pushOperations({
     required List<SyncOperation> operations,
+    required int cursor,
     String? deviceName,
     int? profileGeneration,
     int? householdSourcesGeneration,
@@ -168,6 +217,7 @@ class SyncClient {
       body: jsonEncode({
         'deviceId': deviceId,
         'deviceName': deviceName,
+        'cursor': cursor,
         'generations': {
           'profile': ?profileGeneration,
           'householdSources': ?householdSourcesGeneration,
@@ -211,32 +261,6 @@ class SyncClient {
     return payload['updatedCount'] as int? ?? 0;
   }
 
-  Future<List<Map<String, Object?>>> fetchShows() async {
-    final response = await _httpClient.get(
-      _uri('/api/shows'),
-      headers: await _headers(),
-    );
-    final decoded = _decodeJsonResponse(response, expectedPath: '/api/shows');
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      final message = decoded is Map<String, Object?>
-          ? decoded['error'] as String? ??
-                response.reasonPhrase ??
-                'Request failed'
-          : response.reasonPhrase ?? 'Request failed';
-      throw SyncClientException(message, response.statusCode);
-    }
-    if (decoded is! List<dynamic>) {
-      throw SyncClientException(
-        'Invalid JSON list returned from /api/shows',
-        response.statusCode,
-      );
-    }
-    return decoded
-        .whereType<Map<String, dynamic>>()
-        .map((row) => row.cast<String, Object?>())
-        .toList();
-  }
-
   Future<List<Map<String, Object?>>> fetchSources() async {
     final response = await _httpClient.get(
       _uri('/api/sources'),
@@ -261,25 +285,6 @@ class SyncClient {
         .whereType<Map<String, dynamic>>()
         .map((row) => row.cast<String, Object?>())
         .toList();
-  }
-
-  Future<List<Map<String, Object?>>> fetchRecommendations() async {
-    return _fetchJsonList('/api/recommendations');
-  }
-
-  Future<List<Map<String, Object?>>> fetchContacts() async {
-    return _fetchJsonList('/api/contacts');
-  }
-
-  /// The received record. A server from before schema 22 has no such list,
-  /// which reads as empty so the rest of the snapshot still loads.
-  Future<List<Map<String, Object?>>> fetchReceivedRecommendations() async {
-    try {
-      return await _fetchJsonList('/api/share/received');
-    } on SyncClientException catch (e) {
-      if (e.statusCode == 404) return const [];
-      rethrow;
-    }
   }
 
   Future<int> sendLocalRecommendations({

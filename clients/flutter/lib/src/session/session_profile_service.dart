@@ -76,10 +76,6 @@ class SessionProfileService {
     );
   }
 
-  Future<void> addProfileToServer(AppProfile profile) async {
-    await bootstrapServiceProvider().addProfileToServer(profile);
-  }
-
   Future<bool> deleteLocalProfile(AppProfile profile) async {
     return bootstrapServiceProvider().deleteLocalProfile(profile.id);
   }

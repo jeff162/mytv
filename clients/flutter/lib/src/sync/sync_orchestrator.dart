@@ -25,6 +25,7 @@ class SyncOrchestrator {
     required this.profileIdProvider,
     this.onProfileRemovedFromServer,
     this.onResetPending,
+    this.onChangesRefused,
     ServerConnectionService? serverConnectionService,
     this._httpClient,
   }) : serverConnectionService =
@@ -48,6 +49,17 @@ class SyncOrchestrator {
   /// because this device was away too long, and the user has to choose
   /// between this device's copy and the server's.
   final void Function(PendingSyncReset reset)? onResetPending;
+
+  /// Told, in words for the user, about changes of this device's that the
+  /// server refused and the device dropped (see
+  /// [LocalSyncService.onChangesRefused]).
+  final void Function(String detail)? onChangesRefused;
+
+  /// How many times a sync pulls, compares and sends again after the
+  /// server refuses changes that collide with ones made while it synced.
+  /// Each pass holds what it finds for the user, so a second is normally
+  /// the last; the bound only stops a busy server keeping a sync going.
+  static const _maxSendAttempts = 3;
 
   SyncResetStore get _resetStore => SyncResetStore(database);
 
@@ -77,11 +89,14 @@ class SyncOrchestrator {
     }
   }
 
-  /// Pushes queued changes, pulls the server's, and refreshes from the
-  /// server's snapshot. First it compares the sync generations this device
-  /// last synced against with the server's: a difference means the server's
-  /// data was restored or wiped since (see [SyncGenerations]), and the user
-  /// chooses what happens before anything is sent or applied.
+  /// Pulls the server's changes, compares this device's queued changes
+  /// with the server's rows, sends those that do not collide, and
+  /// refreshes from the server's rows. Collisions no rule settles are held
+  /// for the user (see `sync_collisions.dart`). First it compares the sync
+  /// generations this device last synced against with the server's: a
+  /// difference means the server's data was restored or wiped since (see
+  /// [SyncGenerations]), and the user chooses what happens before anything
+  /// is sent or applied.
   Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
     final syncClient = await _buildSyncClient();
     final shared = await _sharesHouseholdSources();
@@ -100,6 +115,8 @@ class SyncOrchestrator {
         knownSources != null &&
         knownSources != server.householdSources;
     final syncSources = await _shouldSyncSources() && !sourcesReset;
+    final cursorKey = await _cursorKey(profileId);
+    final cursorInt = await _storedCursor(profileId);
 
     // The generations read above are the ones sent, and stored afterwards,
     // so a reset that lands during this sync shows up as a difference on
@@ -108,25 +125,56 @@ class SyncOrchestrator {
       database: database,
       syncClient: syncClient,
       profileId: profileId,
+      cursor: cursorInt,
       syncSources: syncSources,
       profileGeneration: server.profile,
       householdSourcesGeneration: shared && syncSources
           ? server.householdSources
           : null,
+      onChangesRefused: onChangesRefused,
     );
-    await syncService.pushQueuedOperations();
-    final cursorKey = await _cursorKey(profileId);
-    final lastCursor = await database.getSetting(cursorKey);
-    final cursorInt = int.tryParse(lastCursor ?? '0') ?? 0;
-    final pullResult = await syncService.pullAndApply(since: cursorInt);
+
+    // A device that missed changes the server no longer holds cannot
+    // compare: with changes of its own it asks its user before applying
+    // anything, and without any it reloads the server's rows.
+    final hasQueued =
+        await database.countQueuedOperations(
+          profileId: profileId,
+          excludeEntityTypes: syncSources
+              ? const {}
+              : LocalSyncService.sourceEntityTypes,
+        ) >
+        0;
+    var pull = await syncService.pullAndApply(
+      since: cursorInt,
+      applyAfterGap: !hasQueued,
+    );
+    if (pull.snapshotRequired && hasQueued) {
+      throw const SyncResetPending(SyncResetKind.deviceAway);
+    }
+    syncService.cursor = pull.cursor;
+
+    ProfileSnapshot? snapshot;
+    for (var attempt = 1; ; attempt++) {
+      snapshot = await syncClient.fetchSnapshot();
+      await syncService.holdCollisions(snapshot);
+      final pushed = await syncService.pushQueuedOperations();
+      // Rows read before sending are stale once the server took changes.
+      if (pushed.applied > 0 || pushed.conflicted) snapshot = null;
+      if (!pushed.conflicted || attempt == _maxSendAttempts) break;
+      pull = await syncService.pullAndApply(since: syncService.cursor);
+      syncService.cursor = pull.cursor;
+    }
+
     final seedResult = await syncService.seedFromServerSnapshot(
-      authoritative: pullResult.snapshotRequired || pullResult.deviceInactive,
+      authoritative: pull.snapshotRequired,
+      snapshot: snapshot,
     );
     await database.setSetting(
       key: cursorKey,
-      value: pullResult.cursor.toString(),
+      value: syncService.cursor.toString(),
     );
-    await syncService.acknowledgePulledCursor(cursor: pullResult.cursor);
+    await syncService.acknowledgePulledCursor(cursor: syncService.cursor);
     await _resetStore.setProfileGeneration(profileId, server.profile);
     if (!sourcesReset) {
       await _resetStore.setHouseholdSourcesGeneration(
@@ -166,19 +214,19 @@ class SyncOrchestrator {
     final syncClient = await _buildSyncClient();
     final shared = await _sharesHouseholdSources();
     final server = await syncClient.fetchGenerations();
+    final cursorKey = await _cursorKey(profileId);
+    final cursorInt = await _storedCursor(profileId);
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,
       profileId: profileId,
+      cursor: cursorInt,
       syncSources: await _shouldSyncSources(),
     );
     await syncService.discardQueuedOperations(
       kind: 'reloadedFromServer',
       reason: 'replaced by the server copy after a reset',
     );
-    final cursorKey = await _cursorKey(profileId);
-    final cursorInt =
-        int.tryParse(await database.getSetting(cursorKey) ?? '0') ?? 0;
     final pullResult = await syncService.pullAndApply(since: cursorInt);
     await syncService.seedFromServerSnapshot(authoritative: true);
     await database.setSetting(
@@ -255,6 +303,7 @@ class SyncOrchestrator {
       database: database,
       syncClient: syncClient,
       profileId: profileId,
+      cursor: await _storedCursor(profileId),
     );
     await syncService.discardQueuedOperations(
       entityTypes: LocalSyncService.sourceEntityTypes,
@@ -282,32 +331,110 @@ class SyncOrchestrator {
     );
   }
 
-  /// Sends everything a newly added profile changed while it was only on
-  /// this device, then syncs normally. Ordinary sync sends one batch of
-  /// queued changes per run; this keeps going while batches still shrink
-  /// the queue, so the profile's whole history arrives at once.
-  Future<void> uploadAddedProfile() async {
-    final activeProfileId = await _activeProfileId();
-    final syncService = await _buildSyncService(profileId: activeProfileId);
-    Future<int> queued() async =>
-        (await database.getCounts(profileId: activeProfileId)).queuedOperations;
-    var remaining = await queued();
-    try {
-      while (remaining > 0) {
-        await syncService.pushQueuedOperations();
-        final after = await queued();
-        if (after >= remaining) break;
-        remaining = after;
-      }
-    } on SyncClientException catch (error) {
-      if (!error.profileNotFound) rethrow;
-      await _keepOnDeviceOnly(activeProfileId);
-      return;
-    } on SyncResetPending catch (reset) {
-      await _reportReset(activeProfileId, reset.kind);
-      return;
+  /// Whether choosing [profileId] means joining it: it is on the connected
+  /// server, and this device has never synced it there and holds nothing
+  /// for it. A profile it already holds (one it moved back to this server
+  /// with, say) syncs as usual instead, so nothing it holds is overwritten.
+  Future<bool> needsJoin(String profileId) async {
+    if (await database.getSetting(
+          SessionBootstrapService.serverInstanceIdKey,
+        ) ==
+        null) {
+      return false;
     }
-    await synchronizeNow();
+    if (!await _syncsWithServer(profileId)) return false;
+    if (await database.getSetting(await _cursorKey(profileId)) != null) {
+      return false;
+    }
+    final counts = await database.getCounts(profileId: profileId);
+    return counts.shows == 0 &&
+        counts.sources == 0 &&
+        counts.recommendations == 0 &&
+        counts.contacts == 0 &&
+        counts.queuedOperations == 0;
+  }
+
+  /// Joins a profile on the server: reads its rows, cursor and generations
+  /// together and stores them in one transaction, so the device holds the
+  /// whole profile and knows where it stands, or nothing changed and the
+  /// caller says joining did not work. It does not make the profile
+  /// active; the caller does that once this returns.
+  Future<void> joinProfile(String profileId) async {
+    final syncClient = await _buildSyncClient(profileId: profileId);
+    final snapshot = await syncClient.fetchSnapshot();
+    final shared = await _sharesHouseholdSources();
+    final syncService = LocalSyncService(
+      database: database,
+      syncClient: syncClient,
+      profileId: profileId,
+      cursor: snapshot.cursor,
+      syncSources: await _shouldSyncSources(),
+    );
+    await syncService.storeJoinedSnapshot(
+      snapshot,
+      settings: {
+        await _cursorKey(profileId): '${snapshot.cursor}',
+        await _resetStore.profileGenerationKey(profileId):
+            '${snapshot.generations.profile}',
+        if (shared)
+          await _resetStore.householdSourcesGenerationKey(profileId):
+              '${snapshot.generations.householdSources}',
+      },
+    );
+    // Acknowledging the cursor registers this device. The profile is
+    // joined whether or not this lands: the next sync acknowledges again,
+    // and until then the gap rule protects what this device missed.
+    try {
+      await syncService.acknowledgePulledCursor(cursor: snapshot.cursor);
+    } on Exception {
+      // Left for the next sync.
+    }
+    await _fetchShareSecretIfMissing(profileId, syncClient);
+  }
+
+  /// Adds a profile made on this device to the server in one step: the
+  /// profile, everything queued for it and this device's record arrive
+  /// together, or nothing does and the profile stays device-only for the
+  /// user to try again. Afterwards it counts as a server profile here.
+  /// It does not make the profile active.
+  Future<void> addProfileToServer(AppProfile profile) async {
+    final syncClient = await _buildSyncClient(profileId: profile.id);
+    final shared = await _sharesHouseholdSources();
+    final syncService = LocalSyncService(
+      database: database,
+      syncClient: syncClient,
+      profileId: profile.id,
+      cursor: 0,
+      syncSources: await _shouldSyncSources(),
+      householdSourcesGeneration: shared
+          ? await _resetStore.householdSourcesGeneration(profile.id)
+          : null,
+    );
+    final (:response, :householdSourcesRefused) = await syncService
+        .addProfileToServer(
+          await SessionBootstrapService.serverProfileFields(database, profile),
+        );
+    await database.setSetting(
+      key: await _cursorKey(profile.id),
+      value: '${response.cursor}',
+    );
+    await _resetStore.setProfileGeneration(
+      profile.id,
+      response.generations.profile,
+    );
+    if (!householdSourcesRefused) {
+      await _resetStore.setHouseholdSourcesGeneration(
+        profile.id,
+        shared ? response.generations.householdSources : null,
+      );
+    }
+    await SessionBootstrapService.recordProfileOnServer(
+      database,
+      AppProfile.fromJson(response.profile),
+    );
+    if (householdSourcesRefused) {
+      await _reportReset(profile.id, SyncResetKind.householdSourcesRestored);
+    }
   }
 
   /// The server has no profile with this id, usually because it was
@@ -360,6 +487,7 @@ class SyncOrchestrator {
       database: database,
       syncClient: syncClient,
       profileId: activeProfileId,
+      cursor: await _storedCursor(activeProfileId),
       syncSources: syncSources ?? await _shouldSyncSources(),
     );
   }
@@ -368,11 +496,14 @@ class SyncOrchestrator {
   /// codes can be built offline. A failure leaves it missing for the
   /// next sync to retry, rather than failing a sync that has already
   /// succeeded.
-  Future<void> _fetchShareSecretIfMissing(String profileId) async {
+  Future<void> _fetchShareSecretIfMissing(
+    String profileId, [
+    SyncClient? client,
+  ]) async {
     final store = ProfileShareSecretStore(database);
     if (await store.read(profileId) != null) return;
     try {
-      final syncClient = await _buildSyncClient();
+      final syncClient = client ?? await _buildSyncClient();
       await store.save(
         profileId,
         await syncClient.getShareSecret(profileId: profileId),
@@ -394,6 +525,14 @@ class SyncOrchestrator {
         'local';
     return 'sync.lastCursor.$serverInstanceId.$profileId';
   }
+
+  /// How far into the profile's sync log this device has applied changes
+  /// from the connected server; 0 before its first sync there.
+  Future<int> _storedCursor(String profileId) async =>
+      int.tryParse(
+        await database.getSetting(await _cursorKey(profileId)) ?? '',
+      ) ??
+      0;
 
   Future<bool> _shouldSyncSources() async {
     final settingsRaw = await database.getSetting(
@@ -423,7 +562,9 @@ class SyncOrchestrator {
     return AccountSettingsSnapshot.defaults;
   }
 
-  Future<SyncClient> _buildSyncClient() async {
+  /// A client acting as the active profile, or as [profileId] for work on
+  /// a profile that is not active yet (joining or adding it).
+  Future<SyncClient> _buildSyncClient({String? profileId}) async {
     final config = await serverConnectionService.requestConfig();
     final deviceId = await deviceIdProvider();
     return SyncClient(
@@ -431,7 +572,9 @@ class SyncOrchestrator {
       deviceId: deviceId,
       authTokenProvider: () async => authService.currentState.token,
       accountIdProvider: () async => authService.currentState.accountId,
-      profileIdProvider: profileIdProvider,
+      profileIdProvider: profileId == null
+          ? profileIdProvider
+          : () async => profileId,
       httpClient: _httpClient,
     );
   }

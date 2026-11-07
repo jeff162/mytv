@@ -265,9 +265,10 @@ void main() {
       (op) => op.entityType == 'show' && op.action == 'update',
     );
     final payload = jsonDecode(severanceUpdate.payloadJson!) as Map;
-    expect(payload['title'], 'Severance');
+    // Only what the backup changed is sent: the title stays.
+    expect(payload.containsKey('title'), isFalse);
+    expect(payload.containsKey('currentEpisode'), isTrue);
     expect(payload['baseVersions'], {'progress': 1});
-    expect(payload['progressVersion'], 2);
     expect(queued.where((op) => op.action == 'create').length, 2 + 5 + 1 + 1);
   });
 

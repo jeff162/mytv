@@ -13,7 +13,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 6;
+  static const int schemaVersion = 7;
   Database? _db;
   Future<void>? _initializing;
 
@@ -59,6 +59,16 @@ class LocalDatabase {
         }
         if (oldVersion < 6) {
           await _createReceivedRecommendations(db);
+        }
+        if (oldVersion < 7) {
+          // A queued change held back for its user to decide, because it
+          // collides with one made elsewhere (see LocalSyncQueueItem).
+          await _addColumnIfMissing(
+            db,
+            table: 'sync_queue',
+            column: 'collisionJson',
+            definition: 'TEXT',
+          );
         }
       },
     );
@@ -363,7 +373,8 @@ class LocalDatabase {
         action TEXT NOT NULL,
         payloadJson TEXT,
         createdAt INTEGER NOT NULL,
-        appliedAt INTEGER
+        appliedAt INTEGER,
+        collisionJson TEXT
       )
     ''');
     await db.execute(
@@ -409,51 +420,70 @@ class LocalDatabase {
 
   Future<void> upsertShow(LocalShow show) async {
     final db = await _requireDb();
-    await db.insert('shows', {
-      'id': show.id,
-      'profileId': show.profileId,
-      'title': show.title,
-      'service': show.service,
-      'status': show.status,
-      'isArchived': show.isArchived ? 1 : 0,
-      'updatedAt': show.updatedAt,
-      'rawJson': show.rawJson,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'shows',
+      _showRow(show),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
+
+  Map<String, Object?> _showRow(LocalShow show) => {
+    'id': show.id,
+    'profileId': show.profileId,
+    'title': show.title,
+    'service': show.service,
+    'status': show.status,
+    'isArchived': show.isArchived ? 1 : 0,
+    'updatedAt': show.updatedAt,
+    'rawJson': show.rawJson,
+  };
 
   Future<void> upsertSource(LocalSource source) async {
     final db = await _requireDb();
-    await db.insert('sources', {
-      'id': source.id,
-      'profileId': source.profileId,
-      'name': source.name,
-      'type': source.type,
-      'isActive': source.isActive ? 1 : 0,
-      'networkName': source.networkName,
-      'aliasForSourceId': source.aliasForSourceId,
-      'providedBySourceId': source.providedBySourceId,
-      'suspendedAt': source.suspendedAt,
-      'detailsVersion': source.detailsVersion,
-      'availabilityVersion': source.availabilityVersion,
-      'relationshipVersion': source.relationshipVersion,
-      'updatedAt': source.updatedAt,
-      'rawJson': source.rawJson,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'sources',
+      _sourceRow(source),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
+
+  Map<String, Object?> _sourceRow(LocalSource source) => {
+    'id': source.id,
+    'profileId': source.profileId,
+    'name': source.name,
+    'type': source.type,
+    'isActive': source.isActive ? 1 : 0,
+    'networkName': source.networkName,
+    'aliasForSourceId': source.aliasForSourceId,
+    'providedBySourceId': source.providedBySourceId,
+    'suspendedAt': source.suspendedAt,
+    'detailsVersion': source.detailsVersion,
+    'availabilityVersion': source.availabilityVersion,
+    'relationshipVersion': source.relationshipVersion,
+    'updatedAt': source.updatedAt,
+    'rawJson': source.rawJson,
+  };
 
   Future<void> upsertRecommendation(LocalRecommendation recommendation) async {
     final db = await _requireDb();
-    await db.insert('recommendations', {
-      'id': recommendation.id,
-      'profileId': recommendation.profileId,
-      'title': recommendation.title,
-      'recommender': recommendation.recommender,
-      'notes': recommendation.notes,
-      'service': recommendation.service,
-      'updatedAt': recommendation.updatedAt,
-      'rawJson': recommendation.rawJson,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'recommendations',
+      _recommendationRow(recommendation),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
   }
+
+  Map<String, Object?> _recommendationRow(LocalRecommendation recommendation) =>
+      {
+        'id': recommendation.id,
+        'profileId': recommendation.profileId,
+        'title': recommendation.title,
+        'recommender': recommendation.recommender,
+        'notes': recommendation.notes,
+        'service': recommendation.service,
+        'updatedAt': recommendation.updatedAt,
+        'rawJson': recommendation.rawJson,
+      };
 
   /// Stores TMDB details in a recommendation's data and changes nothing
   /// else, `updatedAt` included, because they are cache data rather than a
@@ -492,15 +522,71 @@ class LocalDatabase {
 
   Future<void> upsertContact(LocalContact contact) async {
     final db = await _requireDb();
-    await db.insert('contacts', {
-      'id': contact.id,
-      'profileId': contact.profileId,
-      'name': contact.name,
-      'friendProfileId': contact.friendProfileId,
-      'secret': contact.secret,
-      'updatedAt': contact.updatedAt,
-      'rawJson': contact.rawJson,
-    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    await db.insert(
+      'contacts',
+      _contactRow(contact),
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Map<String, Object?> _contactRow(LocalContact contact) => {
+    'id': contact.id,
+    'profileId': contact.profileId,
+    'name': contact.name,
+    'friendProfileId': contact.friendProfileId,
+    'secret': contact.secret,
+    'updatedAt': contact.updatedAt,
+    'rawJson': contact.rawJson,
+  };
+
+  /// Stores the copy of a profile this device just joined, with [settings]
+  /// (its sync cursor and generations), in one transaction: the device
+  /// holds the whole profile and knows where it stands, or nothing changed.
+  Future<void> storeJoinedProfile({
+    required List<LocalShow> shows,
+    required List<LocalSource> sources,
+    required List<LocalRecommendation> recommendations,
+    required List<LocalContact> contacts,
+    required List<LocalReceivedRecommendation> received,
+    required Map<String, String> settings,
+  }) async {
+    final db = await _requireDb();
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      void replace(String table, Map<String, Object?> row) => batch.insert(
+        table,
+        row,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+      for (final show in shows) {
+        replace('shows', _showRow(show));
+      }
+      for (final source in sources) {
+        replace('sources', _sourceRow(source));
+      }
+      for (final recommendation in recommendations) {
+        replace('recommendations', _recommendationRow(recommendation));
+      }
+      for (final contact in contacts) {
+        replace('contacts', _contactRow(contact));
+      }
+      for (final receipt in received) {
+        batch.insert(
+          'received_recommendations',
+          receipt.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      final now = DateTime.now().millisecondsSinceEpoch;
+      for (final setting in settings.entries) {
+        replace('app_settings', {
+          'key': setting.key,
+          'value': setting.value,
+          'updatedAt': now,
+        });
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   /// Adds a receipt. One already stored (a replayed sync, or a seed after
@@ -564,20 +650,23 @@ class LocalDatabase {
   }
 
   /// The profile's queued changes, oldest first. [entityTypes] keeps only
-  /// those types; [excludeEntityTypes] leaves those out. Filtering here
-  /// rather than after the [limit] matters: a batch of changes that cannot
-  /// be sent must not hold back the ones behind it.
+  /// those types; [excludeEntityTypes] leaves those out; [excludeHeld]
+  /// leaves out changes held for the user to decide, which a send must.
+  /// Filtering here rather than after the [limit] matters: a batch of
+  /// changes that cannot be sent must not hold back the ones behind it.
   Future<List<LocalSyncQueueItem>> getQueuedOperations({
     required String profileId,
     int? limit = 200,
     Set<String>? entityTypes,
     Set<String> excludeEntityTypes = const {},
+    bool excludeHeld = false,
   }) async {
     final db = await _requireDb();
     final (where, whereArgs) = _queueFilter(
       profileId,
       entityTypes,
       excludeEntityTypes,
+      excludeHeld: excludeHeld,
     );
     final rows = await db.query(
       'sync_queue',
@@ -597,9 +686,54 @@ class LocalDatabase {
             payloadJson: row['payloadJson'] as String?,
             createdAt: row['createdAt'] as int,
             appliedAt: row['appliedAt'] as int?,
+            collisionJson: row['collisionJson'] as String?,
           ),
         )
         .toList();
+  }
+
+  /// Holds a queued change back for its user to decide, recording the
+  /// collision, or updates the recorded collision of one already held.
+  Future<void> holdQueuedOperation(
+    String operationId, {
+    required String collisionJson,
+  }) async {
+    final db = await _requireDb();
+    await db.update(
+      'sync_queue',
+      {'collisionJson': collisionJson},
+      where: 'operationId = ?',
+      whereArgs: [operationId],
+    );
+  }
+
+  /// Lets a held change be sent again, with [payloadJson] replacing what it
+  /// sends when given.
+  Future<void> releaseQueuedOperation(
+    String operationId, {
+    String? payloadJson,
+  }) async {
+    final db = await _requireDb();
+    await db.update(
+      'sync_queue',
+      {'collisionJson': null, 'payloadJson': ?payloadJson},
+      where: 'operationId = ?',
+      whereArgs: [operationId],
+    );
+  }
+
+  /// Replaces what a queued change sends.
+  Future<void> updateQueuedOperationPayload(
+    String operationId,
+    String payloadJson,
+  ) async {
+    final db = await _requireDb();
+    await db.update(
+      'sync_queue',
+      {'payloadJson': payloadJson},
+      where: 'operationId = ?',
+      whereArgs: [operationId],
+    );
   }
 
   /// How many changes the profile has queued, filtered as
@@ -625,8 +759,9 @@ class LocalDatabase {
   (String, List<Object?>) _queueFilter(
     String profileId,
     Set<String>? entityTypes,
-    Set<String> excludeEntityTypes,
-  ) {
+    Set<String> excludeEntityTypes, {
+    bool excludeHeld = false,
+  }) {
     String placeholders(Set<String> values) =>
         List.filled(values.length, '?').join(', ');
     final clauses = ['profileId = ?'];
@@ -642,6 +777,7 @@ class LocalDatabase {
       );
       args.addAll(excludeEntityTypes);
     }
+    if (excludeHeld) clauses.add('collisionJson IS NULL');
     return (clauses.join(' AND '), args);
   }
 

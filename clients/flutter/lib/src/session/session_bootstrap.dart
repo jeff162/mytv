@@ -466,54 +466,53 @@ class SessionBootstrapService {
     };
   }
 
-  /// Adds a profile made on this device to the connected server under the
-  /// same id, with the share secret its friends already hold. It then
-  /// counts as a server profile here, so its queued changes sync. Safe to
-  /// repeat: a profile the server already has is not created again.
-  Future<void> addProfileToServer(AppProfile profile) async {
-    final clientConfig = await serverConnectionService.requestConfig();
-    final accountId = await _resolveAccountId();
-    Future<List<AppProfile>> fetchServerProfiles() async {
-      final rows = await _getJsonList(
-        clientConfig: clientConfig,
-        path: '/api/profiles',
-        accountId: accountId,
-      );
-      return rows.map(AppProfile.fromJson).toList();
-    }
+  /// The fields a device-made profile goes to the server with: the same id,
+  /// its origin, and the share secret its friends already hold, so nothing
+  /// they were sent breaks.
+  static Future<Map<String, Object?>> serverProfileFields(
+    LocalDatabase database,
+    AppProfile profile,
+  ) async {
+    final shareSecret = await ProfileShareSecretStore(
+      database,
+    ).read(profile.id);
+    return {
+      'id': profile.id,
+      'name': profile.name,
+      'originKind': 'device',
+      'originDeviceId':
+          profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
+      'originDeviceName':
+          profile.originDeviceName ??
+          await DeviceIdentityService(
+            database: database,
+          ).getOrCreateDeviceName(),
+      'shareSecret': ?shareSecret,
+    };
+  }
 
-    var serverProfiles = await fetchServerProfiles();
-    if (serverProfiles.every((existing) => existing.id != profile.id)) {
-      final shareSecret = await ProfileShareSecretStore(
-        database,
-      ).read(profile.id);
-      await _postJson(
-        clientConfig: clientConfig,
-        path: '/api/profiles',
-        accountId: accountId,
-        body: {
-          'id': profile.id,
-          'name': profile.name,
-          'originKind': 'device',
-          'originDeviceId':
-              profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
-          'originDeviceName':
-              profile.originDeviceName ?? await _originDeviceName(),
-          'shareSecret': ?shareSecret,
-        },
-      );
-      serverProfiles = await fetchServerProfiles();
-    }
-
+  /// Records a profile the server now has, as [serverProfile] (the server's
+  /// row): it counts as a server profile here from now on, so it syncs, and
+  /// is no longer device-only.
+  static Future<void> recordProfileOnServer(
+    LocalDatabase database,
+    AppProfile serverProfile,
+  ) async {
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    )..removeWhere((existing) => existing.id == serverProfile.id);
+    serverProfiles.add(serverProfile);
     await database.setSetting(
       key: _serverProfilesKey,
-      value: jsonEncode(
-        serverProfiles.map((existing) => existing.toJson()).toList(),
-      ),
+      value: jsonEncode(serverProfiles.map((p) => p.toJson()).toList()),
     );
-    final localProfiles = await _loadLocalProfilesForEditing();
-    localProfiles.removeWhere((existing) => existing.id == profile.id);
-    await _saveLocalProfiles(localProfiles);
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    )..removeWhere((existing) => existing.id == serverProfile.id);
+    await database.setSetting(
+      key: _localProfilesKey,
+      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
+    );
   }
 
   List<AppProfile> _uniqueProfiles(List<AppProfile> profiles) {

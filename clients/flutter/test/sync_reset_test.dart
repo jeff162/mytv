@@ -32,7 +32,10 @@ class _FakeServer {
   int profileGeneration = 0;
   int householdSourcesGeneration = 0;
   bool householdMode = false;
-  bool deviceInactive = false;
+
+  /// How far the server has purged its log. A device whose cursor is older
+  /// missed changes that are gone.
+  int purgedThrough = 0;
 
   /// Raised just before the next push is answered, as if a restore landed
   /// while this device was syncing.
@@ -76,22 +79,30 @@ class _FakeServer {
       case '/api/sync/push':
         return json(_push(jsonDecode(request.body) as Map<String, Object?>));
       case '/api/sync/pull':
+        final since = int.parse(request.url.queryParameters['since'] ?? '0');
+        final latest = purgedThrough > 10 ? purgedThrough : 10;
         return json({
           'success': true,
-          'cursor': 10,
-          'latestSequence': 10,
+          'cursor': latest,
+          'latestSequence': latest,
           'hasMore': false,
-          'snapshotRequired': deviceInactive,
-          'deviceInactive': deviceInactive,
+          'snapshotRequired': since < purgedThrough,
           'generations': _generations,
           'operations': const [],
         });
-      case '/api/shows':
-        return json(shows);
+      case '/api/sync/snapshot':
+        return json({
+          'success': true,
+          'shows': shows,
+          'sources': sources,
+          'recommendations': const [],
+          'contacts': const [],
+          'received': const [],
+          'cursor': purgedThrough > 10 ? purgedThrough : 10,
+          'generations': _generations,
+        });
       case '/api/sources':
         return json(sources);
-      case '/api/recommendations' || '/api/contacts' || '/api/share/received':
-        return json(const []);
       case '/api/import':
         final body = jsonDecode(request.body) as Map<String, Object?>;
         imports.add(body);
@@ -121,14 +132,13 @@ class _FakeServer {
       profileGeneration++;
     }
     final operations = (body['operations'] as List).cast<Map>();
-    if (deviceInactive) {
+    if ((body['cursor'] as int) < purgedThrough) {
       return {
         'success': true,
-        'deviceInactive': true,
         'snapshotRequired': true,
         'errors': [
           for (final op in operations)
-            {'operationId': op['operationId'], 'error': 'device inactive'},
+            {'operationId': op['operationId'], 'error': 'snapshot required'},
         ],
       };
     }
@@ -415,7 +425,8 @@ void main() {
   group('a device away too long', () {
     setUp(() async {
       await orchestrator().synchronizeNow();
-      server.deviceInactive = true;
+      // Its cursor is 10; the server purged past it while it was away.
+      server.purgedThrough = 20;
       server.shows.add(_serverShow('server-show', 'Server Show'));
     });
 
@@ -533,6 +544,7 @@ void main() {
       await addLocalShow('show-after-sources');
       final service = LocalSyncService(
         database: database,
+        cursor: 0,
         profileId: _profileId,
         syncSources: false,
         batchSize: 2,

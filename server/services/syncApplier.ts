@@ -9,6 +9,7 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
+import { clearFieldEdits, fieldEditTimes, newerFields, recordFieldEdits } from "./fieldEdits";
 import {
   buildUpdateClause,
   CONTACT_UPDATABLE_COLUMNS,
@@ -99,27 +100,34 @@ function applyShowOperation(
     ) {
       return { status: "skipped", reason: STALE_SHOW_PROGRESS };
     }
-    if (
-      !(changesProgress && baseVersions.progress != null) &&
-      !shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)
-    ) {
+    // A versioned progress edit was judged above, with the watch time it
+    // brings; every other field goes to the newest edit of that field.
+    const kept = newerFields(
+      updates,
+      fieldEditTimes(context.profileId, "show", id),
+      incomingUpdatedAt,
+      changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
+    );
+    if (Object.keys(kept).length === 0) {
       return { status: "skipped", reason: "stale show update" };
     }
-    if (
-      updates.currentEpisode !== undefined ||
-      updates.currentSeason !== undefined ||
-      updates.isArchived === 1
-    ) {
-      updates.lastWatchedAt = updates.lastWatchedAt || operation.createdAt;
+    const keptProgress = hasAnyKey(kept, ["currentSeason", "currentEpisode"]);
+    if (keptProgress || kept.isArchived === 1) {
+      kept.lastWatchedAt = kept.lastWatchedAt || operation.createdAt;
     }
-    if (changesProgress) {
-      updates.progressVersion = (existingShow?.progressVersion ?? 0) + 1;
+    if (keptProgress) {
+      kept.progressVersion = (existingShow?.progressVersion ?? 0) + 1;
     }
-    const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
+    const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, kept);
     if (!built) return { status: "skipped", reason: "no supported show updates" };
-    db.prepare(
-      `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
-    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
+    applyNewerUpdate("shows", built, incomingUpdatedAt, id, context.profileId);
+    recordFieldEdits(
+      context.profileId,
+      "show",
+      id,
+      Object.keys(kept).filter((field) => field !== "progressVersion"),
+      incomingUpdatedAt,
+    );
     return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
 
@@ -413,28 +421,30 @@ function applyRecommendationOperation(
   }
 
   if (operation.action === "update") {
-    if (!payload || typeof payload.title !== "string") {
+    // An update carries only the fields it changes; a title it sends must
+    // be text.
+    if (!payload || (Object.hasOwn(payload, "title") && typeof payload.title !== "string")) {
       return { status: "skipped", reason: "missing recommendation update payload" };
     }
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale recommendation update after delete" };
     }
-    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: "skipped", reason: "stale recommendation update" };
+    const updates = pickColumns(
+      typeof payload.title === "string" ? { ...payload, title: payload.title.trim() } : payload,
+      RECOMMENDATION_UPDATABLE_COLUMNS,
+    );
+    if (Object.keys(updates).length === 0) {
+      return { status: "skipped", reason: "no supported recommendation updates" };
     }
-
-    const updates = {
-      ...payload,
-      title: payload.title.trim(),
-    };
-
-    const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: "skipped", reason: "no supported recommendation updates" };
-
-    db.prepare(
-      `UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
-    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
-
+    const kept = newerFields(
+      updates,
+      fieldEditTimes(context.profileId, "recommendation", id),
+      incomingUpdatedAt,
+    );
+    const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, kept);
+    if (!built) return { status: "skipped", reason: "stale recommendation update" };
+    applyNewerUpdate("recommendations", built, incomingUpdatedAt, id, context.profileId);
+    recordFieldEdits(context.profileId, "recommendation", id, Object.keys(kept), incomingUpdatedAt);
     return { status: "applied" };
   }
 
@@ -501,27 +511,33 @@ function applyContactOperation(
   }
 
   if (operation.action === "update") {
-    if (!payload || typeof payload.name !== "string" || !payload.name.trim()) {
+    // An update carries only the fields it changes; a name it sends must
+    // not be blank.
+    if (
+      !payload ||
+      (Object.hasOwn(payload, "name") && (typeof payload.name !== "string" || !payload.name.trim()))
+    ) {
       return { status: "skipped", reason: "missing contact update payload" };
     }
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale contact update after delete" };
     }
-    if (!shouldApplyIncomingChange(existingUpdatedAt, incomingUpdatedAt)) {
-      return { status: "skipped", reason: "stale contact update" };
+    const updates = pickColumns(
+      typeof payload.name === "string" ? { ...payload, name: payload.name.trim() } : payload,
+      CONTACT_UPDATABLE_COLUMNS,
+    );
+    if (Object.keys(updates).length === 0) {
+      return { status: "skipped", reason: "no supported contact updates" };
     }
-
-    const updates = {
-      ...payload,
-      name: payload.name.trim(),
-    };
-
-    const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
-    if (!built) return { status: "skipped", reason: "no supported contact updates" };
-
-    db.prepare(
-      `UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
-    ).run(...built.values, incomingUpdatedAt, id, context.profileId);
+    const kept = newerFields(
+      updates,
+      fieldEditTimes(context.profileId, "contact", id),
+      incomingUpdatedAt,
+    );
+    const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, kept);
+    if (!built) return { status: "skipped", reason: "stale contact update" };
+    applyNewerUpdate("contacts", built, incomingUpdatedAt, id, context.profileId);
+    recordFieldEdits(context.profileId, "contact", id, Object.keys(kept), incomingUpdatedAt);
     return { status: "applied" };
   }
 
@@ -595,6 +611,8 @@ function operationIsStaleAgainstTombstone(
   });
 }
 
+// A row created again under a deleted id starts afresh: its tombstone and
+// its fields' edit times from before go.
 function clearOperationTombstone(
   operation: ApplySyncOperationInput,
   context: ApplySyncOperationContext,
@@ -607,6 +625,39 @@ function clearOperationTombstone(
     entityType: operation.entityType,
     entityId,
   });
+  const entityType = operation.entityType;
+  if (entityType === "show" || entityType === "recommendation" || entityType === "contact") {
+    clearFieldEdits(context.profileId, entityType, entityId);
+  }
+}
+
+// The progress version decides these, so the newest-edit rule leaves them.
+const VERSIONED_PROGRESS_FIELDS: ReadonlySet<string> = new Set([
+  "currentSeason",
+  "currentEpisode",
+  "lastWatchedAt",
+]);
+
+function pickColumns(
+  payload: Record<string, unknown>,
+  columns: ReadonlySet<string>,
+): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(payload).filter(([key]) => columns.has(key)));
+}
+
+// The row's updatedAt never goes back: an older edit can still win the
+// fields nobody edited since, and devices take a pulled row only when it is
+// at least as new as theirs.
+function applyNewerUpdate(
+  table: "shows" | "recommendations" | "contacts",
+  built: { setClause: string; values: unknown[] },
+  editedAt: number,
+  id: string,
+  profileId: string,
+): void {
+  db.prepare(
+    `UPDATE ${table} SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
+  ).run(...built.values, editedAt, id, profileId);
 }
 
 function objectPayload(payload: unknown): Record<string, unknown> | null {
