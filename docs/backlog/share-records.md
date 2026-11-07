@@ -18,8 +18,8 @@ most are written but never read. Before building more on them (sent history, the
   recommendation, show or contact is deleted, so they collect orphans. Rows from older inbox accepts
   hold the sender's profile id in `contactId`, so they point at no contact. Accepting a
   recommendation does not carry its links over to the new show.
-- **`sent_recommendations`**: covered in [sent-history.md](sent-history.md) (written, never read, and
-  looked up by the wrong id).
+- **`sent_recommendations`**: to be dropped and replaced by the Friends sent record in
+  [sent-history.md](sent-history.md).
 - **`pending_recommendations`** (the household inbox). Server only, by design: a send can only arrive
   through the server, so both clients accept or decline there, only while connected. Accept imports
   with the share-code rules (see _Importing a share code_ in [architecture.md](../architecture.md)), so
@@ -28,6 +28,17 @@ most are written but never read. Before building more on them (sent history, the
   the sender deleted before the accept is left out.
 - **`recommendations.recommender`** is free text. Friend name suggestions split it on commas, which
   suggests it once held several names; today one import writes one name.
+
+## Decided
+
+- **Delete household sends once handled.** Accept and decline should delete the
+  `pending_recommendations` row instead of setting its status, and deleting a profile should delete the
+  rows it sent and the rows waiting for it. Handled rows are read by nothing: the inbox lists waiting
+  sends only, and the repeat-send check ([sent-history.md](sent-history.md)) counts waiting sends only.
+  With every row waiting, the `status` column goes too. Accept and decline on a send already handled
+  elsewhere then find no row, so their message becomes "already handled or no longer exists" rather
+  than "already accepted or declined". A sender's history of household sends ("did Alice take it") is
+  given up; it would be easy to restore by keeping the rows again if a use for it appears.
 
 ## Questions to settle
 
@@ -39,8 +50,3 @@ most are written but never read. Before building more on them (sent history, the
   before") or per friend in Friend Network? Should the dead rows with no friend profile id be deleted?
 - **Cleanup:** once purposes are settled, one migration can drop or repair what is not kept, so no
   runtime code has to work around bad rows.
-- **A newer Flutter app with an older server:** a server from before schema 22 has no
-  `GET /api/share/received` (Flutter treats its 404 as "no receipts") and refuses the `received` sync
-  operations an import pushes. The import works, but sync then reports operations skipped, which looks
-  like something went wrong. Decide whether Flutter should hold `received` operations until the server
-  supports them, or whether a server upgrade is simply required.

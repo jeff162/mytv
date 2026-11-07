@@ -281,8 +281,8 @@ the device returning later.
   scenarios rather than relying only on generic timestamps.
 - **Recommendation sharing:** Household sharing, sending and importing friend
   share codes, friend invites and the household inbox work in both clients
-  (accepting and declining need the server). Neither client remembers who
-  has already been sent a show
+  (accepting and declining need the server). Neither client yet warns
+  before sending someone a share that holds nothing new for them
   ([backlog/sent-history.md](backlog/sent-history.md)).
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered

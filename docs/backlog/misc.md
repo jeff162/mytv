@@ -15,10 +15,23 @@ merge UI should make that choice visible rather than pick silently.
 ### Deleting a profile on the server leaves pieces behind
 
 `DELETE /api/profiles/:id` removes the profile's shows, recommendations and contacts, but records nothing
-for sync, and leaves its sources, sync log entries and device records (`sync_devices`). A device that has
-the profile finds out only when its next sync is refused; Flutter then keeps the profile on the device
-with its data (`SyncOrchestrator._keepOnDeviceOnly`). Decide whether the delete should also clear those
-tables, and whether devices should learn of it directly rather than through a refused sync.
+for sync, and leaves everything else keyed by its id: its sources (when sources are per profile), its
+received records (`received_recommendations`), recommender links (`recommendation_recommenders`,
+`show_recommenders`), household sends it made or was waiting for (`pending_recommendations`), and its
+sync log, tombstones and device records (`sync_operations`, `sync_tombstones`, `sync_devices`). The
+sync log entries never go away on their own: the log is purged only up to the oldest active device's
+cursor, and a deleted profile has no active devices. The delete should remove all of these, because
+nothing can use rows for a profile that no longer exists.
+
+A device that has the profile finds out only when its next sync is refused; Flutter then keeps the
+profile on the device with its data (`SyncOrchestrator._keepOnDeviceOnly`). Decide whether devices
+should learn of it directly rather than through a refused sync.
+
+### Inactive devices stay in `sync_devices`
+
+A device absent longer than `MYTV_SYNC_DEVICE_ACTIVE_DAYS` is ignored (it no longer holds the sync log
+floor, and its next sync must reload from the server), but its row is never removed, so the device list
+only grows. Remove a row once its device is inactive; a device that comes back registers again.
 
 ### Flutter sync transport policy controls
 
@@ -138,6 +151,25 @@ in the Archive tab but appears in neither group, so it is invisible. Decide whet
 one of the groups.
 
 ## Server, web client and tooling
+
+### Database compaction
+
+Neither database is ever compacted. SQLite reuses whole pages freed by deletes for later writes, but the
+file never shrinks, and pages left partly empty can only be refilled by rows from the same table. So
+after a large delete the file stays at its largest size with loosely packed pages. That matters most on
+a small server machine such as a Raspberry Pi and on phones.
+
+- **Vacuum after large deletes.** Run `VACUUM` (with `PRAGMA optimize`) at the end of the operations
+  that remove a lot at once: deleting a profile, a Replace restore, Delete All My Data, and the pruning
+  in the items above. The app knows exactly when these free space, and the user starts each one and
+  waits for it, so the time `VACUUM` takes to rewrite the file, blocking writes while it runs, goes
+  unnoticed. After a Replace restore it still helps: the inserts reuse the freed pages, but vacuuming
+  shrinks the file when the backup was smaller and packs the new rows tightly.
+- **A startup check as a backstop.** Everyday deletes and pruning free space slowly. At startup, compare
+  the free page count (`PRAGMA freelist_count`) with `page_count` and vacuum past a threshold. With this
+  little data it may never trigger, so it can wait until the first part is in.
+
+Both apply to the server (`server/db.ts`, WAL mode) and Flutter's `LocalDatabase`.
 
 ### One slow server check shows the web app as offline
 

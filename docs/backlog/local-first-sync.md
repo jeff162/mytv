@@ -95,6 +95,12 @@ frontend, but it should not be required for the installed app to open or manage 
    of applied, and Flutter records a small local rejected-operation report before refreshing from
    pull/snapshot data. **Remaining:** client UX for explaining that a device was refreshed from the server
    and deciding whether old local queued edits should be surfaced for user review instead of discarded.
+   Tombstones (`sync_tombstones`) are also never pruned, so every delete leaves a row forever. A device
+   absent longer than the active-device window must reload from the server before its pushes are
+   accepted, so a tombstone older than that window likely protects nothing and could be pruned on the
+   same schedule as the sync log. Confirm that no path lets an inactive device's old operations reach
+   the applier before pruning, because a missing tombstone would let a stale device bring a deleted row
+   back.
 
 5. Client work.
 
