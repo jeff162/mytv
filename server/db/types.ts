@@ -161,7 +161,6 @@ export interface PendingRecommendationRow {
   // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
   recommendationIds: string;
   sentAt: number;
-  status: "pending" | "accepted" | "declined";
 }
 
 // Joined projection used by GET /api/share/inbox.

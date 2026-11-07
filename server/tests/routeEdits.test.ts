@@ -1288,15 +1288,20 @@ test("household inbox accept follows the share import rules", async () => {
 
     const [carolItem] = await inboxOf("carol");
     assert.equal((await accept("carol", carolItem.id)).status, 200);
-    // A decline from a page still listing the send does not undo the accept.
+    // The accept deleted the send, so a decline from a page still listing
+    // it finds nothing.
     const lateDecline = await fetch(`${baseUrl}/api/share/inbox/${carolItem.id}/decline`, {
       method: "POST",
       headers: asProfile("carol"),
     });
     assert.equal(lateDecline.status, 404);
-    assert.deepEqual(
-      db.prepare("SELECT status FROM pending_recommendations WHERE id = ?").get(carolItem.id),
-      { status: "accepted" },
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM pending_recommendations").get() as {
+          count: number;
+        }
+      ).count,
+      0,
     );
     const carolRecommenders = db
       .prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'")

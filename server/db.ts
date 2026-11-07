@@ -118,3 +118,20 @@ const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() 
 if (profileCount.count === 0) {
   console.log("No profiles found. Starting fresh.");
 }
+
+// Shrinks the file after an operation that removes a lot at once
+// (deleting a profile, a Replace restore, Delete All My Data). SQLite
+// reuses freed pages but never returns them, so without this the file
+// stays at its largest size. These operations are rare and the user waits
+// for them, so the rewrite and the writes it blocks go unnoticed. Called
+// after the delete has committed, because VACUUM cannot run inside a
+// transaction; a failure is logged rather than reported, since the delete
+// itself succeeded.
+export function compactDatabase(): void {
+  try {
+    db.exec("VACUUM");
+    db.pragma("optimize");
+  } catch (error) {
+    console.error("[DB] Compaction failed:", error);
+  }
+}

@@ -18,22 +18,34 @@ passes should close rows in this file rather than relying on memory.
 
 ## Remaining Work
 
-Every row below is closed. This is the work left, in the order it is planned. Not all of it is strictly
-parity; remove an item here when it is done.
+Every row below is closed. This is the work left, in the order it is planned, and it is the project's
+current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
+item when it is done.
 
-1. Shared tests for the two [logic cases](#logic-cases-to-verify) that no fixture covers yet: service and
-   source display rules, and changes made in one client appearing in the other after sync.
-2. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
-   [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
-   and
-   [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
+1. [Devices, the sync cursor and conflicts](backlog/local-first-sync.md#devices-the-sync-cursor-and-conflicts-designed-not-built),
+   designed and not yet built: joining and adding a profile that finish or fail whole, a sync that
+   pulls and compares before it pushes so collisions reach the user, and the gap rule, which lets
+   absent devices' records and old tombstones be removed. Plan the implementation before starting.
+2. A shared fixture for the [logic case](#logic-cases-to-verify) of service and source display rules
+   (`src/lib/sourceGraph.ts` and `clients/flutter/lib/src/sources/source_helper.dart`), read by both
+   clients' tests like `test/fixtures/service-suggestions.json`. Where the clients disagree, ask which is
+   right rather than pick one.
 3. [Avoiding repeat sends](backlog/sent-history.md), designed and not yet built: Household marks and
    skips shows a recipient already has, and Friends gets the optional friend picker (Tag Friends) with a
    synced sent record and a warning when a code is all repeats.
-4. Change Manually saves a server address without trying it, so a mistyped address fails silently
+4. A shared test for the other [logic case](#logic-cases-to-verify): changes made in one client appear
+   in the other after sync. Larger than item 2, because it runs a real server against Flutter's sync
+   code; scope it before starting.
+5. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
+   [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
+   and
+   [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
+6. Change Manually saves a server address without trying it, so a mistyped address fails silently
    ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-5. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+7. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
+
+Not yet scheduled: the open questions in [share-records.md](backlog/share-records.md).
 
 ## Status Legend
 

@@ -447,7 +447,7 @@ void main() {
 
     test('refuses other format versions', () async {
       expect(
-        await refusal({...backup, 'backupFormat': 2}),
+        await refusal({...backup, 'backupFormat': backupFormatVersion + 1}),
         contains('newer version'),
       );
       expect(
@@ -459,7 +459,7 @@ void main() {
     test('sends a full server backup to the web app', () async {
       final payload = <String, Object?>{
         'type': 'mytv-backup-full',
-        'backupFormat': 1,
+        'backupFormat': backupFormatVersion,
         'profiles': <Object?>[],
       };
       final full = {

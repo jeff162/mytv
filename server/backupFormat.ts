@@ -18,11 +18,15 @@
 // restore, or raise OLDEST_RESTORABLE_BACKUP_FORMAT to stop accepting
 // them.
 
-export const BACKUP_FORMAT_VERSION = 1;
+// 2: household sends (`pendingRecommendations`) lost their status. Every
+// one is a waiting send, so a format 1 backup would bring back sends
+// already accepted or declined. Format 1 is refused rather than upgraded,
+// because nothing before the first release needs restoring.
+export const BACKUP_FORMAT_VERSION = 2;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
-const OLDEST_RESTORABLE_BACKUP_FORMAT = 1;
+const OLDEST_RESTORABLE_BACKUP_FORMAT = 2;
 
 type Backup = Record<string, unknown>;
 

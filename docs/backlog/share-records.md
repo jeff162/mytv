@@ -14,8 +14,8 @@ most are written but never read. Before building more on them (sent history, the
 - **`recommendation_recommenders`** and **`show_recommenders`** ("who recommended this recommendation or
   show"). Written by the server's share-code import (when a show is new, or already a recommendation or
   library show) and by household inbox accept when the sender is one of the profile's friends. Nothing
-  reads them except backups, Flutter neither writes nor syncs them, and nothing removes rows when the
-  recommendation, show or contact is deleted, so they collect orphans. Rows from older inbox accepts
+  reads them except backups, Flutter neither writes nor syncs them, and only deleting the profile removes
+  rows; deleting the recommendation, show or contact does not, so they collect orphans. Rows from older inbox accepts
   hold the sender's profile id in `contactId`, so they point at no contact. Accepting a
   recommendation does not carry its links over to the new show.
 - **`sent_recommendations`**: to be dropped and replaced by the Friends sent record in
@@ -25,20 +25,12 @@ most are written but never read. Before building more on them (sent history, the
   with the share-code rules (see _Importing a share code_ in [architecture.md](../architecture.md)), so
   its recommendations and receipts are logged for device sync. A receipt from a sender who is not a
   friend has an empty `contactId`. Rows store show ids and read the sender's current shows, so a show
-  the sender deleted before the accept is left out.
+  the sender deleted before the accept is left out. Accept and decline delete the row, and so does
+  deleting either profile, so every row is a waiting send; the repeat-send check
+  ([sent-history.md](sent-history.md)) relies on that. A sender's history of household sends ("did
+  Alice take it") was given up for this; keeping the rows again would restore it if a use appears.
 - **`recommendations.recommender`** is free text. Friend name suggestions split it on commas, which
   suggests it once held several names; today one import writes one name.
-
-## Decided
-
-- **Delete household sends once handled.** Accept and decline should delete the
-  `pending_recommendations` row instead of setting its status, and deleting a profile should delete the
-  rows it sent and the rows waiting for it. Handled rows are read by nothing: the inbox lists waiting
-  sends only, and the repeat-send check ([sent-history.md](sent-history.md)) counts waiting sends only.
-  With every row waiting, the `status` column goes too. Accept and decline on a send already handled
-  elsewhere then find no row, so their message becomes "already handled or no longer exists" rather
-  than "already accepted or declined". A sender's history of household sends ("did Alice take it") is
-  given up; it would be easy to restore by keeping the rows again if a use for it appears.
 
 ## Questions to settle
 

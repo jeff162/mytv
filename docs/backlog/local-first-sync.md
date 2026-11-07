@@ -9,8 +9,10 @@ frontend, but it should not be required for the installed app to open or manage 
 
 **Remaining work**, detailed in the implementation sequence below:
 
-- Step 4a: client UX for explaining that a device was refreshed from the server, and deciding whether old
-  local queued edits should be surfaced for user review instead of discarded.
+- [Devices, the sync cursor and conflicts](#devices-the-sync-cursor-and-conflicts-designed-not-built):
+  joining and adding a profile that finish or fail whole, pull-compare-push with collisions shown to the
+  user, the gap rule, and removing absent devices' records and old tombstones. It also settles step 4a's
+  remaining question about old queued edits.
 - Step 5b: broader entity-specific conflict rules outside shows/sources, and splitting `lib/main.dart`
   into smaller units.
 - Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
@@ -70,6 +72,84 @@ frontend, but it should not be required for the installed app to open or manage 
   household profiles can be discoverable contacts, while external sharing can continue using encrypted
   bundles.
 
+## Devices, the sync cursor and conflicts (designed, not built)
+
+### What the user experiences
+
+- **Joining a server profile either finishes or did not happen.** When it finishes, the device holds
+  the profile's data and the server knows the device. If it fails partway, the device says joining did
+  not work and to try again. A half-joined profile cannot be used, so nothing is ever queued against
+  one.
+- **Adding a device's profile to the server is one step.** The profile and all its data arrive together,
+  and the server knows the device afterwards. Nobody else in the household sees a half-built profile. If
+  it fails, the profile stays on the device only and the user is told to try again. A profile the server
+  deleted and a device kept is added back the same way, as a new upload.
+- **A device sees what changed elsewhere before it sends its own changes.** When one of its pending
+  changes collides with a change from elsewhere, the collision is resolved where a rule settles it
+  (watched progress moving forward, for example) and shown to the user where it does not, with both
+  versions in view. A change never disappears silently into a report.
+- **A device that comes back after a long time just syncs, if nothing it needs was lost.** Collisions
+  are handled as above. Only when the server no longer holds the changes the device missed is the user
+  asked to choose: reload from the server, dropping this device's pending changes, or keep this
+  device's copy and stop syncing it.
+- **A device the server has forgotten gets the same choice.** The server forgets devices that stay
+  away, so it can remove their records.
+
+### How it works
+
+- **The cursor is shared ground.** Each device keeps, per server and profile, the position in the
+  profile's sync log up to which it has applied changes. It sends that cursor with every pull and every
+  push, so both sides know what the device has seen.
+- **Pull, compare, then push.** A sync pulls the changes after the cursor, applies them, and compares
+  them with the device's pending changes. Collisions are resolved by rule or by the user before
+  anything is sent. The push then carries the cursor, saying "made knowing the log up to here".
+- **The server keeps the final check.** If changes after the push's cursor from another device collide
+  with the pushed ones (one pushed between this device's pull and push), the server refuses the push
+  and the device pulls and compares again. The device's comparison is for the user; the server's
+  refusal is what keeps the data right, because every client and the web reach the same data.
+- **Collision detail comes from the per-concern versions.** The cursor decides which changes to
+  compare; the versions (progress, details, availability, relationships) decide whether two changes
+  actually collide. A rating change on one device and a progress change on another touch the same show
+  without colliding.
+- **The gap rule replaces the time window.** If a device's cursor is older than the oldest change the
+  server still holds, the device missed changes that are gone, so comparing would miss collisions and
+  the device must reload or keep its copy. How long a device has been away no longer decides this; the
+  active-device window (`MYTV_SYNC_DEVICE_ACTIVE_DAYS`) only decides how long an absent device holds
+  back purging of the log.
+- **Device records can be removed.** Because joining and adding a profile both finish by registering
+  the device, the only device that can sync an existing profile without a record is one the server
+  forgot. The server treats it like a device with a gap. So a device's record can be removed once it
+  has been away longer than the active-device window, and the record list no longer only grows.
+- **Tombstones can be pruned with the log.** A tombstone older than the log's purge point protects
+  nothing: any device that could still send a stale change to that row has a cursor before the purge
+  point and is caught by the gap rule.
+- **Restores and wipes stay with generations.** They change rows without going through the log, so the
+  cursor cannot see them; [ADR-016](../decisions.md) still covers them.
+
+### Where today's code differs
+
+Found while designing; the implementation plan starts from these.
+
+- **Adding a device's profile is two steps.** `addProfileToServer` (Flutter `session_bootstrap.dart`)
+  creates an empty profile with `POST /api/profiles`, then `SyncOrchestrator.uploadAddedProfile` pushes
+  the profile's rows as queued creates through `/api/sync/push`. If the push fails, an empty profile is
+  left on the server for everyone to see, and the device is unknown until its push lands.
+- **Joining does not wait for the first sync.** Picking a server profile (`_activateProfile` in
+  `lib/main.dart`) makes it active, then syncs; if the sync fails it shows "Profile selected, but server
+  data could not be loaded" and leaves the profile usable, so changes can be queued against a profile
+  that never finished joining.
+- **Push comes before pull, and conflicts are found only on the server.** A refused change is discarded
+  into the rejected-changes report; the device never compares what it pulls with what it has pending.
+- **The cursor is sent only on pull.** Push carries no cursor, and an inactive device is recognized only
+  by its `sync_devices` row being older than `MYTV_SYNC_DEVICE_ACTIVE_DAYS`, so removing the row today
+  would let a returning device's queue through.
+
+### Open questions
+
+- How a collision is shown to the user, and which collisions a rule settles without asking.
+- What the user sees when the server refuses a push because of a change that landed mid-sync. Ideally
+  nothing, because the device pulls, compares and retries on its own unless a collision needs the user.
+
 ## Implementation sequence
 
 1. Define operation types and capture them beside today's offline HTTP replay queue. **Started:**
@@ -93,14 +173,9 @@ frontend, but it should not be required for the installed app to open or manage 
    across active devices; `MYTV_SYNC_DEVICE_ACTIVE_DAYS` controls which devices hold the floor, defaulting
    to 30 days. Inactive-device pushes and apply-level rejected operations are rejected server-side instead
    of applied, and Flutter records a small local rejected-operation report before refreshing from
-   pull/snapshot data. **Remaining:** client UX for explaining that a device was refreshed from the server
-   and deciding whether old local queued edits should be surfaced for user review instead of discarded.
-   Tombstones (`sync_tombstones`) are also never pruned, so every delete leaves a row forever. A device
-   absent longer than the active-device window must reload from the server before its pushes are
-   accepted, so a tombstone older than that window likely protects nothing and could be pruned on the
-   same schedule as the sync log. Confirm that no path lets an inactive device's old operations reach
-   the applier before pruning, because a missing tombstone would let a stale device bring a deleted row
-   back.
+   pull/snapshot data. **Remaining:** what the user sees of old queued edits, absent devices' records that are
+   never removed, and tombstones (`sync_tombstones`) that are never pruned; all three are covered by
+   [the cursor design](#devices-the-sync-cursor-and-conflicts-designed-not-built).
 
 5. Client work.
 

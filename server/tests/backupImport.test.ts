@@ -159,6 +159,23 @@ test("a backup from a newer format is refused", async () => {
   });
 });
 
+// Format 1 still carried handled household sends, which would come back as
+// waiting ones.
+test("a backup from before the oldest restorable format is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = 1;
+    backup.shows[0].title = "From The Past";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /older version of MyTV/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
 test("a backup whose format version is not a number is refused", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);

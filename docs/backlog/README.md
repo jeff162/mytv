@@ -3,13 +3,17 @@
 Deferred work, known issues and future enhancements. Check here before starting something that may
 already be planned, and add to it when deferring work that is not critical.
 
+The order the next items will be worked in is kept in
+[flutter-parity.md → Remaining Work](../flutter-parity.md#remaining-work), which includes non-parity
+items.
+
 ## Projects
 
 Each of these has its own file because it carries a plan, a design or open questions.
 
 | Project | Summary |
 | --- | --- |
-| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built; stale-device UX and broader conflict rules remain. |
+| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built; the cursor design (whole joins and uploads, collisions shown to the user, the gap rule) and broader conflict rules remain. |
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
 | [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, household inbox) are for, then show, sync or drop each. |
 | [sent-history.md](sent-history.md) | Avoid sending a share that holds nothing new: Household marks and skips shows a recipient already has; Friends records tagged sends (synced) and warns when a code is all repeats. Designed, not built. |

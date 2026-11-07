@@ -54,7 +54,6 @@ export interface PendingRecommendation {
   senderProfileId: string;
   senderName: string;
   recommendationIds: string;
-  status: string;
   // `existing` is what the profile already has that the accept will skip
   // the show for, or null when it will be imported.
   shows: Array<{

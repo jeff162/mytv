@@ -21,6 +21,10 @@ and point out the conflict.
 - A new complication does not overturn an agreed principle. Check whether it contradicts the principle
   or only complicates it; usually the answer is to keep the principle and fill the gap the
   complication exposed. If it really does break the principle, say so plainly.
+- In a design discussion, work out the ideal way the feature would work to give the user the experience
+  intended, and argue from that. What the code does today, and how big a change the design would be,
+  come after the design is settled, when deciding how to implement it, because bringing them in earlier
+  bends the design toward what already exists.
 - Settle any either/or inside a proposal before asking for the go, and say when the work changes
   existing look or behavior, because approval is read as approving the whole proposal as described.
 - Repeat any question for the user in the closing summary, because one buried mid-answer is easily

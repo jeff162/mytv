@@ -5,11 +5,12 @@
 
 import { Router } from "express";
 import crypto from "crypto";
-import { db } from "../db";
+import { compactDatabase, db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 import { isShareSecret, newShareSecret } from "../shareSecret";
+import { deleteProfileRows } from "../services/profileDeletion";
 
 const router = Router();
 
@@ -213,14 +214,8 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
     ...recs.map((r) => r.posterUrl),
   ].filter(Boolean);
 
-  db.prepare("DELETE FROM shows WHERE profileId = ?").run(id);
-  db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(id);
-  // Contacts moved to profile-scope in v12; deleting a profile
-  // removes its friends list (along with any per-friend secrets
-  // that only made sense in that profile's context).
-  db.prepare("DELETE FROM contacts WHERE profileId = ?").run(id);
-  db.prepare("DELETE FROM profiles WHERE id = ?").run(id);
-
+  deleteProfileRows(id);
+  compactDatabase();
   imagesToClean.forEach(cleanupCachedImage);
 
   res.json({ success: true });

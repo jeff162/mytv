@@ -96,7 +96,7 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
   }
 });
 
-const notPendingError = "This recommendation was already accepted or declined.";
+const notPendingError = "This recommendation was already handled or no longer exists.";
 
 type SenderShow = Pick<ShowRow, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
 
@@ -122,7 +122,7 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
       SELECT pr.*, p.name as senderName
       FROM pending_recommendations pr
       JOIN profiles p ON pr.senderProfileId = p.id
-      WHERE pr.recipientProfileId = ? AND pr.status = 'pending'
+      WHERE pr.recipientProfileId = ?
       ORDER BY pr.sentAt DESC
     `,
       )
@@ -148,8 +148,8 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 // Accepting imports the shows the way a share code from the sender would
-// be imported (see services/shareImport.ts), in one transaction with the
-// status change, so a failure leaves the item pending and nothing imported.
+// be imported (see services/shareImport.ts), in one transaction with
+// deleting the send, so a failure leaves it waiting and nothing imported.
 router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
@@ -157,9 +157,7 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 
     const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
       const pending = db
-        .prepare(
-          "SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'",
-        )
+        .prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
         .get(id, profileId) as PendingRecommendationRow | undefined;
       if (!pending) {
         return { status: 404, body: { error: notPendingError } };
@@ -170,7 +168,7 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
       if (!sender) {
         return { status: 400, body: { error: "Sender profile not found" } };
       }
-      db.prepare("UPDATE pending_recommendations SET status = 'accepted' WHERE id = ?").run(id);
+      db.prepare("DELETE FROM pending_recommendations WHERE id = ?").run(id);
 
       const shows = senderShows(pending);
 
@@ -204,12 +202,8 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
-    // Only a waiting send can be declined, so a decline from a page that
-    // still lists one accepted elsewhere does not overwrite the accept.
     const result = db
-      .prepare(
-        "UPDATE pending_recommendations SET status = 'declined' WHERE id = ? AND recipientProfileId = ? AND status = 'pending'",
-      )
+      .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
       .run(id, req.profileId);
     if (result.changes === 0) {
       return res.status(404).json({ error: notPendingError });

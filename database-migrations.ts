@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 25;
+export const LATEST_SCHEMA_VERSION = 26;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -221,8 +221,7 @@ export function buildBaseSchema(db: Database.Database): void {
       senderProfileId TEXT NOT NULL,
       recipientProfileId TEXT NOT NULL,
       recommendationIds TEXT NOT NULL,
-      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      status TEXT DEFAULT 'pending'
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS account_settings (
@@ -1190,6 +1189,14 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // src/lib/sourceGraph.ts), so the saved picks are dropped.
       console.log("[DB] Migration v25: Dropping network preferences");
       db.prepare("DROP TABLE IF EXISTS network_preferences").run();
+    },
+    26: (db) => {
+      // A household send is deleted once accepted or declined, so every
+      // row is waiting and the status column goes. Handled rows were read
+      // by nothing.
+      console.log("[DB] Migration v26: Dropping handled household sends");
+      db.prepare("DELETE FROM pending_recommendations WHERE status IS NOT 'pending'").run();
+      db.prepare("ALTER TABLE pending_recommendations DROP COLUMN status").run();
     },
   };
 

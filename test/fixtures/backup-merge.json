@@ -101,7 +101,7 @@
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 1,
+    "backupFormat": 2,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
@@ -382,7 +382,7 @@
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "9721e458395f211ca1a5cbb158a03cf13f1ef488c70a7f200abba76cfcfd659d"
+    "integrityHash": "5cb67b0e53efc9611c47f91990d31bc67181dfbcbae79353dcb58991006cbd64"
   },
   "expected": {
     "shows": [

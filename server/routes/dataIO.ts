@@ -50,7 +50,7 @@
 
 import { Router } from "express";
 import crypto from "crypto";
-import { db } from "../db";
+import { compactDatabase, db } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { BACKUP_FORMAT_VERSION, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -58,6 +58,7 @@ import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
 import { getProfileShareSecret, newShareSecret } from "../shareSecret";
 import { raiseSyncGeneration } from "../services/syncGenerations";
+import { deleteProfileRows } from "../services/profileDeletion";
 import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
 import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
 import { refreshMdnsAnnouncement } from "../mdns";
@@ -332,6 +333,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   if (type === "mytv-backup-full") {
     try {
       const result = importFullBackup(backup, strategy, accountId);
+      if (strategy === "replace") compactDatabase();
       // A Replace with another system's backup leaves this server holding
       // that system's data, so it becomes a new system with a new id;
       // devices that knew it ask before switching (server/instance.ts).
@@ -627,6 +629,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }
     })();
 
+    if (strategy === "replace") compactDatabase();
     res.json({ success: true, count: shows.length });
   } catch (e: any) {
     console.error("[ERROR] Import Data:", e);
@@ -669,6 +672,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
       }
     })();
 
+    compactDatabase();
     imagesToClean.forEach(cleanupCachedImage);
 
     res.json({ success: true });
@@ -735,13 +739,20 @@ function importFullBackup(
       // Every profile the restore replaces or removes, and the household
       // source list, get a new sync generation so their devices learn of
       // it. A removed profile's devices also find it gone on their next
-      // sync.
-      const replacedProfileIds = new Set<string>([
-        ...(db.prepare("SELECT id FROM profiles").all() as Array<{ id: string }>).map((p) => p.id),
-        ...profiles.map((p) => p.id).filter((id): id is string => typeof id === "string"),
-      ]);
-      for (const profileId of replacedProfileIds) raiseSyncGeneration(accountId, profileId);
+      // sync, and its remaining rows (its sync log and devices) go.
+      const restoredProfileIds = new Set(
+        profiles.map((p) => p.id).filter((id): id is string => typeof id === "string"),
+      );
+      const currentProfileIds = (
+        db.prepare("SELECT id FROM profiles").all() as Array<{ id: string }>
+      ).map((p) => p.id);
+      for (const profileId of new Set([...currentProfileIds, ...restoredProfileIds])) {
+        raiseSyncGeneration(accountId, profileId);
+      }
       raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+      for (const profileId of currentProfileIds) {
+        if (!restoredProfileIds.has(profileId)) deleteProfileRows(profileId);
+      }
 
       // Order doesn't matter — there are no FK constraints in this
       // schema (the explicit FK on sources was removed in v2). Wipe
@@ -822,14 +833,13 @@ function importFullBackup(
       }
       for (const r of pendingRecommendations) {
         db.prepare(
-          "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt, status) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
         ).run(
           r.id,
           r.senderProfileId,
           r.recipientProfileId,
           r.recommendationIds,
           r.sentAt ?? Date.now(),
-          r.status || "pending",
         );
       }
       return;
@@ -991,14 +1001,13 @@ function importFullBackup(
     }
     for (const r of pendingRecommendations) {
       db.prepare(
-        "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt, status) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
       ).run(
         r.id,
         r.senderProfileId,
         r.recipientProfileId,
         r.recommendationIds,
         r.sentAt ?? Date.now(),
-        r.status || "pending",
       );
     }
   })();
