@@ -142,11 +142,19 @@ delete a show the offline device then edits). Bring the offline device back.
 instead of sending it: its own name stays on screen, and its other changes
 sync. A suspend on the other device does not collide with a rename and both
 apply. An edit to a show deleted elsewhere is held too. A held change is not
-sent on later syncs until the user decides (the collision screen, still to be
-built), and is released by itself if the other device's change comes to match
-it. If the other device's rename lands between the returning device's
-comparison and its push, the server refuses the push as a conflict and the
-device compares again and holds it, with nothing lost.
+sent on later syncs until the user decides, and is released by itself if the
+other device's change comes to match it. If the other device's rename lands
+between the returning device's comparison and its push, the server refuses the
+push as a conflict and the device compares again and holds it, with nothing
+lost.
+
+**Deciding:** A banner says how many changes need a choice; tapping it shows
+each held row with both versions. "Keep this device's" sends this device's
+version on the next sync and both devices end with it (the rename; the edited
+show, created again). "Use the other" puts the other version on this device
+(the other name; the show removed here too). A delete held against an edit
+works the same way: keeping it deletes the show everywhere, using the other
+brings it back on this device. Closing the dialog leaves the change held.
 
 ### 9. New device gets a snapshot, not historical reconstruction
 

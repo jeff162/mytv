@@ -21,6 +21,7 @@ class HomeSnapshot {
     required this.searchForMatchesWhenAddingShows,
     this.rejectedSyncReport,
     this.keptOnDevice = false,
+    this.collisionsToDecide = 0,
   });
 
   final LocalEntityCounts counts;
@@ -40,6 +41,11 @@ class HomeSnapshot {
   /// The user kept this device's copy of the active profile after a reset,
   /// so it is not syncing with the server.
   final bool keptOnDevice;
+
+  /// How many rows have changes held because they collide with changes
+  /// made elsewhere, each waiting for the user to keep this device's
+  /// version or use the other (see `sync_collisions.dart`).
+  final int collisionsToDecide;
 }
 
 class RejectedSyncReport {

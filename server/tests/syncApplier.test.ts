@@ -938,6 +938,58 @@ test("delete tombstones prevent stale show resurrection", () => {
   assert.equal(row, undefined);
 });
 
+// A device that keeps its copy of a row deleted elsewhere sends a create
+// stamped after the delete, which brings the row back.
+test("a create newer than the delete restores the row", () => {
+  const context = { accountId: "local", profileId: "profile-1" };
+  applySyncOperation(
+    {
+      operationId: "op-show-delete-before-keep",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: "show-kept",
+      action: "delete",
+      payload: { id: "show-kept", profileId: "profile-1" },
+      createdAt: 1782043200000,
+    },
+    context,
+  );
+
+  const keptCreate = applySyncOperation(
+    {
+      operationId: "op-show-kept-create",
+      profileId: "profile-1",
+      deviceId: "device-2",
+      entityType: "show",
+      entityId: "show-kept",
+      action: "create",
+      payload: {
+        id: "show-kept",
+        profileId: "profile-1",
+        title: "Kept on device 2",
+        status: "watching",
+        currentSeason: 2,
+        currentEpisode: 3,
+        updatedAt: 1782043300000,
+      },
+      createdAt: 1782043300000,
+    },
+    context,
+  );
+
+  assert.equal(keptCreate.status, "applied");
+  const row = db
+    .prepare("SELECT * FROM shows WHERE id = ? AND profileId = ?")
+    .get("show-kept", "profile-1") as Record<string, unknown> | undefined;
+  assert.equal(row?.title, "Kept on device 2");
+  assert.equal(row?.currentEpisode, 3);
+  const tombstone = db
+    .prepare("SELECT * FROM sync_tombstones WHERE entityType = ? AND entityId = ?")
+    .get("show", "show-kept");
+  assert.equal(tombstone, undefined);
+});
+
 // Receipts are only ever created, so a replayed create changes nothing.
 test("received creates apply once and other actions are refused", () => {
   const context = { accountId: "local", profileId: "profile-1" };

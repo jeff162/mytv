@@ -39,7 +39,8 @@ import 'src/scheduler/task_error_policy.dart';
 import 'src/scheduler/scheduler_service.dart';
 import 'src/security/secure_settings_service.dart';
 import 'src/server/server_connection_service.dart';
-import 'src/server/not_syncing_banner.dart';
+import 'src/server/sync_banner.dart';
+import 'src/server/sync_collision_dialog.dart';
 import 'src/server/sync_reset_dialog.dart';
 import 'src/shows/library_ordering.dart';
 import 'src/theme/mytv_theme.dart';
@@ -69,6 +70,7 @@ import 'src/session/session_profile_service.dart';
 import 'src/sync/local_sync_service.dart';
 import 'src/sync/opportunistic_sync_service.dart';
 import 'src/sync/sync_client.dart';
+import 'src/sync/sync_collisions.dart';
 import 'src/sync/sync_orchestrator.dart';
 import 'src/sync/sync_types.dart';
 import 'src/tmdb/tmdb_models.dart';
@@ -502,6 +504,78 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// Only one reset prompt at a time: syncs that run while it is open find
   /// the same reset and would ask again.
   bool _resetPromptOpen = false;
+
+  /// Whether the held collisions are being reviewed, so a second tap on
+  /// the banner does not open them twice.
+  bool _reviewingCollisions = false;
+
+  /// A profile kept apart after a reset is not syncing at all, so its
+  /// banner wins over held collisions, which wait until it syncs again.
+  Widget? _syncBanner(HomeSnapshot data) {
+    if (data.keptOnDevice) {
+      return SyncBanner(
+        message: "This profile isn't syncing · Tap to reload",
+        onTap: () => unawaited(_offerReloadOfKeptProfile()),
+      );
+    }
+    final count = data.collisionsToDecide;
+    if (count == 0) return null;
+    return SyncBanner(
+      message: count == 1
+          ? '1 change needs your choice'
+          : '$count changes need your choice',
+      onTap: () => unawaited(_reviewHeldCollisions()),
+    );
+  }
+
+  /// Opens the held collisions one at a time, oldest first, until the user
+  /// closes one without choosing or none is left. Each choice is local:
+  /// it rewrites or drops the held changes, and the sync it requests
+  /// sends what was kept.
+  Future<void> _reviewHeldCollisions() async {
+    if (!mounted || _reviewingCollisions) return;
+    _reviewingCollisions = true;
+    try {
+      while (mounted) {
+        final rows = await _syncOrchestrator.heldRows();
+        if (rows.isEmpty || !mounted) break;
+        final sources = {
+          for (final source in _lastSnapshot?.sources ?? const <LocalSource>[])
+            source.id: source.name,
+        };
+        final decided = await showSyncCollisionDialog(
+          context: context,
+          row: rows.first,
+          sourceName: (id) => sources[id],
+          onChoose: (choice) => _resolveHeldCollision(rows.first, choice),
+        );
+        if (!decided) break;
+      }
+    } finally {
+      _reviewingCollisions = false;
+    }
+    _refreshSnapshot();
+  }
+
+  Future<bool> _resolveHeldCollision(
+    HeldRow row,
+    SyncCollisionChoice choice,
+  ) async {
+    try {
+      switch (choice) {
+        case SyncCollisionChoice.keepThisDevice:
+          await _syncOrchestrator.keepThisDevicesVersion(row);
+        case SyncCollisionChoice.useOther:
+          await _syncOrchestrator.useOtherVersion(row);
+      }
+    } catch (e) {
+      debugPrint('Resolving a sync collision failed: $e');
+      _showMessage("Couldn't save your choice. Try again.");
+      return false;
+    }
+    _requestOpportunisticSync();
+    return true;
+  }
 
   /// A server the user chose to stay offline from in this run, so reloads
   /// do not ask again. The next start asks again.
@@ -2309,19 +2383,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         }
 
         // Every tab draws its own in-page header (profile, title, actions),
-        // as on the web, so the app bar holds only the not-syncing banner.
+        // as on the web, so the app bar holds only the sync banner.
+        final banner = _syncBanner(data);
         return Scaffold(
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(
-              data.keptOnDevice ? NotSyncingBanner.height : 0,
+              banner == null ? 0 : SyncBanner.height,
             ),
             child: SafeArea(
               bottom: false,
-              child: data.keptOnDevice
-                  ? NotSyncingBanner(
-                      onTap: () => unawaited(_offerReloadOfKeptProfile()),
-                    )
-                  : const SizedBox.shrink(),
+              child: banner ?? const SizedBox.shrink(),
             ),
           ),
           body: body,

@@ -62,6 +62,9 @@ class HomeSnapshotService {
     final keptOnDevice = await SyncResetStore(
       database,
     ).isKeptOnDevice(effectiveProfileId);
+    final collisionsToDecide = await database.countHeldRows(
+      profileId: effectiveProfileId,
+    );
 
     return HomeSnapshot(
       counts: counts,
@@ -78,6 +81,7 @@ class HomeSnapshotService {
       searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
       rejectedSyncReport: rejectedSyncReport,
       keptOnDevice: keptOnDevice,
+      collisionsToDecide: collisionsToDecide,
     );
   }
 

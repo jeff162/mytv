@@ -722,6 +722,51 @@ class LocalDatabase {
     );
   }
 
+  /// Replaces the queued changes [operationIds] with [replacement], in one
+  /// transaction, so the row is never left with neither.
+  Future<void> replaceQueuedOperations(
+    List<String> operationIds,
+    LocalSyncQueueItem replacement,
+  ) async {
+    final db = await _requireDb();
+    await db.transaction((txn) async {
+      if (operationIds.isNotEmpty) {
+        final placeholders = List.filled(operationIds.length, '?').join(',');
+        await txn.delete(
+          'sync_queue',
+          where: 'operationId IN ($placeholders)',
+          whereArgs: operationIds,
+        );
+      }
+      await txn.insert('sync_queue', {
+        'operationId': replacement.operationId,
+        'profileId': replacement.profileId,
+        'entityType': replacement.entityType,
+        'entityId': replacement.entityId,
+        'action': replacement.action,
+        'payloadJson': replacement.payloadJson,
+        'createdAt': replacement.createdAt,
+        'appliedAt': replacement.appliedAt,
+      });
+    });
+  }
+
+  /// How many rows of the profile have changes held for the user to
+  /// decide. All held changes for one row are decided together, so this is
+  /// the number of decisions waiting.
+  Future<int> countHeldRows({required String profileId}) async {
+    final db = await _requireDb();
+    final rows = await db.rawQuery(
+      '''
+      SELECT COUNT(DISTINCT entityType || ':' || IFNULL(entityId, '')) AS count
+      FROM sync_queue
+      WHERE profileId = ? AND collisionJson IS NOT NULL AND appliedAt IS NULL
+      ''',
+      [profileId],
+    );
+    return (rows.first['count'] as int?) ?? 0;
+  }
+
   /// Replaces what a queued change sends.
   Future<void> updateQueuedOperationPayload(
     String operationId,

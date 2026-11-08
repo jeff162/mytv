@@ -378,6 +378,283 @@ void main() {
       expect(refused.single, contains('Severance'));
       expect(await queue(), isEmpty);
     });
+
+    test('two edits made here in a row are not a collision', () async {
+      server.sources.add(_serverSource('s1', name: 'Hulu'));
+      await renameLocally('s1', 'Hulu + Live');
+      // The second rename builds on the version the first will produce.
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-s1-again',
+          profileId: _profileId,
+          entityType: 'source',
+          entityId: 's1',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 's1',
+            'name': 'Hulu Live TV',
+            'baseVersions': {'details': 2},
+            'updatedAt': 3001,
+          }),
+          createdAt: 3001,
+        ),
+      );
+
+      await orchestrator().synchronizeNow();
+
+      expect(server.pushedOperationIds, ['op-s1', 'op-s1-again']);
+      expect(await queue(), isEmpty);
+      expect(server.sources.single['name'], 'Hulu Live TV');
+    });
+
+    test('a later change to a row with a held change waits with it', () async {
+      server.sources.add(
+        _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
+      );
+      await renameLocally('s1', 'Hulu + Live');
+      // Its version happens to match the server's, but it builds on the
+      // held rename, so sending it alone would land on the other change.
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-s1-later',
+          profileId: _profileId,
+          entityType: 'source',
+          entityId: 's1',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 's1',
+            'name': 'Hulu Live TV',
+            'baseVersions': {'details': 2},
+          }),
+          createdAt: 3001,
+        ),
+      );
+
+      await orchestrator().synchronizeNow();
+
+      expect(server.pushedOperationIds, isEmpty);
+      expect((await queue()).every((item) => item.isHeld), isTrue);
+      expect(await database.countHeldRows(profileId: _profileId), 1);
+      expect(await orchestrator().heldRows(), hasLength(1));
+    });
+
+    test('a held change keeps this device\'s row however far the other '
+        'went', () async {
+      // Renamed twice elsewhere, so the server's version is ahead of this
+      // device's copy, which would otherwise take it.
+      server.sources.add(
+        _serverSource('s1', name: 'Hulu TV', detailsVersion: 3),
+      );
+      await renameLocally('s1', 'Hulu + Live');
+
+      await orchestrator().synchronizeNow();
+
+      final local = await database.getEntityRow(table: 'sources', id: 's1');
+      expect(local?['name'], 'Hulu + Live');
+      expect(
+        (await orchestrator().heldRows()).single.local?['name'],
+        'Hulu + Live',
+      );
+    });
+
+    group('deciding a held collision', () {
+      Future<void> storeShow({String title = 'Severance'}) =>
+          database.upsertShow(
+            LocalShow(
+              id: 'show-1',
+              profileId: _profileId,
+              title: title,
+              status: 'watching',
+              updatedAt: 3000,
+              rawJson: jsonEncode({
+                'id': 'show-1',
+                'title': title,
+                'currentSeason': 1,
+                'currentEpisode': 4,
+              }),
+            ),
+          );
+
+      Future<void> queueShowChange(String action) => database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-show-$action',
+          profileId: _profileId,
+          entityType: 'show',
+          entityId: 'show-1',
+          action: action,
+          payloadJson: jsonEncode({
+            'id': 'show-1',
+            if (action == 'update') 'rating': 4,
+            'updatedAt': 3000,
+          }),
+          createdAt: 3000,
+        ),
+      );
+
+      Map<String, Object?> serverShow() => {
+        'id': 'show-1',
+        'profileId': _profileId,
+        'title': 'Severance',
+        'currentSeason': 2,
+        'currentEpisode': 1,
+        'progressVersion': 3,
+        'status': 'watching',
+        'isArchived': 0,
+        'updatedAt': 5000,
+      };
+
+      Future<HeldRow> heldRow() async =>
+          (await orchestrator().heldRows()).single;
+
+      test('keeping a renamed source sends it based on the other', () async {
+        server.sources.add(
+          _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
+        );
+        await renameLocally('s1', 'Hulu + Live');
+        await orchestrator().synchronizeNow();
+        final row = await heldRow();
+        expect(row.kind, SyncCollisionKind.changedElsewhere);
+
+        await orchestrator().keepThisDevicesVersion(row);
+        await orchestrator().synchronizeNow();
+
+        expect(await queue(), isEmpty);
+        expect(server.sources.single['name'], 'Hulu + Live');
+        final sent = server.pushed.single['payload'] as Map;
+        expect(sent['baseVersions'], {'details': 2});
+      });
+
+      test('a source changed again after keeping is held again', () async {
+        server.sources.add(
+          _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
+        );
+        await renameLocally('s1', 'Hulu + Live');
+        await orchestrator().synchronizeNow();
+        await orchestrator().keepThisDevicesVersion(await heldRow());
+        server.sources[0] = _serverSource(
+          's1',
+          name: 'Hulu TV',
+          detailsVersion: 3,
+        );
+
+        await orchestrator().synchronizeNow();
+
+        expect(server.pushed, isEmpty);
+        expect((await heldRow()).remote?['name'], 'Hulu TV');
+      });
+
+      test('using the other source takes the server\'s version', () async {
+        server.sources.add(
+          _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
+        );
+        await renameLocally('s1', 'Hulu + Live');
+        await orchestrator().synchronizeNow();
+
+        await orchestrator().useOtherVersion(await heldRow());
+
+        expect(await queue(), isEmpty);
+        final local = await database.getEntityRow(table: 'sources', id: 's1');
+        expect(local?['name'], 'Hulu (US)');
+        expect(local?['detailsVersion'], 2);
+        await orchestrator().synchronizeNow();
+        expect(server.pushed, isEmpty);
+      });
+
+      test('keeping a show deleted elsewhere creates it again', () async {
+        await storeShow();
+        await queueShowChange('update');
+        await orchestrator().synchronizeNow();
+        final row = await heldRow();
+        expect(row.kind, SyncCollisionKind.deletedElsewhere);
+        final before = DateTime.now().millisecondsSinceEpoch;
+
+        await orchestrator().keepThisDevicesVersion(row);
+        await orchestrator().synchronizeNow();
+
+        final sent = server.pushed.single;
+        expect(sent['action'], 'create');
+        expect(sent['createdAt'] as int, greaterThanOrEqualTo(before));
+        final payload = sent['payload'] as Map;
+        expect(payload['title'], 'Severance');
+        expect(payload['currentEpisode'], 4);
+        expect(payload['updatedAt'], sent['createdAt']);
+        expect(await queue(), isEmpty);
+      });
+
+      test('using the other deletes a show deleted elsewhere', () async {
+        await storeShow();
+        await queueShowChange('update');
+        await orchestrator().synchronizeNow();
+
+        await orchestrator().useOtherVersion(await heldRow());
+
+        expect(await database.getEntityRow(table: 'shows', id: 'show-1'), null);
+        expect(await queue(), isEmpty);
+      });
+
+      test('keeping a delete of a show edited elsewhere sends it newer '
+          'than the edit', () async {
+        server.shows.add(serverShow());
+        await queueShowChange('delete');
+        await orchestrator().synchronizeNow();
+        final row = await heldRow();
+        expect(row.kind, SyncCollisionKind.editedElsewhere);
+
+        await orchestrator().keepThisDevicesVersion(row);
+        await orchestrator().synchronizeNow();
+
+        final sent = server.pushed.single;
+        expect(sent['action'], 'delete');
+        expect(sent['createdAt'] as int, greaterThan(5000));
+        expect(await queue(), isEmpty);
+      });
+
+      test('using the other brings back a show deleted here', () async {
+        server.shows.add(serverShow());
+        await queueShowChange('delete');
+        await orchestrator().synchronizeNow();
+
+        await orchestrator().useOtherVersion(await heldRow());
+
+        expect(await queue(), isEmpty);
+        final local = await database.getEntityRow(table: 'shows', id: 'show-1');
+        expect(local?['title'], 'Severance');
+      });
+
+      test('a show deleted on both sides needs no choice', () async {
+        await queueShowChange('update');
+        await queueShowChange('delete');
+
+        await orchestrator().synchronizeNow();
+
+        expect(await orchestrator().heldRows(), isEmpty);
+        expect(await queue(), isEmpty);
+        expect(server.pushedOperationIds, ['op-show-delete']);
+      });
+
+      test(
+        'a choice made after a sync released the change does nothing',
+        () async {
+          server.sources.add(
+            _serverSource('s1', name: 'Hulu (US)', detailsVersion: 2),
+          );
+          await renameLocally('s1', 'Hulu + Live');
+          await orchestrator().synchronizeNow();
+          final row = await heldRow();
+          server.sources[0] = _serverSource(
+            's1',
+            name: 'Hulu + Live',
+            detailsVersion: 3,
+          );
+          await orchestrator().synchronizeNow();
+
+          await orchestrator().useOtherVersion(row);
+
+          final local = await database.getEntityRow(table: 'sources', id: 's1');
+          expect(local?['name'], 'Hulu + Live');
+        },
+      );
+    });
   });
 }
 
@@ -388,6 +665,7 @@ class _FakeServer {
   final sources = <Map<String, Object?>>[];
   final pulled = <Map<String, Object?>>[];
   final pushedOperationIds = <String>[];
+  final pushed = <Map<String, Object?>>[];
   var pushAttempts = 0;
 
   /// Renames a source just before the next push is answered, and refuses a
@@ -477,6 +755,10 @@ class _FakeServer {
         continue;
       }
       pushedOperationIds.add(id);
+      pushed.add(op.cast<String, Object?>());
+      if (source != null && op['action'] == 'update') {
+        _applySourceUpdate(sources.indexOf(source), payload);
+      }
     }
     refuseNextPush = false;
     return {
@@ -490,5 +772,24 @@ class _FakeServer {
       'generations': {'profile': 0, 'householdSources': 0},
       'resetRequired': {'profile': false, 'householdSources': false},
     };
+  }
+
+  /// Writes the update's fields and bumps the version of each group it
+  /// carries, as the server does.
+  void _applySourceUpdate(int index, Map<String, Object?> payload) {
+    const columns = {
+      'details': 'detailsVersion',
+      'availability': 'availabilityVersion',
+      'relationships': 'relationshipVersion',
+    };
+    final next = {...sources[index]};
+    for (final MapEntry(:key, :value) in payload.entries) {
+      if (key != 'baseVersions' && next.containsKey(key)) next[key] = value;
+    }
+    for (final group in (payload['baseVersions'] as Map?)?.keys ?? const []) {
+      final column = columns[group]!;
+      next[column] = (next[column] as int) + 1;
+    }
+    sources[index] = next;
   }
 }

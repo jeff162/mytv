@@ -3,13 +3,15 @@
 
 import 'package:flutter/material.dart';
 
-/// Shown above every tab while the active profile's copy on this device was
-/// kept apart after a reset, so its changes are not reaching the server.
-/// Being offline needs no bar on a device that works without a server; a
-/// connected server shows as a dot on the profile button instead.
-class NotSyncingBanner extends StatelessWidget {
-  const NotSyncingBanner({super.key, required this.onTap});
+/// Shown above every tab while sync needs the user: the active profile's
+/// copy here was kept apart after a reset, or changes are held until the
+/// user decides between them and changes made elsewhere. Being offline
+/// needs no bar on a device that works without a server; a connected
+/// server shows as a dot on the profile button instead.
+class SyncBanner extends StatelessWidget {
+  const SyncBanner({super.key, required this.message, required this.onTap});
 
+  final String message;
   final VoidCallback onTap;
   static const double height = 32;
 
@@ -26,7 +28,7 @@ class NotSyncingBanner extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           color: Theme.of(context).colorScheme.surfaceContainerHighest,
           child: Text(
-            "This profile isn't syncing · Tap to reload",
+            message,
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,

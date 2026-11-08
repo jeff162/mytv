@@ -21,6 +21,14 @@ import '../local/local_models.dart';
 // server/routes/sync.ts) when one lands while the device is syncing. The
 // two lists must match: a kind only the server finds would be retried
 // forever.
+//
+// The user decides one row at a time ([HeldRow]). "Keep this device's"
+// replaces the row's held changes with one the server will now accept:
+// a source update based on the server's versions ([keptSourceUpdate]), a
+// create of the whole row for a row deleted elsewhere, or the delete
+// again for a row edited elsewhere, each stamped now so it is newer than
+// the change it overrides. "Use the other" drops them and takes the
+// server's row.
 
 enum SyncCollisionKind {
   /// The same part of the row was changed elsewhere.
@@ -203,6 +211,98 @@ QueuedChangeCheck _checkSourceUpdate(
   if (trimmedBase.isEmpty) return const AlreadyOnServer();
   trimmed['baseVersions'] = trimmedBase;
   return SendTrimmed(trimmed);
+}
+
+/// [remote] as it will stand once [payload], a source update sent before
+/// the change being compared, lands: its fields written and the version of
+/// each group it carries one higher, as the server bumps it. Two edits
+/// made here in a row chain their versions (the second is based on the
+/// version the first will produce), so the second is compared with this
+/// rather than the server's row as read, or it would look like a
+/// collision.
+Map<String, Object?> sourceRowAfter(
+  Map<String, Object?> remote,
+  Map<String, Object?> payload,
+) {
+  final baseVersions = payload['baseVersions'];
+  if (baseVersions is! Map) return remote;
+  final next = <String, Object?>{...remote};
+  for (final group in baseVersions.keys) {
+    final fields = sourceVersionGroups[group];
+    final column = _sourceVersionColumns[group];
+    if (fields == null || column == null) continue;
+    for (final field in fields) {
+      if (payload.containsKey(field)) next[field] = payload[field];
+    }
+    next[column] = (_asInt(remote[column]) ?? 0) + 1;
+  }
+  return next;
+}
+
+/// One row's held changes, decided together: the user keeps this device's
+/// version or uses the other.
+class HeldRow {
+  const HeldRow({
+    required this.entityType,
+    required this.entityId,
+    required this.kind,
+    required this.groups,
+    required this.local,
+    required this.remote,
+  });
+
+  /// `show`, `source`, `recommendation` or `contact`.
+  final String entityType;
+  final String entityId;
+
+  /// [SyncCollisionKind.editedElsewhere] when this device deleted the row,
+  /// [SyncCollisionKind.deletedElsewhere] when the server no longer has it,
+  /// and [SyncCollisionKind.changedElsewhere] otherwise.
+  final SyncCollisionKind kind;
+
+  /// The source version groups the held changes touch, which include the
+  /// colliding ones.
+  final List<String> groups;
+
+  /// This device's row, with its stored payload's fields; null when this
+  /// device deleted it.
+  final Map<String, Object?>? local;
+
+  /// The server's row as last compared; null when it is gone.
+  final Map<String, Object?>? remote;
+}
+
+/// What "Keep this device's" sends for a source whose held changes collide
+/// with changes made elsewhere: one update with this device's current
+/// values of every group the held changes touch ([groups]), each based on
+/// [remote]'s version, so the server takes it as a current edit. A later
+/// change elsewhere moves the version on, and the next comparison holds
+/// it again.
+Map<String, Object?> keptSourceUpdate({
+  required Map<String, Object?> local,
+  required Map<String, Object?> remote,
+  required Iterable<String> groups,
+  required int at,
+}) {
+  final payload = <String, Object?>{
+    'id': local['id'],
+    'profileId': local['profileId'],
+  };
+  final baseVersions = <String, Object?>{};
+  for (final group in groups) {
+    final fields = sourceVersionGroups[group];
+    final column = _sourceVersionColumns[group];
+    if (fields == null || column == null) continue;
+    for (final field in fields) {
+      payload[field] = field == 'isActive'
+          ? _asBool(local[field])
+          : local[field];
+    }
+    baseVersions[group] = _asInt(remote[column]);
+  }
+  payload['baseVersions'] = baseVersions;
+  payload['updatedAt'] = at;
+  return payload;
 }
 
 // The server stores availability as 0/1; devices send a bool.

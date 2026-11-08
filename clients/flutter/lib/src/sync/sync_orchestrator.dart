@@ -14,6 +14,7 @@ import '../session/session_models.dart';
 import '../home/home_snapshot_service.dart';
 import 'local_sync_service.dart';
 import 'sync_client.dart';
+import 'sync_collisions.dart';
 import 'sync_reset_store.dart';
 import 'sync_types.dart';
 
@@ -330,6 +331,20 @@ class SyncOrchestrator {
       null,
     );
   }
+
+  /// The active profile's rows with changes held for the user to decide
+  /// (see `sync_collisions.dart`).
+  Future<List<HeldRow>> heldRows() async =>
+      (await _buildSyncService()).heldRows();
+
+  /// The user kept this device's version of [row]. The caller requests a
+  /// sync to send it.
+  Future<void> keepThisDevicesVersion(HeldRow row) async =>
+      (await _buildSyncService()).keepThisDevicesVersion(row);
+
+  /// The user chose the other version of [row] over this device's.
+  Future<void> useOtherVersion(HeldRow row) async =>
+      (await _buildSyncService()).useOtherVersion(row);
 
   /// Whether choosing [profileId] means joining it: it is on the connected
   /// server, and this device has never synced it there and holds nothing

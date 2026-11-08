@@ -2,11 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import 'profile_upload_queue.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
 import 'sync_types.dart';
@@ -122,29 +124,46 @@ class LocalSyncService {
     };
     final created = <String>{};
     final alreadyOnServer = <String>[];
+    // A row's held changes are decided together, and a later change to it
+    // may build on a held one (an edit made here after it), so once a row
+    // has a held change the rest of its changes wait with it.
+    final heldRowCollisions = <String, SyncCollision>{};
     var held = 0;
     for (final item in queued) {
       final table = _tableForEntityType(item.entityType.toLowerCase());
       final id = item.entityId;
       if (table == null || id == null) continue;
       final key = '$table:$id';
-      final check = checkQueuedChange(
-        item,
-        remote: rows[table]?[id],
-        createdHere: created.contains(key),
-      );
+      final heldRow = heldRowCollisions[key];
+      final check = heldRow != null
+          ? HoldForUser(heldRow)
+          : checkQueuedChange(
+              item,
+              remote: rows[table]?[id],
+              createdHere: created.contains(key),
+            );
       if (item.action.toLowerCase() == 'create') created.add(key);
       switch (check) {
+        case HoldForUser(
+              collision: SyncCollision(
+                kind: SyncCollisionKind.deletedElsewhere,
+              ),
+            )
+            when await database.getEntityRow(table: table, id: id) == null:
+          // Deleted here as well, so both sides agree.
+          alreadyOnServer.add(item.operationId);
         case HoldForUser(:final collision):
           await database.holdQueuedOperation(
             item.operationId,
             collisionJson: collision.toJsonText(),
           );
+          heldRowCollisions[key] = collision;
           held++;
         case SendAsIs():
           if (item.isHeld) {
             await database.releaseQueuedOperation(item.operationId);
           }
+          _advanceSource(rows, table, id, item.payloadJson);
         case AlreadyOnServer():
           alreadyOnServer.add(item.operationId);
         case SendTrimmed(:final payload):
@@ -152,6 +171,7 @@ class LocalSyncService {
             item.operationId,
             payloadJson: jsonEncode(payload),
           );
+          _advanceSource(rows, table, id, jsonEncode(payload));
       }
     }
     await database.markOperationsApplied(alreadyOnServer);
@@ -162,6 +182,219 @@ class LocalSyncService {
   Map<String, Map<String, Object?>> _byId(List<Map<String, Object?>> rows) => {
     for (final row in rows) ?_asString(row['id']): row,
   };
+
+  /// After a source update will be sent, later changes to the same source
+  /// are compared with the row as it will be (see [sourceRowAfter]).
+  void _advanceSource(
+    Map<String, Map<String, Map<String, Object?>>> rows,
+    String table,
+    String id,
+    String? payloadJson,
+  ) {
+    if (table != 'sources') return;
+    final remote = rows[table]?[id];
+    final payload = _decodePayload(payloadJson);
+    if (remote == null || payload == null) return;
+    rows[table]![id] = sourceRowAfter(remote, payload);
+  }
+
+  /// The rows with changes held for the user, in queue order.
+  Future<List<HeldRow>> heldRows() async {
+    final heldByRow = <(String, String), List<LocalSyncQueueItem>>{};
+    for (final item in await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+    )) {
+      final id = item.entityId;
+      if (!item.isHeld || id == null) continue;
+      heldByRow
+          .putIfAbsent((_entityTypeName(item.entityType), id), () => [])
+          .add(item);
+    }
+    return [
+      for (final MapEntry(key: (entityType, id), value: held)
+          in heldByRow.entries)
+        ?await _heldRow(entityType, id, held),
+    ];
+  }
+
+  Future<HeldRow?> _heldRow(
+    String entityType,
+    String id,
+    List<LocalSyncQueueItem> held,
+  ) async {
+    final table = _tableForEntityType(entityType);
+    if (table == null) return null;
+    final row = await database.getEntityRow(table: table, id: id);
+    final remote = SyncCollision.fromJsonText(held.last.collisionJson)?.remote;
+    // Every group the held changes touch, colliding or not: keeping this
+    // device's version sends all of them.
+    final groups = <String>{
+      for (final item in held)
+        if (_decodePayload(item.payloadJson)?['baseVersions']
+            case final Map<Object?, Object?> base)
+          for (final group in base.keys)
+            if (group is String) group,
+    };
+    final kind = row == null
+        ? SyncCollisionKind.editedElsewhere
+        : remote == null
+        ? SyncCollisionKind.deletedElsewhere
+        : SyncCollisionKind.changedElsewhere;
+    return HeldRow(
+      entityType: entityType,
+      entityId: id,
+      kind: kind,
+      groups: groups.toList(),
+      local: row == null
+          ? null
+          : ({...?_decodePayload(row['rawJson'] as String?), ...row}
+              ..remove('rawJson')),
+      remote: remote,
+    );
+  }
+
+  /// "Keep this device's" for [row]: its held changes are replaced with one
+  /// the server will now accept (see `sync_collisions.dart`), sent on the
+  /// next sync. Does nothing when nothing is held for it any more (a sync
+  /// released it while the user was deciding).
+  Future<void> keepThisDevicesVersion(HeldRow row) async {
+    final held = await _heldFor(row);
+    final table = _tableForEntityType(row.entityType);
+    if (held.isEmpty || table == null) return;
+    final local = await database.getEntityRow(table: table, id: row.entityId);
+    final remote = SyncCollision.fromJsonText(held.last.collisionJson)?.remote;
+    final now = DateTime.now().millisecondsSinceEpoch;
+
+    final String action;
+    final Map<String, Object?> payload;
+    final int at;
+    if (local == null) {
+      // Deleted here: the delete again, newer than the edit elsewhere (the
+      // server refuses a delete older than the row's last change). The
+      // clock can step back, so never at or before that edit.
+      action = 'delete';
+      at = max(now, (_asInt(remote?['updatedAt']) ?? 0) + 1);
+      payload = {'id': row.entityId, 'profileId': profileId, 'updatedAt': at};
+    } else if (remote == null) {
+      // Deleted elsewhere: the whole row created again, newer than the
+      // delete (the server refuses a create older than the tombstone).
+      action = 'create';
+      at = now;
+      payload = {...?createPayloadForRow(table, local), 'updatedAt': at};
+    } else {
+      action = 'update';
+      at = now;
+      payload = keptSourceUpdate(
+        local: local,
+        remote: remote,
+        groups: row.groups,
+        at: at,
+      );
+    }
+    await database.replaceQueuedOperations(
+      [for (final item in held) item.operationId],
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: profileId,
+        entityType: row.entityType,
+        entityId: row.entityId,
+        action: action,
+        payloadJson: jsonEncode(payload),
+        createdAt: at,
+      ),
+    );
+  }
+
+  /// "Use the other" for [row]: its held changes are dropped and the
+  /// server's version goes on this device. Does nothing when nothing is
+  /// held for it any more.
+  Future<void> useOtherVersion(HeldRow row) async {
+    final held = await _heldFor(row);
+    final table = _tableForEntityType(row.entityType);
+    if (held.isEmpty || table == null) return;
+    final remote = SyncCollision.fromJsonText(held.last.collisionJson)?.remote;
+    if (remote == null) {
+      // The row goes before its changes: should the app stop between the
+      // two, the next comparison drops changes to a row gone on both sides,
+      // where a row left without its changes would never sync again.
+      await database.deleteEntity(table: table, id: row.entityId);
+      await database.deleteQueuedOperationsForEntity(
+        profileId: profileId,
+        entityType: row.entityType,
+        entityId: row.entityId,
+      );
+      return;
+    }
+    await database.markOperationsApplied([
+      for (final item in held) item.operationId,
+    ]);
+    await database.purgeAppliedOperations(profileId: profileId);
+    // A change of this device's that did not collide keeps its row until it
+    // is sent, as in the snapshot pass; the pass after it brings the rest.
+    if (await database.hasPendingOperationForEntity(
+      profileId: profileId,
+      entityType: row.entityType,
+      entityId: row.entityId,
+    )) {
+      return;
+    }
+    final updatedAt = _rowTimestamp(remote);
+    switch (table) {
+      case 'shows':
+        await _applyShow(row.entityId, remote, updatedAt, authoritative: true);
+      case 'sources':
+        await _applySource(
+          row.entityId,
+          remote,
+          updatedAt,
+          authoritative: true,
+        );
+      case 'recommendations':
+        await _applyRecommendation(
+          row.entityId,
+          remote,
+          updatedAt,
+          authoritative: true,
+          takeTmdbData: true,
+        );
+      case 'contacts':
+        await _applyContact(
+          row.entityId,
+          remote,
+          updatedAt,
+          authoritative: true,
+        );
+    }
+  }
+
+  /// `entityType:id` of each row with a held change.
+  Future<Set<String>> _heldRowKeys() async => {
+    for (final item in await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+    ))
+      if (item.isHeld && item.entityId != null)
+        '${_entityTypeName(item.entityType)}:${item.entityId}',
+  };
+
+  Future<List<LocalSyncQueueItem>> _heldFor(HeldRow row) async => [
+    for (final item in await database.getQueuedOperations(
+      profileId: profileId,
+      limit: null,
+    ))
+      if (item.isHeld &&
+          item.entityId == row.entityId &&
+          _entityTypeName(item.entityType) == row.entityType)
+        item,
+  ];
+
+  /// The singular entity type (`show`), as Flutter queues it, for one that
+  /// may be plural.
+  String _entityTypeName(String entityType) {
+    final lower = entityType.toLowerCase();
+    return lower.endsWith('s') ? lower.substring(0, lower.length - 1) : lower;
+  }
 
   /// Adds this profile to the server in one step, with [profile] (its id,
   /// name, origin and share secret) and everything queued for it, which is
@@ -456,12 +689,14 @@ class LocalSyncService {
     await _seedSources(await syncClient.fetchSources(), authoritative: true);
   }
 
-  /// Applies the server's [rows] as the profile's sources. [authoritative]
-  /// also removes local sources the server does not have, except those with
-  /// a change still queued. Returns how many were applied and removed.
+  /// Applies the server's [rows] as the profile's sources, leaving those
+  /// with a change in [held] alone. [authoritative] also removes local
+  /// sources the server does not have, except those with a change still
+  /// queued. Returns how many were applied and removed.
   Future<(int, int)> _seedSources(
     List<Map<String, Object?>> rows, {
     required bool authoritative,
+    Set<String> held = const {},
   }) async {
     var seeded = 0;
     final sourceIds = <String>{};
@@ -469,6 +704,7 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       sourceIds.add(id);
+      if (held.contains('source:$id')) continue;
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'source',
@@ -504,6 +740,11 @@ class LocalSyncService {
     ProfileSnapshot? snapshot,
   }) async {
     final rows = snapshot ?? await syncClient.fetchSnapshot();
+    // A row with a held change keeps this device's version, whatever the
+    // server's: it is half of what the user is asked to choose between,
+    // and keeping it sends it. That includes a row this device deleted,
+    // which would otherwise come back.
+    final held = await _heldRowKeys();
     final shows = rows.shows;
     final sources = syncSources ? rows.sources : const <Map<String, Object?>>[];
     final recommendations = rows.recommendations;
@@ -516,6 +757,7 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       showIds.add(id);
+      if (held.contains('show:$id')) continue;
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'show',
@@ -539,7 +781,7 @@ class LocalSyncService {
 
     // A device not syncing sources keeps its own list.
     final (seededSources, prunedSources) = syncSources
-        ? await _seedSources(sources, authoritative: authoritative)
+        ? await _seedSources(sources, authoritative: authoritative, held: held)
         : (0, 0);
 
     var seededRecommendations = 0;
@@ -548,6 +790,7 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       recommendationIds.add(id);
+      if (held.contains('recommendation:$id')) continue;
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'recommendation',
@@ -578,6 +821,7 @@ class LocalSyncService {
       final id = _asString(row['id']);
       if (id == null || id.isEmpty) continue;
       contactIds.add(id);
+      if (held.contains('contact:$id')) continue;
       final hasPendingLocalChange = await database.hasPendingOperationForEntity(
         profileId: profileId,
         entityType: 'contact',
@@ -875,7 +1119,7 @@ class LocalSyncService {
   }
 
   SyncOperation _sourceCreateOperation(LocalSource source) {
-    final payload = _sourcePayload(source);
+    final payload = {...sourceCreatePayload(source), 'profileId': profileId};
     return SyncOperation(
       operationId: _uuid.v4(),
       deviceId: syncClient.deviceId,
@@ -886,24 +1130,6 @@ class LocalSyncService {
       payload: payload,
       createdAt: source.updatedAt,
     );
-  }
-
-  Map<String, Object?> _sourcePayload(LocalSource source) {
-    return {
-      'id': source.id,
-      'profileId': profileId,
-      'name': source.name,
-      'type': source.type,
-      'isActive': source.isActive,
-      'networkName': source.networkName,
-      'aliasForSourceId': source.aliasForSourceId,
-      'providedBySourceId': source.providedBySourceId,
-      'suspendedAt': source.suspendedAt,
-      'detailsVersion': source.detailsVersion,
-      'availabilityVersion': source.availabilityVersion,
-      'relationshipVersion': source.relationshipVersion,
-      'updatedAt': source.updatedAt,
-    };
   }
 
   LocalSource _sourceFromPayload(

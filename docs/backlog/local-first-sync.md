@@ -10,10 +10,10 @@ frontend, but it should not be required for the installed app to open or manage 
 **Remaining work**, detailed in the implementation sequence below:
 
 - [Devices, the sync cursor and conflicts](#devices-the-sync-cursor-and-conflicts-in-progress):
-  the collision screen (phase 5 of its plan). The gap rule, removing absent devices' records and old
+  the docs pass (phase 6 of its plan). The gap rule, removing absent devices' records and old
   tombstones, joining and adding a profile that finish or fail whole, updates that carry only what
-  changed, pull-compare-push with collisions held for the user, and newest-edit-wins per field are
-  built (phases 1 to 4b).
+  changed, pull-compare-push with collisions held for the user, newest-edit-wins per field, and the
+  screen where the user decides held collisions are built (phases 1 to 5).
 - Step 5b: splitting `lib/main.dart` into smaller units.
 - Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
 - Explicit watched/unwatched episode operations, once [watched-episodes.md](watched-episodes.md) lands.
@@ -171,12 +171,19 @@ frontend, but it should not be required for the installed app to open or manage 
    queue with the server's rows from `GET /api/sync/snapshot`, holds collisions in the queue with the
    other version, sends the rest, and retries after server `conflicts` (see `architecture.md`, "Pull,
    compare, then push"). Changes the server refuses by rule are dropped with a toast. The per-sync
-   reconcile reads the snapshot endpoint. Held changes have no way out until phase 5.
+   reconcile reads the snapshot endpoint.
 4b. **Newest edit wins per field. Built.** The server records when each user-edited field of a show,
    recommendation or friend was last edited and judges each incoming field against its own time
    (see `architecture.md`), instead of the row's latest change. Before, a Watched click on one device
    dropped a rating made earlier on another.
-5. **Collision screen**, with waiting collisions stored on the device so they survive a restart.
+5. **Collision screen. Built.** A banner in the reset banner's place counts the rows with held
+   changes and opens one dialog per row, this device's version beside the other
+   (`sync_collision_dialog.dart`). "Keep this device's" replaces the row's held changes with one the
+   server will now accept, and "Use the other" drops them and takes the server's row (see
+   `architecture.md`, "Pull, compare, then push"). Building it also fixed three gaps in phase 4's
+   comparison: a second edit made here to the same part of a source was taken for a collision; a later
+   change to a row with a held change could be sent on its own; and the snapshot pass could put the
+   server's row over a held one, bringing back a row this device deleted.
 6. **Docs:** the remaining sync-scenarios cases, `architecture.md`, and moving this section out of the
    backlog.
 

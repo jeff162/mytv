@@ -22,17 +22,8 @@ Future<void> requeueProfileForUpload(
   Future<void> enqueue(
     String entityType,
     String id,
-    int updatedAt,
-    String? rawJson,
-    Map<String, Object?> fields,
+    Map<String, Object?> payload,
   ) async {
-    final payload = <String, Object?>{
-      ..._decodeRawPayload(rawJson),
-      ...fields,
-      'id': id,
-      'profileId': profileId,
-      'updatedAt': updatedAt,
-    }..remove('baseVersions');
     await database.enqueueOperation(
       LocalSyncQueueItem(
         operationId: uuid.v4(),
@@ -40,36 +31,108 @@ Future<void> requeueProfileForUpload(
         entityType: entityType,
         entityId: id,
         action: 'create',
-        payloadJson: jsonEncode(payload),
+        payloadJson: jsonEncode({...payload, 'profileId': profileId}),
         createdAt: now,
       ),
     );
   }
 
   for (final show in await database.getShows(profileId: profileId)) {
-    await enqueue('show', show.id, show.updatedAt, show.rawJson, {
-      'title': show.title,
-      'status': show.status,
-      'service': show.service,
-      'isArchived': show.isArchived,
-    });
+    await enqueue('show', show.id, showCreatePayload(show));
   }
   for (final rec in await database.getRecommendations(profileId: profileId)) {
-    await enqueue('recommendation', rec.id, rec.updatedAt, rec.rawJson, {
-      'title': rec.title,
-      'recommender': rec.recommender,
-      'service': rec.service,
-      'notes': rec.notes,
-    });
+    await enqueue('recommendation', rec.id, recommendationCreatePayload(rec));
   }
   for (final contact in await database.getContacts(profileId: profileId)) {
-    await enqueue('contact', contact.id, contact.updatedAt, contact.rawJson, {
-      'name': contact.name,
-      'friendProfileId': contact.friendProfileId,
-      'secret': contact.secret,
-    });
+    await enqueue('contact', contact.id, contactCreatePayload(contact));
   }
 }
+
+/// A create of this device's whole row from [table], as stored, or null
+/// for a table that is not synced this way.
+Map<String, Object?>? createPayloadForRow(
+  String table,
+  Map<String, Object?> row,
+) => switch (table) {
+  'shows' => showCreatePayload(LocalShow.fromRow(row)),
+  'sources' => sourceCreatePayload(LocalSource.fromRow(row)),
+  'recommendations' => recommendationCreatePayload(
+    LocalRecommendation.fromRow(row),
+  ),
+  'contacts' => contactCreatePayload(LocalContact.fromRow(row)),
+  _ => null,
+};
+
+Map<String, Object?> showCreatePayload(LocalShow show) => _rowPayload(
+  show.rawJson,
+  {
+    'title': show.title,
+    'status': show.status,
+    'service': show.service,
+    'isArchived': show.isArchived,
+  },
+  id: show.id,
+  profileId: show.profileId,
+  updatedAt: show.updatedAt,
+);
+
+Map<String, Object?> recommendationCreatePayload(LocalRecommendation rec) =>
+    _rowPayload(
+      rec.rawJson,
+      {
+        'title': rec.title,
+        'recommender': rec.recommender,
+        'service': rec.service,
+        'notes': rec.notes,
+      },
+      id: rec.id,
+      profileId: rec.profileId,
+      updatedAt: rec.updatedAt,
+    );
+
+Map<String, Object?> contactCreatePayload(LocalContact contact) => _rowPayload(
+  contact.rawJson,
+  {
+    'name': contact.name,
+    'friendProfileId': contact.friendProfileId,
+    'secret': contact.secret,
+  },
+  id: contact.id,
+  profileId: contact.profileId,
+  updatedAt: contact.updatedAt,
+);
+
+/// Every column is stated: a source's stored payload is whatever its last
+/// change carried, which after an update is only the groups it changed.
+Map<String, Object?> sourceCreatePayload(LocalSource source) => {
+  'id': source.id,
+  'profileId': source.profileId,
+  'name': source.name,
+  'type': source.type,
+  'isActive': source.isActive,
+  'networkName': source.networkName,
+  'aliasForSourceId': source.aliasForSourceId,
+  'providedBySourceId': source.providedBySourceId,
+  'suspendedAt': source.suspendedAt,
+  'detailsVersion': source.detailsVersion,
+  'availabilityVersion': source.availabilityVersion,
+  'relationshipVersion': source.relationshipVersion,
+  'updatedAt': source.updatedAt,
+};
+
+Map<String, Object?> _rowPayload(
+  String? rawJson,
+  Map<String, Object?> fields, {
+  required String id,
+  required String profileId,
+  required int updatedAt,
+}) => <String, Object?>{
+  ..._decodeRawPayload(rawJson),
+  ...fields,
+  'id': id,
+  'profileId': profileId,
+  'updatedAt': updatedAt,
+}..remove('baseVersions');
 
 Map<String, Object?> _decodeRawPayload(String? rawJson) {
   if (rawJson == null || rawJson.isEmpty) return const {};
