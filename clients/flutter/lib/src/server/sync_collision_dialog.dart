@@ -215,17 +215,17 @@ class _SyncCollisionDialogState extends State<_SyncCollisionDialog> {
     final (title, body) = switch (row.kind) {
       SyncCollisionKind.changedElsewhere => (
         '$thing was changed elsewhere',
-        'It was also changed on this device. Choose which version to keep.',
+        'and was also changed on this device. Choose which version to keep.',
       ),
       SyncCollisionKind.deletedElsewhere => (
         '$thing was deleted elsewhere',
-        'It was changed on this device after that. Keep this device\'s '
+        'and was changed on this device after that. Keep this device\'s '
             'version to bring it back, or use the other to delete it here '
             'too.',
       ),
       SyncCollisionKind.editedElsewhere => (
         '$thing was changed elsewhere',
-        'It was deleted on this device after that. Keep this device\'s '
+        'and was deleted on this device after that. Keep this device\'s '
             'choice to delete it everywhere, or use the other to bring it '
             'back here.',
       ),
@@ -289,7 +289,7 @@ class _SyncCollisionDialogState extends State<_SyncCollisionDialog> {
                 ),
                 Expanded(
                   child: _VersionCard(
-                    heading: 'Elsewhere',
+                    heading: 'Server',
                     deleted: row.remote == null,
                     lines: [
                       for (final field in fields) (field.label, field.other),
@@ -305,7 +305,7 @@ class _SyncCollisionDialogState extends State<_SyncCollisionDialog> {
             children: [
               Expanded(
                 child: DialogButton(
-                  label: "Keep this device's",
+                  label: "Keep this",
                   busy: _busy == SyncCollisionChoice.keepThisDevice,
                   onPressed: busy
                       ? null
@@ -314,7 +314,7 @@ class _SyncCollisionDialogState extends State<_SyncCollisionDialog> {
               ),
               Expanded(
                 child: DialogButton(
-                  label: 'Use the other',
+                  label: "Use server's version",
                   busy: _busy == SyncCollisionChoice.useOther,
                   onPressed: busy
                       ? null

@@ -101,7 +101,9 @@ restart Flutter before reconnecting.
 
 **Expected:** Local changes are present and queued after restart. Automatic
 sync backs off after an unreachable attempt rather than repeatedly producing
-network failures. Manual sync can make an immediate attempt.
+network failures. Manual sync can make an immediate attempt. Once the server
+is back, the first screen load that reaches it (the connected dot turning on)
+syncs the queued changes without an edit or manual sync.
 
 ### 7. Stale watched progress is rejected and repaired
 

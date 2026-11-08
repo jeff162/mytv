@@ -332,10 +332,28 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     unawaited(_refreshDiscoveredServers());
 
     final data = await _loadSnapshot();
+    _noteServerReachability(data);
     _announceProfilesKeptOnDevice(data);
     _offerServerSwitch(data);
     unawaited(_refreshHouseholdInbox(data));
     return data;
+  }
+
+  /// Whether the last loaded screen reached the server; null before the
+  /// first load.
+  bool? _serverReachable;
+
+  /// A load that finds the server reachable when the last one did not (or
+  /// at startup) requests a sync, so the connected dot and syncing switch
+  /// on together. Otherwise changes made offline wait for the next edit,
+  /// resume or Sync, while the dot says the device is connected. Syncing
+  /// whether or not anything is queued here, because the server may have
+  /// changes for this device.
+  void _noteServerReachability(HomeSnapshot data) {
+    final reachable = data.session.instanceId.isNotEmpty;
+    final cameBack = reachable && _serverReachable != true;
+    _serverReachable = reachable;
+    if (cameBack) _requestOpportunisticSync();
   }
 
   Future<void> _evaluateScheduledTasks() async {
@@ -726,6 +744,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       if (TaskErrorPolicy.isLikelyOfflineError(error)) _markServerUnreachable();
       rethrow;
     }
+    // The reload below then finds nothing new to sync for.
+    _serverReachable = true;
     if (_homeSnapshotService != null) {
       _refreshSnapshot();
       // A failed reload is reported by the screen.
@@ -816,6 +836,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
     try {
       final data = await load();
+      _noteServerReachability(data);
       _announceProfilesKeptOnDevice(data);
       _offerServerSwitch(data);
       // The inbox follows the reload's online state, so it goes offline and
@@ -1112,14 +1133,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Pushes a full-screen page built from the home screen's current state,
-  /// rebuilt each time that state changes.
+  /// rebuilt each time that state changes. The page covers the home
+  /// screen's sync banner, so it shows the same banner above itself: a
+  /// collision is most often held while the user is still on the page where
+  /// they made the change (Sources, say).
   void _pushLivePage(Widget Function(HomeSnapshot data) build) {
     unawaited(
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ValueListenableBuilder<int>(
             valueListenable: _homeRebuilt,
-            builder: (_, _, _) => build(_lastSnapshot!),
+            builder: (context, _, _) {
+              final data = _lastSnapshot!;
+              final banner = _syncBanner(data);
+              // The page keeps its place in the tree whether or not the
+              // banner shows, so it keeps its state (a half-typed edit)
+              // when the banner comes or goes.
+              return Column(
+                children: [
+                  if (banner == null)
+                    const SizedBox.shrink()
+                  else
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SafeArea(bottom: false, child: banner),
+                    ),
+                  Expanded(
+                    // The banner takes the status bar's space.
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: banner != null,
+                      child: build(data),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ),

@@ -19,7 +19,7 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 ### Pages over the home screen (Flutter)
 
-A Flutter page or dialog pushed over the home screen does not rebuild when the home screen's state changes: it keeps the values it was given when it opened, so a list, a busy flag or a spinner on it goes stale. Open such pages with `_pushLivePage` in `main.dart`, which rebuilds the page from the current snapshot and state after every home-screen rebuild. A tab widget therefore takes an `onOpen…` callback rather than pushing the page itself. Local Configuration, Manage Data and Sources follow this.
+A Flutter page or dialog pushed over the home screen does not rebuild when the home screen's state changes: it keeps the values it was given when it opened, so a list, a busy flag or a spinner on it goes stale. Open such pages with `_pushLivePage` in `main.dart`, which rebuilds the page from the current snapshot and state after every home-screen rebuild. A tab widget therefore takes an `onOpen…` callback rather than pushing the page itself. Local Configuration, Manage Data and Sources follow this. The page covers the home screen's sync banner, so `_pushLivePage` shows the same banner above it.
 
 ## Transience and Feedback
 
