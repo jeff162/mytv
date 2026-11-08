@@ -18,8 +18,8 @@ import 'package:mytv_flutter/src/sync/sync_reset_store.dart';
 import 'support/test_database.dart';
 
 // Joining a server profile and adding a device's profile to the server
-// each finish whole or leave nothing behind (docs/backlog/local-first-sync.md,
-// "Devices, the sync cursor and conflicts").
+// each finish whole or leave nothing behind (docs/sync-scenarios.md,
+// scenarios 2 and 3).
 
 /// The server, as far as joining and adding can see it.
 class _FakeServer {

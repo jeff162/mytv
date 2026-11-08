@@ -166,9 +166,11 @@ profile, but each device remains a real, editable local database.
 2. Flutter requests an opportunistic sync. The first watched-progress action
    uses a short 500 ms debounce for responsiveness; subsequent nearby actions
    are batched with the normal debounce interval.
-3. A successful exchange pushes queued operations, pulls operations missed
-   since the local cursor, reconciles against the canonical server snapshot,
-   persists the cursor, and acknowledges the durable cursor to the server.
+3. A successful exchange pulls operations missed since the local cursor,
+   compares the queued operations with the server's rows, holds back any that
+   collide with a change from elsewhere, pushes the rest, reconciles against
+   the canonical server snapshot, persists the cursor, and acknowledges the
+   durable cursor to the server.
 4. When unreachable, the local action remains usable and the queued operation
    remains durable. Later requests (a change, a tab switch, the app coming
    back) wait out a fixed retry gap before trying again. Manual sync ignores
@@ -208,28 +210,36 @@ The model is deliberately domain-specific rather than one coarse row version:
 - Deletes create tombstones so stale offline updates cannot resurrect a removed
   row.
 
-The server rejects stale or invalid operations rather than quietly applying
-them. Flutter drops rejected queued operations, stores a concise local report,
-then reconciles from the server snapshot when required. The report preserves
-the technical reason for diagnostics and adds a useful description when the
-payload permits, such as identifying the show whose watch progress was already
-newer on the server. A fuller user review/reconcile experience remains future
-work; current behavior favors restoring a coherent canonical copy over replaying
-stale edits.
+Where a rule settles a collision, the server rejects the losing operation
+rather than quietly applying it, along with invalid ones. Flutter drops them,
+says so in a toast, stores a concise local report, then reconciles from the
+server snapshot. The report preserves the technical reason for diagnostics and
+adds a useful description when the payload permits, such as identifying the
+show whose watch progress was already newer on the server.
+
+Collisions no rule settles (a source changed on two devices, an edit on one
+against a delete on the other) are found before sending, by comparing the
+queue with the server's rows, and held on the device with the other version.
+A banner counts them and opens a dialog for each, where the user keeps this
+device's version or uses the other; everything else keeps syncing meanwhile
+(ADR-022).
 
 ### Cursors, retention, and inactive devices
 
 Each device acknowledges an operation sequence only after applying it locally.
 The server may purge operations at or below the lowest acknowledged cursor
 among active devices for that account/profile. `MYTV_SYNC_DEVICE_ACTIVE_DAYS`
-(30 days by default) defines when an absent device stops holding that retention
+defines when an absent device is forgotten and stops holding that retention
 floor.
 
-A device returning after that window is required to refresh from the canonical
-server snapshot rather than trust incomplete operation history. Its queued
-updates are rejected on that stale first contact; the device refreshes into a
-known-good state. This is intentional server-owned correctness, not a ban on
-the device returning later.
+A device sends its cursor with every pull and push. If the cursor is older
+than the point the server purged to, the device missed changes the server no
+longer holds, so it must refresh from the canonical server snapshot rather
+than trust incomplete history (the gap rule, ADR-021), and the server refuses
+its push. Without queued changes it refreshes; with some, it asks its user to
+reload from the server or keep this device's copy. How long the device was
+away does not decide this: one away a long time whose cursor the log still
+covers syncs normally.
 
 ## Current Implementation Status
 
@@ -239,13 +249,14 @@ the device returning later.
   recommendations, sources, settings, TMDB integration, and backup/export.
 - Server-side native-client support: profile/device registration, device join
   password, server config/bootstrap, DNS-SD/mDNS advertisement, sync push and
-  pull, cursor acknowledgment, operation retention, inactive-device recovery,
+  pull, cursor acknowledgment, operation retention, gap-rule recovery,
   canonical snapshot endpoints, and TMDB key provisioning.
 - Flutter local-first foundation: SQLite storage, device identity, optional
   development config, local profiles, connected-server profile selection,
   discovery/manual connection, direct TMDB use, offline CRUD, and queued
   operations for core entities.
-- Flutter sync: operation push/pull, per-server/per-profile cursors,
+- Flutter sync: pull, compare, then push, with collisions held for the user
+  to decide; per-server/per-profile cursors, whole joins and profile uploads,
   canonical seeding, authoritative stale-device recovery, source-scope opt-in,
   rejected-operation reporting, manual sync, and automatic opportunistic sync
   after local actions, app resume, and scheduled checks.
@@ -272,10 +283,8 @@ the device returning later.
 - **Profile/device management:** Profile identity and client registration are
   implemented, but the server-side Manage Devices UI and profile merge/recovery
   tools have not been built.
-- **Sync UX:** The correctness path exists, but stale-device/rejected-edit
-  recovery needs a clearer review/reconcile experience. Transport policy work
-  remains: cellular preference, network-change triggers, and clearer offline
-  feedback.
+- **Sync transport:** Policy work remains: cellular preference,
+  network-change triggers, and clearer offline feedback.
 - **Conflict coverage:** The core show and source rules are in place. Broader
   entity-specific behavior should continue to be defined from real user
   scenarios rather than relying only on generic timestamps.

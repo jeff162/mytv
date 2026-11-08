@@ -63,7 +63,9 @@ ID is on the server with device-origin metadata and the profile's share secret,
 with everything queued while it was device-only, all in one step. The web and
 other devices then see the profile and its data, never the profile without it.
 If the add fails, the profile stays on the device only, with its data, and the
-user is told to try again. Its name may
+user is told to try again. A profile deleted on the server while this device
+kept it turns device-only, keeping its data, and is added back the same way,
+with its current shows, recommendations and friends. Its name may
 duplicate another profile name; the chooser disambiguates the device-created
 profile by client name without treating the name as identity.
 
@@ -148,15 +150,34 @@ sent on later syncs until the user decides, and is released by itself if the
 other device's change comes to match it. If the other device's rename lands
 between the returning device's comparison and its push, the server refuses the
 push as a conflict and the device compares again and holds it, with nothing
-lost.
+lost. With household sources on, a source changed by another profile's device
+collides the same way, though this device never pulls that change.
 
 **Deciding:** A banner says how many changes need a choice; tapping it shows
-each held row with both versions. "Keep this device's" sends this device's
-version on the next sync and both devices end with it (the rename; the edited
-show, created again). "Use the other" puts the other version on this device
+each held row with both versions. "Keep this" sends this device's version on
+the next sync and both devices end with it (the rename; the edited show,
+created again). "Use server's version" puts the other version on this device
 (the other name; the show removed here too). A delete held against an edit
 works the same way: keeping it deletes the show everywhere, using the other
 brings it back on this device. Closing the dialog leaves the change held.
+
+### 8b. Edits to different fields of a show both keep
+
+**Setup:** Two Flutter devices share a profile and a show at S1E3. Take one
+offline.
+
+**Action:** On the offline device, rate the show. On the online device, press
+Watched twice (S1E5) and edit the comments. Bring the offline device back.
+Repeat, but rate the show on both devices, the online one second.
+
+**Expected:** Both devices end with the rating, S1E5 and the new comments:
+the offline rating does not wind progress back to S1E3, and the later
+Watched click does not drop the earlier rating. Nothing is held for the user.
+When both devices rated the show, the newer rating wins on both, and the
+returning device says in a toast that its change was skipped for newer data.
+When the offline device changed the rating and the comments in one edit and
+only the rating was newer elsewhere, its comments apply and the toast names
+the rating.
 
 ### 9. New device gets a snapshot, not historical reconstruction
 

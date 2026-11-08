@@ -13,7 +13,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 
 | Project | Summary |
 | --- | --- |
-| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule); the sync docs pass, splitting `main.dart`, and watched/unwatched episode operations remain. |
+| [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule); splitting `main.dart` and watched/unwatched episode operations remain. |
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
 | [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, household inbox) are for, then show, sync or drop each. |
 | [sent-history.md](sent-history.md) | Avoid sending a share that holds nothing new: Household marks and skips shows a recipient already has; Friends records tagged sends (synced) and warns when a code is all repeats. Designed, not built. |

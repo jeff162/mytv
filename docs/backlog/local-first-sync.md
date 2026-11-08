@@ -9,11 +9,6 @@ frontend, but it should not be required for the installed app to open or manage 
 
 **Remaining work**, detailed in the implementation sequence below:
 
-- [Devices, the sync cursor and conflicts](#devices-the-sync-cursor-and-conflicts-in-progress):
-  the docs pass (phase 6 of its plan). The gap rule, removing absent devices' records and old
-  tombstones, joining and adding a profile that finish or fail whole, updates that carry only what
-  changed, pull-compare-push with collisions held for the user, newest-edit-wins per field, and the
-  screen where the user decides held collisions are built (phases 1 to 5).
 - Step 5b: splitting `lib/main.dart` into smaller units.
 - Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
 - Explicit watched/unwatched episode operations, once [watched-episodes.md](watched-episodes.md) lands.
@@ -72,121 +67,6 @@ frontend, but it should not be required for the installed app to open or manage 
   household profiles can be discoverable contacts, while external sharing can continue using encrypted
   bundles.
 
-## Devices, the sync cursor and conflicts (in progress)
-
-### What the user experiences
-
-- **Joining a server profile either finishes or did not happen.** When it finishes, the device holds
-  the profile's data and the server knows the device. If it fails partway, the device says joining did
-  not work and to try again. A half-joined profile cannot be used, so nothing is ever queued against
-  one.
-- **Adding a device's profile to the server is one step.** The profile and all its data arrive together,
-  and the server knows the device afterwards. Nobody else in the household sees a half-built profile. If
-  it fails, the profile stays on the device only and the user is told to try again. A profile the server
-  deleted and a device kept is added back the same way, as a new upload.
-- **A device sees what changed elsewhere before it sends its own changes.** When one of its pending
-  changes collides with a change from elsewhere, the collision is resolved where a rule settles it
-  (watched progress moving forward, for example) and shown to the user where it does not, with both
-  versions in view. A change never disappears silently into a report.
-- **A device that comes back after a long time just syncs, if nothing it needs was lost.** Collisions
-  are handled as above. Only when the server no longer holds the changes the device missed is the user
-  asked to choose: reload from the server, dropping this device's pending changes, or keep this
-  device's copy and stop syncing it.
-- **A device the server has forgotten gets the same choice.** The server forgets devices that stay
-  away, so it can remove their records.
-
-### How it works
-
-- **The cursor is shared ground.** Each device keeps, per server and profile, the position in the
-  profile's sync log up to which it has applied changes. It sends that cursor with every pull and every
-  push, so both sides know what the device has seen.
-- **Pull, compare, then push.** A sync pulls the changes after the cursor, applies them, and compares
-  them with the device's pending changes. Collisions are resolved by rule or by the user before
-  anything is sent. The push then carries the cursor, saying "made knowing the log up to here".
-- **The server keeps the final check.** If changes after the push's cursor from another device collide
-  with the pushed ones (one pushed between this device's pull and push), the server refuses the push
-  and the device pulls and compares again. The device's comparison is for the user; the server's
-  refusal is what keeps the data right, because every client and the web reach the same data.
-- **Collision detail comes from the per-concern versions.** The cursor decides which changes to
-  compare; the versions (progress, details, availability, relationships) decide whether two changes
-  actually collide. A rating change on one device and a progress change on another touch the same show
-  without colliding.
-- **The gap rule replaces the time window.** If a device's cursor is older than the oldest change the
-  server still holds, the device missed changes that are gone, so comparing would miss collisions and
-  the device must reload or keep its copy. How long a device has been away no longer decides this; the
-  active-device window (`MYTV_SYNC_DEVICE_ACTIVE_DAYS`) only decides how long an absent device holds
-  back purging of the log.
-- **Device records can be removed.** Once a device has been away longer than the active-device window,
-  the server forgets it, so the record list no longer only grows. A forgotten device needs no special
-  case: it stopped holding back the purge when it was forgotten, so its cursor is older than the purge
-  point and the gap rule catches it (ADR-021).
-- **Tombstones can be pruned with the log.** A tombstone older than the log's purge point protects
-  nothing: any device that could still send a stale change to that row has a cursor before the purge
-  point and is caught by the gap rule.
-- **Restores and wipes stay with generations.** They change rows without going through the log, so the
-  cursor cannot see them; [ADR-016](../decisions.md) still covers them.
-
-### Decisions
-
-- **Collisions a rule settles, without asking:** watched progress, where the farther position wins; and
-  the fields without a version (a show's rating, comments, status, archive and service;
-  recommendations; friends), where the newest edit of each field wins, so edits to different fields
-  both keep. A change the rule drops is announced in a toast.
-- **Collisions the user decides:** sources (details, availability, relationships) and an edit on one side
-  against a delete on the other.
-- **How a collision is shown:** a banner in the reset banner's place ("N changes need your choice")
-  opens one dialog per collision, with this device's version beside the other and "Keep this device's"
-  or "Use the other". While one waits, only that change is held back; everything else syncs.
-- **A change that lands mid-sync:** the server refuses the colliding change without discarding it, and
-  the device pulls, compares and retries on its own; the user sees nothing unless the retry finds a
-  collision for them.
-- **Household sources:** their changes are logged under the profile that made them, so other profiles'
-  devices never pull them. Pending source changes are compared against the household list's versions,
-  which every sync already fetches, rather than giving household sources a log and cursor of their own.
-  Every source field has a version, so nothing is missed.
-- **Edits send only the fields they change**, with the version of each group they touch. A version
-  covers a group of fields that must stay consistent (season and episode; availability and its suspend
-  time), not each field, so two devices never combine into a position nobody watched to. TMDB data is
-  refreshable cache: the newest refresh wins and it never collides.
-
-### Implementation plan
-
-1. **Gap rule and cleanup. Built.** The purge point is stored per profile (`sync_log_floors`), pull and
-   push answer a cursor older than it with `snapshotRequired`, pushes carry the cursor, absent devices
-   are forgotten at purge time, and tombstones are pruned with their log (household source tombstones
-   are kept). `deviceInactive` and `firstRetainedSequence` are gone from the responses.
-2. **Joining and adding finish or fail whole. Built.** `GET /api/sync/snapshot` returns the profile's
-   rows, cursor and generations from one read; Flutter stores them in one local transaction, makes the
-   profile active only then, and registers by acknowledging the cursor. `POST /api/sync/profiles`
-   creates the profile, applies its queued changes and registers the device in one server transaction.
-   Creating a new, empty profile on the server from a device still uses `POST /api/profiles`, since
-   there is nothing to arrive with it. The per-sync reconcile still reads the five list routes; it moves
-   to the snapshot endpoint with phase 4, which reworks that pass.
-3. **Edits send only the fields they change. Built.** Show, source, contact and backup-merge updates
-   send only what changed (see `architecture.md`), and the server accepts contact and recommendation
-   updates without a name or title. Before, a show edit went as the whole row, so an offline rating
-   made at S1E3 after another device reached S1E5 moved the show back to S1E3, and a source rename
-   could undo a suspend made elsewhere.
-4. **Pull, compare, then push. Built.** A sync pulls (skipping rows with queued changes), compares the
-   queue with the server's rows from `GET /api/sync/snapshot`, holds collisions in the queue with the
-   other version, sends the rest, and retries after server `conflicts` (see `architecture.md`, "Pull,
-   compare, then push"). Changes the server refuses by rule are dropped with a toast. The per-sync
-   reconcile reads the snapshot endpoint.
-4b. **Newest edit wins per field. Built.** The server records when each user-edited field of a show,
-   recommendation or friend was last edited and judges each incoming field against its own time
-   (see `architecture.md`), instead of the row's latest change. Before, a Watched click on one device
-   dropped a rating made earlier on another.
-5. **Collision screen. Built.** A banner in the reset banner's place counts the rows with held
-   changes and opens one dialog per row, this device's version beside the other
-   (`sync_collision_dialog.dart`). "Keep this device's" replaces the row's held changes with one the
-   server will now accept, and "Use the other" drops them and takes the server's row (see
-   `architecture.md`, "Pull, compare, then push"). Building it also fixed three gaps in phase 4's
-   comparison: a second edit made here to the same part of a source was taken for a collision; a later
-   change to a row with a held change could be sent on its own; and the snapshot pass could put the
-   server's row over a held one, bringing back a row this device deleted.
-6. **Docs:** the remaining sync-scenarios cases, `architecture.md`, and moving this section out of the
-   backlog.
-
 ## Implementation sequence
 
 1. Define operation types and capture them beside today's offline HTTP replay queue. **Started:**
@@ -209,8 +89,8 @@ frontend, but it should not be required for the installed app to open or manage 
    A pull or push whose cursor is older than the purge point gets `snapshotRequired` (the gap rule,
    ADR-021), and Flutter refreshes from the canonical snapshot, asking first when it has queued changes.
    Apply-level rejected operations are rejected server-side instead of applied, and Flutter records a
-   small local rejected-operation report before refreshing from pull/snapshot data; what replaces that
-   report for collisions is phase 4 of [the cursor plan](#implementation-plan).
+   small local rejected-operation report before refreshing from pull/snapshot data. Collisions no rule settles are held for the user
+   instead (ADR-022; `architecture.md`, "Pull, compare, then push").
 
    5. Client work.
 

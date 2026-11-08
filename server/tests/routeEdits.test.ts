@@ -406,6 +406,9 @@ test("a web edit records its fields, so an older device edit to them loses", asy
       db.prepare("SELECT rating, comments FROM shows WHERE id = ?").get(created.id),
       { rating: 4, comments: "offline note" },
     );
+    // The device is told which of its fields lost, so it can tell its user.
+    const pushBody = (await push.json()) as { partial: unknown };
+    assert.deepEqual(pushBody.partial, [{ operationId: "op-old-rating", fields: ["rating"] }]);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

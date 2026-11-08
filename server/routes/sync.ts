@@ -387,6 +387,12 @@ interface AppliedOperations {
   errors: Array<{ operationId: string | null; error: string }>;
   /** Changes that collide with one made elsewhere; see isCollision. */
   conflicts: Array<{ operationId: string; error: string }>;
+  /**
+   * Applied updates some of whose fields lost to newer edits made
+   * elsewhere (newest edit wins, server/services/fieldEdits.ts). The rest
+   * of each applied, so the device tells its user what was dropped.
+   */
+  partial: Array<{ operationId: string; fields: string[] }>;
 }
 
 /**
@@ -425,6 +431,7 @@ function applyOperations(
     skipped: 0,
     errors: [],
     conflicts: [],
+    partial: [],
   };
 
   for (const operation of operations) {
@@ -469,6 +476,12 @@ function applyOperations(
     const applyResult = applySyncOperation(normalized.operation, { accountId, profileId });
     if (applyResult.status === "applied") {
       counts.applied++;
+      if (applyResult.lostFields?.length) {
+        counts.partial.push({
+          operationId: normalized.operation.operationId,
+          fields: applyResult.lostFields,
+        });
+      }
       const appliedAt = Date.now();
       if (applyResult.canonicalPayload) {
         db.prepare(
@@ -523,7 +536,7 @@ function resetRequiredFor(
 // stale version of a source's details, availability or links, an update
 // to a row deleted since, or a delete of a row edited since. It is refused
 // but not discarded: the device keeps it, pulls, and holds it for its user
-// to decide (docs/backlog/local-first-sync.md, "Decisions"). Devices
+// to decide (ADR-022 in docs/decisions.md). Devices
 // compare before they push, so this catches a change that landed while the
 // device was syncing; each kind here must be one the device's comparison
 // also finds, or the device would retry it forever. A stale progress edit

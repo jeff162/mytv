@@ -1179,7 +1179,9 @@ test("newest edit wins per field, not per row", () => {
     edit(3000, { currentSeason: 1, currentEpisode: 4, baseVersions: { progress: 1 } }).status,
     "applied",
   );
-  assert.equal(edit(2000, { rating: 5 }).status, "applied");
+  const olderRating = edit(2000, { rating: 5 });
+  assert.equal(olderRating.status, "applied");
+  assert.deepEqual(olderRating.lostFields, []);
   // The row's time does not go back for the older edit.
   assert.deepEqual(row(), { currentEpisode: 4, rating: 5, comments: "old", updatedAt: 3000 });
 
@@ -1190,7 +1192,9 @@ test("newest edit wins per field, not per row", () => {
   assert.equal(stale.reason, "stale show update");
 
   // An edit of both kinds keeps what is newer and leaves the rest.
-  assert.equal(edit(3800, { comments: "older", rating: 2 }).status, "applied");
+  const mixed = edit(3800, { comments: "older", rating: 2 });
+  assert.equal(mixed.status, "applied");
+  assert.deepEqual(mixed.lostFields, ["comments"]);
   assert.deepEqual(row(), { currentEpisode: 4, rating: 2, comments: "newer", updatedAt: 4000 });
 });
 

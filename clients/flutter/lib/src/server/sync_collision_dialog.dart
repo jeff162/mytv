@@ -219,14 +219,14 @@ class _SyncCollisionDialogState extends State<_SyncCollisionDialog> {
       ),
       SyncCollisionKind.deletedElsewhere => (
         '$thing was deleted elsewhere',
-        'and was changed on this device after that. Keep this device\'s '
-            'version to bring it back, or use the other to delete it here '
+        'and was changed on this device after that. Keep this version to '
+            'bring it back, or use the server\'s version to delete it here '
             'too.',
       ),
       SyncCollisionKind.editedElsewhere => (
         '$thing was changed elsewhere',
-        'and was deleted on this device after that. Keep this device\'s '
-            'choice to delete it everywhere, or use the other to bring it '
+        'and was deleted on this device after that. Keep this choice to '
+            'delete it everywhere, or use the server\'s version to bring it '
             'back here.',
       ),
     };

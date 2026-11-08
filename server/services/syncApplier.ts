@@ -9,7 +9,13 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
-import { clearFieldEdits, fieldEditTimes, newerFields, recordFieldEdits } from "./fieldEdits";
+import {
+  clearFieldEdits,
+  fieldEditTimes,
+  lostFields,
+  newerFields,
+  recordFieldEdits,
+} from "./fieldEdits";
 import {
   buildUpdateClause,
   CONTACT_UPDATABLE_COLUMNS,
@@ -38,6 +44,8 @@ export interface ApplySyncOperationResult {
   status: "applied" | "skipped";
   reason?: string;
   canonicalPayload?: Record<string, unknown>;
+  /** Fields of an applied update that lost to newer edits made elsewhere. */
+  lostFields?: string[];
 }
 
 export function applySyncOperation(
@@ -111,6 +119,7 @@ function applyShowOperation(
     if (Object.keys(kept).length === 0) {
       return { status: "skipped", reason: "stale show update" };
     }
+    const lost = lostFields(updates, kept);
     const keptProgress = hasAnyKey(kept, ["currentSeason", "currentEpisode"]);
     if (keptProgress || kept.isArchived === 1) {
       kept.lastWatchedAt = kept.lastWatchedAt || operation.createdAt;
@@ -128,7 +137,11 @@ function applyShowOperation(
       Object.keys(kept).filter((field) => field !== "progressVersion"),
       incomingUpdatedAt,
     );
-    return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
+    return {
+      status: "applied",
+      canonicalPayload: showPayload(id, context.profileId),
+      lostFields: lost,
+    };
   }
 
   if (operation.action === "create") {
@@ -445,7 +458,7 @@ function applyRecommendationOperation(
     if (!built) return { status: "skipped", reason: "stale recommendation update" };
     applyNewerUpdate("recommendations", built, incomingUpdatedAt, id, context.profileId);
     recordFieldEdits(context.profileId, "recommendation", id, Object.keys(kept), incomingUpdatedAt);
-    return { status: "applied" };
+    return { status: "applied", lostFields: lostFields(updates, kept) };
   }
 
   return { status: "skipped", reason: `unsupported recommendation action ${operation.action}` };
@@ -538,7 +551,7 @@ function applyContactOperation(
     if (!built) return { status: "skipped", reason: "stale contact update" };
     applyNewerUpdate("contacts", built, incomingUpdatedAt, id, context.profileId);
     recordFieldEdits(context.profileId, "contact", id, Object.keys(kept), incomingUpdatedAt);
-    return { status: "applied" };
+    return { status: "applied", lostFields: lostFields(updates, kept) };
   }
 
   if (operation.action === "create") {

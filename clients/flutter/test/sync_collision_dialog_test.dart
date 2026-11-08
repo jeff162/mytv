@@ -130,12 +130,12 @@ void main() {
         return works;
       });
 
-      await tester.tap(find.text('Use the other'));
+      await tester.tap(find.text("Use server's version"));
       await tester.pumpAndSettle();
       expect(dialog(), findsOneWidget);
 
       works = true;
-      await tester.tap(find.text("Keep this device's"));
+      await tester.tap(find.text('Keep this'));
       await tester.pumpAndSettle();
 
       expect(dialog(), findsNothing);

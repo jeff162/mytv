@@ -254,7 +254,7 @@ class LocalSyncService {
     );
   }
 
-  /// "Keep this device's" for [row]: its held changes are replaced with one
+  /// "Keep this" for [row]: its held changes are replaced with one
   /// the server will now accept (see `sync_collisions.dart`), sent on the
   /// next sync. Does nothing when nothing is held for it any more (a sync
   /// released it while the user was deciding).
@@ -306,7 +306,7 @@ class LocalSyncService {
     );
   }
 
-  /// "Use the other" for [row]: its held changes are dropped and the
+  /// "Use server's version" for [row]: its held changes are dropped and the
   /// server's version goes on this device. Does nothing when nothing is
   /// held for it any more.
   Future<void> useOtherVersion(HeldRow row) async {
@@ -513,6 +513,7 @@ class LocalSyncService {
         .toList();
     await database.markOperationsApplied(appliedIds);
     await database.purgeAppliedOperations(profileId: profileId);
+    await _reportLostFields(sent, response.partial);
     return (
       applied: appliedIds.length,
       rejected: rejected,
@@ -613,6 +614,64 @@ class LocalSyncService {
     }
 
     return 'A local ${item.entityType.toLowerCase()} ${item.action} was skipped because the server had newer data. The device now reflects the server copy.';
+  }
+
+  /// Tells the user about fields of applied updates that lost to a newer
+  /// edit made elsewhere. Only toasted, not written to the rejected-changes
+  /// report, which keeps one entry and would lose a refusal to this.
+  Future<void> _reportLostFields(
+    List<LocalSyncQueueItem> sent,
+    List<SyncPushPartial> partial,
+  ) async {
+    final byId = {for (final item in sent) item.operationId: item};
+    final lost = <(LocalSyncQueueItem, List<String>)>[];
+    for (final entry in partial) {
+      final item = byId[entry.operationId];
+      if (item == null) continue;
+      final labels = _lostFieldLabels[item.entityType.toLowerCase()] ?? {};
+      final named = [for (final field in entry.fields) ?labels[field]];
+      if (named.isNotEmpty) lost.add((item, named));
+    }
+    if (lost.isEmpty) return;
+    if (lost.length > 1) {
+      onChangesRefused?.call(
+        'Parts of ${lost.length} local edits were replaced by newer edits made elsewhere. The device now reflects the server copy.',
+      );
+      return;
+    }
+    final (item, named) = lost.single;
+    final title = await _storedTitle(item);
+    final subject = title == null || title.isEmpty
+        ? 'this ${item.entityType.toLowerCase()}'
+        : '"$title"';
+    onChangesRefused?.call(
+      'Your change to the ${_joinLabels(named)} for $subject was replaced by a newer edit made elsewhere.',
+    );
+  }
+
+  /// The fields a user edits by hand, as a toast names them. Others (TMDB
+  /// data, times the app stamps itself) are left out of the toast.
+  static const _lostFieldLabels = <String, Map<String, String>>{
+    'show': {
+      'title': 'title',
+      'service': 'service',
+      'status': 'status',
+      'isArchived': 'archive state',
+      'rating': 'rating',
+      'comments': 'comments',
+    },
+    'recommendation': {
+      'title': 'title',
+      'recommender': 'recommender',
+      'notes': 'notes',
+      'service': 'service',
+    },
+    'contact': {'name': 'name'},
+  };
+
+  static String _joinLabels(List<String> labels) {
+    if (labels.length == 1) return labels.single;
+    return '${labels.sublist(0, labels.length - 1).join(', ')} and ${labels.last}';
   }
 
   Future<String?> _storedTitle(LocalSyncQueueItem item) async {

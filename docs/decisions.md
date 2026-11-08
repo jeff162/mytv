@@ -367,3 +367,28 @@ cursor is older than the purge point.
 
 The purge point is stored rather than read from the log, because purging
 usually empties the log, and an empty log hid every gap.
+
+## ADR-022: A collision no rule settles is held for the user, not discarded
+
+**Status:** Accepted
+
+A device syncs by pulling the changes after its cursor, comparing its queued
+changes with the server's rows, and only then sending them. Where its change
+meets a change from elsewhere, a rule settles it if one gives the obvious
+answer: the farther watch position wins, and for fields without a version the
+newest edit of each field wins. Otherwise (a source's details, availability or
+links changed in both places; an edit on one side against a delete on the
+other) the change is held on the device, with the other version, until the
+user picks one. Everything else keeps syncing meanwhile.
+
+Pushing first and letting the server refuse stale changes was the alternative,
+and what came before. The refused change was dropped into a report the user
+rarely opened, so a rename or an edit to a show deleted elsewhere vanished
+without the user ever seeing both versions. No rule can pick between two names
+or between keeping and deleting a show; only the user knows.
+
+The server still refuses the same collisions, without discarding them, and the
+device compares again. A device's comparison can be stale (another device can
+push between its pull and its push), and an older app does not compare at
+all, so the data stays right only if the server keeps the final check. The
+device's comparison is there so the user sees the collision.

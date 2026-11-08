@@ -10,7 +10,7 @@ import '../local/local_models.dart';
 // settled by rule on the server: the farther watch position wins, and for
 // fields without a version the newest edit wins. The rest are collisions
 // for the user to decide, held back until they do
-// (docs/backlog/local-first-sync.md, "Decisions"):
+// (ADR-022 in docs/decisions.md):
 //
 //   - a source's details, availability or links changed here and elsewhere
 //     since this device's copy (their versions differ);
@@ -22,12 +22,12 @@ import '../local/local_models.dart';
 // two lists must match: a kind only the server finds would be retried
 // forever.
 //
-// The user decides one row at a time ([HeldRow]). "Keep this device's"
+// The user decides one row at a time ([HeldRow]). "Keep this"
 // replaces the row's held changes with one the server will now accept:
 // a source update based on the server's versions ([keptSourceUpdate]), a
 // create of the whole row for a row deleted elsewhere, or the delete
 // again for a row edited elsewhere, each stamped now so it is newer than
-// the change it overrides. "Use the other" drops them and takes the
+// the change it overrides. "Use server's version" drops them and takes the
 // server's row.
 
 enum SyncCollisionKind {
@@ -272,7 +272,7 @@ class HeldRow {
   final Map<String, Object?>? remote;
 }
 
-/// What "Keep this device's" sends for a source whose held changes collide
+/// What "Keep this" sends for a source whose held changes collide
 /// with changes made elsewhere: one update with this device's current
 /// values of every group the held changes touch ([groups]), each based on
 /// [remote]'s version, so the server takes it as a current edit. A later

@@ -15,8 +15,8 @@ import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 import 'support/test_database.dart';
 
 // A sync pulls, compares this device's queued changes with the server's
-// rows, and sends only what does not collide (docs/backlog/local-first-sync.md,
-// "Decisions"). Collisions no rule settles are held for the user.
+// rows, and sends only what does not collide (ADR-022 in docs/decisions.md).
+// Collisions no rule settles are held for the user.
 
 const _profileId = 'jo';
 
@@ -379,6 +379,76 @@ void main() {
       expect(await queue(), isEmpty);
     });
 
+    group('an update some of whose fields lost to newer edits', () {
+      setUp(() async {
+        await database.upsertShow(
+          LocalShow(
+            id: 'show-1',
+            profileId: _profileId,
+            title: 'Severance',
+            status: 'watching',
+            updatedAt: 3000,
+            rawJson: jsonEncode({'id': 'show-1', 'title': 'Severance'}),
+          ),
+        );
+        await database.enqueueOperation(
+          LocalSyncQueueItem(
+            operationId: 'op-edit',
+            profileId: _profileId,
+            entityType: 'show',
+            entityId: 'show-1',
+            action: 'update',
+            payloadJson: jsonEncode({
+              'id': 'show-1',
+              'rating': 4,
+              'comments': 'offline note',
+              'updatedAt': 3000,
+            }),
+            createdAt: 3000,
+          ),
+        );
+        server.shows.add({
+          'id': 'show-1',
+          'profileId': _profileId,
+          'title': 'Severance',
+          'rating': 4,
+          'comments': 'newer note',
+          'updatedAt': 5000,
+        });
+      });
+
+      test('names the lost fields in a toast, not the report', () async {
+        server.lostFields['op-edit'] = ['comments', 'lastWatchedAt'];
+
+        await orchestrator().synchronizeNow();
+
+        expect(refused, hasLength(1));
+        expect(refused.single, contains('Severance'));
+        expect(refused.single, contains('comments'));
+        expect(refused.single, isNot(contains('rating')));
+        expect(refused.single, isNot(contains('lastWatchedAt')));
+        expect(await queue(), isEmpty);
+        expect(
+          await database.getSetting(
+            'sync.lastRejectedOperations.$_profileId.kind',
+          ),
+          isNull,
+        );
+      });
+
+      test(
+        'says nothing when only fields the user does not edit lost',
+        () async {
+          server.lostFields['op-edit'] = ['lastWatchedAt', 'tmdbData'];
+
+          await orchestrator().synchronizeNow();
+
+          expect(refused, isEmpty);
+          expect(await queue(), isEmpty);
+        },
+      );
+    });
+
     test('two edits made here in a row are not a collision', () async {
       server.sources.add(_serverSource('s1', name: 'Hulu'));
       await renameLocally('s1', 'Hulu + Live');
@@ -675,6 +745,10 @@ class _FakeServer {
   var refuseNextPush = false;
   String? rejectWith;
 
+  /// Fields of an applied update that lost to a newer edit made elsewhere,
+  /// by operation id, reported as the server reports them.
+  final lostFields = <String, List<String>>{};
+
   late final client = MockClient((request) async {
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
     switch (request.url.path) {
@@ -768,6 +842,11 @@ class _FakeServer {
       'skipped': errors.length,
       'errors': errors,
       'conflicts': conflicts,
+      'partial': [
+        for (final MapEntry(:key, :value) in lostFields.entries)
+          if (pushedOperationIds.contains(key))
+            {'operationId': key, 'fields': value},
+      ],
       'cursor': 20,
       'generations': {'profile': 0, 'householdSources': 0},
       'resetRequired': {'profile': false, 'householdSources': false},

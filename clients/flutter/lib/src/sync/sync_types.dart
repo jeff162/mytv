@@ -261,6 +261,7 @@ class SyncPushResponse {
     required this.snapshotRequired,
     required this.errors,
     this.conflicts = const [],
+    this.partial = const [],
     this.profileResetRequired = false,
     this.householdSourcesResetRequired = false,
   });
@@ -288,6 +289,10 @@ class SyncPushResponse {
   /// this device last pulled. They were not stored, and stay queued: the
   /// device pulls, compares and holds them for its user to decide.
   final List<SyncPushError> conflicts;
+
+  /// Updates the server applied with some fields left out, because a
+  /// newer edit of those fields was made elsewhere. The rest applied.
+  final List<SyncPushPartial> partial;
 
   Set<String> get conflictOperationIds => conflicts
       .map((conflict) => conflict.operationId)
@@ -336,6 +341,32 @@ class SyncPushResponse {
           .whereType<Map<String, Object?>>()
           .map(SyncPushError.fromJson)
           .toList(),
+      partial: (json['partial'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushPartial.fromJson)
+          .whereType<SyncPushPartial>()
+          .toList(),
+    );
+  }
+}
+
+class SyncPushPartial {
+  const SyncPushPartial({required this.operationId, required this.fields});
+
+  final String operationId;
+
+  /// The fields that lost to a newer edit made elsewhere.
+  final List<String> fields;
+
+  static SyncPushPartial? fromJson(Map<String, Object?> json) {
+    final operationId = json['operationId'];
+    if (operationId is! String) return null;
+    return SyncPushPartial(
+      operationId: operationId,
+      fields: [
+        for (final field in (json['fields'] as List? ?? const []))
+          if (field is String) field,
+      ],
     );
   }
 }

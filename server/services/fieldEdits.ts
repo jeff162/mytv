@@ -73,6 +73,17 @@ export function newerFields(
 }
 
 /**
+ * The fields of [updates] that [kept] left out: they lost to a newer edit
+ * made elsewhere, and the device is told so it can tell its user.
+ */
+export function lostFields(
+  updates: Record<string, unknown>,
+  kept: Record<string, unknown>,
+): string[] {
+  return Object.keys(updates).filter((field) => !Object.hasOwn(kept, field));
+}
+
+/**
  * The user-edited fields an update writes: its keys that are [columns],
  * leaving out the progress version, which the server sets and versions.
  */
