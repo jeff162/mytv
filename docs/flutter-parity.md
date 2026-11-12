@@ -22,23 +22,19 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. A shared fixture for the [logic case](#logic-cases-to-verify) of service and source display rules
-   (`src/lib/sourceGraph.ts` and `clients/flutter/lib/src/sources/source_helper.dart`), read by both
-   clients' tests like `test/fixtures/service-suggestions.json`. Where the clients disagree, ask which is
-   right rather than pick one.
-2. [Avoiding repeat sends](backlog/sent-history.md), designed and not yet built: Household marks and
+1. [Avoiding repeat sends](backlog/sent-history.md), designed and not yet built: Household marks and
    skips shows a recipient already has, and Friends gets the optional friend picker (Tag Friends) with a
    synced sent record and a warning when a code is all repeats.
-3. A shared test for the other [logic case](#logic-cases-to-verify): changes made in one client appear
-   in the other after sync. Larger than item 1, because it runs a real server against Flutter's sync
-   code; scope it before starting.
-4. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
+2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+   appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
+   against Flutter's sync code; scope it before starting.
+3. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
    [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
    and
    [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
-5. Change Manually saves a server address without trying it, so a mistyped address fails silently
+4. Change Manually saves a server address without trying it, so a mistyped address fails silently
    ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-6. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+5. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
 
 Not yet scheduled: the open questions in [share-records.md](backlog/share-records.md).
@@ -267,7 +263,12 @@ These cases should drive tests and manual comparison:
 - Import as Recommendations gives the same recommendations in both clients
   (covered by `test/fixtures/backup-recommendations.json`, read by the same
   two tests).
-- Service/source display uses the same effective source rules in both clients.
+- Service/source display uses the same effective source rules in both clients:
+  a source's alias root, whether it can be watched now, the line under its
+  tile, which sources it depends on, and the name and suspended state a show's
+  service resolves to (covered by `test/fixtures/source-rules.json`, read by
+  `server/tests/sourceRules.test.ts` and
+  `clients/flutter/test/source_rules_test.dart`).
 - A show's service is suggested from the same sources in both clients (covered
   by `test/fixtures/service-suggestions.json`, read by
   `server/tests/serviceSuggestions.test.ts` and

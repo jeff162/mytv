@@ -5,6 +5,11 @@
 
 import type { Source, TmdbShowData, TmdbWatchProvider } from "./types";
 
+// How a profile's source links (aliasForSourceId, providedBySourceId) decide
+// what a source and a show's service look like. Mirrored by `SourceHelper`
+// in the Flutter client and held to the same results by
+// test/fixtures/source-rules.json.
+
 interface ServiceLike {
   service: string | null;
 }

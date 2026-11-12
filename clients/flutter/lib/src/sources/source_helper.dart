@@ -3,6 +3,8 @@
 
 import '../local/local_models.dart';
 
+/// The source link rules of the web's `src/lib/sourceGraph.ts`, held to the
+/// same results by `test/fixtures/source-rules.json`.
 class SourceHelper {
   const SourceHelper._();
 
