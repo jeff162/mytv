@@ -13,7 +13,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 7;
+  static const int schemaVersion = 8;
   Database? _db;
   Future<void>? _initializing;
 
@@ -69,6 +69,9 @@ class LocalDatabase {
             column: 'collisionJson',
             definition: 'TEXT',
           );
+        }
+        if (oldVersion < 8) {
+          await _createSentRecommendations(db);
         }
       },
     );
@@ -385,6 +388,7 @@ class LocalDatabase {
     );
 
     await _createReceivedRecommendations(db);
+    await _createSentRecommendations(db);
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
@@ -410,6 +414,23 @@ class LocalDatabase {
     ''');
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_received_profile ON received_recommendations (profileId, friendProfileId)',
+    );
+  }
+
+  /// Version 8: the sent record (see [LocalSentRecommendation]).
+  Future<void> _createSentRecommendations(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS sent_recommendations (
+        id TEXT PRIMARY KEY,
+        profileId TEXT NOT NULL,
+        friendProfileId TEXT NOT NULL,
+        title TEXT NOT NULL,
+        sentAt INTEGER NOT NULL,
+        tmdbId INTEGER
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_sent_profile ON sent_recommendations (profileId, friendProfileId)',
     );
   }
 
@@ -548,6 +569,7 @@ class LocalDatabase {
     required List<LocalRecommendation> recommendations,
     required List<LocalContact> contacts,
     required List<LocalReceivedRecommendation> received,
+    required List<LocalSentRecommendation> sent,
     required Map<String, String> settings,
   }) async {
     final db = await _requireDb();
@@ -574,6 +596,13 @@ class LocalDatabase {
         batch.insert(
           'received_recommendations',
           receipt.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      for (final row in sent) {
+        batch.insert(
+          'sent_recommendations',
+          row.toRow(),
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
@@ -613,6 +642,30 @@ class LocalDatabase {
       whereArgs: [profileId, friendProfileId],
     );
     return rows.map(LocalReceivedRecommendation.fromRow).toList();
+  }
+
+  /// Adds a sent row. One already stored (a replayed sync, or a seed after
+  /// the operation arrived) is left alone: sent rows never change.
+  Future<void> insertSentRecommendation(LocalSentRecommendation sent) async {
+    final db = await _requireDb();
+    await db.insert(
+      'sent_recommendations',
+      sent.toRow(),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
+  }
+
+  Future<List<LocalSentRecommendation>> getSentRecommendations({
+    required String profileId,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'sent_recommendations',
+      where: 'profileId = ?',
+      whereArgs: [profileId],
+      orderBy: 'sentAt ASC',
+    );
+    return rows.map(LocalSentRecommendation.fromRow).toList();
   }
 
   Future<void> deleteEntity({required String table, required String id}) async {
@@ -1128,6 +1181,7 @@ class LocalDatabase {
       await txn.delete('recommendations');
       await txn.delete('contacts');
       await txn.delete('received_recommendations');
+      await txn.delete('sent_recommendations');
       await txn.delete('sync_queue');
       await txn.delete('app_settings');
     });

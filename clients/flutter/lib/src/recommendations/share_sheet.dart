@@ -12,6 +12,7 @@ import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'sent_record.dart';
 import 'share_bundle.dart';
 
 /// A profile on the household server that can receive shows directly.
@@ -20,6 +21,39 @@ class ShareRecipient {
 
   final String id;
   final String label;
+}
+
+/// A friend who can be tagged on a Friends share: the contact's name and
+/// the friend's own profile id, which the sent record is keyed by.
+class ShareFriend {
+  const ShareFriend({required this.profileId, required this.name});
+
+  final String profileId;
+  final String name;
+}
+
+/// "Alice", "Alice and Bob", "Alice, Bob and Carol".
+String joinNames(List<String> names) {
+  if (names.length <= 1) return names.join();
+  return '${names.sublist(0, names.length - 1).join(', ')} and ${names.last}';
+}
+
+/// The mark on a show that picked household recipients already have, in
+/// the web's wording (`alreadyHasLabel`).
+String alreadyHasLabel(List<String> names) =>
+    '${joinNames(names)} ${names.length == 1 ? 'has' : 'have'} this';
+
+/// The message after a household send: who it went to, and who was left
+/// out because they already had every show, in the web's wording
+/// (`householdSendMessage`).
+String householdSendMessage(List<String> sentNames, List<String> skippedNames) {
+  final skipped = skippedNames.isEmpty
+      ? ''
+      : '${joinNames(skippedNames)} already '
+            '${skippedNames.length == 1 ? 'has' : 'have'} all of these';
+  if (sentNames.isEmpty) return '$skipped, so nothing was sent.';
+  final sent = 'Sent to ${joinNames(sentNames)}.';
+  return skipped.isEmpty ? sent : '$sent $skipped.';
 }
 
 /// Who the sheet can send to in the household, or why it cannot:
@@ -52,18 +86,26 @@ String shareCodeMessage(String code) =>
 /// Opens the Share sheet, ported from the web `ShareModal`:
 /// - Friends (the default) builds an encrypted code on this device and ends
 ///   on Bundle Ready, which lists the code's readable contents, because the
-///   code itself means nothing to the sender. Works offline.
+///   code itself means nothing to the sender. Works offline. With [friends],
+///   an optional Tag Friends step comes before the code: each tagged friend
+///   who already got some of the picked shows (by [sent], the profile's
+///   sent record) gets a summary line, and a warning when every show is a
+///   repeat. Copying or sharing the message calls [onRecordSent] once per
+///   code with the friends tagged, because a code can be made and dropped
+///   with Back, and one never copied went nowhere.
 /// - Household sends the shows to other profiles on the household server.
 ///   Choosing the tab calls [recheckHousehold], which tries the server and
 ///   gives the current [HouseholdShareState]. When sending is not possible
 ///   the tab says why in place of its choices, with Retry where trying again
-///   could help, so a send is not set up only to be refused.
-/// - The web's optional Tag Friends step is not ported; it waits on the
-///   "Sent history" item in the project's deferred-work list.
+///   could help, so a send is not set up only to be refused. Once
+///   recipients are picked, [checkHousehold] says which listed shows each
+///   already has (recipient id to show ids), and those shows are marked;
+///   the server leaves them out of the send.
 ///
 /// Errors from [onCreateCode] and [onSendHousehold] are shown inside the
 /// sheet, since a toast would sit behind it. The sheet closes after a
-/// household send; [onSendHousehold] reports success.
+/// household send; [onSendHousehold] reports success, and throws a
+/// [ShareSheetError] when nothing was sent, which keeps the sheet open.
 ///
 /// With [canGoBack], the first step has a Back arrow, for a page the sheet
 /// can return to with the picks kept (Library's share mode, to add more
@@ -83,6 +125,15 @@ Future<Set<String>?> showShareSheet({
     List<String> recipientIds,
   )
   onSendHousehold,
+  Future<Map<String, List<String>>> Function(
+    List<LocalShow> shows,
+    List<String> recipientIds,
+  )?
+  checkHousehold,
+  List<ShareFriend> friends = const [],
+  List<SentRecord> sent = const [],
+  Future<void> Function(List<LocalShow> shows, List<ShareFriend> friends)?
+  onRecordSent,
   bool canGoBack = false,
 }) {
   return showDialog<Set<String>>(
@@ -98,6 +149,10 @@ Future<Set<String>?> showShareSheet({
       recheckHousehold: recheckHousehold,
       onCreateCode: onCreateCode,
       onSendHousehold: onSendHousehold,
+      checkHousehold: checkHousehold,
+      friends: friends,
+      sent: sent,
+      onRecordSent: onRecordSent,
       canGoBack: canGoBack,
     ),
   );
@@ -115,6 +170,10 @@ class _ShareSheet extends StatefulWidget {
     required this.recheckHousehold,
     required this.onCreateCode,
     required this.onSendHousehold,
+    required this.checkHousehold,
+    required this.friends,
+    required this.sent,
+    required this.onRecordSent,
     required this.canGoBack,
   });
 
@@ -130,6 +189,15 @@ class _ShareSheet extends StatefulWidget {
   final Future<ShareCode> Function(List<LocalShow> shows) onCreateCode;
   final Future<void> Function(List<LocalShow> shows, List<String> recipientIds)
   onSendHousehold;
+  final Future<Map<String, List<String>>> Function(
+    List<LocalShow> shows,
+    List<String> recipientIds,
+  )?
+  checkHousehold;
+  final List<ShareFriend> friends;
+  final List<SentRecord> sent;
+  final Future<void> Function(List<LocalShow> shows, List<ShareFriend> friends)?
+  onRecordSent;
 
   /// Whether the first step offers Back to the page that opened the sheet.
   final bool canGoBack;
@@ -149,6 +217,112 @@ class _ShareSheetState extends State<_ShareSheet> {
   ShareCode? _result;
   bool _copied = false;
   Timer? _copiedTimer;
+
+  /// Whether the Friends flow is on its Tag Friends step.
+  bool _taggingFriends = false;
+  final Set<String> _taggedFriendIds = {};
+
+  /// The sent record, plus what this sheet has recorded since it opened.
+  late final List<SentRecord> _sent = [...widget.sent];
+
+  /// Whether the current code's send has been recorded, so copying and
+  /// sharing the same code record it once.
+  bool _sendRecorded = false;
+
+  /// For each show id, the picked recipients who already have the show.
+  Map<String, List<String>> _alreadyHas = const {};
+
+  /// Counts household checks, so a slow answer to an earlier pick does not
+  /// replace a later one.
+  int _householdCheck = 0;
+
+  List<ShareFriend> get _taggedFriends => [
+    for (final friend in widget.friends)
+      if (_taggedFriendIds.contains(friend.profileId)) friend,
+  ];
+
+  /// One line per tagged friend who already got some of the picked shows.
+  List<({String text, bool allRepeats})> get _friendSummaries {
+    final shows = [
+      for (final show in _selectedShows)
+        (
+          title: show.title,
+          tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
+        ),
+    ];
+    return [
+      for (final friend in _taggedFriends)
+        if (sentSummary(
+              friend.name,
+              countSentToFriend(shows, _sent, friend.profileId),
+              shows.length,
+            )
+            case final text?)
+          (
+            text: text,
+            allRepeats:
+                countSentToFriend(shows, _sent, friend.profileId) >=
+                shows.length,
+          ),
+    ];
+  }
+
+  /// Marks the listed shows the picked recipients already have. Every
+  /// listed show is checked, not only the picked ones, so the marks are
+  /// there whichever order the user picks in. The marks are a courtesy:
+  /// the server leaves those shows out of the send either way.
+  Future<void> _refreshAlreadyHas() async {
+    final check = widget.checkHousehold;
+    final token = ++_householdCheck;
+    if (check == null || _selectedRecipientIds.isEmpty) {
+      setState(() => _alreadyHas = const {});
+      return;
+    }
+    Map<String, List<String>> byRecipient;
+    try {
+      byRecipient = await check(widget.shows, _selectedRecipientIds.toList());
+    } on Object {
+      byRecipient = const {};
+    }
+    if (!mounted || token != _householdCheck) return;
+    final byShow = <String, List<String>>{};
+    for (final recipient in _household.recipients) {
+      for (final showId in byRecipient[recipient.id] ?? const <String>[]) {
+        byShow.putIfAbsent(showId, () => []).add(recipient.label);
+      }
+    }
+    setState(() => _alreadyHas = byShow);
+  }
+
+  /// Records the send for the friends tagged, the first time this code is
+  /// copied or shared.
+  Future<void> _recordSend() async {
+    final record = widget.onRecordSent;
+    final friends = _taggedFriends;
+    if (_sendRecorded || record == null || friends.isEmpty) return;
+    _sendRecorded = true;
+    final shows = _selectedShows;
+    try {
+      await record(shows, friends);
+    } on Object catch (error) {
+      _sendRecorded = false;
+      if (mounted) {
+        setState(
+          () => _error = "Couldn't remember who this was sent to: $error",
+        );
+      }
+      return;
+    }
+    _sent.addAll([
+      for (final friend in friends)
+        for (final show in shows)
+          (
+            friendProfileId: friend.profileId,
+            tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
+            title: show.title,
+          ),
+    ]);
+  }
 
   List<LocalShow> get _selectedShows => [
     for (final show in widget.shows)
@@ -181,6 +355,7 @@ class _ShareSheetState extends State<_ShareSheet> {
       _household = state;
       _selectedRecipientIds.removeWhere((id) => !ids.contains(id));
     });
+    unawaited(_refreshAlreadyHas());
   }
 
   @override
@@ -191,6 +366,17 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   Future<void> _send() async {
     if (!_canSend) return;
+    // Friends with a friend list: tagging comes before the code. It is
+    // optional, so the step's own Send goes on with none tagged.
+    if (_mode == _ShareMode.friends &&
+        !_taggingFriends &&
+        widget.friends.isNotEmpty) {
+      setState(() {
+        _taggingFriends = true;
+        _error = null;
+      });
+      return;
+    }
     setState(() {
       _busy = true;
       _error = null;
@@ -199,7 +385,10 @@ class _ShareSheetState extends State<_ShareSheet> {
       if (_mode == _ShareMode.friends) {
         final result = await widget.onCreateCode(_selectedShows);
         if (!mounted) return;
-        setState(() => _result = result);
+        setState(() {
+          _result = result;
+          _sendRecorded = false;
+        });
       } else {
         await widget.onSendHousehold(
           _selectedShows,
@@ -230,13 +419,18 @@ class _ShareSheetState extends State<_ShareSheet> {
       anchor: anchor,
       subject: 'TV recommendations from ${result.bundle.senderName}',
     );
-    if (!opened) await _copy();
+    if (opened) {
+      await _recordSend();
+    } else {
+      await _copy();
+    }
   }
 
   Future<void> _copy() async {
     final result = _result;
     if (result == null) return;
     await Clipboard.setData(ClipboardData(text: shareCodeMessage(result.code)));
+    await _recordSend();
     if (!mounted) return;
     _copiedTimer?.cancel();
     setState(() => _copied = true);
@@ -252,8 +446,13 @@ class _ShareSheetState extends State<_ShareSheet> {
     final isPhone = size.width < 640;
     final result = _result;
     final palette = MyTvPalette.of(context);
+    final picking = result == null && !_taggingFriends;
     final body = SingleChildScrollView(
-      child: result == null ? _buildPicker() : _buildResult(result),
+      child: result != null
+          ? _buildResult(result)
+          : _taggingFriends
+          ? _buildFriends()
+          : _buildPicker(),
     );
 
     return Dialog(
@@ -279,7 +478,7 @@ class _ShareSheetState extends State<_ShareSheet> {
               children: [
                 _buildHeader(),
                 const SizedBox(height: 24),
-                if (result == null) ...[
+                if (picking) ...[
                   _buildModeToggle(),
                   const SizedBox(height: 24),
                   // Household recipients sit above the show list, so they
@@ -301,25 +500,33 @@ class _ShareSheetState extends State<_ShareSheet> {
     );
   }
 
-  /// Back from Bundle Ready to the picker, with every choice kept. The code
-  /// made is dropped; it was never sent anywhere.
-  void _backToPicker() {
+  /// Back one step, with every choice kept: from Bundle Ready to the step
+  /// before it (Tag Friends when there are friends, else the picker), and
+  /// from Tag Friends to the picker. A code left behind is dropped; unless
+  /// it was copied, it was never sent anywhere.
+  void _backOneStep() {
     _copiedTimer?.cancel();
     setState(() {
-      _result = null;
-      _copied = false;
+      if (_result != null) {
+        _result = null;
+        _copied = false;
+      } else {
+        _taggingFriends = false;
+      }
+      _error = null;
     });
   }
 
   Widget _buildHeader() {
     final palette = MyTvPalette.of(context);
+    final tagging = _result == null && _taggingFriends;
     return Row(
       children: [
-        if (_result != null || widget.canGoBack) ...[
+        if (_result != null || _taggingFriends || widget.canGoBack) ...[
           IconButton(
             tooltip: 'Back',
-            onPressed: _result != null
-                ? _backToPicker
+            onPressed: _result != null || _taggingFriends
+                ? _backOneStep
                 : () => Navigator.of(context).pop({..._selectedShowIds}),
             visualDensity: VisualDensity.compact,
             icon: Icon(
@@ -335,7 +542,7 @@ class _ShareSheetState extends State<_ShareSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                'SHARE SHOWS',
+                tagging ? 'TAG FRIENDS' : 'SHARE SHOWS',
                 style: TextStyle(
                   fontSize: 20,
                   height: 1,
@@ -346,7 +553,9 @@ class _ShareSheetState extends State<_ShareSheet> {
               ),
               const SizedBox(height: 4),
               Text(
-                'SEND YOUR FAVORITES TO A FRIEND',
+                tagging
+                    ? 'OPTIONAL — TO AVOID REPEATS'
+                    : 'SEND YOUR FAVORITES TO A FRIEND',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w700,
@@ -431,6 +640,11 @@ class _ShareSheetState extends State<_ShareSheet> {
                 widget.posterUrlForPath,
                 tmdbSize: ShowPayloadHelper.cardPosterSize,
               ),
+              note: switch (_alreadyHas[show.id]) {
+                final names? when _mode == _ShareMode.household =>
+                  alreadyHasLabel(names),
+                _ => null,
+              },
               selected: _selectedShowIds.contains(show.id),
               onTap: () => setState(() {
                 if (!_selectedShowIds.remove(show.id)) {
@@ -439,6 +653,59 @@ class _ShareSheetState extends State<_ShareSheet> {
               }),
             ),
           ),
+      ],
+    );
+  }
+
+  /// The optional Tag Friends step: pills like the Household recipients,
+  /// with a line for each tagged friend who already got some of the shows.
+  Widget _buildFriends() {
+    final palette = MyTvPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _SectionLabel(
+          icon: Icons.people_outline,
+          text:
+              'TAG FRIENDS (${_taggedFriendIds.length}/${widget.friends.length})',
+        ),
+        const _Note(
+          "Tap the friends you're sending this to, and MyTV will remember "
+          'what each one got and warn you before you send them the same '
+          'shows again. The code is the same either way.',
+        ),
+        const SizedBox(height: 16),
+        for (final summary in _friendSummaries)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              summary.text,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: summary.allRepeats
+                    ? palette.warning.foreground
+                    : palette.textSecondary,
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final friend in widget.friends)
+              _RecipientPill(
+                label: friend.name,
+                selected: _taggedFriendIds.contains(friend.profileId),
+                onTap: () => setState(() {
+                  if (!_taggedFriendIds.remove(friend.profileId)) {
+                    _taggedFriendIds.add(friend.profileId);
+                  }
+                }),
+              ),
+          ],
+        ),
       ],
     );
   }
@@ -471,11 +738,14 @@ class _ShareSheetState extends State<_ShareSheet> {
                 _RecipientPill(
                   label: recipient.label,
                   selected: _selectedRecipientIds.contains(recipient.id),
-                  onTap: () => setState(() {
-                    if (!_selectedRecipientIds.remove(recipient.id)) {
-                      _selectedRecipientIds.add(recipient.id);
-                    }
-                  }),
+                  onTap: () {
+                    setState(() {
+                      if (!_selectedRecipientIds.remove(recipient.id)) {
+                        _selectedRecipientIds.add(recipient.id);
+                      }
+                    });
+                    unawaited(_refreshAlreadyHas());
+                  },
                 ),
             ],
           ),
@@ -487,6 +757,17 @@ class _ShareSheetState extends State<_ShareSheet> {
     final count = _selectedShowIds.length;
     final shows = '$count ${count == 1 ? 'SHOW' : 'SHOWS'}';
     final palette = MyTvPalette.of(context);
+    final tagged = _taggedFriendIds.length;
+    final label = _busy
+        ? 'SENDING...'
+        : _taggingFriends
+        ? tagged == 0
+              ? 'SEND WITHOUT TAGGING'
+              : '${_friendSummaries.any((s) => s.allRepeats) ? 'SEND ANYWAY' : 'SEND'} '
+                    '(TAG $tagged)'
+        : _mode == _ShareMode.friends
+        ? 'SEND TO FRIENDS ($shows)'
+        : 'SHARE LOCALLY ($shows)';
     return Padding(
       padding: const EdgeInsets.only(top: 16),
       child: Column(
@@ -524,11 +805,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                       ],
                       Flexible(
                         child: Text(
-                          _busy
-                              ? 'SENDING...'
-                              : _mode == _ShareMode.friends
-                              ? 'SEND TO FRIENDS ($shows)'
-                              : 'SHARE LOCALLY ($shows)',
+                          label,
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w900,
@@ -834,6 +1111,7 @@ class _ShowPickRow extends StatelessWidget {
     required this.posterUrl,
     required this.selected,
     required this.onTap,
+    this.note,
   });
 
   final String title;
@@ -842,9 +1120,13 @@ class _ShowPickRow extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
+  /// A line under the service, such as who already has the show.
+  final String? note;
+
   @override
   Widget build(BuildContext context) {
     final palette = MyTvPalette.of(context);
+    final note = this.note;
     return _SelectableRow(
       selected: selected,
       onTap: onTap,
@@ -878,6 +1160,17 @@ class _ShowPickRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: _rowSubtitleStyle(palette),
               ),
+              if (note != null)
+                Text(
+                  note,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.warning.foreground,
+                  ),
+                ),
             ],
           ),
         ),

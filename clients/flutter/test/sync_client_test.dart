@@ -163,10 +163,19 @@ void main() {
         late http.Request capturedRequest;
         final client = buildClient((request) {
           capturedRequest = request;
-          return http.Response(jsonEncode({'success': true, 'sentTo': 2}), 200);
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'sent': [
+                {'profileId': 'profile-2', 'showCount': 1},
+              ],
+              'skipped': ['profile-3'],
+            }),
+            200,
+          );
         });
 
-        final sentTo = await client.sendLocalRecommendations(
+        final result = await client.sendLocalRecommendations(
           showIds: const ['show-1'],
           recipientProfileIds: const ['profile-2', 'profile-3'],
         );
@@ -177,7 +186,8 @@ void main() {
         expect(capturedRequest.headers['x-profile-id'], 'profile-1');
         expect(body['showIds'], ['show-1']);
         expect(body['recipientProfileIds'], ['profile-2', 'profile-3']);
-        expect(sentTo, 2);
+        expect(result.sent, [(profileId: 'profile-2', showCount: 1)]);
+        expect(result.skipped, ['profile-3']);
       },
     );
   });

@@ -26,6 +26,8 @@ import type {
   RecommendationInput,
   SearchResult,
   ShareBundleResponse,
+  HouseholdSendResult,
+  SentRecommendation,
   ShareImportResponse,
   Show,
   ShowInput,
@@ -459,9 +461,25 @@ export const api = {
   async sendLocalRecommendations(
     showIds: string[],
     recipientProfileIds: string[],
-  ): Promise<{ success: true; sentTo: number }> {
+  ): Promise<HouseholdSendResult> {
     return fetchWithAuth(
       "/api/share/send-local",
+      {
+        method: "POST",
+        body: JSON.stringify({ showIds, recipientProfileIds }),
+      },
+      { onlineOnly: true },
+    );
+  },
+
+  // Which of the shows each household recipient already has, by show id,
+  // as a send would leave them out.
+  async checkHouseholdRecipients(
+    showIds: string[],
+    recipientProfileIds: string[],
+  ): Promise<{ recipients: Array<{ profileId: string; has: string[] }> }> {
+    return fetchWithAuth(
+      "/api/share/household-check",
       {
         method: "POST",
         body: JSON.stringify({ showIds, recipientProfileIds }),
@@ -474,8 +492,24 @@ export const api = {
     return fetchWithAuth(`/api/share/inbox?t=${Date.now()}`);
   },
 
-  async getSentRecommendations(): Promise<any[]> {
-    return fetchWithAuth(`/api/share/sent?t=${Date.now()}`);
+  async getSentRecommendations(): Promise<SentRecommendation[]> {
+    return fetchWithAuth(`/api/share/sent?t=${Date.now()}`, {}, { onlineOnly: true });
+  },
+
+  // Records that the shows went to the tagged friends, once the code has
+  // been copied. Refused rather than queued offline, like the code itself.
+  async recordSentShares(
+    showIds: string[],
+    contactIds: string[],
+  ): Promise<{ success: true; sent: SentRecommendation[] }> {
+    return fetchWithAuth(
+      "/api/share/sent",
+      {
+        method: "POST",
+        body: JSON.stringify({ showIds, contactIds }),
+      },
+      { onlineOnly: true },
+    );
   },
 
   // Accept and decline act on a send the server owns, and the answer (what
@@ -518,16 +552,12 @@ export const api = {
       method: "DELETE",
     });
   },
-  async generateShareBundle(
-    showIds: string[],
-    senderName: string,
-    contactIds?: string[],
-  ): Promise<ShareBundleResponse> {
+  async generateShareBundle(showIds: string[], senderName: string): Promise<ShareBundleResponse> {
     return fetchWithAuth(
       "/api/share/bundle",
       {
         method: "POST",
-        body: JSON.stringify({ showIds, senderName, contactIds }),
+        body: JSON.stringify({ showIds, senderName }),
       },
       { onlineOnly: true },
     );

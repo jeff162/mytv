@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 28;
+export const LATEST_SCHEMA_VERSION = 29;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -210,10 +210,13 @@ export function buildBaseSchema(db: Database.Database): void {
     );
 
     CREATE TABLE IF NOT EXISTS sent_recommendations (
-      recommendationId TEXT NOT NULL,
-      contactId TEXT NOT NULL,
-      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      PRIMARY KEY (recommendationId, contactId)
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      friendProfileId TEXT NOT NULL,
+      tmdbId INTEGER,
+      title TEXT NOT NULL,
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS pending_recommendations (
@@ -308,6 +311,7 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId);
+    CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
     CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
     CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
@@ -1253,6 +1257,27 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         );
       `,
       ).run();
+    },
+    29: (db) => {
+      // The sent record ("I sent this friend this show"), one row per show
+      // per tagged friend per send, synced as the `sent` entity (see
+      // _Avoiding repeat sends_ in docs/architecture.md). The old table
+      // was keyed by show and contact ids, which vanish with the show or
+      // the friend, and nothing read it, so it is recreated empty.
+      console.log("[DB] Migration v29: Recreating the sent record by friend profile and show");
+      db.exec(`
+        DROP TABLE IF EXISTS sent_recommendations;
+        CREATE TABLE sent_recommendations (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          friendProfileId TEXT NOT NULL,
+          tmdbId INTEGER,
+          title TEXT NOT NULL,
+          sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        );
+        CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
+      `);
     },
   };
 

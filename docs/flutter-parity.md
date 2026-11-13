@@ -22,19 +22,16 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Avoiding repeat sends](backlog/sent-history.md), designed and not yet built: Household marks and
-   skips shows a recipient already has, and Friends gets the optional friend picker (Tag Friends) with a
-   synced sent record and a warning when a code is all repeats.
-2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+1. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
-3. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
+2. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
    [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
    and
    [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
-4. Change Manually saves a server address without trying it, so a mistyped address fails silently
+3. Change Manually saves a server address without trying it, so a mistyped address fails silently
    ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-5. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+4. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
 
 Not yet scheduled: the open questions in [share-records.md](backlog/share-records.md).
@@ -138,7 +135,7 @@ Primary Flutter surfaces:
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | matched | The link reads Archive Completed or Archive Early by the same rule archiving applies; the dialog is tracked under Archive and Review Workflow. |
 | Unarchive / restore | Restores archived shows with server-equivalent status/progress semantics. | matched | Flutter routes the archived card action and queues `isArchived=false`, `status=watching`, matching server restore semantics. |
 | Delete action | Confirmation and resulting sync behavior match server version. | matched | Flutter uses the web's tap-twice rail (second tap within 3 s confirms, no message afterwards), with widget tests for confirm and expiry. Both route to local delete + queued sync. |
-| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet, whose Back arrow returns to share mode with the picks kept to add more (the X cancels share mode): Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents and has a Back arrow to the picker with every choice kept; Household sends to other profiles on the server, picked as pills above the show list so they stay in view. Choosing a tab checks the server; while it cannot be reached, the tab says it needs a connection in place of its recipients, shows and Send, with Retry. The web makes Friends codes on the server, so its Friends tab does the same. | intentional | Ported as one shared sheet (`share_sheet.dart`); its Household tab checks through `recheckHousehold` (a sync attempt) and offers Retry only when trying again could help, not for a profile only on this device. Flutter builds Friends codes on the device, so its Friends tab works offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. The web's optional Tag Friends step is `deferred` until [avoiding repeat sends](backlog/sent-history.md) is built, which ports it to Flutter and gives it a use. Importing codes is left for the Recs pass. |
+| Share/recommend action | Card Share starts select-several share mode ("N Selected" header, cards read Select / Selected), then the Share sheet, whose Back arrow returns to share mode with the picks kept to add more (the X cancels share mode): Friends builds an encrypted code and ends on Bundle Ready, which lists the code's readable contents and has a Back arrow to the picker with every choice kept; Household sends to other profiles on the server, picked as pills above the show list so they stay in view. Choosing a tab checks the server; while it cannot be reached, the tab says it needs a connection in place of its recipients, shows and Send, with Retry. The web makes Friends codes on the server, so its Friends tab does the same. | intentional | Ported as one shared sheet (`share_sheet.dart`); its Household tab checks through `recheckHousehold` (a sync attempt) and offers Retry only when trying again could help, not for a profile only on this device. Flutter builds Friends codes on the device, so its Friends tab works offline. Both clients list what is in the code instead of showing it. Intentional difference: Bundle Ready also has Share Message, which opens the device's share sheet (Android, iOS, macOS, Windows; Linux keeps Copy alone), because sending through a messaging app is what phones do natively. Both clients avoid repeat sends the same way (see _Avoiding repeat sends_ in [architecture](architecture.md#sharing--import-bundles)): the Household tab marks shows the picked recipients already have and says who was skipped, and Friends has the optional Tag Friends step with its summary lines; Flutter records a tagged send on Copy or Share Message, the web on Copy. Importing codes is left for the Recs pass. |
 
 ## Recs Page
 

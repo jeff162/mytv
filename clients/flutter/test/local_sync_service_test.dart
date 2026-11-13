@@ -1478,6 +1478,74 @@ void main() {
       },
     );
 
+    // Sent rows are create-only like receipts: a seed and a pulled create
+    // both insert, a replay changes nothing, and a local row stays.
+    test('sent records are added from the server and never pruned', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-sent';
+      final profileId = 'profile-$suffix';
+      Map<String, Object?> sentRow(String id, String title) => {
+        'id': id,
+        'profileId': profileId,
+        'friendProfileId': 'alice-profile',
+        'sentAt': 1782864000000,
+        'tmdbId': null,
+        'title': title,
+      };
+      await database.insertSentRecommendation(
+        LocalSentRecommendation.fromRow(sentRow('local-$suffix', 'Local')),
+      );
+
+      final seeded = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _snapshotSyncClient(
+          profileId: profileId,
+          sent: [sentRow('server-$suffix', 'Server')],
+        ),
+      );
+      await seeded.seedFromServerSnapshot(authoritative: true);
+
+      final pulled = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _buildSyncClient(
+          profileId: profileId,
+          responseBody: {
+            'cursor': 2,
+            'latestSequence': 2,
+            'hasMore': false,
+            'operations': [
+              for (final sequence in [1, 2])
+                {
+                  'sequence': sequence,
+                  'operationId': 'op-$sequence-$suffix',
+                  'profileId': profileId,
+                  'deviceId': '__server__',
+                  'entityType': 'sent',
+                  'entityId': 'pulled-$suffix',
+                  'action': 'create',
+                  'payload': sentRow('pulled-$suffix', 'Pulled $sequence'),
+                  'createdAt': 1782864000000,
+                  'receivedAt': 1782864000000,
+                },
+            ],
+          },
+        ),
+      );
+      await pulled.pullAndApply();
+
+      final stored = await database.getSentRecommendations(
+        profileId: profileId,
+      );
+      expect(stored.map((row) => row.title).toSet(), {
+        'Local',
+        'Server',
+        'Pulled 1',
+      });
+    });
+
     // TMDB details are cache data: the server's copy replaces the device's
     // even when the row is not newer, and a row without any keeps the
     // device's.
@@ -1571,6 +1639,7 @@ SyncClient _snapshotSyncClient({
   List<Map<String, Object?>> sources = const [],
   List<Map<String, Object?>> recommendations = const [],
   List<Map<String, Object?>> received = const [],
+  List<Map<String, Object?>> sent = const [],
 }) {
   return SyncClient(
     baseUrl: 'http://localhost:3000',
@@ -1590,6 +1659,8 @@ SyncClient _snapshotSyncClient({
           return http.Response(jsonEncode([]), 200);
         case '/api/share/received':
           return http.Response(jsonEncode(received), 200);
+        case '/api/share/sent':
+          return http.Response(jsonEncode(sent), 200);
       }
       return http.Response(jsonEncode({'success': true}), 200);
     }),
@@ -1618,6 +1689,7 @@ MockClient _withSnapshot(Future<http.Response> Function(http.Request) handler) {
         'recommendations': await rows('/api/recommendations'),
         'contacts': await rows('/api/contacts'),
         'received': await rows('/api/share/received'),
+        'sent': await rows('/api/share/sent'),
         'cursor': 0,
         'generations': {'profile': 0, 'householdSources': 0},
       }),

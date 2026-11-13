@@ -18,6 +18,7 @@ import { pruneFieldEdits } from "../services/fieldEdits";
 import {
   listContacts,
   listReceived,
+  listSent,
   listRecommendations,
   listShows,
   listSources,
@@ -236,6 +237,7 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
     recommendations: listRecommendations(profileId),
     contacts: listContacts(profileId),
     received: listReceived(profileId),
+    sent: listSent(profileId),
     cursor: getLatestSequence(accountId, profileId),
     generations: getSyncGenerations(accountId, profileId),
   }))();

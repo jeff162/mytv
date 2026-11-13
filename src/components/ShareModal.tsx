@@ -14,6 +14,8 @@ import { useToast } from "../lib/ToastContext";
 import { cn } from "../lib/utils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import { profileDisplayLabel } from "../lib/profileLabels";
+import { alreadyHasLabel, householdSendMessage } from "../lib/householdShare";
+import { countSentToFriend, sentSummary, type SentRecord } from "../lib/sentRecord";
 import type { ShareBundle } from "../lib/types";
 
 export const ShareModal = ({
@@ -47,6 +49,12 @@ export const ShareModal = ({
   const [payload, setPayload] = useState("");
   const [bundle, setBundle] = useState<ShareBundle | null>(null);
   const [copied, setCopied] = useState(false);
+  // For each show, the picked household recipients who already have it.
+  const [alreadyHas, setAlreadyHas] = useState<Record<string, string[]>>({});
+  // The profile's sent record, read when the Tag Friends step opens.
+  const [sentRecords, setSentRecords] = useState<SentRecord[]>([]);
+  // Whether this code's send has been recorded, so copying twice records once.
+  const [sendRecorded, setSendRecorded] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -56,6 +64,9 @@ export const ShareModal = ({
       setStep("pick");
       setPayload("");
       setBundle(null);
+      setAlreadyHas({});
+      setSentRecords([]);
+      setSendRecorded(false);
       setShareMode("external");
       // Contacts come from RecsContext (already loaded at app boot).
       // We only need to fetch profiles here for the "share with another
@@ -81,20 +92,91 @@ export const ShareModal = ({
     return shows.filter((s) => initialShowIds.length === 0 || initialShowIds.includes(s.id));
   }, [shows, initialShowIds]);
 
+  // Household: mark each listed show a picked recipient already has. The
+  // server leaves those out of the send, so the marks say what will happen.
+  // Every listed show is checked, not only the picked ones, so the marks
+  // are there whichever order the user picks in.
+  const listedShowIds = useMemo(() => availableShows.map((s) => s.id), [availableShows]);
+  useEffect(() => {
+    if (!isOpen || shareMode !== "local" || selectedProfiles.length === 0) {
+      setAlreadyHas({});
+      return;
+    }
+    let current = true;
+    api
+      .checkHouseholdRecipients(listedShowIds, selectedProfiles)
+      .then(({ recipients }) => {
+        if (!current) return;
+        const byShow: Record<string, string[]> = {};
+        for (const recipient of recipients) {
+          for (const showId of recipient.has) {
+            (byShow[showId] ??= []).push(recipient.profileId);
+          }
+        }
+        setAlreadyHas(byShow);
+      })
+      // The marks are a courtesy: the send filters on the server either way.
+      .catch(() => current && setAlreadyHas({}));
+    return () => {
+      current = false;
+    };
+  }, [isOpen, shareMode, selectedProfiles, listedShowIds]);
+
+  const profileLabel = (profileId: string) => {
+    const profile = localProfiles.find((p) => p.id === profileId);
+    if (!profile) return "Someone";
+    return profileDisplayLabel(
+      profile,
+      activeProfile ? [...localProfiles, activeProfile] : localProfiles,
+    );
+  };
+
+  // Friends: the sent record says which picked shows a tagged friend
+  // already got. Without it the step still works, with no summary.
+  useEffect(() => {
+    if (!isOpen || step !== "friends") return;
+    let current = true;
+    api
+      .getSentRecommendations()
+      .then((rows) => current && setSentRecords(rows))
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [isOpen, step]);
+
+  const pickedShows = useMemo(
+    () => shows.filter((s) => selectedShows.includes(s.id)),
+    [shows, selectedShows],
+  );
+  // One line per tagged friend who already got some of the picked shows.
+  const friendSummaries = contacts
+    .filter((contact) => taggedFriends.includes(contact.id) && contact.friendProfileId)
+    .map((contact) => {
+      const sentCount = countSentToFriend(pickedShows, sentRecords, contact.friendProfileId!);
+      return {
+        id: contact.id,
+        allRepeats: pickedShows.length > 0 && sentCount >= pickedShows.length,
+        text: sentSummary(contact.name, sentCount, pickedShows.length),
+      };
+    })
+    .filter((summary) => summary.text !== null);
+  const anyAllRepeats = friendSummaries.some((summary) => summary.allRepeats);
+
   // External flow: pick → (if any contacts in book) friends → result.
-  // Friends step is purely for tracking, so no friends in book OR
-  // user choosing zero friends both jump straight to bundle.
+  // Tagging friends is optional, so no friends in the book or none tagged
+  // both go straight to the code.
   // Local flow stays one-step (must pick at least one local profile).
-  const generateExternalBundle = async (contactIds: string[]) => {
+  const generateExternalBundle = async () => {
     setLoading(true);
     try {
       const { payload, bundle } = await api.generateShareBundle(
         selectedShows,
         activeProfile?.name || "A Friend",
-        contactIds.length > 0 ? contactIds : undefined,
       );
       setPayload(payload);
       setBundle(bundle);
+      setSendRecorded(false);
       setStep("result");
     } catch (e: any) {
       toast.error("Failed to share: " + e.message);
@@ -110,11 +192,18 @@ export const ShareModal = ({
       if (selectedProfiles.length === 0) return;
       setLoading(true);
       try {
-        await api.sendLocalRecommendations(selectedShows, selectedProfiles);
-        toast.success(
-          `Sent ${selectedShows.length} recommendation${selectedShows.length === 1 ? "" : "s"} to ${selectedProfiles.length} profile${selectedProfiles.length === 1 ? "" : "s"}!`,
+        const result = await api.sendLocalRecommendations(selectedShows, selectedProfiles);
+        const message = householdSendMessage(
+          result.sent.map((recipient) => profileLabel(recipient.profileId)),
+          result.skipped.map(profileLabel),
         );
-        onClose();
+        if (result.sent.length === 0) {
+          // Nothing went anywhere, so the sheet stays open to pick again.
+          toast.info(message);
+        } else {
+          toast.success(message);
+          onClose();
+        }
       } catch (e: any) {
         // The sheet stays open with every choice kept, to try again.
         toast.error(
@@ -134,11 +223,27 @@ export const ShareModal = ({
       setStep("friends");
       return;
     }
-    await generateExternalBundle(step === "friends" ? taggedFriends : []);
+    await generateExternalBundle();
+  };
+
+  // A Friends send counts once its code is copied: a code can be made and
+  // dropped with Back, and one never copied went nowhere. Recorded once
+  // per code, for the friends tagged.
+  const recordSend = () => {
+    if (sendRecorded || taggedFriends.length === 0) return;
+    setSendRecorded(true);
+    api
+      .recordSentShares(selectedShows, taggedFriends)
+      .then(({ sent }) => setSentRecords((prev) => [...prev, ...sent]))
+      .catch((e: any) => {
+        setSendRecorded(false);
+        toast.error("Couldn't remember who this was sent to: " + e.message);
+      });
   };
 
   // Back from Bundle Ready goes to the step before it, with every choice
-  // kept. The code made is dropped; it was never sent anywhere.
+  // kept. The code made is dropped; unless it was copied, it was never
+  // sent anywhere.
   const goBack = () => {
     if (step === "result") {
       setPayload("");
@@ -181,6 +286,7 @@ export const ShareModal = ({
       }
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+      recordSend();
     } catch (e) {
       console.error("Failed to copy", e);
     }
@@ -214,7 +320,7 @@ export const ShareModal = ({
                 </h2>
                 <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
                   {step === "friends"
-                    ? "Optional — for tracking only"
+                    ? "Optional — to avoid repeats"
                     : "Send your favorites to a friend"}
                 </p>
               </div>
@@ -359,6 +465,11 @@ export const ShareModal = ({
                             <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">
                               {getDisplaySourceName(s.service, sources)}
                             </p>
+                            {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
+                              <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
+                                {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
+                              </p>
+                            )}
                           </div>
                         </button>
                       ))}
@@ -373,11 +484,28 @@ export const ShareModal = ({
                       Tag Friends ({taggedFriends.length}/{contacts.length})
                     </label>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                      Tap any friends you're sending this bundle to so MyTV can remember. The bundle
-                      is the same either way — friends decrypt with the secret you've already
-                      shared. Skip to send untracked.
+                      Tap the friends you're sending this to, and MyTV will remember what each one
+                      got and warn you before you send them the same shows again. The code is the
+                      same either way.
                     </p>
                   </div>
+                  {friendSummaries.length > 0 && (
+                    <ul className="mb-4 shrink-0 space-y-1">
+                      {friendSummaries.map((summary) => (
+                        <li
+                          key={summary.id}
+                          className={cn(
+                            "text-xs font-bold",
+                            summary.allRepeats
+                              ? "text-amber-600 dark:text-amber-500"
+                              : "text-zinc-500 dark:text-zinc-400",
+                          )}
+                        >
+                          {summary.text}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                   <div className="flex flex-wrap gap-2 overflow-y-auto pr-1 flex-1 content-start">
                     {contacts.map((contact) => {
                       const isSelected = taggedFriends.includes(contact.id);
@@ -493,8 +621,8 @@ export const ShareModal = ({
                       <Send size={18} />
                       {step === "friends"
                         ? taggedFriends.length > 0
-                          ? `Send (Tag ${taggedFriends.length})`
-                          : "Send Untracked"
+                          ? `${anyAllRepeats ? "Send Anyway" : "Send"} (Tag ${taggedFriends.length})`
+                          : "Send Without Tagging"
                         : shareMode === "local"
                           ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Show" : "Shows"})`
                           : `Send to Friends (${selectedShows.length} ${selectedShows.length === 1 ? "Show" : "Shows"})`}

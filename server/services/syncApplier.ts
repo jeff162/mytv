@@ -67,6 +67,8 @@ export function applySyncOperation(
       return applyContactOperation(operation, context);
     case "received":
       return applyReceivedOperation(operation, context);
+    case "sent":
+      return applySentOperation(operation, context);
     default:
       return { status: "skipped", reason: `unsupported entityType ${operation.entityType}` };
   }
@@ -500,6 +502,44 @@ function applyReceivedOperation(
     nullableNumber(payload.receivedAt) ?? operation.createdAt,
     friendProfileId,
     nullableString(payload.title),
+  );
+  return { status: "applied" };
+}
+
+/**
+ * The sent record ("I sent this friend this show") is only ever created,
+ * like the received record, so a replayed create is ignored by id.
+ */
+function applySentOperation(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  if (operation.action !== "create") {
+    return { status: "skipped", reason: `unsupported sent action ${operation.action}` };
+  }
+  const payload = objectPayload(operation.payload);
+  const id = stableEntityId(operation, payload);
+  if (!id) return { status: "skipped", reason: "missing sent id" };
+  const friendProfileId = nullableString(payload?.friendProfileId);
+  const title = nullableString(payload?.title);
+  if (!payload || !friendProfileId || !title) {
+    return { status: "skipped", reason: "missing sent create payload" };
+  }
+  db.prepare(
+    `
+    INSERT OR IGNORE INTO sent_recommendations (
+      id, userId, profileId, friendProfileId, tmdbId, title, sentAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    id,
+    context.accountId,
+    context.profileId,
+    friendProfileId,
+    nullableNumber(payload.tmdbId),
+    title,
+    nullableNumber(payload.sentAt) ?? operation.createdAt,
   );
   return { status: "applied" };
 }

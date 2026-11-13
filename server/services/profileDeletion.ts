@@ -23,8 +23,8 @@ import { db } from "../db";
 
 export function deleteProfileRows(profileId: string): void {
   db.transaction(() => {
-    // Links and sent records are keyed by the show, recommendation or
-    // contact they point at, so they go before the rows that identify them.
+    // Links are keyed by the show, recommendation or contact they point
+    // at, so they go before the rows that identify them.
     const ownShows = "SELECT id FROM shows WHERE profileId = ?";
     const ownRecs = "SELECT id FROM recommendations WHERE profileId = ?";
     const ownContacts = "SELECT id FROM contacts WHERE profileId = ?";
@@ -34,13 +34,6 @@ export function deleteProfileRows(profileId: string): void {
     db.prepare(
       `DELETE FROM recommendation_recommenders WHERE recommendationId IN (${ownRecs}) OR contactId IN (${ownContacts})`,
     ).run(profileId, profileId);
-    // `recommendationId` holds show ids for sends from the library.
-    db.prepare(
-      `DELETE FROM sent_recommendations
-       WHERE recommendationId IN (${ownShows})
-          OR recommendationId IN (${ownRecs})
-          OR contactId IN (${ownContacts})`,
-    ).run(profileId, profileId, profileId);
 
     db.prepare("DELETE FROM shows WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(profileId);
@@ -49,6 +42,7 @@ export function deleteProfileRows(profileId: string): void {
     // HOUSEHOLD_SOURCE_SCOPE_ID and stays.
     db.prepare("DELETE FROM sources WHERE profileId = ?").run(profileId);
     db.prepare("DELETE FROM received_recommendations WHERE profileId = ?").run(profileId);
+    db.prepare("DELETE FROM sent_recommendations WHERE profileId = ?").run(profileId);
     db.prepare(
       "DELETE FROM pending_recommendations WHERE senderProfileId = ? OR recipientProfileId = ?",
     ).run(profileId, profileId);

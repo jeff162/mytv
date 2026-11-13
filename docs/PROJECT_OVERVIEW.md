@@ -290,9 +290,8 @@ covers syncs normally.
   scenarios rather than relying only on generic timestamps.
 - **Recommendation sharing:** Household sharing, sending and importing friend
   share codes, friend invites and the household inbox work in both clients
-  (accepting and declining need the server). Neither client yet warns
-  before sending someone a share that holds nothing new for them
-  ([backlog/sent-history.md](backlog/sent-history.md)).
+  (accepting and declining need the server). Both clients warn before
+  sending someone a share that holds nothing new for them.
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered
   metadata. A watched-episode-set model with TVmaze fallback is planned in

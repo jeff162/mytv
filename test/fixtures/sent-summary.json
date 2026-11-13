@@ -1,0 +1,70 @@
+{
+  "description": "Which of the shows picked for a Friends share a tagged friend already got, from the sent record. Read by server/tests/sentSummary.test.ts (src/lib/sentRecord.ts countSentToFriend) and clients/flutter/test/sent_record_test.dart (countSentToFriend in sent_record.dart). A show matches a sent row by TMDB id, or by title ignoring case, as a received row matches an incoming show.",
+  "cases": [
+    {
+      "id": "matches-by-tmdb-id",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" }],
+      "shows": [{ "title": "Severance (2022)", "tmdbId": 95396 }],
+      "friends": ["alice", "bob"],
+      "expected": { "alice": 1, "bob": 0 }
+    },
+    {
+      "id": "matches-by-title-ignoring-case",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": null, "title": "The Bear" }],
+      "shows": [{ "title": "the bear", "tmdbId": 136315 }],
+      "friends": ["alice"],
+      "expected": { "alice": 1 }
+    },
+    {
+      "id": "the-same-title-matches-whatever-the-tmdb-ids",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": 1, "title": "Reboot" }],
+      "shows": [{ "title": "Reboot", "tmdbId": 2 }],
+      "friends": ["alice"],
+      "expected": { "alice": 1 }
+    },
+    {
+      "id": "a-different-show-does-not-match",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" }],
+      "shows": [
+        { "title": "Silo", "tmdbId": 125988 },
+        { "title": "Slow Horses", "tmdbId": null }
+      ],
+      "friends": ["alice"],
+      "expected": { "alice": 0 }
+    },
+    {
+      "id": "each-show-counts-once-however-often-it-went",
+      "sent": [
+        { "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" },
+        { "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" },
+        { "friendProfileId": "bob", "tmdbId": 125988, "title": "Silo" }
+      ],
+      "shows": [
+        { "title": "Severance", "tmdbId": 95396 },
+        { "title": "Silo", "tmdbId": 125988 }
+      ],
+      "friends": ["alice", "bob", "carol"],
+      "expected": { "alice": 1, "bob": 1, "carol": 0 }
+    },
+    {
+      "id": "every-show-a-repeat",
+      "sent": [
+        { "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" },
+        { "friendProfileId": "alice", "tmdbId": null, "title": "Silo" }
+      ],
+      "shows": [
+        { "title": "Severance", "tmdbId": 95396 },
+        { "title": "SILO", "tmdbId": 125988 }
+      ],
+      "friends": ["alice"],
+      "expected": { "alice": 2 }
+    },
+    {
+      "id": "nothing-sent-before",
+      "sent": [],
+      "shows": [{ "title": "Severance", "tmdbId": 95396 }],
+      "friends": ["alice"],
+      "expected": { "alice": 0 }
+    }
+  ]
+}

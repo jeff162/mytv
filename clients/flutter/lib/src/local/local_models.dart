@@ -191,6 +191,50 @@ class LocalReceivedRecommendation {
   };
 }
 
+/// "I sent this friend this show": one row per show per tagged friend per
+/// Friends share, matching the server's `sent_recommendations`. Keyed by
+/// the friend's profile id and the show's TMDB id and title, which outlive
+/// the contact row and the library show. Rows are only ever created, here
+/// or on the server, and sync both ways as the `sent` entity.
+class LocalSentRecommendation {
+  const LocalSentRecommendation({
+    required this.id,
+    required this.profileId,
+    required this.friendProfileId,
+    required this.title,
+    required this.sentAt,
+    this.tmdbId,
+  });
+
+  final String id;
+  final String profileId;
+  final String friendProfileId;
+  final String title;
+  final int sentAt;
+  final int? tmdbId;
+
+  factory LocalSentRecommendation.fromRow(Map<String, Object?> row) {
+    return LocalSentRecommendation(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      friendProfileId: row['friendProfileId'] as String,
+      title: row['title'] as String,
+      sentAt: _asInt(row['sentAt']) ?? 0,
+      tmdbId: _asInt(row['tmdbId']),
+    );
+  }
+
+  /// The row, which is also the sync payload.
+  Map<String, Object?> toRow() => {
+    'id': id,
+    'profileId': profileId,
+    'friendProfileId': friendProfileId,
+    'title': title,
+    'sentAt': sentAt,
+    'tmdbId': tmdbId,
+  };
+}
+
 class LocalContact {
   const LocalContact({
     required this.id,

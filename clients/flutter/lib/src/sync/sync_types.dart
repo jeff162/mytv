@@ -150,6 +150,7 @@ class ProfileSnapshot {
     required this.received,
     required this.cursor,
     required this.generations,
+    this.sent = const [],
   });
 
   final List<Map<String, Object?>> shows;
@@ -157,6 +158,7 @@ class ProfileSnapshot {
   final List<Map<String, Object?>> recommendations;
   final List<Map<String, Object?>> contacts;
   final List<Map<String, Object?>> received;
+  final List<Map<String, Object?>> sent;
   final int cursor;
   final SyncGenerations generations;
 
@@ -174,8 +176,36 @@ class ProfileSnapshot {
       recommendations: rows('recommendations'),
       contacts: rows('contacts'),
       received: rows('received'),
+      sent: rows('sent'),
       cursor: cursor.toInt(),
       generations: generations,
+    );
+  }
+}
+
+/// What a household send did (`POST /api/share/send-local`): who got a
+/// send and how many shows it carried, and who was skipped because they
+/// already had every show.
+class HouseholdSendResult {
+  const HouseholdSendResult({required this.sent, required this.skipped});
+
+  final List<({String profileId, int showCount})> sent;
+  final List<String> skipped;
+
+  static HouseholdSendResult fromJson(Map<String, Object?> json) {
+    return HouseholdSendResult(
+      sent: [
+        for (final row in (json['sent'] as List<dynamic>? ?? const []))
+          if (row is Map && row['profileId'] is String)
+            (
+              profileId: row['profileId'] as String,
+              showCount: (row['showCount'] as num?)?.toInt() ?? 0,
+            ),
+      ],
+      skipped: [
+        for (final id in (json['skipped'] as List<dynamic>? ?? const []))
+          if (id is String) id,
+      ],
     );
   }
 }

@@ -33,6 +33,7 @@ import 'src/recommendations/household_inbox.dart';
 import 'src/recommendations/share_import_service.dart';
 import 'src/recommendations/recommendation_details_filler.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
+import 'src/recommendations/sent_record.dart';
 import 'src/recommendations/share_bundle.dart';
 import 'src/recommendations/share_sheet.dart';
 import 'src/scheduler/task_error_policy.dart';
@@ -2823,18 +2824,87 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     bool canGoBack = false,
   }) async {
     final session = data.session;
+    final profileId = session.activeProfileId;
+    final sent = profileId == null
+        ? const <LocalSentRecommendation>[]
+        : await LocalDatabase.instance.getSentRecommendations(
+            profileId: profileId,
+          );
+    if (!mounted) return null;
+    final household = _householdShareState(data);
     return showShareSheet(
       context: context,
       shows: shows,
       selectedShowIds: selected,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
-      household: _householdShareState(data),
+      household: household,
       recheckHousehold: _recheckHouseholdShare,
       onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
-      onSendHousehold: _sendHouseholdShare,
+      onSendHousehold: (shows, recipientIds) => _sendHouseholdShare(
+        shows,
+        recipientIds,
+        labels: {
+          for (final recipient in household.recipients)
+            recipient.id: recipient.label,
+        },
+      ),
+      checkHousehold: _checkHouseholdShare,
+      // A friend without a profile id cannot be matched to a later send.
+      friends: [
+        for (final contact in data.contacts)
+          if (contact.friendProfileId case final friendProfileId?
+              when friendProfileId.isNotEmpty)
+            ShareFriend(profileId: friendProfileId, name: contact.name),
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+      sent: [
+        for (final row in sent)
+          (
+            friendProfileId: row.friendProfileId,
+            tmdbId: row.tmdbId,
+            title: row.title,
+          ),
+      ],
+      onRecordSent: profileId == null
+          ? null
+          : (shows, friends) async {
+              await SentRecordService(
+                database: LocalDatabase.instance,
+              ).recordSent(
+                profileId: profileId,
+                shows: [
+                  for (final show in shows)
+                    (
+                      title: show.title,
+                      tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
+                    ),
+                ],
+                friendProfileIds: [
+                  for (final friend in friends) friend.profileId,
+                ],
+              );
+              _requestOpportunisticSync();
+            },
       canGoBack: canGoBack,
     );
+  }
+
+  /// Which of [shows] each household recipient already has, for the Share
+  /// sheet's marks. The server answers from its own copy, so a show not
+  /// synced yet gets no mark; the send syncs first and filters either way.
+  Future<Map<String, List<String>>> _checkHouseholdShare(
+    List<LocalShow> shows,
+    List<String> recipientIds,
+  ) async {
+    final client = await _buildSyncClient();
+    try {
+      return await client.checkHouseholdRecipients(
+        showIds: [for (final show in shows) show.id],
+        recipientProfileIds: recipientIds,
+      );
+    } finally {
+      client.dispose();
+    }
   }
 
   /// Builds the share code on this device with the profile's share secret,
@@ -2872,17 +2942,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return (code: code, bundle: bundle);
   }
 
+  /// Sends [shows] to household profiles. [labels] names each recipient
+  /// for the result message. Throws a [ShareSheetError] when every
+  /// recipient already had every show, so the sheet stays open saying so.
   Future<void> _sendHouseholdShare(
     List<LocalShow> shows,
-    List<String> recipientIds,
-  ) async {
+    List<String> recipientIds, {
+    required Map<String, String> labels,
+  }) async {
     SyncClient? client;
+    final HouseholdSendResult result;
     try {
       // The server reads the shows from its own copy, so send local
       // changes first.
       await _synchronizeNow();
       client = await _buildSyncClient();
-      await client.sendLocalRecommendations(
+      result = await client.sendLocalRecommendations(
         showIds: [for (final show in shows) show.id],
         recipientProfileIds: recipientIds,
       );
@@ -2897,12 +2972,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     } finally {
       client?.dispose();
     }
-    final count = shows.length;
-    final people = recipientIds.length;
-    _showMessage(
-      'Sent $count recommendation${count == 1 ? '' : 's'} to '
-      '$people profile${people == 1 ? '' : 's'}!',
-    );
+    String label(String id) => labels[id] ?? 'Someone';
+    final message = householdSendMessage([
+      for (final recipient in result.sent) label(recipient.profileId),
+    ], result.skipped.map(label).toList());
+    // Nothing went anywhere, so the sheet stays open to pick again.
+    if (result.sent.isEmpty) throw ShareSheetError(message);
+    _showMessage(message);
   }
 
   static const _recsTabIndex = 2;

@@ -859,11 +859,7 @@ function importFullBackup(
         );
       }
       fillReceivedFriendProfileIds();
-      for (const r of sentRecommendations) {
-        db.prepare(
-          "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
-        ).run(r.recommendationId, r.contactId, r.sentAt ?? Date.now());
-      }
+      for (const r of sentRecommendations) insertSentRaw(r);
       for (const r of pendingRecommendations) {
         db.prepare(
           "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
@@ -1028,11 +1024,7 @@ function importFullBackup(
       );
     }
     fillReceivedFriendProfileIds();
-    for (const r of sentRecommendations) {
-      db.prepare(
-        "INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)",
-      ).run(r.recommendationId, r.contactId, r.sentAt ?? Date.now());
-    }
+    for (const r of sentRecommendations) insertSentRaw(r);
     for (const r of pendingRecommendations) {
       db.prepare(
         "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
@@ -1202,4 +1194,22 @@ function fillReceivedFriendProfileIds(): void {
     WHERE friendProfileId IS NULL
   `,
   ).run();
+}
+
+// A sent row from a backup. Backups written before schema 29 carry rows
+// in the old shape (show and contact ids), which nothing can read, so
+// those are dropped.
+function insertSentRaw(r: any): void {
+  if (!r?.id || !r.profileId || !r.friendProfileId || !r.title) return;
+  db.prepare(
+    "INSERT OR IGNORE INTO sent_recommendations (id, userId, profileId, friendProfileId, tmdbId, title, sentAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    r.id,
+    r.userId || "local",
+    r.profileId,
+    r.friendProfileId,
+    r.tmdbId ?? null,
+    r.title,
+    r.sentAt ?? Date.now(),
+  );
 }

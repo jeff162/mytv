@@ -1451,11 +1451,7 @@ test("household inbox accept follows the share import rules", async () => {
         ('a-severance', 'local', 'alice', 'Severance', 'Apple TV+', 95396),
         ('a-bear', 'local', 'alice', 'The Bear', 'Hulu', 136315),
         ('a-shogun', 'local', 'alice', 'Shogun', 'Hulu', 126308),
-        ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867),
-        ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)`,
-    ).run();
-    db.prepare(
-      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)",
+        ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867)`,
     ).run();
     // Carol has Alice as a friend under her own name for her.
     db.prepare(
@@ -1477,6 +1473,14 @@ test("household inbox accept follows the share import rules", async () => {
     assert.equal(sendResponse.status, 200);
     // Alice deletes Andor before anyone accepts.
     db.prepare("DELETE FROM shows WHERE id = 'a-andor'").run();
+    // Bob adds two of the shows himself after the send. A send leaves out
+    // what the recipient already has, so only later additions reach accept.
+    db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)",
+    ).run();
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)",
+    ).run();
 
     const inboxOf = async (profileId: string) => {
       const response = await fetch(`${baseUrl}/api/share/inbox`, { headers: asProfile(profileId) });

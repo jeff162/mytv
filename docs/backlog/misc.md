@@ -57,6 +57,17 @@ Initial split to implement:
 
 ## Sources
 
+### A show's service with stray spaces matches a source only in Flutter
+
+Flutter trims a show's `service` before matching it to a source (`SourceHelper.displaySourceName`,
+`isShowSuspended`); the web matches it as stored (`getSourceByServiceName` in `src/lib/sourceGraph.ts`).
+So for `" Netflix"`, Flutter shows the Netflix source's name and its suspended state, while the web
+shows the text unchanged and never treats the show as suspended. Nothing stores such a value today:
+both service pickers trim a custom name and the server trims source names. Deferred for that reason,
+and left out of `test/fixtures/source-rules.json` rather than picking a side. It would matter if a
+backup or sync payload from elsewhere carried one; the fix is to trim on the web, then add the case
+to the fixture.
+
 ### Optional source duplicate review UI
 
 Native household-source opt-in currently treats same-name household rows as canonical. That keeps the

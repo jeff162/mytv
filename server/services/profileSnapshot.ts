@@ -47,3 +47,11 @@ export function listReceived(profileId: string | undefined): unknown[] {
     )
     .all(profileId);
 }
+
+export function listSent(profileId: string | undefined): unknown[] {
+  return db
+    .prepare(
+      "SELECT id, profileId, friendProfileId, tmdbId, title, sentAt FROM sent_recommendations WHERE profileId = ? ORDER BY sentAt",
+    )
+    .all(profileId);
+}

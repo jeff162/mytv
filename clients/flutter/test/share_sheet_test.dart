@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/sent_record.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_sheet.dart';
 
@@ -49,6 +50,15 @@ void main() {
     Future<ShareCode> Function(List<LocalShow> shows)? onCreateCode,
     Future<void> Function(List<LocalShow> shows, List<String> ids)?
     onSendHousehold,
+    Future<Map<String, List<String>>> Function(
+      List<LocalShow> shows,
+      List<String> ids,
+    )?
+    checkHousehold,
+    List<ShareFriend> friends = const [],
+    List<SentRecord> sent = const [],
+    Future<void> Function(List<LocalShow> shows, List<ShareFriend> friends)?
+    onRecordSent,
   }) async {
     final listed = showList ?? shows;
     tester.view.physicalSize = screen;
@@ -74,6 +84,10 @@ void main() {
                   onCreateCode ?? (_) async => throw UnimplementedError(),
               onSendHousehold:
                   onSendHousehold ?? (_, _) async => throw UnimplementedError(),
+              checkHousehold: checkHousehold,
+              friends: friends,
+              sent: sent,
+              onRecordSent: onRecordSent,
               canGoBack: canGoBack,
             ),
             child: const Text('open'),
@@ -486,5 +500,157 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+  void mockClipboard(WidgetTester tester) {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+  }
+
+  const friends = [
+    ShareFriend(profileId: 'alice-profile', name: 'Alice'),
+    ShareFriend(profileId: 'bob-profile', name: 'Bob'),
+  ];
+
+  // Tagging is optional and comes before the code. A tagged friend who
+  // already got shows gets a line, and the send counts once the code is
+  // copied, however many times that is.
+  testWidgets(
+    'Tag Friends warns about repeats and records a copied send once',
+    (tester) async {
+      mockClipboard(tester);
+      final recorded = <String>[];
+      await openSheet(
+        tester,
+        friends: friends,
+        sent: const [
+          (friendProfileId: 'alice-profile', tmdbId: null, title: 'Alpha'),
+          (friendProfileId: 'alice-profile', tmdbId: null, title: 'beta'),
+          (friendProfileId: 'bob-profile', tmdbId: null, title: 'Alpha'),
+        ],
+        onCreateCode: makeCode,
+        onRecordSent: (picked, tagged) async => recorded.add(
+          '${picked.map((show) => show.id).join(',')} to '
+          '${tagged.map((friend) => friend.profileId).join(',')}',
+        ),
+      );
+
+      await tester.tap(find.textContaining('SEND TO FRIENDS'));
+      await tester.pump();
+      expect(find.text('TAG FRIENDS'), findsOneWidget);
+      expect(find.text('SEND WITHOUT TAGGING'), findsOneWidget);
+
+      await tester.tap(find.text('Alice'));
+      await tester.pump();
+      expect(
+        find.text('Alice already got all of these from you'),
+        findsOneWidget,
+      );
+      expect(find.text('SEND ANYWAY (TAG 1)'), findsOneWidget);
+
+      await tester.tap(find.text('Bob'));
+      await tester.pump();
+      expect(find.text('1 of 2 already sent to Bob'), findsOneWidget);
+      await tester.tap(find.text('Alice'));
+      await tester.pump();
+      expect(find.text('SEND (TAG 1)'), findsOneWidget);
+
+      await tester.tap(find.text('SEND (TAG 1)'));
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pumpAndSettle();
+      expect(find.text('BUNDLE READY'), findsOneWidget);
+      // A code that has not been copied went nowhere.
+      expect(recorded, isEmpty);
+
+      await tester.tap(find.text('COPY FULL MESSAGE'));
+      await tester.pump();
+      await tester.tap(find.text('COPIED'));
+      await tester.pump();
+      expect(recorded, ['show-1,show-2 to bob-profile']);
+
+      // Back to tagging: Bob has now had both shows.
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(
+        find.text('Bob already got all of these from you'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(find.text('SHARE SHOWS'), findsOneWidget);
+      await tester.pump(const Duration(seconds: 3));
+    },
+  );
+
+  testWidgets('a send with nobody tagged is not recorded', (tester) async {
+    mockClipboard(tester);
+    var recorded = false;
+    await openSheet(
+      tester,
+      friends: friends,
+      onCreateCode: makeCode,
+      onRecordSent: (_, _) async => recorded = true,
+    );
+
+    await tester.tap(find.textContaining('SEND TO FRIENDS'));
+    await tester.pump();
+    await tester.tap(find.text('SEND WITHOUT TAGGING'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('COPY FULL MESSAGE'));
+    await tester.pump();
+
+    expect(recorded, isFalse);
+    await tester.pump(const Duration(seconds: 3));
+  });
+
+  // The marks follow the recipient pills, whichever order the user picks in.
+  testWidgets('Household marks the shows picked recipients already have', (
+    tester,
+  ) async {
+    await openSheet(
+      tester,
+      householdRecipients: const [
+        ShareRecipient(id: 'ana', label: 'Ana'),
+        ShareRecipient(id: 'ben', label: 'Ben'),
+      ],
+      checkHousehold: (listed, ids) async => {
+        for (final id in ids) id: ['show-1'],
+      },
+    );
+    await tester.tap(find.text('Household'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('this'), findsNothing);
+
+    await tester.tap(find.text('Ana'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ana has this'), findsOneWidget);
+
+    await tester.tap(find.text('Ben'));
+    await tester.pumpAndSettle();
+    expect(find.text('Ana and Ben have this'), findsOneWidget);
+
+    await tester.tap(find.text('Ana'));
+    await tester.tap(find.text('Ben'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('this'), findsNothing);
+  });
+
+  test('the household result says who got a send and who was skipped', () {
+    expect(householdSendMessage(['Ana', 'Ben'], []), contains('Ana and Ben'));
+    final mixed = householdSendMessage(['Ana'], ['Ben', 'Cy', 'Di']);
+    expect(mixed, allOf(contains('Sent to Ana'), contains('Ben, Cy and Di')));
+    expect(
+      householdSendMessage([], ['Ben']),
+      allOf(contains('Ben'), contains('nothing was sent')),
+    );
   });
 }

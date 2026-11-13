@@ -394,6 +394,24 @@ export interface ShareBundleResponse {
   bundle: ShareBundle;
 }
 
+// "I sent this friend this show": a row of the sent record.
+export interface SentRecommendation {
+  id: string;
+  profileId: ProfileId;
+  friendProfileId: ProfileId;
+  tmdbId: number | null;
+  title: string;
+  sentAt: number;
+}
+
+// What a household send did: who got a send and how many shows it
+// carried, and who was skipped because they already had every show.
+export interface HouseholdSendResult {
+  success: true;
+  sent: Array<{ profileId: ProfileId; showCount: number }>;
+  skipped: ProfileId[];
+}
+
 export interface ShareBundle {
   senderName: string;
   shows: Array<{

@@ -181,12 +181,16 @@ export interface ReceivedRecommendationRow {
   title: string | null;
 }
 
+/** "I sent this friend this show": one row per show per tagged friend per
+ * send. Keyed by the friend's profile id and the show's TMDB id and title,
+ * which outlive the contact row and the library show. */
 export interface SentRecommendationRow {
-  // Stores show IDs despite the column name — the column predates
-  // the dual usage. See server/routes/share.ts where rows are
-  // inserted.
-  recommendationId: string;
-  contactId: string;
+  id: string;
+  userId: string;
+  profileId: string;
+  friendProfileId: string;
+  tmdbId: number | null;
+  title: string;
   sentAt: number;
 }
 

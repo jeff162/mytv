@@ -18,8 +18,10 @@ most are written but never read. Before building more on them (sent history, the
   rows; deleting the recommendation, show or contact does not, so they collect orphans. Rows from older inbox accepts
   hold the sender's profile id in `contactId`, so they point at no contact. Accepting a
   recommendation does not carry its links over to the new show.
-- **`sent_recommendations`**: to be dropped and replaced by the Friends sent record in
-  [sent-history.md](sent-history.md).
+- **`sent_recommendations`** ("I sent this friend this show"). Written when a Friends share with
+  tagged friends is copied or shared, in both clients, and synced as the `sent` entity. The Tag Friends
+  step reads it to say which picked shows a friend already got (see _Avoiding repeat sends_ in
+  [architecture.md](../architecture.md)).
 - **`pending_recommendations`** (the household inbox). Server only, by design: a send can only arrive
   through the server, so both clients accept or decline there, only while connected. Accept imports
   with the share-code rules (see _Importing a share code_ in [architecture.md](../architecture.md)), so
@@ -27,7 +29,7 @@ most are written but never read. Before building more on them (sent history, the
   friend has an empty `contactId`. Rows store show ids and read the sender's current shows, so a show
   the sender deleted before the accept is left out. Accept and decline delete the row, and so does
   deleting either profile, so every row is a waiting send; the repeat-send check
-  ([sent-history.md](sent-history.md)) relies on that. A sender's history of household sends ("did
+  (_Avoiding repeat sends_ in [architecture.md](../architecture.md)) relies on that. A sender's history of household sends ("did
   Alice take it") was given up for this; keeping the rows again would restore it if a use appears.
 - **`recommendations.recommender`** is free text. Friend name suggestions split it on commas, which
   suggests it once held several names; today one import writes one name.
@@ -40,5 +42,9 @@ most are written but never read. Before building more on them (sent history, the
   point at. If no, stop writing them and drop the tables.
 - **Received record:** worth showing beyond the import preview, for example on a card ("Alice sent this
   before") or per friend in Friend Network? Should the dead rows with no friend profile id be deleted?
+- **Sent record:** the Tag Friends summary says "2 of 5 already sent to Alice" but not which two.
+  Marks on each show ("sent to Alice, Bob") would say, and a "shared with N people" badge on show
+  tiles could too, though it might be visual noise. Both read the existing rows. Reconsider once the
+  summary line has been in use.
 - **Cleanup:** once purposes are settled, one migration can drop or repair what is not kept, so no
   runtime code has to work around bad rows.

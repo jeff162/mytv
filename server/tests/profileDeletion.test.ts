@@ -26,7 +26,6 @@ const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"
   profiles: "linked",
   show_recommenders: "linked",
   recommendation_recommenders: "linked",
-  sent_recommendations: "linked",
   account_settings: "not per profile",
   instance: "not per profile",
   // Generations only go up, so a deleted profile's is kept.
@@ -69,7 +68,6 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
     INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('gone-contact', 'local', 'gone', 'Kept', 'kept'), ('kept-contact', 'local', 'kept', 'Gone', 'gone');
     INSERT INTO show_recommenders (showId, contactId) VALUES ('gone-show', 'kept-contact'), ('kept-show', 'gone-contact'), ('kept-show', 'kept-contact');
     INSERT INTO recommendation_recommenders (recommendationId, contactId) VALUES ('gone-rec', 'kept-contact'), ('kept-rec', 'gone-contact'), ('kept-rec', 'kept-contact');
-    INSERT INTO sent_recommendations (recommendationId, contactId) VALUES ('gone-show', 'kept-contact'), ('gone-rec', 'kept-contact'), ('kept-show', 'gone-contact'), ('kept-show', 'kept-contact');
     INSERT INTO sync_generations (accountId, scopeId, generation) VALUES ('local', 'gone', 2);
   `);
   const owned: Array<{ table: string; owners: string[] }> = [];
@@ -131,10 +129,6 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
   assert.deepEqual(db.prepare("SELECT * FROM recommendation_recommenders").all(), [
     { recommendationId: "kept-rec", contactId: "kept-contact" },
   ]);
-  assert.deepEqual(
-    db.prepare("SELECT recommendationId, contactId FROM sent_recommendations").all(),
-    [{ recommendationId: "kept-show", contactId: "kept-contact" }],
-  );
   // The other profile's friend entry for the deleted one belongs to it.
   assert.deepEqual(db.prepare("SELECT id FROM contacts").all(), [{ id: "kept-contact" }]);
   assert.deepEqual(

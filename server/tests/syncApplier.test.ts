@@ -17,7 +17,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM received_recommendations;",
+    "DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM received_recommendations; DELETE FROM sent_recommendations;",
   );
 });
 
@@ -1227,5 +1227,65 @@ test("recommendations and friends follow newest edit per field", () => {
       notes: "from earlier",
       service: "Max",
     },
+  );
+});
+
+// The sent record is create-only like the received record.
+test("sent creates apply once and other actions are refused", () => {
+  const context = { accountId: "local", profileId: "profile-1" };
+  const create = (operationId: string, title: string) =>
+    applySyncOperation(
+      {
+        operationId,
+        profileId: "profile-1",
+        deviceId: "device-1",
+        entityType: "sent",
+        entityId: "sent-1",
+        action: "create",
+        payload: {
+          id: "sent-1",
+          profileId: "profile-1",
+          friendProfileId: "alice-profile",
+          tmdbId: 95396,
+          title,
+          sentAt: 1782864000000,
+        },
+        createdAt: 1782864000000,
+      },
+      context,
+    );
+
+  assert.equal(create("op-sent-1", "Severance").status, "applied");
+  create("op-sent-2", "Replayed");
+  assert.deepEqual(
+    db.prepare("SELECT title, friendProfileId, tmdbId, sentAt FROM sent_recommendations").all(),
+    [
+      {
+        title: "Severance",
+        friendProfileId: "alice-profile",
+        tmdbId: 95396,
+        sentAt: 1782864000000,
+      },
+    ],
+  );
+
+  const remove = applySyncOperation(
+    {
+      operationId: "op-sent-3",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "sent",
+      entityId: "sent-1",
+      action: "delete",
+      payload: { id: "sent-1" },
+      createdAt: 1782864000001,
+    },
+    context,
+  );
+  assert.equal(remove.status, "skipped");
+  assert.equal(
+    (db.prepare("SELECT COUNT(*) AS count FROM sent_recommendations").get() as { count: number })
+      .count,
+    1,
   );
 });

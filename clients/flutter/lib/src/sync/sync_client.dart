@@ -287,7 +287,10 @@ class SyncClient {
         .toList();
   }
 
-  Future<int> sendLocalRecommendations({
+  /// Sends shows to household profiles. The server leaves out what each
+  /// recipient already has; the result says who got a send and who was
+  /// skipped.
+  Future<HouseholdSendResult> sendLocalRecommendations({
     required List<String> showIds,
     required List<String> recipientProfileIds,
   }) async {
@@ -299,8 +302,32 @@ class SyncClient {
         'recipientProfileIds': recipientProfileIds,
       }),
     );
+    return HouseholdSendResult.fromJson(_expectSuccess(response));
+  }
+
+  /// Which of [showIds] each recipient already has, by show id, as the
+  /// server would leave them out of a send.
+  Future<Map<String, List<String>>> checkHouseholdRecipients({
+    required List<String> showIds,
+    required List<String> recipientProfileIds,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/household-check'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'showIds': showIds,
+        'recipientProfileIds': recipientProfileIds,
+      }),
+    );
     final payload = _expectSuccess(response);
-    return payload['sentTo'] as int? ?? recipientProfileIds.length;
+    return {
+      for (final row in (payload['recipients'] as List<dynamic>? ?? const []))
+        if (row is Map && row['profileId'] is String)
+          row['profileId'] as String: [
+            for (final id in (row['has'] as List<dynamic>? ?? const []))
+              if (id is String) id,
+          ],
+    };
   }
 
   /// Household sends waiting for the active profile, newest first.

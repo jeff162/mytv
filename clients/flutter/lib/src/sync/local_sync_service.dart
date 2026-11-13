@@ -461,6 +461,7 @@ class LocalSyncService {
           _contactFromPayload(id, row, _rowTimestamp(row), null),
       ],
       received: [for (final row in snapshot.received) ?_receivedFromRow(row)],
+      sent: [for (final row in snapshot.sent) ?_sentFromRow(row)],
       settings: settings,
     );
   }
@@ -902,10 +903,13 @@ class LocalSyncService {
           )
         : 0;
 
-    // Receipts are only ever added, so even an authoritative pass keeps
-    // local ones the server does not list yet.
+    // Receipts and sent rows are only ever added, so even an authoritative
+    // pass keeps local ones the server does not list yet.
     for (final row in received) {
       await _applyReceived(row);
+    }
+    for (final row in rows.sent) {
+      await _applySent(row);
     }
 
     return ProfileSnapshotSeedResult(
@@ -1021,8 +1025,35 @@ class LocalSyncService {
     if (entityType == 'received' && action == 'create') {
       return _applyReceived({...payload, 'id': entityId});
     }
+    if (entityType == 'sent' && action == 'create') {
+      return _applySent({...payload, 'id': entityId});
+    }
 
     return false;
+  }
+
+  /// Stores a sent row from the server. One missing the friend or title
+  /// cannot be matched, so it is skipped.
+  Future<bool> _applySent(Map<String, Object?> row) async {
+    final sent = _sentFromRow(row);
+    if (sent == null) return false;
+    await database.insertSentRecommendation(sent);
+    return true;
+  }
+
+  LocalSentRecommendation? _sentFromRow(Map<String, Object?> row) {
+    final id = _asString(row['id']);
+    final friendProfileId = _asString(row['friendProfileId']);
+    final title = _asString(row['title']);
+    if (id == null || friendProfileId == null || title == null) return null;
+    return LocalSentRecommendation(
+      id: id,
+      profileId: profileId,
+      friendProfileId: friendProfileId,
+      title: title,
+      sentAt: _asInt(row['sentAt']) ?? 0,
+      tmdbId: _asInt(row['tmdbId']),
+    );
   }
 
   /// Stores a receipt from the server. One missing the friend or contact
