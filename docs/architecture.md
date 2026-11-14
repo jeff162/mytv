@@ -251,6 +251,15 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   only unregisters itself, so `web/flutter_bootstrap.js` does not request it. A service worker runs
   only on a secure page, so the build opens offline only when served over HTTPS
   ([backlog/https-setup.md](backlog/https-setup.md)).
+- **New builds.** Each web build gets its own id (`MYTV_WEB_BUILD_ID`), compiled in and written to
+  `build.json` beside it by `scripts/flutter-stamped.js`. The build stamp can't do this job, because
+  rebuilding uncommitted work gives the same stamp every time. At launch and on each resume the app
+  reads `build.json` (never cached), and when the id differs it offers a reload in the top banner and
+  in About (`WebBuildUpdate`). It only offers and never reloads by itself, because a reload loses
+  what is on screen, and after a bad deploy an automatic one would repeat on every launch. Reload
+  first downloads every file the app loaded again, bypassing the browser cache, and only then reloads.
+  Without that step a browser cache still holding the old `main.dart.js` would bring the old build
+  back. The database is not touched.
 - **One install per address.** A service worker and its storage belong to one address, so each name or
   port the build is opened from is a separate install with its own database. iOS also keeps a Home
   Screen app's storage apart from Safari's: adding the page to the Home Screen starts a new device,

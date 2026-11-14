@@ -8,16 +8,26 @@ import 'package:material_ui/material_ui.dart';
 /// user decides between them and changes made elsewhere. Being offline
 /// needs no bar on a device that works without a server; a connected
 /// server shows as a dot on the profile button instead.
+///
+/// The web build also uses it to offer a newer build from the server, the
+/// one notice that can be dismissed ([onDismiss]).
 class SyncBanner extends StatelessWidget {
-  const SyncBanner({super.key, required this.message, required this.onTap});
+  const SyncBanner({
+    super.key,
+    required this.message,
+    required this.onTap,
+    this.onDismiss,
+  });
 
   final String message;
   final VoidCallback onTap;
+  final VoidCallback? onDismiss;
   static const double height = 32;
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
+    final theme = Theme.of(context);
+    final bar = Semantics(
       button: true,
       child: GestureDetector(
         onTap: onTap,
@@ -25,17 +35,42 @@ class SyncBanner extends StatelessWidget {
           width: double.infinity,
           height: height,
           alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          color: Theme.of(context).colorScheme.surfaceContainerHighest,
+          // Room on both sides for the close button, keeping the message
+          // centred as the other notices are.
+          padding: EdgeInsets.symmetric(
+            horizontal: onDismiss == null ? 16 : 40,
+            vertical: 8,
+          ),
+          color: theme.colorScheme.surfaceContainerHighest,
           child: Text(
             message,
             textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall,
+            style: theme.textTheme.bodySmall,
           ),
         ),
       ),
+    );
+    final dismiss = onDismiss;
+    if (dismiss == null) return bar;
+    return Stack(
+      children: [
+        bar,
+        Positioned(
+          right: 0,
+          top: 0,
+          bottom: 0,
+          child: IconButton(
+            tooltip: 'Dismiss',
+            onPressed: dismiss,
+            icon: const Icon(Icons.close, size: 16),
+            visualDensity: VisualDensity.compact,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 40),
+          ),
+        ),
+      ],
     );
   }
 }

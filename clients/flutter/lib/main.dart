@@ -77,6 +77,8 @@ import 'src/sync/sync_types.dart';
 import 'src/tmdb/tmdb_models.dart';
 import 'src/tmdb/tmdb_key_provisioning_service.dart';
 import 'src/tmdb/tmdb_service.dart';
+import 'src/update/web_build.dart';
+import 'src/update/web_build_update.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -155,6 +157,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final TmdbService _tmdbService;
   late final RecommendationDetailsFiller _recommendationDetails;
   late final HouseholdInbox _householdInbox;
+  late final WebBuildUpdate _webBuildUpdate;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
@@ -289,6 +292,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _sessionProfileService = SessionProfileService(
       bootstrapServiceProvider: () => _bootstrapService!,
     );
+    _webBuildUpdate = WebBuildUpdate(
+      runningId: myTvWebBuildId,
+      fetchServed: fetchServedBuild,
+      reload: reloadToServedBuild,
+    )..addListener(_onWebBuildUpdateChanged);
+    unawaited(_webBuildUpdate.check());
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
   }
@@ -298,6 +307,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _evaluateScheduledTasks();
       _requestOpportunisticSync();
+      // A Home Screen app is mostly resumed rather than started, so a new
+      // build is looked for here too.
+      unawaited(_webBuildUpdate.check());
     }
   }
 
@@ -530,6 +542,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   /// A profile kept apart after a reset is not syncing at all, so its
   /// banner wins over held collisions, which wait until it syncs again.
+  /// Both need the user to act on their data, so they win over a newer
+  /// build, which waits behind them.
   Widget? _syncBanner(HomeSnapshot data) {
     if (data.keptOnDevice) {
       return SyncBanner(
@@ -538,7 +552,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       );
     }
     final count = data.collisionsToDecide;
-    if (count == 0) return null;
+    if (count == 0) return _webBuildBanner();
     return SyncBanner(
       message: count == 1
           ? '1 change needs your choice'
@@ -796,6 +810,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _homeRebuilt.dispose();
     _householdInbox.dispose();
+    _webBuildUpdate.dispose();
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
     _bootstrapService?.dispose();
@@ -2989,6 +3004,34 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _onWebBuildUpdateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Widget? _webBuildBanner() {
+    final update = _webBuildUpdate;
+    if (!update.showBanner) return null;
+    if (update.reloading) {
+      return SyncBanner(message: 'Updating MyTV…', onTap: () {});
+    }
+    return SyncBanner(
+      message: 'A new version of MyTV is available · Tap to reload',
+      onTap: () => unawaited(_reloadToNewBuild()),
+      onDismiss: update.dismiss,
+    );
+  }
+
+  Future<void> _reloadToNewBuild() async {
+    try {
+      await _webBuildUpdate.reload();
+    } catch (_) {
+      _showMessage(
+        "Couldn't download the new version of MyTV. Try again when "
+        'the server can be reached.',
+      );
+    }
+  }
+
   /// Loads the household inbox for the profile [data] shows. There is one
   /// only with a server, for a profile the server has; while the server
   /// cannot be reached it shows the copy from the last load.
@@ -3149,6 +3192,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onRefreshShowData: () => unawaited(_refreshShowDataNow()),
       onManageSources: _openSourcesPage,
       onOpenLink: _openLink,
+      webBuildUpdate: _webBuildUpdate,
+      onReloadToNewBuild: () => unawaited(_reloadToNewBuild()),
     );
   }
 

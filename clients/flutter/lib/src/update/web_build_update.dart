@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+/// The id `npm run build:flutter-web` gives each web build (see
+/// scripts/flutter-stamped.js). Empty for native builds and for a plain
+/// `flutter run`, which then never look for an update.
+const myTvWebBuildId = String.fromEnvironment('MYTV_WEB_BUILD_ID');
+
+/// The build the server holds, as its build.json describes it.
+@immutable
+class ServedBuild {
+  const ServedBuild({required this.id, required this.stamp});
+
+  /// Null unless [source] is build.json's shape with an id.
+  static ServedBuild? parse(String source) {
+    try {
+      final json = jsonDecode(source);
+      if (json is! Map) return null;
+      final id = json['id'];
+      if (id is! String || id.isEmpty) return null;
+      final stamp = json['build'];
+      return ServedBuild(id: id, stamp: stamp is String ? stamp : '');
+    } on FormatException {
+      return null;
+    }
+  }
+
+  final String id;
+
+  /// `git describe` of the commit it came from; empty when unknown.
+  final String stamp;
+}
+
+/// Whether the server holds a different web build from the one running,
+/// so the app can offer to reload into it.
+///
+/// - The service worker normally delivers a new build by the next launch.
+///   This is the fallback for when it does not, so it only offers: a
+///   reload would lose whatever is on screen (a half-filled dialog), and a
+///   bad deploy would make an automatic one repeat on every launch.
+/// - Any difference counts, not only a newer build, because the build on
+///   the server is the one meant to be running.
+/// - The banner can be dismissed until a different build appears or the
+///   app starts again. About keeps showing the update either way.
+/// - A failed check keeps what the last one found: being offline says
+///   nothing about which build the server holds.
+class WebBuildUpdate extends ChangeNotifier {
+  WebBuildUpdate({
+    required this.runningId,
+    required this._fetchServed,
+    required this._reload,
+  });
+
+  final String runningId;
+  final Future<ServedBuild?> Function() _fetchServed;
+  final Future<void> Function() _reload;
+
+  ServedBuild? _available;
+  String? _dismissedId;
+  bool _checking = false;
+  bool _reloading = false;
+
+  /// The server's build, while it differs from the running one.
+  ServedBuild? get available => _available;
+
+  bool get showBanner => _available != null && _available!.id != _dismissedId;
+
+  bool get reloading => _reloading;
+
+  Future<void> check() async {
+    if (runningId.isEmpty || _checking) return;
+    _checking = true;
+    try {
+      final served = await _fetchServed();
+      if (served == null) return;
+      final next = served.id == runningId ? null : served;
+      if (next?.id == _available?.id) return;
+      _available = next;
+      notifyListeners();
+    } finally {
+      _checking = false;
+    }
+  }
+
+  void dismiss() {
+    if (_available == null) return;
+    _dismissedId = _available!.id;
+    notifyListeners();
+  }
+
+  /// Rethrows a failed download, after which the running build carries on.
+  Future<void> reload() async {
+    if (_reloading || _available == null) return;
+    _reloading = true;
+    notifyListeners();
+    try {
+      await _reload();
+    } catch (_) {
+      _reloading = false;
+      notifyListeners();
+      rethrow;
+    }
+  }
+}

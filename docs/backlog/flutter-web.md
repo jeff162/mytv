@@ -17,10 +17,17 @@ server machine, and adds a Caddy site that serves those files and passes `/api` 
         }
         handle {
                 root * /srv/mytv-flutter-web
+                header Cache-Control "no-cache"
                 file_server
         }
 }
 ```
+
+The `Cache-Control` line makes the browser check with the server before reusing a file. An unchanged
+file comes back as a 304, so the check costs little. Without the header, Safari guesses how long a file
+stays fresh from its age and can keep using an old `main.dart.js` for hours after a new build is copied
+in. The service worker (`web/sw.js`) fetches through that same browser cache, so its network-first
+fetch does not get around the problem.
 
 The build cannot be made on the server itself when that is a small machine: a Raspberry Pi 3 does not
 have the memory. Having MyTV serve the build would remove the copy and the extra site:

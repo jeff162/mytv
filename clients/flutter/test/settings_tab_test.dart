@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/home/home_snapshot.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/settings/settings_tab.dart';
+import 'package:mytv_flutter/src/update/web_build_update.dart';
 
 void main() {
   testWidgets('settings no longer exposes profile management controls', (
@@ -107,6 +108,45 @@ void main() {
 
     expect(find.text('MyTV'), findsOneWidget);
     expect(find.text('mytv.local:3000'), findsOneWidget);
+  });
+
+  testWidgets('about dialog offers a newer build and follows it live', (
+    tester,
+  ) async {
+    _useLargeTestView(tester);
+    ServedBuild? served;
+    final update = WebBuildUpdate(
+      runningId: 'running',
+      fetchServed: () async => served,
+      reload: () async {},
+    );
+    addTearDown(update.dispose);
+    var reloads = 0;
+
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        webBuildUpdate: update,
+        onReloadToNewBuild: () => reloads++,
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('About'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reload to update'), findsNothing);
+
+    // The check finishing while About is open updates the open dialog.
+    served = const ServedBuild(id: 'newer', stamp: 'v9.9.9');
+    await update.check();
+    await tester.pumpAndSettle();
+    expect(find.text('Build v9.9.9'), findsOneWidget);
+
+    await tester.tap(find.text('Reload to update'));
+    expect(reloads, 1);
   });
 
   testWidgets('settings tab exposes local search and household opt-ins', (
@@ -311,6 +351,8 @@ Widget _settingsHarness({
   VoidCallback? onRefreshShowData,
   VoidCallback? onManageSources,
   Future<void> Function(Uri url)? onOpenLink,
+  WebBuildUpdate? webBuildUpdate,
+  VoidCallback? onReloadToNewBuild,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -360,6 +402,14 @@ Widget _settingsHarness({
         onRefreshShowData: onRefreshShowData ?? () {},
         onManageSources: onManageSources ?? () {},
         onOpenLink: onOpenLink ?? (_) async {},
+        webBuildUpdate:
+            webBuildUpdate ??
+            WebBuildUpdate(
+              runningId: '',
+              fetchServed: () async => null,
+              reload: () async {},
+            ),
+        onReloadToNewBuild: onReloadToNewBuild ?? () {},
       ),
     ),
   );

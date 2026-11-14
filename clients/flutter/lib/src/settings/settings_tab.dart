@@ -10,6 +10,7 @@ import '../home/page_header.dart';
 import '../legal/mytv_legal.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
+import '../update/web_build_update.dart';
 
 class SettingsTab extends StatelessWidget {
   const SettingsTab({
@@ -27,6 +28,8 @@ class SettingsTab extends StatelessWidget {
     required this.onRefreshShowData,
     required this.onManageSources,
     required this.onOpenLink,
+    required this.webBuildUpdate,
+    required this.onReloadToNewBuild,
     this.profileButton,
   });
 
@@ -58,6 +61,12 @@ class SettingsTab extends StatelessWidget {
 
   /// Opens a web link in the browser, reporting a failure itself.
   final Future<void> Function(Uri url) onOpenLink;
+
+  /// About shows a newer build on the server and offers to reload into it.
+  /// The dialog listens to it directly, since a dialog does not rebuild
+  /// with the home screen.
+  final WebBuildUpdate webBuildUpdate;
+  final VoidCallback onReloadToNewBuild;
   final Widget? profileButton;
 
   @override
@@ -169,6 +178,8 @@ class SettingsTab extends StatelessWidget {
         serverName: session.instanceId.isNotEmpty ? session.serverName : null,
         serverHost: Uri.tryParse(data.config.serverBaseUrl.trim())?.authority,
         onOpenLink: onOpenLink,
+        webBuildUpdate: webBuildUpdate,
+        onReloadToNewBuild: onReloadToNewBuild,
       ),
     );
   }
@@ -300,11 +311,15 @@ class _HouseholdSourcesConfirmDialogState
 class _MyTvAboutDialog extends StatefulWidget {
   const _MyTvAboutDialog({
     required this.onOpenLink,
+    required this.webBuildUpdate,
+    required this.onReloadToNewBuild,
     this.serverName,
     this.serverHost,
   });
 
   final Future<void> Function(Uri url) onOpenLink;
+  final WebBuildUpdate webBuildUpdate;
+  final VoidCallback onReloadToNewBuild;
 
   /// Shown only while connected, as the web always is.
   final String? serverName;
@@ -427,6 +442,53 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
                 color: palette.textTertiary,
               ),
             ),
+          ),
+          ListenableBuilder(
+            listenable: widget.webBuildUpdate,
+            builder: (context, _) {
+              final update = widget.webBuildUpdate;
+              final available = update.available;
+              if (available == null) return const SizedBox.shrink();
+              return Padding(
+                padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+                child: Column(
+                  children: [
+                    Text(
+                      'A new version is on the server',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textStrong,
+                      ),
+                    ),
+                    if (available.stamp.isNotEmpty &&
+                        available.stamp != myTvBuildStamp)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 2),
+                        child: SelectableText(
+                          'Build ${available.stamp}',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontFamily: 'monospace',
+                            color: palette.textTertiary,
+                          ),
+                        ),
+                      ),
+                    const SizedBox(height: 8),
+                    DialogButton(
+                      label: 'Reload to update',
+                      primary: true,
+                      busy: update.reloading,
+                      onPressed: update.reloading
+                          ? null
+                          : widget.onReloadToNewBuild,
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 20),
           Text('© 2026 Jeffrey Orlin', style: smallGrey),

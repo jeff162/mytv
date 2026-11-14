@@ -14,6 +14,13 @@
 // - A server that does not answer (away from home, say) would otherwise
 //   hold every file until the browser gives up, so a cached copy wins
 //   after NETWORK_WAIT_MS.
+// - build.json is never cached: the app reads it to learn whether the
+//   server holds a newer build than the one running.
+// - A request made with cache 'reload' waits for the network and for the
+//   cached copy to be replaced. The app's Reload to update refetches every
+//   cached file that way before reloading the page, so the reload finds
+//   only new files; with the cached copy allowed to win the race, a slow
+//   download would leave the old file in place.
 const CACHE = 'mytv-web-v1';
 const NETWORK_WAIT_MS = 4000;
 const SHELL = ['./', 'index.html', 'flutter_bootstrap.js', 'main.dart.js', 'manifest.json'];
@@ -43,12 +50,21 @@ self.addEventListener('fetch', (event) => {
   const sameOrigin = url.origin === self.location.origin;
   const isFont = url.hostname === 'fonts.gstatic.com' || url.hostname === 'fonts.googleapis.com';
   if (sameOrigin && url.pathname.startsWith('/api/')) return;
+  if (sameOrigin && url.pathname.endsWith('/build.json')) return;
   if (!sameOrigin && !isFont) return;
   event.respondWith(networkFirst(request, sameOrigin));
 });
 
 async function networkFirst(request, sameOrigin) {
   const cache = await caches.open(CACHE);
+  if (request.cache === 'reload') {
+    const response = await fetch(request);
+    if (response.ok || response.type === 'opaque') {
+      await cache.put(request, response.clone());
+    }
+    return response;
+  }
+
   const cachedCopy = () =>
     cache
       .match(request, { ignoreSearch: sameOrigin })
