@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'package:cached_network_image/cached_network_image.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 /// Disk cache for library show posters, so a poster downloads once rather

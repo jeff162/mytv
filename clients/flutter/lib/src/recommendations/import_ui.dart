@@ -4,7 +4,7 @@
 // Pieces shared by the two places a friend's code can be pasted: the Recs
 // import panel and Friend Network's Import.
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../theme/mytv_theme.dart';
 import 'share_import_service.dart';

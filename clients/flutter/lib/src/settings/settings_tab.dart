@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../generated/app_metadata.dart';
 import '../home/home_snapshot.dart';
