@@ -31,8 +31,11 @@ item when it is done.
 3. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
 4. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
-   list ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
-5. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+   list, with the Watch Now and Library card actions aligned
+   ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
+6. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 4.
+7. [Movies](backlog/movies.md), which adds the page filter's Type group.
+7. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 

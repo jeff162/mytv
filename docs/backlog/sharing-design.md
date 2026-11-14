@@ -49,9 +49,13 @@ is the "Recommended by …" text Accept writes into that box. That leaves gaps:
 - The recommender is buried in free text, so nothing can be shown or filtered by it.
 - Five stars is more precision than the rating is used for.
 
-### The review dialog
+### The Notes dialog
 
-Opened from active and archived shows as today ("Review" / "Edit Review"), and by Archive.
+Today's review dialog, renamed: its action reads **Notes** on every card, and its title can say more
+("Notes & Review"). "Review" stops fitting once the dialog is how a recommender is added to a show you
+are midway through, and one name for one dialog saves explaining why it has two. It opens from the
+Library card's action row (where Edit Review is now), from the pencil on the Watch Now card (see _Card
+actions_ below), and from Archive.
 
 - **Recommended by**: a list of people. Each entry is picked from friends' names as you type, or typed
   in as any text. Text that is not a friend's name offers to add them as one (a name-only friend, which
@@ -66,6 +70,24 @@ Opened from active and archived shows as today ("Review" / "Edit Review"), and b
 Saving no longer requires a rating, because the dialog is now also how a recommender is added to a show
 you have not finished.
 
+### Card actions
+
+The Watch Now and Library cards reach the same two dialogs the same way, so a habit learned on one
+works on the other. Today they differ: the Library card opens Update Progress from its "Up Next / Last
+watched" line, while the Watch Now card shows that line as plain text and opens Update Progress from a
+small pencil beside the title.
+
+- **The progress line opens Update Progress on both cards.** It is the larger target and already
+  works this way in the Library.
+- **The Watch Now pencil opens the Notes dialog.** The Watched button leaves no room for an action row
+  on that card, and the pencil is freed by the change above.
+- **The Library card keeps Notes in its action row**, where Edit Review is now, rather than adding a
+  pencil, because the row has room and a pencil would duplicate it.
+
+Movie cards follow the same layout (see [movies.md](movies.md#cards)). This changes the Watch Now Cards
+→ Edit/progress action and Library Cards → Archive/review action rows in
+[flutter-parity.md](../flutter-parity.md), in both clients.
+
 ### Where recommenders are set
 
 The same "Recommended by" field, as one shared component in each client:
@@ -73,7 +95,7 @@ The same "Recommended by" field, as one shared component in each client:
 - **Add Show**, with a Notes field beside it, so a show added on a friend's word records who and why
   from the start.
 - **Add Recommendation**, whose free-text recommender becomes this list.
-- **The review dialog**, for a show already in the library.
+- **The Notes dialog**, for a show already in the library.
 - **Accept** carries the recommendation's recommenders to the new show, and its notes to the show's
   notes, instead of writing "Recommended by …" into them.
 - **Share-code import and household inbox accept** record the sender, as the server already tries to.
@@ -89,8 +111,8 @@ For now it filters the show picker when sending a recommendation (Share, Friends
 shows marked "Suggest to others". The toggle starts on when at least one show is marked and is hidden
 when none is, so the picker never opens empty.
 
-Later, the Library may filter by the same fields ("I suggest", "Liked", "Recommended by Sid"). Nothing
-extra needs storing for that.
+The same fields also drive the page filter planned in [page-filter.md](page-filter.md) ("I suggest",
+"Liked", "Recommended by Sid"). Nothing extra needs storing for that.
 
 ### Data
 
