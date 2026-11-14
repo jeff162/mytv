@@ -272,8 +272,8 @@ covers syncs normally.
 
 - **Home and Library parity:** Functional work is substantially advanced but
   not signed off. The matrix in `docs/flutter-parity.md` remains
-  the completion contract. Visual card/header/modal fidelity, source-manager
-  flow, and add-show duplicate handling still need attention. A shared fixture
+  the completion contract. Visual card/header/modal fidelity and the
+  source-manager flow still need attention. A shared fixture
   (`test/fixtures/show-parity.json`) holds both clients to the same
   show-classification results and Library section membership and ordering; it
   should grow as edge cases are found.

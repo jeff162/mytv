@@ -1,5 +1,5 @@
 {
-  "description": "How a profile's source links (Same as, Provided by) decide what a source and a show's service look like. Read by server/tests/sourceRules.test.ts (src/lib/sourceGraph.ts) and clients/flutter/test/source_rules_test.dart (SourceHelper). For each source: its alias root, whether it can be watched now, the line under its tile, and every source it depends on. For each service name a show might carry: the name shown on the show, and whether the show is suspended and since when.",
+  "description": "How a profile's source links (Same as, Provided by) decide what a source and a show's service look like. Read by server/tests/sourceRules.test.ts (src/lib/sourceGraph.ts) and clients/flutter/test/source_rules_test.dart (SourceHelper). For each source: its alias root, whether it can be watched now, the line under its tile, and every source it depends on. For each service name a show might carry: the name shown on the show, and whether the show is suspended and since when. A service is read trimmed, so stray spaces still find their source.",
   "cases": [
     {
       "id": "standalone-sources",
@@ -39,6 +39,25 @@
             "suspended": false,
             "suspendedSince": null
           },
+          {
+            "service": " Netflix ",
+            "display": "Netflix",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          {
+            "service": "Max ",
+            "display": "Max",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          },
+          {
+            "service": " Criterion",
+            "display": "Criterion",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          { "service": "  ", "display": "", "suspended": false, "suspendedSince": null },
           { "service": "", "display": "", "suspended": false, "suspendedSince": null },
           { "service": null, "display": "", "suspended": false, "suspendedSince": null }
         ]

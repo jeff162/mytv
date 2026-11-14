@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useLibrary } from "../lib/LibraryContext";
 import { api, ServerUnreachableError } from "../lib/api";
@@ -15,6 +15,7 @@ import {
   cn,
   firstRegularSeason,
   getLatestEpisodeFromData,
+  getTrackedStatus,
   hasAiredByDate,
   parseTmdbData,
   sortSeasonsByAirDate,
@@ -52,6 +53,14 @@ export default function AddShowModal({
     title: string;
   }>({ season: 1, episode: 0, status: "watching", service: "", title: "" });
 
+  // Manual entry has no TMDB id to check, so a title already in the
+  // library only warns: titles can repeat (a remake, a foreign original).
+  // Flutter's Add Show does the same (`_sameTitleShow` in `add_show_dialog.dart`).
+  const sameTitleShow = useMemo(() => {
+    const key = customInfo.title.trim().toLowerCase();
+    return key ? existingShows.find((show) => show.title.trim().toLowerCase() === key) : undefined;
+  }, [customInfo.title, existingShows]);
+
   // Search goes through the server. Offline the show is entered by hand,
   // which is saved like any other change and syncs later.
   const [searchOffline, setSearchOffline] = useState(false);
@@ -83,7 +92,7 @@ export default function AddShowModal({
             return {
               ...s,
               isTracking: !!existing,
-              existingStatus: existing?.status,
+              existingStatus: existing ? getTrackedStatus(existing) : undefined,
             };
           });
 
@@ -448,6 +457,11 @@ export default function AddShowModal({
                         value={customInfo.title}
                         onChange={(e) => setCustomInfo({ ...customInfo, title: e.target.value })}
                       />
+                      {sameTitleShow && (
+                        <p className="text-xs font-medium text-orange-500 px-1">
+                          You already have a show called “{sameTitleShow.title}”.
+                        </p>
+                      )}
                     </div>
                     <ServicePicker
                       value={customInfo.service}

@@ -81,6 +81,17 @@ void main() {
     return profileId;
   }
 
+  // The fixture backup with seedTarget's per-profile suffix on its show
+  // ids, so a show it shares with the target matches by id as it does on
+  // the server.
+  Map<String, Object?> backupFor(String profileId) => {
+    ...backup,
+    'shows': [
+      for (final row in (backup['shows'] as List).cast<Map>())
+        {...row, 'id': '${row['id']}-$profileId'},
+    ],
+  };
+
   int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
 
   // The profile's rows in the fixture's expected shape (see the server's
@@ -150,7 +161,7 @@ void main() {
     await mergeBackupIntoProfile(
       database: database,
       profileId: profileId,
-      backup: backup,
+      backup: backupFor(profileId),
     );
 
     expect(await fixtureRows(profileId), expected);
@@ -245,11 +256,11 @@ void main() {
     final result = await mergeBackupIntoProfile(
       database: database,
       profileId: profileId,
-      backup: backup,
+      backup: backupFor(profileId),
     );
 
     expect(result.showsAdded, 2);
-    expect(result.showsUpdated, 1);
+    expect(result.showsUpdated, 3);
     expect(result.sourcesAdded, 5);
     expect(result.recommendationsAdded, 1);
     expect(result.friendsAdded, 1);
@@ -262,7 +273,8 @@ void main() {
     expect(sourceNames.indexOf('FX'), greaterThan(sourceNames.indexOf('Hulu')));
 
     final severanceUpdate = queued.singleWhere(
-      (op) => op.entityType == 'show' && op.action == 'update',
+      (op) =>
+          op.entityType == 'show' && op.entityId == 't-severance-$profileId',
     );
     final payload = jsonDecode(severanceUpdate.payloadJson!) as Map;
     // Only what the backup changed is sent: the title stays.
@@ -272,30 +284,27 @@ void main() {
     expect(queued.where((op) => op.action == 'create').length, 2 + 5 + 1 + 1);
   });
 
-  test(
-    'merging the same backup twice adds nothing new with a TMDB id',
-    () async {
-      final profileId = await seedTarget();
-      await mergeBackupIntoProfile(
-        database: database,
-        profileId: profileId,
-        backup: backup,
-      );
+  test('merging the same backup twice adds nothing new', () async {
+    final profileId = await seedTarget();
+    await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: backupFor(profileId),
+    );
 
-      final again = await mergeBackupIntoProfile(
-        database: database,
-        profileId: profileId,
-        backup: backup,
-      );
+    final again = await mergeBackupIntoProfile(
+      database: database,
+      profileId: profileId,
+      backup: backupFor(profileId),
+    );
 
-      expect(again.showsUpdated, 0);
-      expect(again.sourcesAdded, 0);
-      expect(again.recommendationsAdded, 0);
-      expect(again.friendsAdded, 0);
-      // As on the server, a show without a TMDB id never matches.
-      expect(again.showsAdded, 1);
-    },
-  );
+    expect(again.showsUpdated, 0);
+    expect(again.sourcesAdded, 0);
+    expect(again.recommendationsAdded, 0);
+    expect(again.friendsAdded, 0);
+    // The hand-entered show the first merge added now matches by title.
+    expect(again.showsAdded, 0);
+  });
 
   group('import as recommendations', () {
     final recsFixture = _loadFixture('backup-recommendations.json');
@@ -418,7 +427,7 @@ void main() {
     test('accepts a backup the server would accept', () async {
       final file = await readImportFile(jsonEncode(backup));
       expect(file, isA<BackupImportFile>());
-      expect((file as BackupImportFile).showCount, 4);
+      expect((file as BackupImportFile).showCount, 6);
     });
 
     test('accepts the backups this device exports', () async {

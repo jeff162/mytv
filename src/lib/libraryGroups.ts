@@ -12,14 +12,16 @@
 //   the archive, not the suspended section.
 // - Titles and group names sort case-insensitively and accent-aware, so
 //   "Émile" sorts with E and "fubo" sorts before "Hulu".
-// - Archive splits into "Finished Early" (most recently watched first) and
-//   "Completed" (alphabetical). Archived rows with any other status are not
-//   shown in either group.
+// - Archive splits into "Completed" (alphabetical; `isCompletedArchive`,
+//   which also picks the card's badge) and "Finished Early" (every other
+//   archived show, so none is hidden; most recently watched first, then
+//   alphabetical, so ties sort the same in both clients).
 // - Suspended shows group by the name shown on the card (carrier or alias
 //   root), watching shows first within a group, then alphabetical.
 
 import { getBlockingSource, getDisplaySourceName, getSourceByServiceName } from "./sourceGraph";
 import type { Show, Source } from "./types";
+import { isCompletedArchive } from "./utils";
 
 // A show with `isSuspended` computed from whether its `service`
 // matches a source whose `isActive === 0`.
@@ -78,12 +80,12 @@ export function groupSuspendedShows<T extends Show>(shows: T[], sources: Source[
 
 export function groupArchivedShows<T extends Show>(shows: T[]) {
   const finishedEarly = shows
-    .filter((s) => s.status === "archived")
+    .filter((s) => !isCompletedArchive(s))
     .sort((a, b) => {
       const aTime = a.lastWatchedAt ?? 0;
       const bTime = b.lastWatchedAt ?? 0;
-      return bTime - aTime;
+      return bTime - aTime || compareLibraryNames(a.title, b.title);
     });
-  const completed = sortByTitle(shows.filter((s) => s.status === "completed"));
+  const completed = sortByTitle(shows.filter(isCompletedArchive));
   return { finishedEarly, completed };
 }

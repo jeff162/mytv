@@ -5,7 +5,7 @@
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Show, TmdbSeason, TmdbShowData } from "./types";
+import type { Show, ShowStatus, TmdbSeason, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -487,15 +487,35 @@ export function isCaughtUp(show: Show): boolean {
 
 export type LibraryBadgeStatus = "new" | Show["status"];
 
-// The Library card's status badge. An archived show reads its stored
-// Completed or Archived, decided when it was archived, so the badge and the
-// archive group it is listed under always agree, even after new episodes
-// air; never "caught up", which means waiting on new episodes. `hasNew` is
+// Whether an archived show is listed and badged as Completed rather than
+// Archived (finished early). Archive writes `completed` when every aired
+// episode was watched, so that is the main answer. A `caught-up` show had
+// also watched everything aired; older data archived shows that way, and
+// turning their source back on relies on it (`sourceReactivation.ts`), so
+// it counts too. Any other status was stopped partway. Decided from the
+// stored status, not from episodes, so it does not change as new ones air.
+export function isCompletedArchive(show: Pick<Show, "status">): boolean {
+  return show.status === "completed" || show.status === "caught-up";
+}
+
+// The status Add Show's search badge names for a show already in the
+// library: an archived show reads Completed or Archived by the rule that
+// picks its archive group, so search agrees with the Library. Flutter's
+// `ShowPayloadHelper.trackedStatus` is the same.
+export function getTrackedStatus(show: Pick<Show, "status" | "isArchived">): ShowStatus {
+  if (!show.isArchived) return show.status;
+  return isCompletedArchive(show) ? "completed" : "archived";
+}
+
+// The Library card's status badge. An archived show reads Completed or
+// Archived by `isCompletedArchive`, the rule that picks its archive group,
+// so the badge and the group always agree, even after new episodes air;
+// never "caught up", which means waiting on new episodes. `hasNew` is
 // passed in because suspended shows only count content that arrived after
 // the suspension.
 export function getLibraryBadgeStatus(show: Show, hasNew: boolean): LibraryBadgeStatus {
   if (hasNew) return "new";
-  if (show.isArchived) return show.status === "completed" ? "completed" : "archived";
+  if (show.isArchived) return isCompletedArchive(show) ? "completed" : "archived";
   if (isCaughtUp(show)) return "caught-up";
   return show.status;
 }

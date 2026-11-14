@@ -57,17 +57,6 @@ Initial split to implement:
 
 ## Sources
 
-### A show's service with stray spaces matches a source only in Flutter
-
-Flutter trims a show's `service` before matching it to a source (`SourceHelper.displaySourceName`,
-`isShowSuspended`); the web matches it as stored (`getSourceByServiceName` in `src/lib/sourceGraph.ts`).
-So for `" Netflix"`, Flutter shows the Netflix source's name and its suspended state, while the web
-shows the text unchanged and never treats the show as suspended. Nothing stores such a value today:
-both service pickers trim a custom name and the server trims source names. Deferred for that reason,
-and left out of `test/fixtures/source-rules.json` rather than picking a side. It would matter if a
-backup or sync payload from elsewhere carried one; the fix is to trim on the web, then add the case
-to the fixture.
-
 ### Optional source duplicate review UI
 
 Native household-source opt-in currently treats same-name household rows as canonical. That keeps the
@@ -109,19 +98,6 @@ works once back.
 
 ## Shows and library
 
-### Restoring a backup twice duplicates shows without a TMDB id
-
-Merge & Update matches shows by TMDB id, in both the server's import and Flutter's device restore, so a show
-entered by hand never matches and is added again each time the same backup is merged. Matching such shows by
-id (a backup restored into the profile it came from keeps them) or by title would fix it; change both clients
-and `test/fixtures/backup-merge.json` together.
-
-### No duplicate check for manually entered shows
-
-Add Show marks and blocks search results already in the library (by TMDB id) in both clients, but a show
-entered by hand, skipping search, is never checked against existing titles. Decide whether to warn on a
-title match, since manual titles may legitimately repeat.
-
 ### Web Add Show adds the first match for a picked suggestion
 
 On the web, picking a search suggestion in Add Show searches its title again (`POST /api/search`) and takes
@@ -129,15 +105,6 @@ TMDB's first result, so a show sharing its title with another (a remake, a forei
 place of the one picked. Flutter opens the picked show by its TMDB id. The fix is to fetch the suggestion by
 its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
 Found during the Flutter Add Show port and left out to keep that work to Flutter.
-
-### Library archive edge cases
-
-Two small gaps in both clients, left as-is for now. (1) Ties in last-watched time within "Finished Early"
-have no defined order: the web falls back to server `updatedAt DESC` order, Flutter to title order (and
-Dart's sort is not stable for longer lists). A title tie-break in both helpers would settle it. (2) An
-archived show whose status is neither `archived` nor `completed` (for example after sync drift) is counted
-in the Archive tab but appears in neither group, so it is invisible. Decide whether it should show under
-one of the groups.
 
 ## Server, web client and tooling
 

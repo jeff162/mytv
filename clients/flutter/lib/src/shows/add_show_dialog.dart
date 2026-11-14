@@ -60,7 +60,9 @@ String trackedShowLabel(String status) {
 ///   one of their sources carries the show (`SourceHelper.suggestServices`).
 ///   Each season's episodes load from TMDB when the stored data has only a
 ///   count, as the web fetches them.
-/// - **Manual**: title, service, and season and episode numbers.
+/// - **Manual**: title, service, and season and episode numbers. A title
+///   already among [libraryTitles] (ignoring case and surrounding spaces)
+///   is pointed out but can still be added, since titles can repeat.
 ///
 /// On save, "I'm Caught Up" moves the position to the latest aired episode,
 /// and a show found on TMDB acknowledges that episode, so it does not show as
@@ -76,6 +78,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
   fetchSeasonEpisodes,
   required List<LocalSource> sources,
   Map<int, String> trackedStatusByTmdbId = const <int, String>{},
+  List<String> libraryTitles = const <String>[],
 }) {
   return showDialog<CreateShowRequest>(
     context: context,
@@ -85,6 +88,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
       fetchSeasonEpisodes: fetchSeasonEpisodes,
       sources: sources,
       trackedStatusByTmdbId: trackedStatusByTmdbId,
+      libraryTitles: libraryTitles,
     ),
   );
 }
@@ -98,6 +102,7 @@ class _AddShowDialog extends StatefulWidget {
     required this.fetchSeasonEpisodes,
     required this.sources,
     required this.trackedStatusByTmdbId,
+    required this.libraryTitles,
   });
 
   final Future<List<TmdbSearchResult>> Function(String query)? searchShows;
@@ -106,6 +111,7 @@ class _AddShowDialog extends StatefulWidget {
   fetchSeasonEpisodes;
   final List<LocalSource> sources;
   final Map<int, String> trackedStatusByTmdbId;
+  final List<String> libraryTitles;
 
   @override
   State<_AddShowDialog> createState() => _AddShowDialogState();
@@ -509,6 +515,16 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     );
   }
 
+  /// The library title matching the hand-entered one, if any. The web's
+  /// `sameTitleShow` in `AddShowModal.tsx`.
+  String? _sameTitleShow() {
+    final key = _manualTitleController.text.trim().toLowerCase();
+    if (key.isEmpty) return null;
+    return widget.libraryTitles
+        .where((title) => title.trim().toLowerCase() == key)
+        .firstOrNull;
+  }
+
   Widget _buildDetails() {
     final confirm = _step == _Step.confirm;
     final tmdbData = _tmdbData;
@@ -555,6 +571,18 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             style: fieldText,
             decoration: _fieldDecoration(context, hint: 'Title...', radius: 16),
           ),
+          if (_sameTitleShow() case final existing?)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
+              child: Text(
+                'You already have a show called “$existing”.',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: MyTvPalette.of(context).caution.foreground,
+                ),
+              ),
+            ),
         ],
         const SizedBox(height: 16),
         ServicePicker(

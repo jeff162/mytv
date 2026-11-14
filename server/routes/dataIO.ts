@@ -11,9 +11,10 @@
 //                         backup's. Raises the sync generations of
 //                         what it replaced, so devices reload
 //                         (server/services/syncGenerations.ts).
-//   - 'additive'        — merge by tmdbId / lowercase-name match;
-//                         compares updatedAt timestamps and skips
-//                         older rows.
+//   - 'additive'        — merge by tmdbId / lowercase-name match
+//                         (a show without a tmdbId by row id, then
+//                         title: `matchHandEnteredShows`); compares
+//                         updatedAt timestamps and skips older rows.
 //   - 'recommendations' — a backup payload of shows is treated as
 //                         a list of recommendations from a named
 //                         recommender (the import payload's
@@ -306,6 +307,37 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
   }
 });
 
+// Pairs the backup's shows that have no TMDB id with the profile's shows
+// that have none, so merging the same backup again updates them instead
+// of adding copies. A backup restored into the profile it came from keeps
+// its row ids, so those match first; any left over match by title,
+// ignoring case and surrounding spaces. Each profile show pairs at most
+// once, so two shows sharing a title stay two. Flutter's device restore
+// pairs them the same way (`_matchHandEnteredShows` in
+// `backup_import.dart`), held to `test/fixtures/backup-merge.json`.
+export function matchHandEnteredShows<
+  B extends { id?: unknown; title?: unknown; tmdbId?: unknown },
+  P extends { id: string; title: string },
+>(backupShows: B[], profileShows: P[]): Map<B, P> {
+  const unmatched = backupShows.filter((show) => show.tmdbId == null);
+  const available = [...profileShows];
+  const matches = new Map<B, P>();
+  const pair = (isMatch: (backup: B, profile: P) => boolean) => {
+    for (const backup of unmatched) {
+      if (matches.has(backup)) continue;
+      const index = available.findIndex((profile) => isMatch(backup, profile));
+      if (index >= 0) matches.set(backup, available.splice(index, 1)[0]);
+    }
+  };
+  const titleKey = (title: unknown) =>
+    String(title ?? "")
+      .trim()
+      .toLowerCase();
+  pair((backup, profile) => backup.id === profile.id);
+  pair((backup, profile) => titleKey(backup.title) === titleKey(profile.title));
+  return matches;
+}
+
 // Request body: `{ backup, strategy?, recommenderName? }`. `backup` is
 // the exported file untouched; the import options sit beside it so they
 // can never change what the integrity hash covers.
@@ -336,7 +368,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
   const {
     type,
-    shows = [],
+    shows: rawShows = [],
     sources = [],
     recommendations = [],
     contacts = [],
@@ -345,6 +377,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   } = backup;
   const showsOnly = type === "mytv-backup-shows";
   const accountId = req.accountId!;
+  // A profile backup's shows are read as Flutter's device restore reads
+  // them (`ShowPayloadHelper.asStringValue`): title and service trimmed, a
+  // blank service as none, and a show without a title skipped, so both
+  // restores give the same rows.
+  const shows = (Array.isArray(rawShows) ? rawShows : []).flatMap((show: any) => {
+    const title = typeof show?.title === "string" ? show.title.trim() : "";
+    if (!title) return [];
+    const service = typeof show.service === "string" ? show.service.trim() : "";
+    return [{ ...show, title, service: service || null }];
+  });
 
   // Full server backup is its own beast — every table, every
   // profile. Branches early so the per-profile pipeline below
@@ -453,12 +495,26 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }
 
       // Migrate shows (additive or replace)
+      const handEnteredMatches =
+        strategy === "additive"
+          ? matchHandEnteredShows(
+              shows,
+              db
+                .prepare(
+                  "SELECT id, title, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
+                )
+                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "updatedAt">[],
+            )
+          : new Map();
       for (const show of shows) {
         if (strategy === "additive") {
-          // Check if show exists by tmdbId
-          const existing = db
-            .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
-            .get(req.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
+          const existing =
+            show.tmdbId == null
+              ? handEnteredMatches.get(show)
+              : (db
+                  .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
+                  .get(req.profileId, show.tmdbId) as
+                  Pick<ShowRow, "id" | "updatedAt"> | undefined);
           if (existing) {
             // Ensure we use timestamps for comparison. If backup is older, skip.
             const existingTime = existing.updatedAt ?? 0;

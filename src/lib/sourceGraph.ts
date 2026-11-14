@@ -22,8 +22,11 @@ export function getSourceByServiceName(
   sources: Source[],
   serviceName: string | null | undefined,
 ): Source | null {
-  if (!serviceName) return null;
-  return sources.find((source) => source.name.toLowerCase() === serviceName.toLowerCase()) ?? null;
+  // Trimmed, as Flutter's `SourceHelper` reads a service, so a stray
+  // space from a backup or another device still finds its source.
+  const name = serviceName?.trim().toLowerCase();
+  if (!name) return null;
+  return sources.find((source) => source.name.toLowerCase() === name) ?? null;
 }
 
 export function getAliasRootSource(
@@ -115,9 +118,10 @@ export function getDisplaySourceName(
   serviceName: string | null | undefined,
   sources: Source[],
 ): string {
-  if (!serviceName) return "";
-  const direct = getSourceByServiceName(sources, serviceName);
-  if (!direct) return serviceName;
+  const name = serviceName?.trim();
+  if (!name) return "";
+  const direct = getSourceByServiceName(sources, name);
+  if (!direct) return name;
 
   const aliasRoot = getAliasRootSource(direct, sources);
   if (aliasRoot.providedBySourceId) {

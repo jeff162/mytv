@@ -325,6 +325,43 @@
       }
     },
     {
+      "id": "archived-caught-up-reads-completed",
+      "show": {
+        "title": "Archived Caught Up Show",
+        "status": "caught-up",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "archived",
+        "libraryBadge": "completed",
+        "nextEpisode": null,
+        "lastWatched": "S1 E3",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcomingSeason": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "caught-up"
+        }
+      }
+    },
+    {
       "id": "suspended-source-with-new-content",
       "show": {
         "title": "Suspended Fresh Show",
@@ -535,7 +572,7 @@
     "watching-last-aired-episode"
   ],
   "library": {
-    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order.",
+    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed).",
     "sources": [
       {
         "id": "src-netflix",
@@ -675,6 +712,21 @@
         "status": "completed",
         "isArchived": true,
         "service": null
+      },
+      {
+        "id": "early-watching-tie",
+        "title": "Llama Watching",
+        "status": "watching",
+        "isArchived": true,
+        "service": null,
+        "lastWatchedAt": 1580515200000
+      },
+      {
+        "id": "completed-caught-up",
+        "title": "Kiwi Caught Up",
+        "status": "caught-up",
+        "isArchived": true,
+        "service": "Netflix"
       }
     ],
     "expected": {
@@ -690,8 +742,19 @@
         }
       ],
       "archived": {
-        "finishedEarly": ["early-newest", "early-middle", "early-oldest", "early-never-watched"],
-        "completed": ["completed-angstrom", "completed-mid", "completed-zeta"]
+        "finishedEarly": [
+          "early-newest",
+          "early-watching-tie",
+          "early-middle",
+          "early-oldest",
+          "early-never-watched"
+        ],
+        "completed": [
+          "completed-angstrom",
+          "completed-caught-up",
+          "completed-mid",
+          "completed-zeta"
+        ]
       }
     }
   },

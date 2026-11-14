@@ -294,7 +294,8 @@ counts: a show archived with nothing left to watch is still told about its
 next season, because only Finished Early shows never surface new episodes.
 Announced seasons with no aired episodes do not count against it. An archived
 show's badge reads the stored status, so it always matches the group it is
-listed under.
+listed under. An archived `caught-up` show (older data) counts as Completed
+for both, since it too had watched everything aired.
 
 The web's archive button and its card badge used to decide differently: the
 button compared the position against TMDB's season count, and the badge said

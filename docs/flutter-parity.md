@@ -22,20 +22,16 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. Small gaps in both clients: [archive edge cases](backlog/misc.md#library-archive-edge-cases),
-   [no duplicate check for hand-entered shows](backlog/misc.md#no-duplicate-check-for-manually-entered-shows),
-   and
-   [restoring a backup twice duplicating shows without a TMDB id](backlog/misc.md#restoring-a-backup-twice-duplicates-shows-without-a-tmdb-id).
-2. Change Manually saves a server address without trying it, so a mistyped address fails silently
+1. Change Manually saves a server address without trying it, so a mistyped address fails silently
    ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-3. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+2. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
-4. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
+3. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
    list, with the Watch Now and Library card actions aligned
    ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
-6. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 4.
-7. [Movies](backlog/movies.md), which adds the page filter's Type group.
-7. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+4. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 3.
+5. [Movies](backlog/movies.md), which adds the page filter's Type group.
+6. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 
@@ -125,7 +121,7 @@ Primary Flutter surfaces:
 | Header | Profile circle, "My Library" title with Manage Sources button, per-tab subtitle, add button; pinned while the list scrolls. Segmented Active / Suspended / Archive control below it, with Suspended hidden while no show is suspended. | matched | Uses the shared `PageHeader` (new `titleAction` slot holds Manage Sources) and a ported segmented control, including the emerald new-episode tint, count badge, and solid emerald new-only filter. |
 | Tabs/sections | Active, Suspended, and Archive organization matches the web version. | matched | Both clients split sections through a shared-rule helper (`src/lib/libraryGroups.ts`, `lib/src/shows/library_ordering.dart`) held to the `library` section of the shared fixture, including archived-wins-over-suspended and carrier/alias suspension. The visual tab treatment belongs to the Header row. Group headers (Finished Early / Completed, suspended service names) use the web's ruled label and scroll with the list, as they do on screen in the web. |
 | Active list ordering | Alphabetical order by title, case-insensitive and accent-aware. | matched | Covered by the shared fixture. Flutter folds accents to approximate the web's `localeCompare`, because Dart has no built-in collation and a plain compare puts accented titles after Z. |
-| Archive list ordering | "Finished Early" by most recently watched, then "Completed" alphabetically. | matched | Covered by the shared fixture. Early-archived shows do not surface "new episodes" badges, matching the server helper. Ties in last-watched time have no defined order in either client, and an archived row whose status is neither `archived` nor `completed` appears in neither group (see TODO). |
+| Archive list ordering | "Finished Early" by most recently watched, then by title, then "Completed" alphabetically. Completed holds `completed` and `caught-up` shows (`isCompletedArchive`); every other archived show is Finished Early, so none is hidden. | matched | Covered by the shared fixture, including a last-watched tie and archived `watching` and `caught-up` rows. Early-archived shows do not surface "new episodes" badges, matching the server helper. |
 | Suspended grouping | Groups by the carrier or alias-root name shown on the card; groups alphabetical, watching first within a group. | matched | Covered by the shared fixture, including a carrier (provided-by) and an alias source. Group names sort case-insensitively in both clients. |
 | Source manager access | The Manage Sources button beside the title opens the Sources page. | matched | Opens the same Sources page as Settings; its own rows are under Sources Page. |
 | Empty states | Copy and placement match server sections. | matched | Copy, icon tiles (Active and Archive; Suspended has none, like the web) and centered italic placement are ported. |
@@ -134,7 +130,7 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: archived shows read Completed when fully watched and Archived otherwise, never Caught Up. |
+| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: an archived show reads Completed or Archived by the same `isCompletedArchive` rule that picks its archive group, never Caught Up. |
 | Progress label | "Up Next" with the next aired episode, else "Last watched" with the current position, using custom season names. | matched | Watch Now and Library cards use the same helpers, held to the fixture's `nextEpisode` and `lastWatched`. |
 | Update progress action | Opens the same update-progress workflow used by Watch Now. | matched | Its rows are under Update Progress Workflow. |
 | Archive/review action | Uses server-equivalent archive/review modal semantics. | matched | The link reads Archive Completed or Archive Early by the same rule archiving applies; the dialog is tracked under Archive and Review Workflow. |
@@ -218,7 +214,7 @@ Primary Flutter surfaces:
 | Modal shape | Dialog title, fields, actions, and visual treatment follow server `ArchiveModal`. | matched | Ported from the web modal: icon tile, italic title, star row, comment box, dark Save / Archive button, close X only (no Cancel, and a tap outside does not close it), and the copy-to-clipboard share button for reviews and archived shows. Sits low on phones like the web's mobile sheet. No message after saving, as on the web. |
 | Rating | Required/optional behavior matches server mode. | matched | Required to save a review, optional when archiving, with a widget test for review mode. |
 | Comments | Review comments save and display like server version. | matched | Comments save from the dialog and show on archived cards as the web's one-line quote. |
-| Completed vs archived early | Archiving records completed when every aired episode has been watched, returning series included, and otherwise archived (Finished Early). An archived show's badge reads that stored status. | matched | `isFullyWatched` in both clients, held to the same results by the `archive` section of `test/fixtures/show-parity.json` (ended, canceled and returning shows, announced and future seasons, specials, no TMDB data). |
+| Completed vs archived early | Archiving records completed when every aired episode has been watched, returning series included, and otherwise archived (Finished Early). An archived show's badge and group read that stored status, with an archived `caught-up` show counted as Completed. | matched | `isFullyWatched` in both clients, held to the same results by the `archive` section of `test/fixtures/show-parity.json` (ended, canceled and returning shows, announced and future seasons, specials, no TMDB data). |
 | Share review | Server can share/recommend review context where supported. | intentional | The review dialog's share button sends the review text in the web's wording. Intentional difference: where the device has a share sheet (Android, iOS, macOS, Windows) it opens that instead of copying; Linux copies, as the web does. |
 
 ## Add Show Workflow
@@ -230,7 +226,7 @@ Primary Flutter surfaces:
 | Confirm step | The show's poster, title and description; service; season and last episode; "I'm Caught Up", which saves the latest aired episode. A show found on TMDB acknowledges its latest aired episode, so it does not show as new straight away. A new show starts at its first regular season. | intentional | Season and episode pickers are shared with Update Progress (`season_options.dart`), in the web's season order, and a season stored with only a count loads its episodes from TMDB as the web does. Intentional difference: the episode list names episodes and does not let a future episode be picked, as Flutter's Update Progress does, where the web's Add Show lists numbers only and allows them. |
 | Manual fallback | Title, service, and season and episode numbers. | matched | |
 | Source selection | Adding a show picks a service only when exactly one of the profile's sources carries it, and a service not yet in Sources is added on save. | matched | Both use the matching rule and the shared `ServicePicker`. |
-| Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | matched | Matched by TMDB id in both. Manual entry (no TMDB match) does not check for duplicates in either client. |
+| Duplicate handling | Search results already in the library show a status badge (Tracking, Caught Up, Archived, Completed), are dimmed and cannot be picked; three results show first, preferring untracked ones, with "See all". | matched | Matched by TMDB id in both. An archived show's badge reads Completed or Archived by the rule that picks its Library archive group (`getTrackedStatus` / `ShowPayloadHelper.trackedStatus`). Manual entry has no TMDB id, so both point out a title already in the library (ignoring case and surrounding spaces) but still allow the add. |
 
 ## Logic Cases To Verify
 

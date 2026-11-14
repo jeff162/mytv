@@ -147,8 +147,8 @@ class BackupMergeResult {
 /// the shared fixture `test/fixtures/backup-merge.json`:
 ///
 /// - Shows match by TMDB id. A match takes the backup's watch state only
-///   when the backup's copy is newer; a show without a TMDB id never
-///   matches and is added.
+///   when the backup's copy is newer. A show without a TMDB id matches
+///   by row id, then by title (`_matchHandEnteredShows`).
 /// - Sources match by name, ignoring case, and the profile's own wins.
 ///   "Same as" / "Provided by" links follow their source to its id here.
 /// - Recommendations match by TMDB id, friends by name ignoring case;
@@ -335,10 +335,16 @@ class _MergeWriter {
 
   Future<(int, int)> mergeShows(List<Map<String, Object?>> rows) async {
     final byTmdbId = <int, LocalShow>{};
+    final handEntered = <LocalShow>[];
     for (final show in await database.getShows(profileId: profileId)) {
       final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
-      if (tmdbId != null) byTmdbId[tmdbId] = show;
+      if (tmdbId != null) {
+        byTmdbId[tmdbId] = show;
+      } else {
+        handEntered.add(show);
+      }
     }
+    final handEnteredMatches = _matchHandEnteredShows(rows, handEntered);
     var added = 0;
     var updated = 0;
     for (final row in rows) {
@@ -346,7 +352,9 @@ class _MergeWriter {
       if (title == null) continue;
       final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
       final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
-      final existing = tmdbId == null ? null : byTmdbId[tmdbId];
+      final existing = tmdbId == null
+          ? handEnteredMatches[row]
+          : byTmdbId[tmdbId];
       if (existing != null) {
         if (updatedAt > existing.updatedAt) {
           await _updateShow(existing, row, updatedAt);
@@ -359,6 +367,41 @@ class _MergeWriter {
       added++;
     }
     return (added, updated);
+  }
+
+  /// Pairs the backup's shows that have no TMDB id with the profile's
+  /// [handEntered] shows, so merging the same backup again updates them
+  /// instead of adding copies. A backup restored into the profile it came
+  /// from keeps its row ids, so those match first; any left over match by
+  /// title, ignoring case and surrounding spaces. Each profile show pairs
+  /// at most once, so two shows sharing a title stay two. The server's
+  /// `matchHandEnteredShows` in `server/routes/dataIO.ts`.
+  Map<Map<String, Object?>, LocalShow> _matchHandEnteredShows(
+    List<Map<String, Object?>> rows,
+    List<LocalShow> handEntered,
+  ) {
+    final unmatched = [
+      for (final row in rows)
+        if (ShowPayloadHelper.asIntValue(row['tmdbId']) == null) row,
+    ];
+    final available = [...handEntered];
+    final matches = Map<Map<String, Object?>, LocalShow>.identity();
+    void pair(bool Function(Map<String, Object?> row, LocalShow show) isMatch) {
+      for (final row in unmatched) {
+        if (matches.containsKey(row)) continue;
+        final index = available.indexWhere((show) => isMatch(row, show));
+        if (index >= 0) matches[row] = available.removeAt(index);
+      }
+    }
+
+    String titleKey(String? title) => (title ?? '').trim().toLowerCase();
+    pair((row, show) => row['id'] == show.id);
+    pair(
+      (row, show) =>
+          titleKey(ShowPayloadHelper.asStringValue(row['title'])) ==
+          titleKey(show.title),
+    );
+    return matches;
   }
 
   Future<LocalShow> _addShow(

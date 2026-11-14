@@ -916,8 +916,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       sources: data.sources,
       trackedStatusByTmdbId: {
         for (final show in data.shows)
-          ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.status,
+          ?ShowPayloadHelper.extractTmdbIdFromShow(
+            show,
+          ): ShowPayloadHelper.trackedStatus(
+            status: show.status,
+            isArchived: show.isArchived,
+          ),
       },
+      libraryTitles: [for (final show in data.shows) show.title],
     );
 
     if (request == null) return;

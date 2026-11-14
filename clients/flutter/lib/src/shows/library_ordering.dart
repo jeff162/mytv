@@ -26,9 +26,11 @@ typedef ArchivedGroups = ({
 ///   the archive, not the suspended section.
 /// - Titles and group names sort case-insensitively and accent-aware, so
 ///   "Émile" sorts with E and "fubo" sorts before "Hulu".
-/// - Archive splits into "Finished Early" (most recently watched first) and
-///   "Completed" (alphabetical). Archived rows with any other status are not
-///   shown in either group.
+/// - Archive splits into "Completed" (alphabetical;
+///   `ShowPayloadHelper.isCompletedArchive`, which also picks the card's
+///   badge) and "Finished Early" (every other archived show, so none is
+///   hidden; most recently watched first, then alphabetical, so ties sort
+///   the same in both clients).
 /// - Suspended shows group by the name shown on the card (carrier or alias
 ///   root), watching shows first within a group, then alphabetical.
 class LibraryOrdering {
@@ -103,11 +105,19 @@ class LibraryOrdering {
 
   static ArchivedGroups archivedGroups(Iterable<LocalShow> shows) {
     final finishedEarly =
-        shows.where((show) => show.status == 'archived').toList()..sort((a, b) {
-          return _lastWatchedAtMillis(b).compareTo(_lastWatchedAtMillis(a));
-        });
+        shows
+            .where((show) => !ShowPayloadHelper.isCompletedArchive(show.status))
+            .toList()
+          ..sort((a, b) {
+            final byLastWatched = _lastWatchedAtMillis(
+              b,
+            ).compareTo(_lastWatchedAtMillis(a));
+            return byLastWatched != 0
+                ? byLastWatched
+                : compareNames(a.title, b.title);
+          });
     final completed = sortedByTitle(
-      shows.where((show) => show.status == 'completed'),
+      shows.where((show) => ShowPayloadHelper.isCompletedArchive(show.status)),
     );
     return (finishedEarly: finishedEarly, completed: completed);
   }

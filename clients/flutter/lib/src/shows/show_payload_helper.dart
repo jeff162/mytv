@@ -255,13 +255,37 @@ class ShowPayloadHelper {
     return currentSeason >= totalSeasons;
   }
 
+  /// Whether an archived show is listed and badged as Completed rather than
+  /// Archived (finished early). Mirrors the web `isCompletedArchive`:
+  /// Archive writes `completed` when every aired episode was watched, and a
+  /// `caught-up` show had also watched everything aired (older data archived
+  /// shows that way, and turning their source back on relies on it), so it
+  /// counts too. Any other status was stopped partway. Decided from the
+  /// stored status, not from episodes, so it does not change as new ones
+  /// air.
+  static bool isCompletedArchive(String status) =>
+      status == 'completed' || status == 'caught-up';
+
+  /// The status Add Show's search badge names for a show already in the
+  /// library: an archived show reads completed or archived by
+  /// [isCompletedArchive], the rule that picks its archive group, so search
+  /// agrees with the Library. The web's `getTrackedStatus`.
+  static String trackedStatus({
+    required String status,
+    required bool isArchived,
+  }) {
+    if (!isArchived) return status;
+    return isCompletedArchive(status) ? 'completed' : 'archived';
+  }
+
   /// The Library card's status badge: `new`, `completed`, `archived`,
   /// `caught-up`, or otherwise the stored status. Mirrors the web
-  /// `getLibraryBadgeStatus`: an archived show reads its stored completed or
-  /// archived, decided when it was archived, so the badge always agrees with
-  /// its archive group; never caught up, because caught up means waiting on
-  /// new episodes. [hasNewContent] comes from the caller since suspended
-  /// shows only count content that arrived after the suspension.
+  /// `getLibraryBadgeStatus`: an archived show reads completed or archived
+  /// by [isCompletedArchive], the rule that picks its archive group, so the
+  /// badge always agrees with the group; never caught up, because caught up
+  /// means waiting on new episodes. [hasNewContent] comes from the caller
+  /// since suspended shows only count content that arrived after the
+  /// suspension.
   static String libraryBadgeStatus(
     Map<String, Object?> payload, {
     required bool isArchived,
@@ -269,7 +293,9 @@ class ShowPayloadHelper {
     required bool hasNewContent,
   }) {
     if (hasNewContent) return 'new';
-    if (isArchived) return status == 'completed' ? 'completed' : 'archived';
+    if (isArchived) {
+      return isCompletedArchive(status) ? 'completed' : 'archived';
+    }
     if (isCaughtUp(payload)) return 'caught-up';
     return status;
   }

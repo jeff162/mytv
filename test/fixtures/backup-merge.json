@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations) or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first.",
   "target": {
     "shows": [
       {
@@ -51,6 +51,56 @@
         "lastWatchedAt": null,
         "createdAt": 900,
         "updatedAt": 5000
+      },
+      {
+        "id": "t-garage",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Garage Tapes",
+        "service": null,
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      },
+      {
+        "id": "t-cabin",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Cabin Fever Diaries",
+        "service": null,
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000
       }
     ],
     "sources": [
@@ -210,6 +260,56 @@
         "lastWatchedAt": null,
         "createdAt": 900,
         "updatedAt": 1200
+      },
+      {
+        "id": "t-garage",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Garage Tapes (Remastered)",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 2500
+      },
+      {
+        "id": "b-cabin",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "CABIN FEVER DIARIES ",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 2200
       }
     ],
     "sources": [
@@ -382,7 +482,7 @@
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "5cb67b0e53efc9611c47f91990d31bc67181dfbcbae79353dcb58991006cbd64"
+    "integrityHash": "f0a3d814d7ef6665a3351e5b99f1bf7c0a48940e416ef4320e62c6004015a782"
   },
   "expected": {
     "shows": [
@@ -396,6 +496,28 @@
         "rating": 5,
         "comments": null,
         "updatedAt": 1500
+      },
+      {
+        "title": "Cabin Fever Diaries",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2200
+      },
+      {
+        "title": "Garage Tapes",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2500
       },
       {
         "title": "Home Movies Club",
@@ -520,6 +642,28 @@
         "rating": 5,
         "comments": null,
         "updatedAt": 1500
+      },
+      {
+        "title": "CABIN FEVER DIARIES",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2200
+      },
+      {
+        "title": "Garage Tapes (Remastered)",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2500
       },
       {
         "title": "Home Movies Club",
