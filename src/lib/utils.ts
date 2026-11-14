@@ -458,13 +458,14 @@ export function getUnwatchedCount(show: Show) {
   return getWatchProgress(show).unwatched;
 }
 
-// "Do we have any TMDB evidence of aired episodes?" — defaults to true
-// when tmdbData is missing (manually-added shows with no TMDB lookup
-// shouldn't get auto-classified as caught-up just because we have no
-// season data to compare against).
+// Whether TMDB data shows an aired episode. Callers treat "nothing
+// unwatched" as caught up only when this holds, so a show with no TMDB
+// data (entered by hand) is not caught up: there is nothing to compare its
+// position against, and it stays in Available Now until its user says
+// otherwise. Mirrored by `ShowPayloadHelper.hasAiredSeasonData` in Flutter.
 export function hasAiredSeasonData(show: Show): boolean {
   const data = parseTmdbData(show.tmdbData);
-  if (!data) return true;
+  if (!data) return false;
   return (data.seasons ?? []).some((s) => (s.season_number ?? 0) > 0 && airedEpisodeCount(s) > 0);
 }
 

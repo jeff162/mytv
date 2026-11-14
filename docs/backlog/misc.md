@@ -109,14 +109,6 @@ works once back.
 
 ## Shows and library
 
-### Keep the picked show when adding a recommendation
-
-In both clients, picking a show suggestion in the Add Recommendation form fills in the title and nothing
-else, so a recommendation added by hand has no TMDB id or poster. Its card has no poster or details line,
-and Accept cannot fetch TMDB details for the new show. Shared recommendations carry both. Keeping the
-picked show's TMDB id and poster (and perhaps its suggested service) on save would fix this; it is a small
-change in each client, deferred to keep the Recs pass a straight port of the web.
-
 ### Restoring a backup twice duplicates shows without a TMDB id
 
 Merge & Update matches shows by TMDB id, in both the server's import and Flutter's device restore, so a show

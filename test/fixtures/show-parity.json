@@ -409,17 +409,18 @@
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
-        "currentEpisode": 0
+        "currentEpisode": 0,
+        "createdAt": 1575158400000
       },
       "sourceSuspended": false,
       "expected": {
-        "availableNow": false,
+        "availableNow": true,
         "newRelease": false,
         "libraryBucket": "active",
-        "libraryBadge": "caught-up",
+        "libraryBadge": "watching",
         "nextEpisode": "S1 E1",
         "lastWatched": "S1 Not started",
-        "caughtUp": true,
+        "caughtUp": false,
         "fullyWatched": false,
         "upcomingSeason": null,
         "afterWatched": {
@@ -530,6 +531,7 @@
   "availableNowOrder": [
     "watching-available-recent",
     "watching-available-older",
+    "manual-show-without-tmdb-data",
     "watching-last-aired-episode"
   ],
   "library": {

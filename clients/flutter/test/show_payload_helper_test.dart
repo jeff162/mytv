@@ -170,13 +170,6 @@ void main() {
       expect(ShowPayloadHelper.hasNewContent(payload), isFalse);
     });
 
-    test('available content follows web no-tmdb behavior', () {
-      final payload = {'currentSeason': 1, 'currentEpisode': 0};
-
-      expect(ShowPayloadHelper.hasAvailableContent(payload), isFalse);
-      expect(ShowPayloadHelper.isCaughtUp(payload), isTrue);
-    });
-
     test('available content remains when one aired episode is unwatched', () {
       final payload = {
         'currentSeason': 1,

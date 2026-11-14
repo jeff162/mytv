@@ -34,6 +34,7 @@ import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
+import type { TmdbSearchSuggestion } from "../lib/types";
 
 function RecCard({
   rec,
@@ -182,6 +183,32 @@ function RecCard({
   );
 }
 
+type NewRec = {
+  title: string;
+  recommender: string;
+  notes: string;
+  service: string;
+  tmdbId: number | null;
+  posterUrl: string | null;
+};
+
+const EMPTY_NEW_REC: NewRec = {
+  title: "",
+  recommender: "",
+  notes: "",
+  service: "",
+  tmdbId: null,
+  posterUrl: null,
+};
+
+// Suggestions carry a thumbnail-sized poster. A saved recommendation keeps
+// the size the rest of the app stores (`/api/search`), because its card and
+// the show it is accepted into show it at full size. Flutter's form does
+// the same.
+function fullSizePosterUrl(thumbnailUrl: string | null): string | null {
+  return thumbnailUrl?.replace("/w92/", "/w500/") ?? null;
+}
+
 // Shows listed for a household send before "+N more".
 const PENDING_SHOWS_PREVIEW = 3;
 
@@ -294,9 +321,9 @@ export default function RecList() {
   const [contactAddContext, setContactAddContext] = useState<
     { name: string; profileId: string; secret?: string } | undefined
   >(undefined);
-  const [newRec, setNewRec] = useState({ title: "", recommender: "", notes: "", service: "" });
+  const [newRec, setNewRec] = useState<NewRec>(EMPTY_NEW_REC);
   const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [suggestions, setSuggestions] = useState<any[]>([]);
+  const [suggestions, setSuggestions] = useState<TmdbSearchSuggestion[]>([]);
   // Suggestions come through the server; offline the title is typed in full.
   const [suggestionsOffline, setSuggestionsOffline] = useState(false);
   const importCheck = useServerCheck(isImporting);
@@ -348,7 +375,7 @@ export default function RecList() {
       toast.error("Failed to add recommendation.");
       return;
     }
-    setNewRec({ title: "", recommender: "", notes: "", service: "" });
+    setNewRec(EMPTY_NEW_REC);
     disableSuggestions.current = false;
     setIsAdding(false);
   };
@@ -528,7 +555,7 @@ export default function RecList() {
             <button
               onClick={() => {
                 if (isAdding) {
-                  setNewRec({ title: "", recommender: "", notes: "", service: "" });
+                  setNewRec(EMPTY_NEW_REC);
                   disableSuggestions.current = false;
                 }
                 setIsAdding(!isAdding);
@@ -569,7 +596,7 @@ export default function RecList() {
                 value={newRec.title}
                 onChange={(e) => {
                   disableSuggestions.current = false;
-                  setNewRec({ ...newRec, title: e.target.value });
+                  setNewRec({ ...newRec, title: e.target.value, tmdbId: null, posterUrl: null });
                 }}
                 onFocus={() => {
                   if (newRec.title.trim().length >= 3 && !disableSuggestions.current)
@@ -598,7 +625,12 @@ export default function RecList() {
                           type="button"
                           onClick={() => {
                             disableSuggestions.current = true;
-                            setNewRec({ ...newRec, title: s.title });
+                            setNewRec({
+                              ...newRec,
+                              title: s.title,
+                              tmdbId: s.tmdbId,
+                              posterUrl: fullSizePosterUrl(s.posterUrl),
+                            });
                             setShowSuggestions(false);
                           }}
                           className="w-full flex items-center gap-3 p-3 transition-colors text-left hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer border-b border-zinc-50 dark:border-zinc-700 last:border-0"

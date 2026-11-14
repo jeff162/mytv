@@ -23,7 +23,7 @@ void main() {
         tmdbId: 95396,
         title: 'Severance',
         year: '2022',
-        posterUrl: null,
+        posterUrl: 'https://image.tmdb.org/t/p/w92/severance.jpg',
       ),
     ];
   }
@@ -80,8 +80,8 @@ void main() {
     expect(queries, ['Seve']);
   });
 
-  testWidgets('picking a suggestion fills in the title, and saving closes '
-      'the form', (tester) async {
+  testWidgets('picking a suggestion fills in the title and keeps the show, '
+      'and saving closes the form', (tester) async {
     await pumpPage(tester);
     await tester.enterText(field('Show Title'), 'seve');
     await tester.pump(const Duration(milliseconds: 500));
@@ -99,7 +99,31 @@ void main() {
     expect(saved.single.recommender, 'Sally');
     expect(saved.single.service, isNull);
     expect(saved.single.notes, isNull);
+    expect(saved.single.tmdbId, 95396);
+    expect(
+      saved.single.posterUrl,
+      'https://image.tmdb.org/t/p/w500/severance.jpg',
+    );
     expect(find.text('Save Recommendation'), findsNothing);
+  });
+
+  testWidgets('editing the title after picking a suggestion drops the show', (
+    tester,
+  ) async {
+    await pumpPage(tester);
+    await tester.enterText(field('Show Title'), 'seve');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('2022'));
+    await tester.pumpAndSettle();
+
+    await tester.enterText(field('Show Title'), 'Severance UK');
+    await tester.tap(find.text('Save Recommendation'));
+    await tester.pumpAndSettle();
+
+    expect(saved.single.title, 'Severance UK');
+    expect(saved.single.tmdbId, isNull);
+    expect(saved.single.posterUrl, isNull);
   });
 
   testWidgets('the form stays open when saving fails, and needs a title', (

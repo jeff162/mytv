@@ -15,7 +15,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | --- | --- |
 | [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule); splitting `main.dart` and watched/unwatched episode operations remain. |
 | [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
-| [share-records.md](share-records.md) | Decide what the server's share tables (received, recommender links, household inbox) are for, then show, sync or drop each. |
+| [sharing-design.md](sharing-design.md) | Who recommended a show, what you thought of it, and what you sent or received: a 3-point rating, "Suggest to others", notes and a synced recommender list set from Add Show, Add Recommendation, the review dialog and Accept, plus the server's share tables. |
 | [https-setup.md](https-setup.md) | Help a household serve the web app over HTTPS: a setup guide for Tailscale or local DNS with Caddy, and a Settings button to download Caddy's root certificate. |
 | [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on iPhone: serve it from the household server, and confirm storage and behavior on devices. |

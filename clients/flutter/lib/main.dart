@@ -1641,6 +1641,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         recommender: draft.recommender,
         service: draft.service,
         notes: draft.notes,
+        tmdbId: draft.tmdbId,
+        posterUrl: draft.posterUrl,
       );
     } catch (e) {
       _showMessage('Failed to add recommendation.');

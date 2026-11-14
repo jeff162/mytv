@@ -80,12 +80,11 @@ Flutter:
 A show or recommendation entered by hand (offline, or when search found nothing) has no TMDB id, which
 leaves it short of what TMDB-backed rows get:
 
-- A show without TMDB data counts as caught up in both clients, so it never appears in Available Now
-  (the shared fixture's `manual-show-without-tmdb-data` holds both to that). It stays that way until it
-  is matched.
-- A hand-added recommendation's card has no poster or details line, and accepting it cannot fetch TMDB
-  details for the new show (see
-  [misc](misc.md#keep-the-picked-show-when-adding-a-recommendation)).
+- A show without TMDB data has no episode list, so Watch Now offers its next episode by position alone,
+  and it never becomes caught up or shows new episodes unless its user sets that (the shared fixture's
+  `manual-show-without-tmdb-data` holds both clients to this).
+- A recommendation typed in without picking a suggestion has no poster or details line, and accepting
+  it cannot fetch TMDB details for the new show.
 
 A "Find on TMDB" action on such cards would open search with the title filled in; picking the match
 fills in the TMDB id, details and poster and keeps the progress, rating and comments. It needs its own

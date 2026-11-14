@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../shows/show_payload_helper.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
 
@@ -15,19 +16,26 @@ class RecommendationDraft {
     required this.recommender,
     required this.service,
     required this.notes,
+    this.tmdbId,
+    this.posterUrl,
   });
 
   final String title;
   final String? recommender;
   final String? service;
   final String? notes;
+
+  /// From the picked suggestion, if the title was not edited after.
+  final int? tmdbId;
+  final String? posterUrl;
 }
 
 /// The web `RecList` add form, which opens in the page under the header:
 /// title with show suggestions as you type, who recommended it (friends'
 /// names offered), an optional service, and notes.
 ///
-/// Picking a suggestion fills in the title only, as on the web.
+/// Picking a suggestion fills in the title and keeps the show's TMDB id and
+/// poster, as on the web; editing the title afterwards drops them.
 class AddRecommendationForm extends StatefulWidget {
   const AddRecommendationForm({
     super.key,
@@ -68,7 +76,8 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
 
   /// Set when a suggestion is picked, so filling in its title does not search
   /// again; typing clears it.
-  bool _suggestionPicked = false;
+  TmdbSearchResult? _picked;
+  bool get _suggestionPicked => _picked != null;
   bool _saving = false;
 
   @override
@@ -90,7 +99,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
   }
 
   void _onTitleChanged(String _) {
-    _suggestionPicked = false;
+    _picked = null;
     _searchTimer?.cancel();
     _searchTimer = Timer(_searchDelay, _search);
   }
@@ -129,7 +138,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
 
   void _pickSuggestion(TmdbSearchResult result) {
     _searchTimer?.cancel();
-    _suggestionPicked = true;
+    _picked = result;
     _titleController.text = result.title;
     _updateSuggestionsVisibility();
   }
@@ -154,6 +163,8 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
           recommender: optional(_recommenderController),
           service: optional(_serviceController),
           notes: optional(_notesController),
+          tmdbId: _picked?.tmdbId,
+          posterUrl: _fullSizePosterUrl(_picked?.posterUrl),
         ),
       );
     } finally {
@@ -341,6 +352,12 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
     );
   }
 }
+
+/// Suggestions carry a thumbnail-sized poster. The web's
+/// `fullSizePosterUrl` explains why the saved one is full size.
+String? _fullSizePosterUrl(String? thumbnailUrl) => thumbnailUrl == null
+    ? null
+    : ShowPayloadHelper.withTmdbImageSize(thumbnailUrl, 'w500');
 
 /// Tailwind `shadow-xl`, the web's dropdown shadow. Material elevation is
 /// much heavier.

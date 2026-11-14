@@ -191,8 +191,11 @@ class ShowPayloadHelper {
     return (aired: aired, watched: watched, unwatched: unwatched);
   }
 
+  /// Whether TMDB data shows an aired episode. The web's
+  /// `hasAiredSeasonData` explains why a show without TMDB data is not
+  /// caught up.
   static bool hasAiredSeasonData(Map<String, Object?>? tmdbData) {
-    if (tmdbData == null) return true;
+    if (tmdbData == null) return false;
     final seasonsValue = tmdbData['seasons'];
     if (seasonsValue is! List<dynamic>) return false;
 
