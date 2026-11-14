@@ -16,8 +16,83 @@ jobs:
   test:
     uses: ./.github/workflows/test.yml
 
-  build:
+  # The Flutter web build is the same on every platform, so it is built once: attached to the release
+  # as a tarball for a household server to unpack (a Raspberry Pi cannot build Flutter), and carried
+  # in each Electron package, which serves it from its resources.
+  flutter-web:
     needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+        with:
+          # Full history and tags, for the build stamp (see scripts/build-stamp.js).
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Flutter Dependencies
+        working-directory: clients/flutter
+        run: flutter pub get
+
+      - name: Build Flutter Web
+        run: npm run build:flutter-web
+
+      # The build already carries its third-party notices in assets/NOTICES.
+      - name: Add License and Instructions
+        run: |
+          cp LICENSE clients/flutter/build/web/LICENSE
+          cat > clients/flutter/build/web/README.txt <<'EOF'
+          MyTV Flutter web build
+
+          The installed MyTV app for iPhone, served by the MyTV household server on its own port.
+          Unpack this archive into clients/flutter/build in the MyTV folder on the server, so that
+          this file ends up at clients/flutter/build/web/README.txt, or unpack it anywhere and set
+          MYTV_FLUTTER_WEB_DIR in the server's .env to the web folder. Then restart the server.
+          See the MyTV README for the HTTPS address phones install it from.
+
+          Licensed under the PolyForm Noncommercial License 1.0.0; the full text is in LICENSE.
+          The licenses of the other software in this build are in assets/NOTICES.
+          EOF
+
+      - name: Package Flutter Web
+        run: |
+          mkdir -p release
+          tar -czf "release/mytv-flutter-web-$(node -p "require('./package.json').version").tar.gz" \
+            -C clients/flutter/build web
+
+      - name: Upload Flutter Web Build
+        uses: actions/upload-artifact@v5
+        with:
+          name: flutter-web
+          path: clients/flutter/build/web
+          retention-days: 7
+
+      - name: Upload Flutter Web Tarball
+        uses: actions/upload-artifact@v5
+        with:
+          name: mytv-flutter-web
+          path: release/*.tar.gz
+          retention-days: 7
+
+      - name: Attach Flutter Web Tarball to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: release/*.tar.gz
+
+  build:
+    needs: [test, flutter-web]
     runs-on: ${{ matrix.os }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -41,6 +116,13 @@ jobs:
 
       - name: Install Dependencies
         run: npm install
+
+      # Packaged into each app's resources by electron-builder (extraResources in package.json).
+      - name: Download Flutter Web Build
+        uses: actions/download-artifact@v5
+        with:
+          name: flutter-web
+          path: clients/flutter/build/web
 
       - name: Build macOS
         if: matrix.os == 'macos-latest'

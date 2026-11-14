@@ -236,6 +236,14 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
 - **Database.** SQLite compiled to WebAssembly (`sqflite_common_ffi_web`, `database_location_web.dart`),
   stored in the browser's storage for the page's address. Its engine files are not committed:
   `npm run setup:flutter-web` fetches the ones matching the package version into `web/`.
+- **Served by the server.** When the server finds a build (`MYTV_FLUTTER_WEB_DIR`, the packaged
+  Electron app's `flutter-web` resources, or a local `clients/flutter/build/web`), it serves it on a
+  second port, `FLUTTER_WEB_PORT`, with the same API (`server/flutterWeb.ts`). The React app's service
+  worker controls every page of its address, so the build needs an address of its own to install as a
+  separate app. The port is bound to localhost: plain HTTP is no use to a phone, and a phone that opened
+  it would make an install that cannot open offline. Caddy on the same machine gives phones the HTTPS
+  address. Each release attaches the build as a tarball, so a household never needs Flutter, and the
+  Electron packages carry it.
 - **Server address.** The build must be served from the same address as the server's `/api`, because the
   server sends no cross-origin headers. That address is therefore the server, and the build saves the
   page's own address as its configured server on first start (`ConfigPrecedenceService`), so it counts

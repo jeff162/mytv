@@ -138,6 +138,22 @@ When running multiple instances of MyTV on the local network (e.g., dev/test/pro
 2. Start the app: `pm2 start ecosystem.config.cjs`
 3. Ensure it starts at boot: `pm2 startup && pm2 save`
 
+#### The iPhone App (Flutter Web Build)
+
+On iPhone the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3001 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
+
+- **Getting the build:** Each release includes `mytv-flutter-web-<version>.tar.gz`. Unpack it into `clients/flutter/build` in the MyTV folder (it contains a `web` folder) and restart the server. A Raspberry Pi doesn't have the memory to build Flutter, so this is the way to get it there. With Flutter installed, `npm run build:flutter-web` builds the same thing in place. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to its `web` folder.
+- **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine:
+
+  ```text
+  <host>.home.arpa:3002 {
+          tls internal
+          reverse_proxy localhost:3001
+  }
+  ```
+
+  Each phone installs from `https://<host>.home.arpa:3002`. Keep that address the same, because the app's data belongs to the address it was installed from.
+
 #### Database Migrations
 
 MyTV includes a built-in migration system. After the app is updated, the server automatically updates the `mytv.db` schema if needed (using `PRAGMA user_version`).
@@ -147,7 +163,7 @@ MyTV includes a built-in migration system. After the app is updated, the server 
 MyTV includes built-in support for packaging as a standalone Desktop application via **Electron**. This compiles the Express backend and React frontend into a single executable that runs its own server instance.
 
 - The desktop app opens a small control window to keep the server running and provide network details.
-- It automatically finds an available port to avoid conflicts.
+- It always uses the port set by `PORT` (3000 by default) and reports an error if another program is already using it.
 - It provides a link to open the app in your default browser.
 - Network access requires allowing the app through your firewall during its first run.
 

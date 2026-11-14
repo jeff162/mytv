@@ -1,0 +1,81 @@
+/*
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+// Serves the Flutter web build, the installed client on iPhone (ADR-020),
+// on a second port beside the React app.
+//
+// - Its own port, because the React app's service worker controls every page
+//   of its address. A separate address lets the web build install as its own
+//   app, with its own service worker and storage.
+// - The same API on that port, because the build uses the page's own address
+//   as its server and the server sends no cross-origin headers.
+// - Bound to localhost only. A phone that opened it over plain HTTP would
+//   install an app that cannot open offline, as a separate install with its
+//   own database. Caddy on the same machine gives phones the HTTPS address;
+//   a browser on this machine can open it directly, and since localhost
+//   counts as secure, the service worker runs there too.
+// - Every file is served `no-cache`: the browser checks with the server
+//   before reusing a file, so a new build is picked up on the next load.
+//   Without it Safari guesses freshness from the file's age and can keep an
+//   old `main.dart.js` for hours, and the build's service worker fetches
+//   through that same cache.
+
+import express from "express";
+import fs from "fs";
+import path from "path";
+
+export const DEFAULT_FLUTTER_WEB_PORT = 3001;
+
+// Where the build is: MYTV_FLUTTER_WEB_DIR when set (a server that unpacked
+// the release tarball somewhere else), the packaged Electron app's resources,
+// or a local `npm run build:flutter-web`. Null when there is no build there.
+export function findFlutterWebDir(rootPath: string): string | null {
+  const configured = process.env.MYTV_FLUTTER_WEB_DIR?.trim();
+  let dir: string;
+  if (configured) {
+    dir = path.resolve(configured);
+  } else if (process.env.MYTV_ELECTRON_RUNTIME === "packaged" && process.resourcesPath) {
+    dir = path.join(process.resourcesPath, "flutter-web");
+  } else {
+    dir = path.join(rootPath, "clients", "flutter", "build", "web");
+  }
+  return fs.existsSync(path.join(dir, "index.html")) ? dir : null;
+}
+
+export function createFlutterWebApp(api: express.Router, dir: string): express.Express {
+  const app = express();
+  app.use(api);
+  app.use(
+    express.static(dir, {
+      setHeaders: (res) => res.setHeader("Cache-Control", "no-cache"),
+    }),
+  );
+  return app;
+}
+
+// A failure here leaves the main server running: the React app and the
+// native clients do not need this port.
+export function startFlutterWebServer(api: express.Router, rootPath: string) {
+  const dir = findFlutterWebDir(rootPath);
+  if (!dir) {
+    console.log(
+      "📱 No Flutter web build found, so it is not served (see MYTV_FLUTTER_WEB_DIR in the README).",
+    );
+    return;
+  }
+  const port = Number(process.env.FLUTTER_WEB_PORT) || DEFAULT_FLUTTER_WEB_PORT;
+  const server = createFlutterWebApp(api, dir).listen(port, "127.0.0.1", () => {
+    console.log(`📱 Flutter web build on http://localhost:${port} (from ${dir})`);
+  });
+  server.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(
+        `❌ Port ${port} is already in use, so the Flutter web build is not served. Set FLUTTER_WEB_PORT to a free port.`,
+      );
+    } else {
+      console.error("❌ Flutter web build listen failed:", err);
+    }
+  });
+}

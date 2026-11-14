@@ -50,6 +50,10 @@ not that every distribution channel is already automated.
   `npm run pack:mac`, `npm run pack:win`, or `npm run pack:linux`.
 - [ ] Launch the packaged Electron app and verify its database/cache location,
   static web serving, configuration loading, and server-control window.
+- [ ] Verify the packaged app serves the Flutter web build on
+  `FLUTTER_WEB_PORT` (its startup log names the folder it serves), and that
+  the release carries `mytv-flutter-web-<version>.tar.gz`. The release
+  workflow builds both from one Flutter web build.
 - [ ] Check that two packaged instances cannot silently share a database, port,
   or mDNS name.
 

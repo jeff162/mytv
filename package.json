@@ -47,6 +47,12 @@
       "node_modules/better-sqlite3/prebuilds/${platform}-${arch}.node",
       "build/icon.png"
     ],
+    "extraResources": [
+      {
+        "from": "clients/flutter/build/web",
+        "to": "flutter-web"
+      }
+    ],
     "icon": "build/icon.png",
     "mac": {
       "target": [

@@ -28,6 +28,7 @@ dotenv.config();
 import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + migrations
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
+import { startFlutterWebServer } from "./server/flutterWeb";
 
 import configRoutes from "./server/routes/config";
 import profilesRoutes from "./server/routes/profiles";
@@ -75,33 +76,37 @@ async function startServer() {
 
   startMdnsAdvertising(PORT);
 
-  app.use(express.json({ limit: "50mb" }));
+  // Everything but the web app's own files, shared with the Flutter web
+  // build's port (server/flutterWeb.ts) so both addresses answer the same API.
+  const api = express.Router();
+  api.use(express.json({ limit: "50mb" }));
   // Express 5 leaves req.body undefined when a request has no JSON body,
   // where Express 4 gave {}. Route handlers destructure req.body directly,
   // so without this default a bodiless request crashes the handler (500)
   // instead of reaching its validation (400).
-  app.use((req, _res, next) => {
+  api.use((req, _res, next) => {
     req.body ??= {};
     next();
   });
-  app.use("/cache", express.static(CACHE_DIR));
+  api.use("/cache", express.static(CACHE_DIR));
 
   // Order matters for the auth middleware: routes that don't
   // require an authenticated profile are mounted first so the
   // express trie matches them before the protected resources.
-  app.use(imageProxyRoutes);
-  app.use(configRoutes);
-  app.use(profilesRoutes);
-  app.use(sourcesRoutes);
-  app.use(showsRoutes);
-  app.use(recommendationsRoutes);
-  app.use(contactsRoutes);
-  app.use(shareRoutes);
-  app.use(searchRoutes);
-  app.use(tmdbRoutes);
-  app.use(dataIORoutes);
-  app.use(accountSettingsRoutes);
-  app.use(syncRoutes);
+  api.use(imageProxyRoutes);
+  api.use(configRoutes);
+  api.use(profilesRoutes);
+  api.use(sourcesRoutes);
+  api.use(showsRoutes);
+  api.use(recommendationsRoutes);
+  api.use(contactsRoutes);
+  api.use(shareRoutes);
+  api.use(searchRoutes);
+  api.use(tmdbRoutes);
+  api.use(dataIORoutes);
+  api.use(accountSettingsRoutes);
+  api.use(syncRoutes);
+  app.use(api);
 
   // Vite/Static Setup
   const rootPath = process.env.APP_ROOT_PATH || process.cwd();
@@ -139,6 +144,7 @@ async function startServer() {
     // clobber a healthy peer's pidfile.
     writePidfile();
     console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
+    startFlutterWebServer(api, rootPath);
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {

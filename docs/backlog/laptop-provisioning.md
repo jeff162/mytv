@@ -11,24 +11,33 @@ design discussion before any of it is built.
 
 ## What it needs
 
-- **The desktop package serves the web build over HTTPS.** The desktop package is the Electron one
-  (`npm run pack:mac` / `pack:win`). Flutter has no macOS target. Today the package carries the server
-  and the React app, but not the Flutter web build or Caddy. This answers the question in
-  [flutter-web.md](flutter-web.md#serve-it-from-the-household-server) of whether the Electron package
-  carries the built files: in this setup it must, and it must provide HTTPS too, because an installed
-  web app opens offline only from a secure address ([https-setup.md](https-setup.md)).
+- **The desktop package serves the web build.** The desktop package is the Electron one
+  (`npm run pack:mac` / `pack:win`). Flutter has no macOS target. The packages carry the Flutter web
+  build and the server serves it on its own port ([architecture](../architecture.md#flutter-web-build)),
+  bound to the laptop itself, so phones reach it only through HTTPS.
+- **The desktop package provides HTTPS by bundling Caddy.** An installed web app opens offline only
+  from a secure address ([https-setup.md](https-setup.md)). Electron cannot load Caddy as a library, but
+  it can ship the `caddy` binary for its platform (one static file, Apache-2.0), start it as a child
+  process with a config it writes, and stop it on quit. To settle when it is built:
+  - Caddy's `tls internal` tries to add its root certificate to the machine's trust store on first run,
+    which needs administrator rights. The phones are what need to trust it, not the laptop, so
+    `skip_install_trust` is probably right.
+  - Windows asks the user to allow Caddy through the firewall the first time it listens.
+  - Electron chooses the public name (`.home.arpa` or `.local`, below) when it writes the config.
+  - Caddy's license and those of the Go modules compiled into it are owed with the package
+    ([third-party-notices.md](third-party-notices.md)).
 
 ## Questions to settle
 
-- **The address is permanent.** The browser keeps an installed web app's database under the address it
-  was installed from, and the web build cannot switch servers (Change Manually is native-only). So the
-  laptop's address must not change. A raw IP address changes when DHCP hands out a new one. A
-  `home.arpa` name needs a DNS record on the router, which is a lot to ask of this household. A `.local`
-  name, which the laptop announces itself, might avoid both. Whether Caddy's certificate and iOS's
-  handling of `.local` work together for this is untested and needs a test on a phone.
-- **Retiring the laptop strands every install.** Installing again from a new address makes a new device
-  with an empty database, and its data comes back only through the new server (a backup restore, or a
-  profile that synced) or an export. Decide what moving to a new laptop looks like.
+- **The address must not change.** The browser keeps an installed web app's database under the address
+  it was installed from, and the web build cannot switch servers (Change Manually is native-only). A
+  raw IP address changes when DHCP hands out a new one; a name does not. Two names work: a `home.arpa` name
+  with a DNS record, which also works over a tailnet and is the owner's preference, and the laptop's
+  own `.local` name, which it announces over mDNS. `.local` has been tested on an iPad and in a
+  Chromium browser; Caddy's certificate for it on an iPhone is still to be confirmed.
+- **Replacing the laptop under a new name strands every install.** Keeping the same name avoids it.
+  Installing again from a new address makes a new device with an empty database, and its data comes
+  back only through the new server (a backup restore, or a profile that synced) or an export. Decide what moving to a new laptop looks like.
 - **A device's first save.** What an install's relationship is with the server it came from and that
   server's profiles: which profile it opens to, and whether it creates or picks one. Whether it starts
   opted in to household sources is already a question in

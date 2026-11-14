@@ -118,8 +118,10 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
   user's database and running dev server are untouched. Stop it through the pidfile written next to
   the database (`test.db` → `test.pid`); a `pkill` by process name can hit the user's own servers.
 - VS Code sets `ELECTRON_RUN_AS_NODE=1` in its shells, which makes a packaged Electron app run as
-  plain Node ("bad option: --no-sandbox"). Launch it with `env -u ELECTRON_RUN_AS_NODE`, and set
-  `PORTABLE_EXECUTABLE_DIR` to a scratch folder so it keeps its data there.
+  plain Node ("bad option: --no-sandbox"). Launch it with `env -u ELECTRON_RUN_AS_NODE`, set
+  `PORTABLE_EXECUTABLE_DIR` to a scratch folder so it keeps its data there, and start it from that
+  folder: it also loads `.env` from the working directory, and the repository's `DB_NAME` there would
+  point it at the dev database.
 - WSL2 sits on its own NAT network, so mDNS can only be exercised between processes inside WSL.
   Behavior on the household LAN (other devices resolving `.local` names) has to be checked on the
   real machines.

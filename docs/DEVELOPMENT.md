@@ -127,11 +127,11 @@ npm run build:flutter-web
 This fetches the browser SQLite engine into `clients/flutter/web/` (also
 available alone as `npm run setup:flutter-web`, needed once before
 `flutter run -d chrome`) and builds into `clients/flutter/build/web`. The
-build must be served from the same address as the server's `/api`, because
-the server sends no cross-origin headers, so `flutter run -d chrome` on its
-own port can show the app but not connect to a server. To try it against a
-server, serve `build/web` behind something that passes `/api` to MyTV, as
-the Caddy site in [backlog/flutter-web.md](backlog/flutter-web.md) does.
+server serves that build on `FLUTTER_WEB_PORT` (bound to localhost) when it
+finds it, so after a build, start the server and open the address it prints
+for the Flutter web build in a browser on the same machine.
+`flutter run -d chrome` on its own port can show the app but not connect to
+a server, because the server sends no cross-origin headers.
 An iPhone installs it from an HTTPS address only; see
 [architecture](architecture.md#flutter-web-build) for how the build differs.
 

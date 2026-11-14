@@ -1,0 +1,56 @@
+import assert from "node:assert/strict";
+import express from "express";
+import fs from "node:fs";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { createFlutterWebApp, findFlutterWebDir } from "../flutterWeb";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-flutter-web-"));
+const buildDir = path.join(tempDir, "web");
+fs.mkdirSync(buildDir);
+fs.writeFileSync(path.join(buildDir, "index.html"), "<!doctype html><title>MyTV</title>");
+fs.writeFileSync(path.join(buildDir, "main.dart.js"), "// app");
+
+test.after(() => {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+async function start(app: express.Express) {
+  const server = app.listen(0, "127.0.0.1");
+  await new Promise((resolve) => server.once("listening", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { server, baseUrl: `http://127.0.0.1:${port}` };
+}
+
+test("the Flutter web port answers the API and serves the build uncached", async () => {
+  const api = express.Router();
+  api.get("/api/config", (_req, res) => res.json({ ok: true }));
+  const { server, baseUrl } = await start(createFlutterWebApp(api, buildDir));
+  try {
+    const apiResponse = await fetch(`${baseUrl}/api/config`);
+    assert.equal(apiResponse.status, 200);
+    assert.deepEqual(await apiResponse.json(), { ok: true });
+
+    for (const file of ["/", "/main.dart.js"]) {
+      const response = await fetch(`${baseUrl}${file}`);
+      assert.equal(response.status, 200, file);
+      assert.equal(response.headers.get("cache-control"), "no-cache", file);
+    }
+  } finally {
+    server.close();
+  }
+});
+
+test("MYTV_FLUTTER_WEB_DIR names the build, and a folder without one is not served", () => {
+  try {
+    process.env.MYTV_FLUTTER_WEB_DIR = buildDir;
+    assert.equal(findFlutterWebDir("/nowhere"), buildDir);
+    process.env.MYTV_FLUTTER_WEB_DIR = tempDir;
+    assert.equal(findFlutterWebDir("/nowhere"), null);
+  } finally {
+    delete process.env.MYTV_FLUTTER_WEB_DIR;
+  }
+});
