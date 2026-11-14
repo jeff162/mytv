@@ -86,16 +86,6 @@ Flutter's dark mode follows the device (see the Dark Mode row in
 are tinted toward the indigo. If that looks wrong next to Windows 11's neutral greys, add a Windows
 palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
-### Change Manually saves a server address without trying it
-
-Local Configuration's **Change Manually** only saves the address (`_saveConfig` in `main.dart`), so a
-mistyped one is accepted without a word and the app then behaves as if the server were offline; the
-TMDB key button and household profiles also stay missing, because they come from the server's answer.
-The welcome screen already connects through `_connectToServerFromSetup`, which reports an address it
-cannot reach and asks before switching to a different server. Change Manually should go through it
-too. Keep a failed address saved with the error shown, so an address entered away from home still
-works once back.
-
 ## Shows and library
 
 ### Web Add Show adds the first match for a picked suggestion

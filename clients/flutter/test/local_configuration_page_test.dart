@@ -36,16 +36,17 @@ void main() {
     );
   });
 
-  testWidgets('local configuration opens manual server editor', (tester) async {
+  testWidgets('Change Manually connects to the entered address', (
+    tester,
+  ) async {
     _useLargeTestView(tester);
-    var saved = false;
+    final urlController = TextEditingController(text: 'http://mytv.local:3000');
+    String? connectedTo;
 
     await tester.pumpWidget(
       _pageHarness(
-        serverBaseUrl: 'http://mytv.local:3000',
-        onSaveConfig: () {
-          saved = true;
-        },
+        serverUrlController: urlController,
+        onConnectToServer: () => connectedTo = urlController.text,
       ),
     );
 
@@ -53,24 +54,35 @@ void main() {
       find.text('Configured server: http://mytv.local:3000'),
       findsOneWidget,
     );
-    await tester.scrollUntilVisible(
-      find.text('Change Manually'),
-      120,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.tap(find.text('Change Manually'));
+    await _openManualServerDialog(tester);
+    await tester.enterText(_addressField, ' http://other.local:3000 ');
+    await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();
 
-    final addressField = find.descendant(
-      of: find.byType(Dialog),
-      matching: find.byType(TextField),
+    expect(connectedTo, 'http://other.local:3000');
+  });
+
+  testWidgets('cancelling Change Manually keeps the saved address', (
+    tester,
+  ) async {
+    _useLargeTestView(tester);
+    final urlController = TextEditingController(text: 'http://mytv.local:3000');
+    var connected = false;
+
+    await tester.pumpWidget(
+      _pageHarness(
+        serverUrlController: urlController,
+        onConnectToServer: () => connected = true,
+      ),
     );
-    expect(addressField, findsOneWidget);
-    await tester.enterText(addressField, 'http://other.local:3000');
-    await tester.tap(find.text('Save'));
+
+    await _openManualServerDialog(tester);
+    await tester.enterText(_addressField, 'http://typo.local:3000');
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    expect(saved, isTrue);
+    expect(connected, isFalse);
+    expect(urlController.text, 'http://mytv.local:3000');
   });
 
   testWidgets('does not display default server as configured', (tester) async {
@@ -295,6 +307,21 @@ void _useLargeTestView(WidgetTester tester) {
   });
 }
 
+final _addressField = find.descendant(
+  of: find.byType(Dialog),
+  matching: find.byType(TextField),
+);
+
+Future<void> _openManualServerDialog(WidgetTester tester) async {
+  await tester.scrollUntilVisible(
+    find.text('Change Manually'),
+    120,
+    scrollable: find.byType(Scrollable).last,
+  );
+  await tester.tap(find.text('Change Manually'));
+  await tester.pumpAndSettle();
+}
+
 Widget _pageHarness({
   String instanceId = '',
   bool canProvideTmdbKey = false,
@@ -306,7 +333,8 @@ Widget _pageHarness({
   RejectedSyncReport? rejectedSyncReport,
   ValueChanged<DiscoveredServer>? onServerSelected,
   VoidCallback? onFetchTmdbKeyFromServer,
-  VoidCallback? onSaveConfig,
+  TextEditingController? serverUrlController,
+  VoidCallback? onConnectToServer,
 }) {
   return MaterialApp(
     home: LocalConfigurationPage(
@@ -339,7 +367,8 @@ Widget _pageHarness({
         searchForMatchesWhenAddingShows: true,
         rejectedSyncReport: rejectedSyncReport,
       ),
-      serverUrlController: TextEditingController(text: serverBaseUrl),
+      serverUrlController:
+          serverUrlController ?? TextEditingController(text: serverBaseUrl),
       deviceNameController: TextEditingController(text: 'Kitchen tablet'),
       tmdbApiKeyController: TextEditingController(text: tmdbApiKey),
       tmdbWatchRegionController: TextEditingController(),
@@ -349,7 +378,8 @@ Widget _pageHarness({
       isSyncing: false,
       onServerSelected: onServerSelected ?? (_) {},
       onRefreshServers: () {},
-      onSaveConfig: onSaveConfig ?? () {},
+      onSaveConfig: () {},
+      onConnectToServer: onConnectToServer ?? () {},
       onClearTmdbApiKey: () {},
       onFetchTmdbKeyFromServer: onFetchTmdbKeyFromServer ?? () {},
       onManualSync: () {},

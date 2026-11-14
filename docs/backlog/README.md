@@ -21,6 +21,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [https-setup.md](https-setup.md) | Help a household serve the web app over HTTPS: a setup guide for Tailscale or local DNS with Caddy, and a Settings button to download Caddy's root certificate. |
 | [tmdb-usage.md](tmdb-usage.md) | Bound how the server and clients call TMDB: refresh at most once a day per profile, share work across profiles, limit and back off, and stop a slow refresh making the web app think the server is offline. |
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on iPhone: serve it from the household server, and confirm storage and behavior on devices. |
+| [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package with Caddy. Open questions: an installed web app is tied to its address for good, what retiring the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), fetch a show when its dialog opens, and send only the fields a dialog changed, since today a stale review save overwrites text edited elsewhere. |
 
 ## Smaller items

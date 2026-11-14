@@ -22,16 +22,14 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. Change Manually saves a server address without trying it, so a mistyped address fails silently
-   ([backlog](backlog/misc.md#change-manually-saves-a-server-address-without-trying-it)).
-2. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
+1. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
    devices.
-3. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
+2. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
    list, with the Watch Now and Library card actions aligned
    ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
-4. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 3.
-5. [Movies](backlog/movies.md), which adds the page filter's Type group.
-6. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+3. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 2.
+4. [Movies](backlog/movies.md), which adds the page filter's Type group.
+5. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 

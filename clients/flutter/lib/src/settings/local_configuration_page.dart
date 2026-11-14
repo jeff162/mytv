@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../discovery/server_discovery_service.dart';
 import '../home/home_snapshot.dart';
 import '../home/page_header.dart';
+import '../server/manual_server_dialog.dart';
 import '../session/session_models.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
@@ -29,6 +30,7 @@ class LocalConfigurationPage extends StatelessWidget {
     required this.onServerSelected,
     required this.onRefreshServers,
     required this.onSaveConfig,
+    required this.onConnectToServer,
     required this.onClearTmdbApiKey,
     required this.onFetchTmdbKeyFromServer,
     required this.onManualSync,
@@ -46,6 +48,9 @@ class LocalConfigurationPage extends StatelessWidget {
   final ValueChanged<DiscoveredServer> onServerSelected;
   final VoidCallback onRefreshServers;
   final VoidCallback onSaveConfig;
+
+  /// Saves the address in [serverUrlController] and connects to it.
+  final VoidCallback onConnectToServer;
   final VoidCallback onClearTmdbApiKey;
   final VoidCallback onFetchTmdbKeyFromServer;
   final VoidCallback onManualSync;
@@ -71,7 +76,7 @@ class LocalConfigurationPage extends StatelessWidget {
               savingConfig: savingConfig,
               onServerSelected: onServerSelected,
               onRefreshServers: onRefreshServers,
-              onSaveConfig: onSaveConfig,
+              onConnectToServer: onConnectToServer,
             ),
           ],
         ),
@@ -407,7 +412,7 @@ class _ServerConfiguration extends StatelessWidget {
     required this.savingConfig,
     required this.onServerSelected,
     required this.onRefreshServers,
-    required this.onSaveConfig,
+    required this.onConnectToServer,
   });
 
   final SessionBootstrapResult session;
@@ -417,7 +422,7 @@ class _ServerConfiguration extends StatelessWidget {
   final bool savingConfig;
   final ValueChanged<DiscoveredServer> onServerSelected;
   final VoidCallback onRefreshServers;
-  final VoidCallback onSaveConfig;
+  final VoidCallback onConnectToServer;
 
   @override
   Widget build(BuildContext context) {
@@ -499,15 +504,14 @@ class _ServerConfiguration extends StatelessWidget {
   }
 
   Future<void> _showManualServerDialog(BuildContext context) async {
-    final shouldSave = await showDialog<bool>(
-      context: context,
-      barrierColor: Colors.black54,
-      builder: (context) =>
-          _ManualServerDialog(controller: serverUrlController),
+    final address = await showManualServerDialog(
+      context,
+      initialAddress: serverUrlController.text,
     );
 
-    if (shouldSave == true) {
-      onSaveConfig();
+    if (address != null) {
+      serverUrlController.text = address;
+      onConnectToServer();
     }
   }
 }
@@ -582,64 +586,6 @@ class _DiscoveredServerTile extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
-  }
-}
-
-class _ManualServerDialog extends StatelessWidget {
-  const _ManualServerDialog({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return WebDialogCard(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Server Address',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w900,
-              color: MyTvPalette.of(context).text,
-            ),
-          ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: controller,
-            autofocus: true,
-            keyboardType: TextInputType.url,
-            style: _fieldText(context),
-            decoration: myTvInputDecoration(
-              context,
-              hint: 'http://mytv.local:3000',
-            ),
-            onSubmitted: (_) => Navigator.of(context).pop(true),
-          ),
-          const SizedBox(height: 24),
-          Row(
-            spacing: 8,
-            children: [
-              Expanded(
-                child: DialogButton(
-                  label: 'Cancel',
-                  onPressed: () => Navigator.of(context).pop(false),
-                ),
-              ),
-              Expanded(
-                child: DialogButton(
-                  label: 'Save',
-                  primary: true,
-                  onPressed: () => Navigator.of(context).pop(true),
-                ),
-              ),
-            ],
-          ),
-        ],
       ),
     );
   }

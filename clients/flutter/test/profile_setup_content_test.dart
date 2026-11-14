@@ -62,7 +62,13 @@ void main() {
 
     await tester.tap(find.text('Enter Server Address'));
     await tester.pumpAndSettle();
-    expect(find.widgetWithText(TextField, 'Server Address'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byType(Dialog),
+        matching: find.byType(TextField),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('Connect'));
     await tester.pumpAndSettle();

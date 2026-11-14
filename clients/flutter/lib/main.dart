@@ -664,7 +664,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _requestOpportunisticSync();
       return true;
     } on Object catch (error) {
-      _showMessage(_serverConnectErrorMessage(error));
+      final config = await _serverConnectionService.stableConfig();
+      _showMessage(_serverConnectErrorMessage(error, config.serverBaseUrl));
       return false;
     }
   }
@@ -1212,6 +1213,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         onServerSelected: _connectToDiscoveredServer,
         onRefreshServers: _refreshDiscoveredServers,
         onSaveConfig: _saveConfig,
+        onConnectToServer: () =>
+            unawaited(_connectToServerFromSetup(switchToHome: false)),
         onClearTmdbApiKey: _clearTmdbApiKey,
         onFetchTmdbKeyFromServer: _fetchTmdbKeyFromServer,
         onManualSync: _performManualSync,
@@ -1904,12 +1907,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       }
     } on ServerIdentityMismatchException catch (error) {
       if (!mounted) return;
+      var switched = false;
       await _askToSwitchServer(
         ServerIdentityChange(
           instanceId: error.actualInstanceId,
           serverName: error.serverName,
         ),
         switchTo: () async {
+          switched = true;
           await _connectToServerFromSetup(
             transientBaseUrl: transientBaseUrl,
             allowServerIdentityChange: true,
@@ -1918,9 +1923,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           return true;
         },
       );
+      // Kept the previous server: the new address stays saved but is not
+      // connected, so stop showing the previous server as connected.
+      if (!switched) _refreshSnapshot(offline: true);
     } on Object catch (error) {
       if (mounted) {
-        _showMessage(_serverConnectErrorMessage(error));
+        _showMessage(
+          '${_serverConnectErrorMessage(error, rawUrl)} The address is saved.',
+        );
+        // The address stays saved (an address entered away from home works
+        // once back), but the page must stop showing the previous server as
+        // connected. Offline, so rediscovery cannot swap the address back.
+        _refreshSnapshot(offline: true);
       }
     } finally {
       if (mounted) {
@@ -1940,11 +1954,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  String _serverConnectErrorMessage(Object error) {
-    if (error is TimeoutException) {
-      return 'Could not connect to the server before the request timed out.';
+  /// Names the address tried, so a mistyped one is easy to spot.
+  String _serverConnectErrorMessage(Object error, String address) {
+    final tried = address.isEmpty
+        ? ClientAppConfig.defaults.serverBaseUrl
+        : address;
+    // A server that answered but not as MyTV expects (a wrong port, say):
+    // the reason helps. A timeout or network error says nothing more useful.
+    if (error is SessionBootstrapException) {
+      return 'Could not connect to $tried: ${error.message}.';
     }
-    return 'Could not connect to the server: $error';
+    debugPrint('Connecting to $tried failed: $error');
+    return 'Could not reach $tried.';
   }
 
   TmdbKeyProvisioningService _tmdbKeyProvisioningService() {
@@ -2396,7 +2417,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         final data = snapshot.data!;
         _lastSnapshot = data;
         _signalHomeRebuilt();
-        _scheduleUiHydration(data);
+        // While a reload runs, the builder still has the previous snapshot,
+        // whose settings may be out of date (a just-changed server address).
+        if (snapshot.connectionState == ConnectionState.done) {
+          _scheduleUiHydration(data);
+        }
         var needsSetup = _needsProfileSetup(data);
         if (snapshot.connectionState == ConnectionState.waiting &&
             needsSetup != _showingProfileSetup) {

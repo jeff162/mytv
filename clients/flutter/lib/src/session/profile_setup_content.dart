@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../discovery/server_discovery_service.dart';
+import '../server/manual_server_dialog.dart';
 import 'session_models.dart';
 
 class ProfileSetupContent extends StatelessWidget {
@@ -219,36 +220,13 @@ class ProfileSetupContent extends StatelessWidget {
   }
 
   Future<void> _showManualServerDialog(BuildContext context) async {
-    final shouldConnect = await showDialog<bool>(
-      context: context,
-      builder: (context) {
-        return AlertDialog(
-          title: const Text('Enter Server Address'),
-          content: TextField(
-            controller: serverUrlController,
-            autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Server Address',
-              hintText: 'http://mytv.local:3000',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton.icon(
-              onPressed: () => Navigator.of(context).pop(true),
-              icon: const Icon(Icons.link),
-              label: Text(savingConfig ? 'Connecting...' : 'Connect'),
-            ),
-          ],
-        );
-      },
+    final address = await showManualServerDialog(
+      context,
+      initialAddress: serverUrlController.text,
     );
 
-    if (shouldConnect == true) {
+    if (address != null) {
+      serverUrlController.text = address;
       onConnectToServer();
     }
   }
