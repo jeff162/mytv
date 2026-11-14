@@ -1,0 +1,779 @@
+{
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first.",
+  "target": {
+    "shows": [
+      {
+        "id": "t-severance",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Severance",
+        "service": "Apple TV+",
+        "tmdbId": 95396,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      },
+      {
+        "id": "t-bear",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "The Bear",
+        "service": "Hulu",
+        "tmdbId": 136315,
+        "currentSeason": 2,
+        "currentEpisode": 5,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 5000
+      },
+      {
+        "id": "t-garage",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Garage Tapes",
+        "service": null,
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      },
+      {
+        "id": "t-cabin",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Cabin Fever Diaries",
+        "service": null,
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      }
+    ],
+    "sources": [
+      {
+        "id": "t-netflix",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Netflix",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      }
+    ],
+    "recommendations": [
+      {
+        "id": "t-shogun",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Shogun",
+        "recommender": "Sid",
+        "notes": null,
+        "service": null,
+        "tmdbId": 126308,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      }
+    ],
+    "contacts": [
+      {
+        "id": "t-sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Sid",
+        "friendProfileId": "sid-profile",
+        "secret": "SIDSECRT",
+        "updatedAt": 1000
+      }
+    ]
+  },
+  "backup": {
+    "type": "mytv-backup-all",
+    "backupFormat": 2,
+    "schemaVersion": 23,
+    "exportedAt": 6000,
+    "instanceId": "other-install",
+    "serverName": "Other",
+    "mdnsName": "other",
+    "userId": "backup-profile",
+    "accountId": "local",
+    "profileId": "backup-profile",
+    "shows": [
+      {
+        "id": "b-severance",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Severance",
+        "service": "Apple TV+",
+        "tmdbId": 95396,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": "{\"id\":95396,\"name\":\"Severance\"}",
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": 4,
+        "comments": "Great",
+        "lastWatchedAt": 1900,
+        "createdAt": 900,
+        "updatedAt": 2000
+      },
+      {
+        "id": "b-bear",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "The Bear",
+        "service": "Hulu",
+        "tmdbId": 136315,
+        "currentSeason": 3,
+        "currentEpisode": 1,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 3000
+      },
+      {
+        "id": "b-andor",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Andor",
+        "service": "Disney+",
+        "tmdbId": 83867,
+        "currentSeason": 2,
+        "currentEpisode": 12,
+        "progressVersion": 1,
+        "status": "completed",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 1,
+        "lastAcknowledgedEpisode": null,
+        "rating": 5,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1500
+      },
+      {
+        "id": "b-manual",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Home Movies Club",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1200
+      },
+      {
+        "id": "t-garage",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Garage Tapes (Remastered)",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 2500
+      },
+      {
+        "id": "b-cabin",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "CABIN FEVER DIARIES ",
+        "service": "Netflix",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 2200
+      }
+    ],
+    "sources": [
+      {
+        "id": "b-netflix",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "netflix",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-nflx",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "NFLX",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": "b-netflix",
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-fx",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "FX",
+        "type": "ota",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": "b-hulu",
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-hulu",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Hulu",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-hulu-again",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "HULU",
+        "type": "streaming",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-peacock",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Peacock",
+        "type": "streaming",
+        "isActive": 0,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": null,
+        "suspendedAt": 1100,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-orphan",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Orphan Channel",
+        "type": "ota",
+        "isActive": 1,
+        "networkName": null,
+        "aliasForSourceId": null,
+        "providedBySourceId": "b-gone",
+        "suspendedAt": null,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1,
+        "updatedAt": 1000
+      }
+    ],
+    "recommendations": [
+      {
+        "id": "b-shogun",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Shogun",
+        "recommender": "Alex",
+        "notes": null,
+        "service": null,
+        "tmdbId": 126308,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-slow",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Slow Horses",
+        "recommender": "Alex",
+        "notes": "Watch it",
+        "service": "Apple TV+",
+        "tmdbId": 95480,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000
+      }
+    ],
+    "contacts": [
+      {
+        "id": "b-sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "sid",
+        "friendProfileId": "other-sid",
+        "secret": "OTHERSAM",
+        "updatedAt": 1000
+      },
+      {
+        "id": "b-alex",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Alex",
+        "friendProfileId": "alex-profile",
+        "secret": "ALEXSECR",
+        "updatedAt": 1000
+      }
+    ],
+    "profile": null,
+    "settings": {
+      "householdSources": false,
+      "enableAI": true,
+      "showRecommendations": true
+    },
+    "integrityHash": "f0a3d814d7ef6665a3351e5b99f1bf7c0a48940e416ef4320e62c6004015a782"
+  },
+  "expected": {
+    "shows": [
+      {
+        "title": "Andor",
+        "tmdbId": 83867,
+        "currentSeason": 2,
+        "currentEpisode": 12,
+        "status": "completed",
+        "isArchived": 1,
+        "rating": 5,
+        "comments": null,
+        "updatedAt": 1500
+      },
+      {
+        "title": "Cabin Fever Diaries",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2200
+      },
+      {
+        "title": "Garage Tapes",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2500
+      },
+      {
+        "title": "Home Movies Club",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 1200
+      },
+      {
+        "title": "Severance",
+        "tmdbId": 95396,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": 4,
+        "comments": "Great",
+        "updatedAt": 2000
+      },
+      {
+        "title": "The Bear",
+        "tmdbId": 136315,
+        "currentSeason": 2,
+        "currentEpisode": 5,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 5000
+      }
+    ],
+    "sources": [
+      {
+        "name": "FX",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": "Hulu"
+      },
+      {
+        "name": "Hulu",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "Netflix",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "NFLX",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": "Netflix",
+        "providedBy": null
+      },
+      {
+        "name": "Orphan Channel",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "Peacock",
+        "type": "streaming",
+        "isActive": 0,
+        "suspendedAt": 1100,
+        "sameAs": null,
+        "providedBy": null
+      }
+    ],
+    "recommendations": [
+      {
+        "title": "Shogun",
+        "tmdbId": 126308,
+        "recommender": "Sid",
+        "notes": null
+      },
+      {
+        "title": "Slow Horses",
+        "tmdbId": 95480,
+        "recommender": "Alex",
+        "notes": "Watch it"
+      }
+    ],
+    "contacts": [
+      {
+        "name": "Alex",
+        "friendProfileId": "alex-profile",
+        "secret": "ALEXSECR"
+      },
+      {
+        "name": "Sid",
+        "friendProfileId": "sid-profile",
+        "secret": "SIDSECRT"
+      }
+    ]
+  },
+  "expectedReplace": {
+    "shows": [
+      {
+        "title": "Andor",
+        "tmdbId": 83867,
+        "currentSeason": 2,
+        "currentEpisode": 12,
+        "status": "completed",
+        "isArchived": 1,
+        "rating": 5,
+        "comments": null,
+        "updatedAt": 1500
+      },
+      {
+        "title": "CABIN FEVER DIARIES",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 5,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2200
+      },
+      {
+        "title": "Garage Tapes (Remastered)",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 2500
+      },
+      {
+        "title": "Home Movies Club",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 1200
+      },
+      {
+        "title": "Severance",
+        "tmdbId": 95396,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": 4,
+        "comments": "Great",
+        "updatedAt": 2000
+      },
+      {
+        "title": "The Bear",
+        "tmdbId": 136315,
+        "currentSeason": 3,
+        "currentEpisode": 1,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 3000
+      }
+    ],
+    "sources": [
+      {
+        "name": "FX",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": "Hulu"
+      },
+      {
+        "name": "Hulu",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "netflix",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "NFLX",
+        "type": "streaming",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": "netflix",
+        "providedBy": null
+      },
+      {
+        "name": "Orphan Channel",
+        "type": "ota",
+        "isActive": 1,
+        "suspendedAt": null,
+        "sameAs": null,
+        "providedBy": null
+      },
+      {
+        "name": "Peacock",
+        "type": "streaming",
+        "isActive": 0,
+        "suspendedAt": 1100,
+        "sameAs": null,
+        "providedBy": null
+      }
+    ],
+    "recommendations": [
+      {
+        "title": "Shogun",
+        "tmdbId": 126308,
+        "recommender": "Alex",
+        "notes": null
+      },
+      {
+        "title": "Slow Horses",
+        "tmdbId": 95480,
+        "recommender": "Alex",
+        "notes": "Watch it"
+      }
+    ],
+    "contacts": [
+      {
+        "name": "Alex",
+        "friendProfileId": "alex-profile",
+        "secret": "ALEXSECR"
+      },
+      {
+        "name": "sid",
+        "friendProfileId": "other-sid",
+        "secret": "OTHERSAM"
+      }
+    ]
+  }
+}

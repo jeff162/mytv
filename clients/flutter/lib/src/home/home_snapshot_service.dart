@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import '../device/device_identity_service.dart';
+import '../local/local_database.dart';
+import '../security/secure_settings_service.dart';
+import '../session/session_bootstrap.dart';
+import '../session/session_models.dart';
+import '../sync/sync_reset_store.dart';
+import 'home_snapshot.dart';
+
+class HomeSnapshotService {
+  HomeSnapshotService({
+    required this.database,
+    required this.bootstrapService,
+    required this.secureSettingsService,
+  });
+
+  final LocalDatabase database;
+  final SessionBootstrapService bootstrapService;
+  final SecureSettingsService secureSettingsService;
+  static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
+  static const String searchForMatchesWhenAddingShowsKey =
+      'shows.searchForMatchesWhenAddingShows';
+
+  /// Loads without contacting the server; see
+  /// [SessionBootstrapService.offlineSession].
+  Future<HomeSnapshot> loadOffline() async {
+    return load(sessionOverride: await bootstrapService.offlineSession());
+  }
+
+  Future<HomeSnapshot> load({SessionBootstrapResult? sessionOverride}) async {
+    await database.initialize();
+    final session = sessionOverride ?? await bootstrapService.bootstrap();
+    final effectiveProfileId =
+        session.activeProfileId ?? 'flutter-demo-profile';
+    final counts = await database.getCounts(profileId: effectiveProfileId);
+    final shows = await database.getShows(profileId: effectiveProfileId);
+    final sources = await database.getSources(profileId: effectiveProfileId);
+    final recommendations = await database.getRecommendations(
+      profileId: effectiveProfileId,
+    );
+    final contacts = await database.getContacts(profileId: effectiveProfileId);
+    final config = await database.getClientConfig();
+    final tmdbApiKey = await secureSettingsService.readTmdbApiKey() ?? '';
+    final tmdbWatchRegion =
+        await database.getSetting('tmdb.watchRegion') ?? 'US';
+    final deviceName = await DeviceIdentityService(
+      database: database,
+    ).getOrCreateDeviceName();
+    final useHouseholdSources =
+        session.instanceId.isNotEmpty &&
+        session.accountSettings.householdSources &&
+        await _readBoolSetting(useHouseholdSourcesKey);
+    final searchForMatchesWhenAddingShows = await _readBoolSetting(
+      searchForMatchesWhenAddingShowsKey,
+      defaultValue: true,
+    );
+    final rejectedSyncReport = await _loadRejectedSyncReport(
+      effectiveProfileId,
+    );
+    final keptOnDevice = await SyncResetStore(
+      database,
+    ).isKeptOnDevice(effectiveProfileId);
+    final collisionsToDecide = await database.countHeldRows(
+      profileId: effectiveProfileId,
+    );
+
+    return HomeSnapshot(
+      counts: counts,
+      shows: shows,
+      sources: sources,
+      recommendations: recommendations,
+      contacts: contacts,
+      config: config,
+      tmdbApiKey: tmdbApiKey,
+      tmdbWatchRegion: tmdbWatchRegion,
+      deviceName: deviceName,
+      session: session,
+      useHouseholdSources: useHouseholdSources,
+      searchForMatchesWhenAddingShows: searchForMatchesWhenAddingShows,
+      rejectedSyncReport: rejectedSyncReport,
+      keptOnDevice: keptOnDevice,
+      collisionsToDecide: collisionsToDecide,
+    );
+  }
+
+  Future<RejectedSyncReport?> _loadRejectedSyncReport(String profileId) async {
+    final countRaw = await database.getSetting(
+      'sync.lastRejectedOperations.$profileId.count',
+    );
+    final count = int.tryParse(countRaw ?? '');
+    if (count == null || count <= 0) return null;
+    final kind =
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.kind',
+        ) ??
+        'syncRejectedOperations';
+    final reason =
+        await database.getSetting(
+          'sync.lastRejectedOperations.$profileId.reason',
+        ) ??
+        'sync rejected local changes';
+    final at = int.tryParse(
+      await database.getSetting('sync.lastRejectedOperations.$profileId.at') ??
+          '',
+    );
+    final detail = await database.getSetting(
+      'sync.lastRejectedOperations.$profileId.detail',
+    );
+    return RejectedSyncReport(
+      kind: kind,
+      count: count,
+      reason: reason,
+      at: at,
+      detail: detail,
+    );
+  }
+
+  Future<bool> _readBoolSetting(String key, {bool defaultValue = false}) async {
+    final value = await database.getSetting(key);
+    if (value == null) return defaultValue;
+    return value == '1' || value.toLowerCase() == 'true';
+  }
+}

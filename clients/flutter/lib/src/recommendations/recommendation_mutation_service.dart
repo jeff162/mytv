@@ -1,0 +1,254 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:convert';
+
+import 'package:uuid/uuid.dart';
+
+import '../local/local_database.dart';
+import '../local/local_models.dart';
+import '../shows/show_payload_helper.dart';
+import '../tmdb/tmdb_models.dart';
+
+class RecommendationMutationService {
+  RecommendationMutationService({
+    required this.database,
+    required this.profileIdProvider,
+    Uuid? uuid,
+  }) : _uuid = uuid ?? const Uuid();
+
+  final LocalDatabase database;
+  final Future<String?> Function() profileIdProvider;
+  final Uuid _uuid;
+
+  Future<void> createRecommendation({
+    required String title,
+    required String? recommender,
+    required String? service,
+    required String? notes,
+    int? tmdbId,
+    String? posterUrl,
+  }) async {
+    await _insertRecommendation(
+      profileId: await profileIdProvider() ?? 'flutter-demo-profile',
+      title: title,
+      recommender: recommender,
+      service: service,
+      notes: notes,
+      tmdbId: tmdbId,
+      posterUrl: posterUrl,
+    );
+  }
+
+  Future<void> _insertRecommendation({
+    required String profileId,
+    required String title,
+    required String? recommender,
+    required String? service,
+    required String? notes,
+    int? tmdbId,
+    String? posterUrl,
+    Map<String, Object?>? tmdbData,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final recommendationId = _uuid.v4();
+    final payload = <String, Object?>{
+      'id': recommendationId,
+      'profileId': profileId,
+      'title': title,
+      'recommender': recommender,
+      'service': service,
+      'notes': notes,
+      'tmdbId': ?tmdbId,
+      'posterUrl': ?posterUrl,
+      'tmdbData': ?tmdbData,
+      'updatedAt': now,
+    };
+
+    await database.upsertRecommendation(
+      LocalRecommendation(
+        id: recommendationId,
+        profileId: profileId,
+        title: title,
+        updatedAt: now,
+        recommender: recommender,
+        service: service,
+        notes: notes,
+        rawJson: jsonEncode(payload),
+      ),
+    );
+
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: profileId,
+        entityType: 'recommendation',
+        entityId: recommendationId,
+        action: 'create',
+        payloadJson: jsonEncode(payload),
+        createdAt: now,
+      ),
+    );
+  }
+
+  Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await database.deleteEntity(
+      table: 'recommendations',
+      id: recommendation.id,
+    );
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: recommendation.profileId,
+        entityType: 'recommendation',
+        entityId: recommendation.id,
+        action: 'delete',
+        payloadJson: jsonEncode({
+          'id': recommendation.id,
+          'profileId': recommendation.profileId,
+          'updatedAt': now,
+        }),
+        createdAt: now,
+      ),
+    );
+  }
+
+  /// Turns a recommendation into a watching show and deletes the
+  /// recommendation, like the server's `POST /api/recommendations/:id/accept`:
+  ///
+  /// - The show keeps the recommendation's title, service, TMDB id and
+  ///   poster, and takes the rest of its TMDB data from [tmdbBundle]. Without
+  ///   a bundle (offline, or no TMDB key) it starts from the recommendation's
+  ///   stored details, and the scheduled TMDB refresh adds episode dates and
+  ///   providers later.
+  /// - Who recommended it, and their notes, go into the show's comments.
+  ///
+  /// Adding the service to Sources is the caller's job, because it depends
+  /// on the source list the caller already holds.
+  ///
+  /// Returns the new show, so the caller can undo.
+  Future<LocalShow> acceptRecommendation(
+    LocalRecommendation recommendation, {
+    TmdbShowBundle? tmdbBundle,
+  }) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final showId = _uuid.v4();
+    final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
+    final posterUrl = ShowPayloadHelper.asStringValue(raw['posterUrl']);
+    final recommender = recommendation.recommender;
+    final notes = recommendation.notes;
+    final storedDetails = recommendation.tmdbData;
+    final bundle =
+        tmdbBundle ??
+        (tmdbId != null && storedDetails != null
+            ? TmdbShowBundle(
+                tmdbId: tmdbId,
+                rawDetails: storedDetails,
+                posterUrl: posterUrl,
+              )
+            : null);
+
+    final showPayload = ShowPayloadHelper.buildShowPayload(
+      id: showId,
+      profileId: recommendation.profileId,
+      title: recommendation.title,
+      service: recommendation.service,
+      status: 'watching',
+      isArchived: false,
+      updatedAt: now,
+      existingPayload: const <String, Object?>{},
+      tmdbBundle: bundle,
+      payloadUpdates: {
+        'tmdbId': ?tmdbId,
+        'posterUrl': ?posterUrl,
+        if (recommender != null && recommender.isNotEmpty)
+          'comments':
+              'Recommended by $recommender'
+              '${notes != null && notes.isNotEmpty ? '\n\n"$notes"' : ''}',
+      },
+    );
+    final show = LocalShow(
+      id: showId,
+      profileId: recommendation.profileId,
+      title: recommendation.title,
+      status: 'watching',
+      updatedAt: now,
+      service: recommendation.service,
+      rawJson: jsonEncode(showPayload),
+    );
+
+    await database.upsertShow(show);
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: recommendation.profileId,
+        entityType: 'show',
+        entityId: showId,
+        action: 'create',
+        payloadJson: jsonEncode(showPayload),
+        createdAt: now,
+      ),
+    );
+
+    await deleteRecommendation(recommendation);
+    return show;
+  }
+
+  /// Puts back a deleted recommendation, for undoing Accept. It gets a new
+  /// id, as on the web, because the server refuses a create for an id it
+  /// has already seen deleted.
+  Future<void> restoreRecommendation(LocalRecommendation recommendation) async {
+    final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    await _insertRecommendation(
+      profileId: recommendation.profileId,
+      title: recommendation.title,
+      recommender: recommendation.recommender,
+      service: recommendation.service,
+      notes: recommendation.notes,
+      tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
+      posterUrl: ShowPayloadHelper.asStringValue(raw['posterUrl']),
+      tmdbData: recommendation.tmdbData,
+    );
+  }
+
+  /// Fetches and stores one recommendation's TMDB details, without changing
+  /// its `updatedAt` or queuing a sync: they are cache data, and every
+  /// device and the server keep their own. Returns false when there is
+  /// nothing to fetch or the recommendation is gone; throws when TMDB
+  /// cannot answer.
+  Future<bool> fillTmdbDetails(
+    LocalRecommendation recommendation,
+    Future<Map<String, Object?>> Function(int tmdbId) fetchDetails,
+  ) async {
+    final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
+    if (tmdbId == null) return false;
+    final details = await fetchDetails(tmdbId);
+    return database.storeRecommendationTmdbData(
+      id: recommendation.id,
+      tmdbData: details,
+    );
+  }
+
+  /// Refreshes the stored TMDB details of every recommendation in the active
+  /// profile, one at a time to stay under TMDB's rate limit. One that fails
+  /// keeps the details it had. Returns how many were updated.
+  Future<int> refreshTmdbDetails(
+    Future<Map<String, Object?>> Function(int tmdbId) fetchDetails,
+  ) async {
+    final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
+    var updated = 0;
+    for (final recommendation in await database.getRecommendations(
+      profileId: profileId,
+    )) {
+      try {
+        if (await fillTmdbDetails(recommendation, fetchDetails)) updated++;
+      } catch (_) {
+        // Offline or unknown to TMDB: try again next refresh.
+      }
+    }
+    return updated;
+  }
+}

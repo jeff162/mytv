@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -27,11 +27,20 @@
 // on the event so the offline-queued mutations on either domain
 // surface cleanly when the queue drains.
 
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { useAuth } from './AuthContext';
-import { useLibrary } from './LibraryContext';
-import { api } from './api';
-import type { Contact, ContactInput, Recommendation, RecommendationInput } from './types';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import { useAuth } from "./AuthContext";
+import { useLibrary } from "./LibraryContext";
+import { api, saveOfflineCopy } from "./api";
+import { createLocalEntityId } from "./syncOperations";
+import type { Contact, ContactInput, Recommendation, RecommendationInput } from "./types";
 
 // Pending-inbox row from /api/share/inbox. The route joins
 // pending_recommendations with the sender's profile name and
@@ -41,12 +50,19 @@ import type { Contact, ContactInput, Recommendation, RecommendationInput } from 
 // shows[], and recommendationIds.
 export interface PendingRecommendation {
   id: string;
-  sentAt: string;
+  sentAt: number;
   senderProfileId: string;
   senderName: string;
   recommendationIds: string;
-  status: string;
-  shows: Array<{ id: string; title: string; posterUrl: string | null; service: string | null }>;
+  // `existing` is what the profile already has that the accept will skip
+  // the show for, or null when it will be imported.
+  shows: Array<{
+    id: string;
+    title: string;
+    posterUrl: string | null;
+    service: string | null;
+    existing: "watching" | "archived" | "recommendation" | null;
+  }>;
 }
 
 interface RecsContextType {
@@ -64,6 +80,9 @@ interface RecsContextType {
   // --- Recommendation mutators ---
   addRecommendation: (input: RecommendationInput) => Promise<Recommendation | null>;
   deleteRecommendation: (id: string) => Promise<void>;
+  // Fetches and stores TMDB details for a recommendation that has none,
+  // for its card's details line. Failures are quiet; the card stays bare.
+  fillRecommendationDetails: (id: string) => Promise<void>;
   // Promotes a recommendation to a show. Triggers a library refetch so
   // the new row surfaces in ShowList / WatchNow. Returns the new
   // show id, or null on failure.
@@ -75,8 +94,13 @@ interface RecsContextType {
   deleteContact: (id: string) => Promise<void>;
 
   // --- Pending-inbox mutators ---
-  // Returns the imported count on success, null on failure.
-  acceptPendingRecommendation: (id: string) => Promise<number | null>;
+  // Returns how many were imported and how many skipped as duplicates.
+  // Both throw when the server can't be reached (ServerUnreachableError) or
+  // refuses, for example because the send was handled elsewhere; the list
+  // is refetched first.
+  acceptPendingRecommendation: (
+    id: string,
+  ) => Promise<{ importedCount: number; skippedCount: number }>;
   declinePendingRecommendation: (id: string) => Promise<void>;
   // Stamps "now" into the per-profile last-seen threshold so the nav
   // dot clears. Called from App.tsx when the user navigates to the
@@ -90,51 +114,57 @@ function thresholdKey(profileId: string | undefined): string | null {
   return profileId ? `mytv_last_seen_pending_${profileId}` : null;
 }
 
-function readThreshold(profileId: string | undefined): string {
+// Epoch milliseconds of the last Recs visit; 0 when never visited.
+function readThreshold(profileId: string | undefined): number {
   const key = thresholdKey(profileId);
-  if (!key) return '';
-  return localStorage.getItem(key) || '';
+  const value = key ? Number(localStorage.getItem(key)) : 0;
+  return Number.isFinite(value) ? value : 0;
 }
 
-function writeThreshold(profileId: string | undefined, value: string): void {
+function writeThreshold(profileId: string | undefined, value: number): void {
   const key = thresholdKey(profileId);
   if (!key) return;
-  localStorage.setItem(key, value);
+  localStorage.setItem(key, String(value));
 }
 
-// Both sides of the "is this rec new since the last visit?" comparison
-// look like timestamps, but they're in *different* string formats:
-//   - localStorage threshold: `new Date().toISOString()` → `YYYY-MM-DDTHH:MM:SS.sssZ`
-//   - pending_recommendations.sentAt (from SQLite CURRENT_TIMESTAMP):
-//     `YYYY-MM-DD HH:MM:SS` (space, no fractional seconds, no Z)
-// A lexical compare between them is wrong because the space (0x20)
-// sorts below the `T` (0x54), so every SQLite timestamp gets treated
-// as older than every client ISO threshold — even when chronologically
-// later — and the nav dot never lights up after the first visit. Parse
-// to milliseconds before comparing.
-function toMillis(s: string | null | undefined): number {
-  if (!s) return 0;
-  const iso = s.includes('T') ? s : `${s.replace(' ', 'T')}Z`;
-  const ms = Date.parse(iso);
-  return Number.isFinite(ms) ? ms : 0;
+// A list loaded from `path`. `set` is for loads from the server, whose
+// request saves its own answer; `change` is for changes made on this page,
+// and also saves the list as the offline copy so a reload while offline
+// still shows them. Both read the latest list, not the rendered one.
+function useSavedList<T>(path: string) {
+  const [list, setList] = useState<T[]>([]);
+  const ref = useRef<T[]>([]);
+  const set = useCallback((next: T[] | ((prev: T[]) => T[])) => {
+    ref.current = typeof next === "function" ? next(ref.current) : next;
+    setList(ref.current);
+  }, []);
+  const change = useCallback(
+    (next: T[] | ((prev: T[]) => T[])) => {
+      set(next);
+      saveOfflineCopy(path, ref.current);
+    },
+    [path, set],
+  );
+  return [list, set, change] as const;
 }
 
 export function RecsProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
   const { refetch: refetchLibrary } = useLibrary();
-  const [recs, setRecs] = useState<Recommendation[]>([]);
-  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [recs, setRecs, changeRecs] = useSavedList<Recommendation>("/api/recommendations");
+  const [contacts, setContacts, changeContacts] = useSavedList<Contact>("/api/contacts");
   const [pendingRecommendations, setPendingRecommendations] = useState<PendingRecommendation[]>([]);
   // Mirror the localStorage threshold in React state so the derived
   // dot count re-renders when the threshold changes (e.g., after
   // markPendingSeen()).
-  const [pendingSeenThreshold, setPendingSeenThreshold] = useState<string>(() => readThreshold(activeProfile?.id));
+  const [pendingSeenThreshold, setPendingSeenThreshold] = useState<number>(() =>
+    readThreshold(activeProfile?.id),
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
 
   const pendingDotCount = useMemo(() => {
-    const thresholdMs = toMillis(pendingSeenThreshold);
-    return pendingRecommendations.filter((p) => toMillis(p.sentAt) > thresholdMs).length;
+    return pendingRecommendations.filter((p) => p.sentAt > pendingSeenThreshold).length;
   }, [pendingRecommendations, pendingSeenThreshold]);
 
   const refetch = useCallback(async () => {
@@ -156,7 +186,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       setContacts(Array.isArray(contactsData) ? contactsData : []);
       setPendingRecommendations(Array.isArray(pendingData) ? pendingData : []);
     } catch (e) {
-      console.error('Recs fetch failed', e);
+      console.error("Recs fetch failed", e);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
       setLoading(false);
@@ -174,152 +204,244 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   // Offline-queue flush — same event LibraryContext subscribes to,
   // since recs / contacts mutations can also be offline-queued.
   useEffect(() => {
-    const handler = () => { refetch(); };
-    window.addEventListener('mytv-force-refresh-data', handler);
-    return () => window.removeEventListener('mytv-force-refresh-data', handler);
+    const handler = () => {
+      refetch();
+    };
+    window.addEventListener("mytv-force-refresh-data", handler);
+    return () => window.removeEventListener("mytv-force-refresh-data", handler);
+  }, [refetch]);
+
+  // Offline, the inbox is the last list fetched. Reload it when the server
+  // is back, so sends handled elsewhere meanwhile drop out.
+  useEffect(() => {
+    const handler = (event: Event) => {
+      if ((event as CustomEvent<{ reachable: boolean }>).detail?.reachable) refetch();
+    };
+    window.addEventListener("server-reachable-status", handler);
+    return () => window.removeEventListener("server-reachable-status", handler);
   }, [refetch]);
 
   const markPendingSeen = useCallback(() => {
-    const now = new Date().toISOString();
+    const now = Date.now();
     writeThreshold(activeProfile?.id, now);
     setPendingSeenThreshold(now);
   }, [activeProfile?.id]);
 
   // --- Recommendation mutators ---
 
-  const addRecommendation = useCallback(async (input: RecommendationInput): Promise<Recommendation | null> => {
-    try {
-      const created = await api.addRecommendation(input);
-      await refetch();
-      return created;
-    } catch (e) {
-      console.error('addRecommendation failed', e);
-      return null;
-    }
-  }, [refetch]);
+  // Adds are optimistic, as in LibraryContext: the id is made here, so the
+  // recommendation is listed at once, offline too, where the add is queued.
+  const addRecommendation = useCallback(
+    async (input: RecommendationInput): Promise<Recommendation | null> => {
+      const optimistic: Recommendation = {
+        recommender: null,
+        notes: null,
+        service: null,
+        tmdbId: null,
+        posterUrl: null,
+        tmdbData: null,
+        ...input,
+        id: input.id || createLocalEntityId("recommendation"),
+        createdAt: Date.now(),
+      };
+      changeRecs((prev) => [optimistic, ...prev]);
+      try {
+        const created = await api.addRecommendation({ ...input, id: optimistic.id });
+        if ((created as { offline?: boolean }).offline) return optimistic;
+        await refetch();
+        return created;
+      } catch (e) {
+        console.error("addRecommendation failed", e);
+        changeRecs((prev) => prev.filter((r) => r.id !== optimistic.id));
+        return null;
+      }
+    },
+    [refetch, changeRecs],
+  );
 
-  const deleteRecommendation = useCallback(async (id: string) => {
-    const previous = recs;
-    setRecs((prev) => prev.filter((r) => r.id !== id));
-    try {
-      await api.deleteRecommendation(id);
-    } catch (e) {
-      console.error('deleteRecommendation failed, refetching', e);
-      setRecs(previous);
-      await refetch();
-    }
-  }, [recs, refetch]);
+  const deleteRecommendation = useCallback(
+    async (id: string) => {
+      const previous = recs;
+      changeRecs((prev) => prev.filter((r) => r.id !== id));
+      try {
+        await api.deleteRecommendation(id);
+      } catch (e) {
+        console.error("deleteRecommendation failed, refetching", e);
+        changeRecs(previous);
+        await refetch();
+      }
+    },
+    [recs, refetch, changeRecs],
+  );
 
-  const acceptRecommendation = useCallback(async (id: string): Promise<string | null> => {
-    try {
-      const result = await api.acceptRecommendation(id);
-      // Optimistic remove — server has already promoted it to a show.
-      setRecs((prev) => prev.filter((r) => r.id !== id));
-      await refetchLibrary();
-      return result.showId;
-    } catch (e) {
-      console.error('acceptRecommendation failed', e);
-      await refetch();
-      return null;
-    }
-  }, [refetch, refetchLibrary]);
+  const fillRecommendationDetails = useCallback(
+    async (id: string) => {
+      try {
+        const { tmdbData } = await api.fillRecommendationDetails(id);
+        changeRecs((prev) => prev.map((r) => (r.id === id ? { ...r, tmdbData } : r)));
+      } catch {
+        // Offline, no TMDB key, or TMDB doesn't know the show.
+      }
+    },
+    [changeRecs],
+  );
+
+  const acceptRecommendation = useCallback(
+    async (id: string): Promise<string | null> => {
+      try {
+        const result = await api.acceptRecommendation(id);
+        // Optimistic remove — server has already promoted it to a show.
+        changeRecs((prev) => prev.filter((r) => r.id !== id));
+        await refetchLibrary();
+        return result.showId;
+      } catch (e) {
+        console.error("acceptRecommendation failed", e);
+        await refetch();
+        return null;
+      }
+    },
+    [refetch, refetchLibrary, changeRecs],
+  );
 
   // --- Contact mutators ---
 
-  const addContact = useCallback(async (input: ContactInput): Promise<Contact | null> => {
-    try {
-      const created = await api.addContact(input);
-      await refetch();
-      return created;
-    } catch (e) {
-      console.error('addContact failed', e);
-      return null;
-    }
-  }, [refetch]);
+  const addContact = useCallback(
+    async (input: ContactInput): Promise<Contact | null> => {
+      const optimistic: Contact = {
+        friendProfileId: null,
+        secret: null,
+        ...input,
+        id: input.id || createLocalEntityId("contact"),
+        updatedAt: Date.now(),
+      };
+      changeContacts((prev) => [...prev, optimistic]);
+      try {
+        const created = await api.addContact({ ...input, id: optimistic.id });
+        if ((created as { offline?: boolean }).offline) return optimistic;
+        await refetch();
+        return created;
+      } catch (e) {
+        console.error("addContact failed", e);
+        changeContacts((prev) => prev.filter((c) => c.id !== optimistic.id));
+        return null;
+      }
+    },
+    [refetch, changeContacts],
+  );
 
-  const updateContact = useCallback(async (id: string, updates: { name: string }) => {
-    const previous = contacts;
-    setContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
-    try {
-      await api.updateContact(id, updates);
-    } catch (e) {
-      console.error('updateContact failed, refetching', e);
-      setContacts(previous);
-      await refetch();
-    }
-  }, [contacts, refetch]);
+  const updateContact = useCallback(
+    async (id: string, updates: { name: string }) => {
+      const previous = contacts;
+      changeContacts((prev) => prev.map((c) => (c.id === id ? { ...c, ...updates } : c)));
+      try {
+        await api.updateContact(id, updates);
+      } catch (e) {
+        console.error("updateContact failed, refetching", e);
+        changeContacts(previous);
+        await refetch();
+      }
+    },
+    [contacts, refetch, changeContacts],
+  );
 
-  const deleteContact = useCallback(async (id: string) => {
-    const previous = contacts;
-    setContacts((prev) => prev.filter((c) => c.id !== id));
-    try {
-      await api.deleteContact(id);
-    } catch (e) {
-      console.error('deleteContact failed, refetching', e);
-      setContacts(previous);
-      await refetch();
-    }
-  }, [contacts, refetch]);
+  const deleteContact = useCallback(
+    async (id: string) => {
+      const previous = contacts;
+      changeContacts((prev) => prev.filter((c) => c.id !== id));
+      try {
+        await api.deleteContact(id);
+      } catch (e) {
+        console.error("deleteContact failed, refetching", e);
+        changeContacts(previous);
+        await refetch();
+      }
+    },
+    [contacts, refetch, changeContacts],
+  );
 
   // --- Pending-inbox mutators ---
 
-  const acceptPendingRecommendation = useCallback(async (id: string): Promise<number | null> => {
-    try {
-      const result = await api.acceptPendingRecommendation(id);
+  const acceptPendingRecommendation = useCallback(
+    async (id: string): Promise<{ importedCount: number; skippedCount: number }> => {
+      try {
+        const result = await api.acceptPendingRecommendation(id);
+        setPendingRecommendations((prev) => prev.filter((p) => p.id !== id));
+        // Accept may have created new recs and/or shows. Reconcile both
+        // contexts to keep the views in sync.
+        await Promise.all([refetch(), refetchLibrary()]);
+        return { importedCount: result.importedCount, skippedCount: result.skippedCount ?? 0 };
+      } catch (e) {
+        console.error("acceptPendingRecommendation failed", e);
+        // It may have been accepted or declined elsewhere.
+        await refetch();
+        throw e;
+      }
+    },
+    [refetch, refetchLibrary],
+  );
+
+  const declinePendingRecommendation = useCallback(
+    async (id: string) => {
+      const previous = pendingRecommendations;
       setPendingRecommendations((prev) => prev.filter((p) => p.id !== id));
-      // Accept may have created new recs and/or shows. Reconcile both
-      // contexts to keep the views in sync.
-      await Promise.all([refetch(), refetchLibrary()]);
-      return result.importedCount;
-    } catch (e) {
-      console.error('acceptPendingRecommendation failed', e);
-      return null;
-    }
-  }, [refetch, refetchLibrary]);
+      try {
+        await api.declinePendingRecommendation(id);
+      } catch (e) {
+        console.error("declinePendingRecommendation failed, refetching", e);
+        setPendingRecommendations(previous);
+        await refetch();
+        throw e;
+      }
+    },
+    [pendingRecommendations, refetch],
+  );
 
-  const declinePendingRecommendation = useCallback(async (id: string) => {
-    const previous = pendingRecommendations;
-    setPendingRecommendations((prev) => prev.filter((p) => p.id !== id));
-    try {
-      await api.declinePendingRecommendation(id);
-    } catch (e) {
-      console.error('declinePendingRecommendation failed, refetching', e);
-      setPendingRecommendations(previous);
-      await refetch();
-    }
-  }, [pendingRecommendations, refetch]);
-
-  const value = useMemo<RecsContextType>(() => ({
-    recs,
-    contacts,
-    pendingRecommendations,
-    pendingDotCount,
-    loading,
-    error,
-    refetch,
-    addRecommendation,
-    deleteRecommendation,
-    acceptRecommendation,
-    addContact,
-    updateContact,
-    deleteContact,
-    acceptPendingRecommendation,
-    declinePendingRecommendation,
-    markPendingSeen,
-  }), [
-    recs, contacts, pendingRecommendations, pendingDotCount,
-    loading, error,
-    refetch,
-    addRecommendation, deleteRecommendation, acceptRecommendation,
-    addContact, updateContact, deleteContact,
-    acceptPendingRecommendation, declinePendingRecommendation, markPendingSeen,
-  ]);
+  const value = useMemo<RecsContextType>(
+    () => ({
+      recs,
+      contacts,
+      pendingRecommendations,
+      pendingDotCount,
+      loading,
+      error,
+      refetch,
+      addRecommendation,
+      deleteRecommendation,
+      fillRecommendationDetails,
+      acceptRecommendation,
+      addContact,
+      updateContact,
+      deleteContact,
+      acceptPendingRecommendation,
+      declinePendingRecommendation,
+      markPendingSeen,
+    }),
+    [
+      recs,
+      contacts,
+      pendingRecommendations,
+      pendingDotCount,
+      loading,
+      error,
+      refetch,
+      addRecommendation,
+      deleteRecommendation,
+      fillRecommendationDetails,
+      acceptRecommendation,
+      addContact,
+      updateContact,
+      deleteContact,
+      acceptPendingRecommendation,
+      declinePendingRecommendation,
+      markPendingSeen,
+    ],
+  );
 
   return <RecsContext.Provider value={value}>{children}</RecsContext.Provider>;
 }
 
 export function useRecs(): RecsContextType {
   const ctx = useContext(RecsContext);
-  if (!ctx) throw new Error('useRecs must be used within RecsProvider');
+  if (!ctx) throw new Error("useRecs must be used within RecsProvider");
   return ctx;
 }

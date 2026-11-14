@@ -1,4 +1,9 @@
+/*
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
 
+import crypto from "crypto";
 import Database from "better-sqlite3";
 
 /**
@@ -13,43 +18,90 @@ import Database from "better-sqlite3";
  * `PRAGMA user_version` to this value directly and `applyMigrations`
  * becomes a no-op.
  *
- * BACKUP-COMPATIBILITY NOTE FOR FUTURE MIGRATIONS: backups carry a
- * `schemaVersion` field as of this writing. When you add a new
- * migration, consider whether a backup made under the previous
- * schema can be restored verbatim under the new one. Two common
- * shapes:
- *
- *   - Pure additive (ALTER TABLE ADD COLUMN with a sensible default
- *     or NULL): old backups still import cleanly. No action needed.
- *   - Rename / split / fan-out / semantic shift: an old backup
- *     can't be restored into the new schema without data
- *     transformation. When you ship such a migration, also enable
- *     the scratch-DB restore path described in `docs/TODO.md`
- *     ("Backup migration via scratch database"). Until that path
- *     exists, refuse to import backups whose `schemaVersion` is
- *     older than the migration that introduced the break — better
- *     a clear error than silent data corruption.
+ * BACKUPS: backups have their own format version
+ * (`BACKUP_FORMAT_VERSION` in `server/backupFormat.ts`), so a new
+ * migration doesn't change them by itself. If the migration changes
+ * what an export writes in a way import can't read as-is (a rename,
+ * a split, a change of meaning or units), bump that version and add
+ * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 12;
+export const LATEST_SCHEMA_VERSION = 29;
 
 /**
- * Constructs the current baseline schema in an empty database.
+ * Instants are stored as INTEGER UTC epoch milliseconds (see
+ * docs/decisions.md). Calendar dates such as `lastAiredDate` stay
+ * `YYYY-MM-DD` text because they name a day, not a moment.
  *
- * The baseline today happens to be v12 — that's an accident of
- * timing, not a permanent contract. As old migrations get retired
- * (once no databases need them, they become dead code) this
- * function evolves forward to the new baseline. The migration
- * ladder layered on top continues from wherever the baseline lands.
+ * Timestamp columns default to this expression so an insert that
+ * omits the column still stores a number. SQLite cannot change a
+ * column default in place, which is why migration 20 rebuilds the
+ * tables instead of altering them.
+ */
+const NOW_MS = "(CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))";
+
+const SQLITE_DATETIME = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/;
+const ZONELESS_ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/;
+
+/**
+ * Converts a schema-19-or-older timestamp to epoch milliseconds.
+ * Before v20 timestamps were text in two shapes: SQLite
+ * CURRENT_TIMESTAMP ("2026-11-01 00:01:12") and ISO-8601 with a zone.
+ * Both were UTC; zone-less values are read as UTC too, because JS
+ * would otherwise read them as server-local time. Throws on anything
+ * unrecognizable so the migration stops instead of storing a wrong
+ * time.
+ */
+export function legacyTimestampToEpochMs(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value === "number" && Number.isFinite(value)) return Math.round(value);
+  if (typeof value !== "string") {
+    throw new Error(`Unrecognized timestamp: ${JSON.stringify(value)}`);
+  }
+  let text = value.trim();
+  if (SQLITE_DATETIME.test(text)) text = `${text.replace(" ", "T")}Z`;
+  else if (ZONELESS_ISO.test(text)) text = `${text}Z`;
+  const ms = Date.parse(text);
+  if (Number.isNaN(ms)) throw new Error(`Unrecognized timestamp: ${JSON.stringify(value)}`);
+  return ms;
+}
+
+// Field names that held timestamps in schema-19 rows and sync
+// payloads. Frozen with migration 20: later timestamp fields are
+// numeric from the start and never need converting.
+const V19_TIMESTAMP_FIELDS = [
+  "createdAt",
+  "updatedAt",
+  "lastWatchedAt",
+  "suspendedAt",
+  "receivedAt",
+  "sentAt",
+  "lastSeenAt",
+  "deletedAt",
+  "appliedAt",
+] as const;
+
+/**
+ * Returns a copy of a schema-19-or-older row or payload object with
+ * its top-level timestamp fields converted to epoch milliseconds.
+ * Nested objects (such as `tmdbData`) are left alone: they hold TMDB
+ * calendar dates, not MyTV timestamps.
+ */
+export function convertLegacyTimestampFields<T extends Record<string, unknown>>(row: T): T {
+  const converted: Record<string, unknown> = { ...row };
+  for (const field of V19_TIMESTAMP_FIELDS) {
+    if (field in converted) converted[field] = legacyTimestampToEpochMs(converted[field]);
+  }
+  return converted as T;
+}
+
+/**
+ * Constructs the latest schema in an empty database. `server/db.ts`
+ * uses it on fresh installs, then stamps `user_version = LATEST` so
+ * `applyMigrations` is a no-op. Keep it in step with the migrations:
+ * a fresh install and an upgraded install must end with the same
+ * schema.
  *
- * Used in two places:
- *   - `server/db.ts` on fresh installs to construct the latest
- *     schema directly, then stamp `user_version = LATEST` so
- *     `applyMigrations` is a no-op.
- *   - The planned scratch-DB backup-restore path (`docs/TODO.md`):
- *     seed an empty scratch DB at the baseline, then apply
- *     migrations forward to reach the backup's schema version.
- *
- * Idempotent on a baseline-or-newer database (every CREATE uses
+ * Idempotent on an existing database (every CREATE uses
  * IF NOT EXISTS), so it's safe to call as a safety-net bootstrap.
  */
 export function buildBaseSchema(db: Database.Database): void {
@@ -59,7 +111,11 @@ export function buildBaseSchema(db: Database.Database): void {
       accountId TEXT DEFAULT 'local',
       name TEXT NOT NULL,
       avatar TEXT,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      originKind TEXT NOT NULL DEFAULT 'server',
+      originDeviceId TEXT,
+      originDeviceName TEXT,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      shareSecret TEXT
     );
 
     CREATE TABLE IF NOT EXISTS shows (
@@ -71,6 +127,7 @@ export function buildBaseSchema(db: Database.Database): void {
       tmdbId INTEGER,
       currentSeason INTEGER DEFAULT 1,
       currentEpisode INTEGER DEFAULT 0,
+      progressVersion INTEGER NOT NULL DEFAULT 1,
       status TEXT DEFAULT 'watching',
       posterUrl TEXT,
       nextEpisodeReleaseDate TEXT,
@@ -82,9 +139,9 @@ export function buildBaseSchema(db: Database.Database): void {
       lastAcknowledgedEpisode TEXT,
       rating INTEGER,
       comments TEXT,
-      lastWatchedAt DATETIME,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      lastWatchedAt INTEGER,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS sources (
@@ -97,8 +154,11 @@ export function buildBaseSchema(db: Database.Database): void {
       networkName TEXT,
       aliasForSourceId TEXT,
       providedBySourceId TEXT,
-      suspendedAt DATETIME,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      suspendedAt INTEGER,
+      detailsVersion INTEGER NOT NULL DEFAULT 1,
+      availabilityVersion INTEGER NOT NULL DEFAULT 1,
+      relationshipVersion INTEGER NOT NULL DEFAULT 1,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS recommendations (
@@ -111,7 +171,9 @@ export function buildBaseSchema(db: Database.Database): void {
       service TEXT,
       tmdbId INTEGER,
       posterUrl TEXT,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      tmdbData TEXT,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS contacts (
@@ -121,7 +183,7 @@ export function buildBaseSchema(db: Database.Database): void {
       name TEXT NOT NULL,
       friendProfileId TEXT,
       secret TEXT,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS show_recommenders (
@@ -136,29 +198,25 @@ export function buildBaseSchema(db: Database.Database): void {
       PRIMARY KEY (recommendationId, contactId)
     );
 
-    CREATE TABLE IF NOT EXISTS network_preferences (
-      userId TEXT NOT NULL,
-      profileId TEXT,
-      networkName TEXT NOT NULL,
-      serviceName TEXT NOT NULL,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (userId, networkName)
-    );
-
     CREATE TABLE IF NOT EXISTS received_recommendations (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       tmdbId INTEGER,
       contactId TEXT NOT NULL,
-      receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      friendProfileId TEXT,
+      title TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sent_recommendations (
-      recommendationId TEXT NOT NULL,
-      contactId TEXT NOT NULL,
-      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (recommendationId, contactId)
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      friendProfileId TEXT NOT NULL,
+      tmdbId INTEGER,
+      title TEXT NOT NULL,
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS pending_recommendations (
@@ -166,22 +224,85 @@ export function buildBaseSchema(db: Database.Database): void {
       senderProfileId TEXT NOT NULL,
       recipientProfileId TEXT NOT NULL,
       recommendationIds TEXT NOT NULL,
-      sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
-      status TEXT DEFAULT 'pending'
+      sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS account_settings (
       accountId TEXT NOT NULL,
       key TEXT NOT NULL,
       value TEXT,
-      updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (accountId, key)
     );
 
     CREATE TABLE IF NOT EXISTS instance (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       instanceId TEXT NOT NULL,
-      createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_operations (
+      sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+      operationId TEXT NOT NULL UNIQUE,
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      deviceId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT,
+      action TEXT NOT NULL,
+      payload TEXT,
+      createdAt INTEGER NOT NULL,
+      receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      appliedAt INTEGER,
+      requestMethod TEXT,
+      requestUrl TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_devices (
+      deviceId TEXT NOT NULL,
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      name TEXT,
+      lastPulledSequence INTEGER DEFAULT 0,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      lastSeenAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      PRIMARY KEY (deviceId, accountId, profileId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_tombstones (
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT NOT NULL,
+      deletedAt INTEGER NOT NULL,
+      operationId TEXT,
+      PRIMARY KEY (accountId, profileId, entityType, entityId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_generations (
+      accountId TEXT NOT NULL,
+      scopeId TEXT NOT NULL,
+      generation INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      PRIMARY KEY (accountId, scopeId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_log_floors (
+      accountId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      purgedThroughSequence INTEGER NOT NULL,
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      PRIMARY KEY (accountId, profileId)
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_field_edits (
+      profileId TEXT NOT NULL,
+      entityType TEXT NOT NULL,
+      entityId TEXT NOT NULL,
+      field TEXT NOT NULL,
+      editedAt INTEGER NOT NULL,
+      PRIMARY KEY (profileId, entityType, entityId, field)
     );
 
     CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC);
@@ -189,10 +310,27 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived);
     CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC);
     CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId);
+    CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId);
+    CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
     CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
     CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId);
     CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId);
+    CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence);
+    CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence);
+    CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC);
   `);
+}
+
+function addColumnIfMissing(
+  db: Database.Database,
+  table: string,
+  column: string,
+  definition: string,
+): void {
+  const tableInfo = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  if (tableInfo.some((entry) => entry.name === column)) return;
+  db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
 }
 
 /**
@@ -200,19 +338,17 @@ export function buildBaseSchema(db: Database.Database): void {
  * Uses PRAGMA user_version to track schema version.
  *
  * `targetVersion` (optional) lets the caller stop the ladder at a
- * specific version rather than running all the way to LATEST. Used
- * by the planned scratch-DB backup-restore path: build at the
- * backup's schema version, insert verbatim, then run the rest.
- * Defaults to LATEST when omitted (the normal live-DB case).
+ * specific version rather than running all the way to LATEST, so a
+ * test can check one migration against a database built at the
+ * version before it. Defaults to LATEST when omitted (the normal
+ * live-DB case).
  *
  * MIGRATION-AUTHORING CONVENTION: each entry in `migrations` below
  * evolves a database from version N-1 to version N. It may assume
- * the v_(N-1) schema is already in place — either from `buildBaseSchema`
- * (on fresh installs and scratch DBs) or from the prior entries in
- * this ladder (on real upgrades). Migrations should NOT try to
- * construct missing tables from scratch; that's `buildBaseSchema`'s
- * job, and conflating the two breaks the assumption that lets us
- * run a partial ladder against a scratch DB during backup restore.
+ * the v_(N-1) schema is already in place from the prior entries in
+ * this ladder. Migrations should NOT try to construct missing tables
+ * from scratch; that's `buildBaseSchema`'s job, and a migration that
+ * quietly creates what it expected to find hides a broken upgrade.
  * Use `CREATE TABLE IF NOT EXISTS` only for *new* tables the
  * migration is itself introducing.
  */
@@ -248,7 +384,9 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
           // If we just added createdAt, let's populate it for existing rows
           if (col.name === "createdAt") {
-            db.prepare("UPDATE shows SET createdAt = CURRENT_TIMESTAMP WHERE createdAt IS NULL").run();
+            db.prepare(
+              "UPDATE shows SET createdAt = CURRENT_TIMESTAMP WHERE createdAt IS NULL",
+            ).run();
           }
         }
       }
@@ -258,13 +396,14 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // (This was interfering with profile deletion in some environments)
       try {
         const fkList: any = db.prepare("PRAGMA foreign_key_list(sources)").all();
-        const hasProfileFK = fkList.some((fk: any) => fk.table === 'profiles');
-        
+        const hasProfileFK = fkList.some((fk: any) => fk.table === "profiles");
+
         if (hasProfileFK) {
           console.log("[DB] Migration v2: Removing FOREIGN KEY from sources...");
           const oldSources = db.prepare("SELECT * FROM sources").all() as any[];
           db.prepare("DROP TABLE sources").run();
-          db.prepare(`
+          db.prepare(
+            `
             CREATE TABLE sources (
               id TEXT PRIMARY KEY,
               userId TEXT,
@@ -274,12 +413,23 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
               networkName TEXT,
               updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
             )
-          `).run();
-          
+          `,
+          ).run();
+
           if (oldSources.length > 0) {
-            const insert = db.prepare("INSERT INTO sources (id, userId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+            const insert = db.prepare(
+              "INSERT INTO sources (id, userId, name, type, isActive, networkName, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            );
             for (const row of oldSources) {
-              insert.run(row.id, row.userId, row.name, row.type, row.isActive, row.networkName, row.updatedAt);
+              insert.run(
+                row.id,
+                row.userId,
+                row.name,
+                row.type,
+                row.isActive,
+                row.networkName,
+                row.updatedAt,
+              );
             }
           }
         }
@@ -294,7 +444,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
 
       const expectedColumns = [
         { name: "tmdbId", type: "INTEGER" },
-        { name: "posterUrl", type: "TEXT" }
+        { name: "posterUrl", type: "TEXT" },
       ];
 
       for (const col of expectedColumns) {
@@ -314,9 +464,11 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       }
     },
     5: (db) => {
-      console.log("[DB] Migration v5: Adding profileId to tables and fixing userId/accountId relationship");
+      console.log(
+        "[DB] Migration v5: Adding profileId to tables and fixing userId/accountId relationship",
+      );
       const tablesToAddProfileId = ["shows", "sources", "recommendations", "network_preferences"];
-      
+
       for (const table of tablesToAddProfileId) {
         const tableInfo: any = db.prepare(`PRAGMA table_info(${table})`).all();
         const columns = tableInfo.map((col: any) => col.name);
@@ -325,45 +477,23 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         }
       }
 
-      // Step 1: Handle LOCAL mode data where userId is actually a profile ID.
-      // If a row in shows/etc has a userId that exists in the profiles table, it's local.
+      // Rows whose userId is actually a profile ID move that id into
+      // profileId and take the `local` account.
       const profiles = db.prepare("SELECT id FROM profiles").all() as any[];
-      const profileIds = profiles.map(p => p.id);
+      const profileIds = profiles.map((p) => p.id);
 
       if (profileIds.length > 0) {
         for (const table of tablesToAddProfileId) {
-          const placeholders = profileIds.map(() => '?').join(',');
+          const placeholders = profileIds.map(() => "?").join(",");
           // Set profileId to what userId was, and change userId to 'local'
-          db.prepare(`UPDATE ${table} SET profileId = userId, userId = 'local' WHERE userId IN (${placeholders})`).run(...profileIds);
+          db.prepare(
+            `UPDATE ${table} SET profileId = userId, userId = 'local' WHERE userId IN (${placeholders})`,
+          ).run(...profileIds);
         }
         // Also ensure those profiles have accountId = 'local'
-        db.prepare(`UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`).run();
-      }
-
-      // Step 2: Handle FIREBASE mode data where userId is the Google Auth UID and profileId is now NULL.
-      for (const table of tablesToAddProfileId) {
-        const rowsMissingProfile = db.prepare(`SELECT DISTINCT userId FROM ${table} WHERE profileId IS NULL OR profileId = ''`).all() as any[];
-        
-        for (const row of rowsMissingProfile) {
-          const googleUid = row.userId;
-          // Check if we already created a default profile for this Google UID
-          let defaultProfile = db.prepare("SELECT id FROM profiles WHERE accountId = ? LIMIT 1").get(googleUid) as any;
-          
-          if (!defaultProfile) {
-            const newProfileId = Date.now().toString(36) + Math.random().toString(36).substring(2);
-            db.prepare("INSERT INTO profiles (id, accountId, name, avatar) VALUES (?, ?, ?, ?)").run(
-              newProfileId, 
-              googleUid, 
-              "My Profile", 
-              "https://api.dicebear.com/7.x/initials/svg?seed=MP&backgroundColor=283593"
-            );
-            defaultProfile = { id: newProfileId };
-            
-            db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
-          } else {
-             db.prepare(`UPDATE ${table} SET profileId = ? WHERE userId = ? AND (profileId IS NULL OR profileId = '')`).run(defaultProfile.id, googleUid);
-          }
-        }
+        db.prepare(
+          `UPDATE profiles SET accountId = 'local' WHERE accountId IS NULL OR accountId = ''`,
+        ).run();
       }
     },
     6: (db) => {
@@ -376,7 +506,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // what it actually is.
       const tableInfo: any = db.prepare("PRAGMA table_info(contacts)").all();
       const columns = tableInfo.map((col: any) => col.name);
-      if (columns.includes('profileId') && !columns.includes('friendProfileId')) {
+      if (columns.includes("profileId") && !columns.includes("friendProfileId")) {
         console.log("[DB] Migration v6: renaming contacts.profileId -> contacts.friendProfileId");
         db.prepare("ALTER TABLE contacts RENAME COLUMN profileId TO friendProfileId").run();
       }
@@ -384,14 +514,17 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
     7: (db) => {
       const tableInfo: any = db.prepare("PRAGMA table_info(sources)").all();
       const columns = tableInfo.map((col: any) => col.name);
-      if (!columns.includes('suspendedAt')) {
+      if (!columns.includes("suspendedAt")) {
         console.log("[DB] Migration v7: Adding column 'suspendedAt' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN suspendedAt DATETIME").run();
       }
     },
     8: (db) => {
-      console.log("[DB] Migration v8: Adding received_recommendations and sent_recommendations tables");
-      db.prepare(`
+      console.log(
+        "[DB] Migration v8: Adding received_recommendations and sent_recommendations tables",
+      );
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS received_recommendations (
           id TEXT PRIMARY KEY,
           userId TEXT NOT NULL,
@@ -400,16 +533,20 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           contactId TEXT NOT NULL,
           receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS sent_recommendations (
           recommendationId TEXT NOT NULL,
           contactId TEXT NOT NULL,
           sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (recommendationId, contactId)
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS pending_recommendations (
           id TEXT PRIMARY KEY,
           senderProfileId TEXT NOT NULL,
@@ -418,25 +555,30 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           sentAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           status TEXT DEFAULT 'pending'
         )
-      `).run();
-      db.prepare(`
+      `,
+      ).run();
+      db.prepare(
+        `
         CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)
-      `).run();
+      `,
+      ).run();
       // sent_recommendations is keyed (recommendationId, contactId);
       // its only lookup filters by recommendationId, which the PK
       // already covers — no extra index needed.
-      db.prepare(`
+      db.prepare(
+        `
         CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)
-      `).run();
+      `,
+      ).run();
     },
     9: (db) => {
       const tableInfo = db.prepare("PRAGMA table_info(sources)").all() as Array<{ name: string }>;
       const columns = tableInfo.map((col) => col.name);
-      if (!columns.includes('aliasForSourceId')) {
+      if (!columns.includes("aliasForSourceId")) {
         console.log("[DB] Migration v9: Adding column 'aliasForSourceId' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN aliasForSourceId TEXT").run();
       }
-      if (!columns.includes('providedBySourceId')) {
+      if (!columns.includes("providedBySourceId")) {
         console.log("[DB] Migration v9: Adding column 'providedBySourceId' to 'sources'");
         db.prepare("ALTER TABLE sources ADD COLUMN providedBySourceId TEXT").run();
       }
@@ -449,7 +591,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // another migration. Values are JSON-encoded so booleans, numbers,
       // and small structured values all coexist.
       console.log("[DB] Migration v10: Adding account_settings table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS account_settings (
           accountId TEXT NOT NULL,
           key TEXT NOT NULL,
@@ -457,7 +600,8 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
           PRIMARY KEY (accountId, key)
         )
-      `).run();
+      `,
+      ).run();
     },
     11: (db) => {
       // instance: server-wide singleton row carrying a per-database
@@ -471,13 +615,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // The PRIMARY KEY on a constant column (`singleton`) enforces
       // that there can only ever be one row.
       console.log("[DB] Migration v11: Adding instance table");
-      db.prepare(`
+      db.prepare(
+        `
         CREATE TABLE IF NOT EXISTS instance (
           singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
           instanceId TEXT NOT NULL,
           createdAt DATETIME DEFAULT CURRENT_TIMESTAMP
         )
-      `).run();
+      `,
+      ).run();
     },
     12: (db) => {
       // Move contacts from account-scope to profile-scope. Friends
@@ -493,7 +639,7 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // each profile maintains its friends independently.
       const tableInfo = db.prepare("PRAGMA table_info(contacts)").all() as Array<{ name: string }>;
       const columns = tableInfo.map((col) => col.name);
-      if (columns.includes('profileId')) return;
+      if (columns.includes("profileId")) return;
 
       console.log("[DB] Migration v12: Adding contacts.profileId + backfilling per profile");
       db.prepare("ALTER TABLE contacts ADD COLUMN profileId TEXT").run();
@@ -508,7 +654,10 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       }>;
 
       const profilesByAccount = new Map<string, string[]>();
-      const allProfiles = db.prepare("SELECT id, accountId FROM profiles").all() as Array<{ id: string; accountId: string }>;
+      const allProfiles = db.prepare("SELECT id, accountId FROM profiles").all() as Array<{
+        id: string;
+        accountId: string;
+      }>;
       for (const p of allProfiles) {
         const list = profilesByAccount.get(p.accountId) ?? [];
         list.push(p.id);
@@ -518,13 +667,16 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // Generate UUIDs without depending on `crypto` at the top of
       // the migrations module — keep the migration file dependency-
       // light.
-      const uuid = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
-        const r = Math.random() * 16 | 0;
-        const v = c === 'x' ? r : (r & 0x3 | 0x8);
-        return v.toString(16);
-      });
+      const uuid = () =>
+        "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+          const r = (Math.random() * 16) | 0;
+          const v = c === "x" ? r : (r & 0x3) | 0x8;
+          return v.toString(16);
+        });
 
-      const insert = db.prepare("INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)");
+      const insert = db.prepare(
+        "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+      );
       const deleteOld = db.prepare("DELETE FROM contacts WHERE id = ?");
 
       for (const c of oldContacts) {
@@ -546,14 +698,594 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // lookups; this index serves the per-profile listing.
       db.prepare("DROP INDEX IF EXISTS idx_contacts_user").run();
       db.prepare("CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId)").run();
-    }
+    },
+    13: (db) => {
+      // sync_operations is the optional household sync-server's
+      // append-only transport log. Devices can push locally generated
+      // operations and later pull everything after their last sequence
+      // cursor. Domain application is intentionally separate: this
+      // table records durable intent first, then local/server appliers
+      // can consume it idempotently by operationId.
+      console.log("[DB] Migration v13: Adding sync_operations table");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_operations (
+          sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+          operationId TEXT NOT NULL UNIQUE,
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          deviceId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT,
+          action TEXT NOT NULL,
+          payload TEXT,
+          createdAt TEXT NOT NULL,
+          receivedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          appliedAt TEXT,
+          requestMethod TEXT,
+          requestUrl TEXT
+        )
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)",
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)",
+      ).run();
+    },
+    14: (db) => {
+      // sync_devices tracks the devices attached to each profile and
+      // gives each one a durable pull cursor. A self-contained app can
+      // still run without ever registering here; this table exists
+      // only when the optional household sync server is present.
+      console.log("[DB] Migration v14: Adding sync_devices table");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_devices (
+          deviceId TEXT NOT NULL,
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          name TEXT,
+          lastPulledSequence INTEGER DEFAULT 0,
+          createdAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          updatedAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          lastSeenAt DATETIME DEFAULT CURRENT_TIMESTAMP,
+          PRIMARY KEY (deviceId, accountId, profileId)
+        )
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)",
+      ).run();
+    },
+    15: (db) => {
+      // recommendations gain an updatedAt column so sync can use the
+      // same last-write-wins rules as shows, sources, and contacts.
+      // Older databases backfill from createdAt, preserving the most
+      // recent known edit time without inventing a separate clock.
+      console.log("[DB] Migration v15: Adding recommendations.updatedAt");
+      db.prepare("ALTER TABLE recommendations ADD COLUMN updatedAt DATETIME").run();
+      db.prepare(
+        "UPDATE recommendations SET updatedAt = COALESCE(updatedAt, createdAt, CURRENT_TIMESTAMP)",
+      ).run();
+    },
+    16: (db) => {
+      // Profile names are user-facing labels, not identity. Native
+      // clients can create profiles while offline, and those names
+      // may overlap with profiles created on the server or another
+      // device. These origin columns let the UI disambiguate same-
+      // named profiles while preserving the stable profile id as the
+      // system identity.
+      console.log("[DB] Migration v16: Adding profile origin metadata");
+      addColumnIfMissing(db, "profiles", "originKind", "TEXT NOT NULL DEFAULT 'server'");
+      addColumnIfMissing(db, "profiles", "originDeviceId", "TEXT");
+      addColumnIfMissing(db, "profiles", "originDeviceName", "TEXT");
+      db.prepare("UPDATE profiles SET originKind = COALESCE(originKind, 'server')").run();
+    },
+    17: (db) => {
+      // Sync conflict handling is moving from whole-row timestamp
+      // comparison toward per-concern optimistic concurrency. Sources
+      // get the first version buckets because household source sync
+      // needs to distinguish availability edits from name/details or
+      // alias/provider relationship edits.
+      console.log("[DB] Migration v17: Adding source concern versions");
+      addColumnIfMissing(db, "sources", "detailsVersion", "INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing(db, "sources", "availabilityVersion", "INTEGER NOT NULL DEFAULT 1");
+      addColumnIfMissing(db, "sources", "relationshipVersion", "INTEGER NOT NULL DEFAULT 1");
+      db.prepare("UPDATE sources SET detailsVersion = COALESCE(detailsVersion, 1)").run();
+      db.prepare("UPDATE sources SET availabilityVersion = COALESCE(availabilityVersion, 1)").run();
+      db.prepare("UPDATE sources SET relationshipVersion = COALESCE(relationshipVersion, 1)").run();
+    },
+    18: (db) => {
+      // Shows now track watched-progress as a versioned concern so
+      // offline devices can say which progress state their edit was
+      // based on. The server owns this counter and bumps it only for
+      // current season/episode changes.
+      console.log("[DB] Migration v18: Adding show progress versions");
+      addColumnIfMissing(db, "shows", "progressVersion", "INTEGER NOT NULL DEFAULT 1");
+      db.prepare("UPDATE shows SET progressVersion = COALESCE(progressVersion, 1)").run();
+    },
+    19: (db) => {
+      // Deletes are remembered independently from the live product
+      // rows so older devices cannot resurrect a row by replaying an
+      // old create/update after another device has removed it.
+      console.log("[DB] Migration v19: Adding sync tombstones");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_tombstones (
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT NOT NULL,
+          deletedAt TEXT NOT NULL,
+          operationId TEXT,
+          PRIMARY KEY (accountId, profileId, entityType, entityId)
+        )
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC)",
+      ).run();
+    },
+    20: (db) => {
+      // Timestamps become INTEGER UTC epoch milliseconds. Before this
+      // they were text in two shapes, SQLite CURRENT_TIMESTAMP with no
+      // zone marker and ISO-8601, and JS read the zone-less shape as
+      // server-local time. Sync conflict checks then saw server-edited
+      // rows as hours in the future and rejected device edits.
+      //
+      // SQLite cannot change a column's type affinity or default in
+      // place, so each table with a timestamp is rebuilt: rename,
+      // create the new shape, copy with conversion, drop the old one.
+      // The table definitions are frozen here rather than taken from
+      // buildBaseSchema, which keeps evolving with later versions.
+      console.log("[DB] Migration v20: Converting timestamps to epoch milliseconds");
+      const v20Tables: Record<string, string> = {
+        profiles: `
+          CREATE TABLE profiles (
+            id TEXT PRIMARY KEY,
+            accountId TEXT DEFAULT 'local',
+            name TEXT NOT NULL,
+            avatar TEXT,
+            originKind TEXT NOT NULL DEFAULT 'server',
+            originDeviceId TEXT,
+            originDeviceName TEXT,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        shows: `
+          CREATE TABLE shows (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            title TEXT NOT NULL,
+            service TEXT,
+            tmdbId INTEGER,
+            currentSeason INTEGER DEFAULT 1,
+            currentEpisode INTEGER DEFAULT 0,
+            progressVersion INTEGER NOT NULL DEFAULT 1,
+            status TEXT DEFAULT 'watching',
+            posterUrl TEXT,
+            nextEpisodeReleaseDate TEXT,
+            lastAiredDate TEXT,
+            totalSeasons INTEGER,
+            totalEpisodes INTEGER,
+            tmdbData TEXT,
+            isArchived BOOLEAN DEFAULT 0,
+            lastAcknowledgedEpisode TEXT,
+            rating INTEGER,
+            comments TEXT,
+            lastWatchedAt INTEGER,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sources: `
+          CREATE TABLE sources (
+            id TEXT PRIMARY KEY,
+            userId TEXT,
+            profileId TEXT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL,
+            isActive BOOLEAN DEFAULT 1,
+            networkName TEXT,
+            aliasForSourceId TEXT,
+            providedBySourceId TEXT,
+            suspendedAt INTEGER,
+            detailsVersion INTEGER NOT NULL DEFAULT 1,
+            availabilityVersion INTEGER NOT NULL DEFAULT 1,
+            relationshipVersion INTEGER NOT NULL DEFAULT 1,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        recommendations: `
+          CREATE TABLE recommendations (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            title TEXT NOT NULL,
+            recommender TEXT,
+            notes TEXT,
+            service TEXT,
+            tmdbId INTEGER,
+            posterUrl TEXT,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        contacts: `
+          CREATE TABLE contacts (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            name TEXT NOT NULL,
+            friendProfileId TEXT,
+            secret TEXT,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        network_preferences: `
+          CREATE TABLE network_preferences (
+            userId TEXT NOT NULL,
+            profileId TEXT,
+            networkName TEXT NOT NULL,
+            serviceName TEXT NOT NULL,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (userId, networkName)
+          )
+        `,
+        received_recommendations: `
+          CREATE TABLE received_recommendations (
+            id TEXT PRIMARY KEY,
+            userId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            tmdbId INTEGER,
+            contactId TEXT NOT NULL,
+            receivedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sent_recommendations: `
+          CREATE TABLE sent_recommendations (
+            recommendationId TEXT NOT NULL,
+            contactId TEXT NOT NULL,
+            sentAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (recommendationId, contactId)
+          )
+        `,
+        pending_recommendations: `
+          CREATE TABLE pending_recommendations (
+            id TEXT PRIMARY KEY,
+            senderProfileId TEXT NOT NULL,
+            recipientProfileId TEXT NOT NULL,
+            recommendationIds TEXT NOT NULL,
+            sentAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            status TEXT DEFAULT 'pending'
+          )
+        `,
+        account_settings: `
+          CREATE TABLE account_settings (
+            accountId TEXT NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT,
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (accountId, key)
+          )
+        `,
+        instance: `
+          CREATE TABLE instance (
+            singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+            instanceId TEXT NOT NULL,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER))
+          )
+        `,
+        sync_operations: `
+          CREATE TABLE sync_operations (
+            sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+            operationId TEXT NOT NULL UNIQUE,
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            deviceId TEXT NOT NULL,
+            entityType TEXT NOT NULL,
+            entityId TEXT,
+            action TEXT NOT NULL,
+            payload TEXT,
+            createdAt INTEGER NOT NULL,
+            receivedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            appliedAt INTEGER,
+            requestMethod TEXT,
+            requestUrl TEXT
+          )
+        `,
+        sync_devices: `
+          CREATE TABLE sync_devices (
+            deviceId TEXT NOT NULL,
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            name TEXT,
+            lastPulledSequence INTEGER DEFAULT 0,
+            createdAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            updatedAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            lastSeenAt INTEGER NOT NULL DEFAULT (CAST(ROUND(unixepoch('subsec') * 1000) AS INTEGER)),
+            PRIMARY KEY (deviceId, accountId, profileId)
+          )
+        `,
+        sync_tombstones: `
+          CREATE TABLE sync_tombstones (
+            accountId TEXT NOT NULL,
+            profileId TEXT NOT NULL,
+            entityType TEXT NOT NULL,
+            entityId TEXT NOT NULL,
+            deletedAt INTEGER NOT NULL,
+            operationId TEXT,
+            PRIMARY KEY (accountId, profileId, entityType, entityId)
+          )
+        `,
+      };
+      const v20Indexes = [
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_updated ON shows (userId, updatedAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_status ON shows (userId, status)",
+        "CREATE INDEX IF NOT EXISTS idx_shows_user_archived ON shows (userId, isArchived)",
+        "CREATE INDEX IF NOT EXISTS idx_recommendations_user ON recommendations (userId, createdAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_received_recommendations_user ON received_recommendations (userId)",
+        "CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId)",
+        "CREATE INDEX IF NOT EXISTS idx_contacts_profile ON contacts (profileId)",
+        "CREATE INDEX IF NOT EXISTS idx_sources_user ON sources (userId)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_profile_sequence ON sync_operations (accountId, profileId, sequence)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC)",
+        "CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC)",
+      ];
+      const requiredColumns: Record<string, string[]> = {};
+      const timestampColumns: Record<string, string[]> = {};
+      const migrationNow = Date.now();
+
+      db.function("mytv_legacy_epoch_ms", { deterministic: true }, (value: unknown) =>
+        legacyTimestampToEpochMs(value),
+      );
+
+      for (const [table, createSql] of Object.entries(v20Tables)) {
+        const oldColumns = (
+          db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+        ).map((column) => column.name);
+        db.prepare(`ALTER TABLE ${table} RENAME TO ${table}__v19`).run();
+        db.prepare(createSql).run();
+        const newColumns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{
+          name: string;
+          type: string;
+          notnull: number;
+        }>;
+        const newColumnNames = new Set(newColumns.map((column) => column.name));
+        const dropped = oldColumns.filter((column) => !newColumnNames.has(column));
+        if (dropped.length > 0) {
+          // A column the v20 shape doesn't know would be lost silently.
+          throw new Error(`Migration v20: ${table} has unexpected columns ${dropped.join(", ")}`);
+        }
+        timestampColumns[table] = newColumns
+          .filter((column) => column.type === "INTEGER" && column.name.endsWith("At"))
+          .map((column) => column.name);
+        requiredColumns[table] = newColumns
+          .filter((column) => column.notnull)
+          .map((column) => column.name);
+
+        const selectList = oldColumns.map((column) => {
+          if (!timestampColumns[table].includes(column)) return column;
+          const converted = `mytv_legacy_epoch_ms(${column})`;
+          // A required timestamp that was NULL gets the migration time
+          // rather than failing the whole upgrade.
+          return requiredColumns[table].includes(column)
+            ? `COALESCE(${converted}, ${migrationNow})`
+            : converted;
+        });
+        db.prepare(
+          `INSERT INTO ${table} (${oldColumns.join(", ")}) SELECT ${selectList.join(", ")} FROM ${table}__v19`,
+        ).run();
+        db.prepare(`DROP TABLE ${table}__v19`).run();
+      }
+
+      // The sync log is replayed to devices, so its payloads must use
+      // the same numbers as the rows they describe.
+      const operations = db
+        .prepare("SELECT sequence, payload FROM sync_operations WHERE payload IS NOT NULL")
+        .all() as Array<{ sequence: number; payload: string }>;
+      const updatePayload = db.prepare("UPDATE sync_operations SET payload = ? WHERE sequence = ?");
+      for (const operation of operations) {
+        const parsed: unknown = JSON.parse(operation.payload);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        const converted = convertLegacyTimestampFields(parsed as Record<string, unknown>);
+        updatePayload.run(JSON.stringify(converted), operation.sequence);
+      }
+
+      for (const createIndex of v20Indexes) db.prepare(createIndex).run();
+    },
+    21: (db) => {
+      // Each profile's share secret moves from browser storage to the
+      // profile row, so every client of the profile encrypts share
+      // codes with the same key. Browser copies are not imported: every
+      // profile gets a new secret, and contacts holding a friend's old
+      // secret are deleted because they can no longer open that
+      // friend's codes. Contacts without a secret (named recommenders)
+      // stay. Each delete is logged for sync, with a tombstone, so
+      // devices drop the contact too and cannot push it back.
+      console.log("[DB] Migration v21: Adding profile share secrets");
+      addColumnIfMissing(db, "profiles", "shareSecret", "TEXT");
+
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+      const newSecret = () =>
+        Array.from({ length: 8 }, () => alphabet[crypto.randomInt(alphabet.length)]).join("");
+      const setSecret = db.prepare("UPDATE profiles SET shareSecret = ? WHERE id = ?");
+      const profileIds = db.prepare("SELECT id FROM profiles").all() as Array<{ id: string }>;
+      for (const { id } of profileIds) setSecret.run(newSecret(), id);
+
+      const contacts = db
+        .prepare(
+          "SELECT id, userId, profileId FROM contacts WHERE secret IS NOT NULL AND TRIM(secret) != ''",
+        )
+        .all() as Array<{ id: string; userId: string; profileId: string | null }>;
+      const now = Date.now();
+      const insertOperation = db.prepare(`
+        INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt, appliedAt)
+        VALUES (?, ?, ?, '__server__', 'contact', ?, 'delete', ?, ?, ?)
+      `);
+      const insertTombstone = db.prepare(`
+        INSERT OR REPLACE INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt, operationId)
+        VALUES (?, ?, 'contact', ?, ?, ?)
+      `);
+      const deleteContact = db.prepare("DELETE FROM contacts WHERE id = ?");
+      for (const contact of contacts) {
+        deleteContact.run(contact.id);
+        if (!contact.profileId) continue;
+        const operationId = crypto.randomUUID();
+        const payload = JSON.stringify({
+          id: contact.id,
+          profileId: contact.profileId,
+          updatedAt: now,
+        });
+        insertOperation.run(
+          operationId,
+          contact.userId,
+          contact.profileId,
+          contact.id,
+          payload,
+          now,
+          now,
+        );
+        insertTombstone.run(contact.userId, contact.profileId, contact.id, now, operationId);
+      }
+    },
+    22: (db) => {
+      // The received record ("this friend sent me this show") is matched
+      // by the friend's profile id, which travels in every share code,
+      // rather than the contact row id, which changes when a friend is
+      // re-added with a new secret. The title lets shows without a TMDB
+      // id match too. Rows whose contact is gone keep a null friend id
+      // and simply never match.
+      console.log("[DB] Migration v22: Keying received recommendations by friend profile");
+      addColumnIfMissing(db, "received_recommendations", "friendProfileId", "TEXT");
+      addColumnIfMissing(db, "received_recommendations", "title", "TEXT");
+      db.prepare(
+        `
+        UPDATE received_recommendations
+        SET friendProfileId = (
+          SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
+        )
+        WHERE friendProfileId IS NULL
+      `,
+      ).run();
+      db.prepare(
+        "CREATE INDEX IF NOT EXISTS idx_received_recommendations_profile ON received_recommendations (profileId, friendProfileId)",
+      ).run();
+    },
+    23: (db) => {
+      // A recommendation keeps the TMDB details it was last shown with
+      // (year, seasons, rating), like a show's tmdbData, instead of each
+      // client asking TMDB every time a card appears. Existing rows start
+      // empty and fill the first time their card is shown.
+      console.log("[DB] Migration v23: Storing TMDB details on recommendations");
+      addColumnIfMissing(db, "recommendations", "tmdbData", "TEXT");
+    },
+    24: (db) => {
+      // A restore or wipe on the server raises the generation of what it
+      // replaced: a profile's data, or the household source list. A
+      // device that synced against an older generation is holding data
+      // the server dropped, so it reloads or keeps its copy apart rather
+      // than syncing on top (server/services/syncGenerations.ts).
+      console.log("[DB] Migration v24: Adding sync generations");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_generations (
+          accountId TEXT NOT NULL,
+          scopeId TEXT NOT NULL,
+          generation INTEGER NOT NULL,
+          updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+          PRIMARY KEY (accountId, scopeId)
+        )
+      `,
+      ).run();
+    },
+    25: (db) => {
+      // Network preferences remembered which service the user picked for
+      // a TV network. A show's service is now suggested from the
+      // profile's own sources and their mapping (suggestServices in
+      // src/lib/sourceGraph.ts), so the saved picks are dropped.
+      console.log("[DB] Migration v25: Dropping network preferences");
+      db.prepare("DROP TABLE IF EXISTS network_preferences").run();
+    },
+    26: (db) => {
+      // A household send is deleted once accepted or declined, so every
+      // row is waiting and the status column goes. Handled rows were read
+      // by nothing.
+      console.log("[DB] Migration v26: Dropping handled household sends");
+      db.prepare("DELETE FROM pending_recommendations WHERE status IS NOT 'pending'").run();
+      db.prepare("ALTER TABLE pending_recommendations DROP COLUMN status").run();
+    },
+    27: (db) => {
+      // How far each profile's sync log has been purged. A device whose
+      // cursor is older missed changes that are gone (the gap rule in
+      // server/routes/sync.ts). It cannot be read from the log itself,
+      // because purging usually empties it.
+      console.log("[DB] Migration v27: Adding sync log floors");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_log_floors (
+          accountId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          purgedThroughSequence INTEGER NOT NULL,
+          updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+          PRIMARY KEY (accountId, profileId)
+        )
+      `,
+      ).run();
+    },
+    28: (db) => {
+      // When each user-edited field of a show, recommendation or friend
+      // was last edited, so the newest edit wins field by field rather
+      // than for the whole row (server/services/fieldEdits.ts). Kept apart
+      // from the rows so backups, which export rows whole, do not carry
+      // it. Existing rows start with no times: any edit replaces a field
+      // whose last edit is unknown.
+      console.log("[DB] Migration v28: Adding sync field edit times");
+      db.prepare(
+        `
+        CREATE TABLE IF NOT EXISTS sync_field_edits (
+          profileId TEXT NOT NULL,
+          entityType TEXT NOT NULL,
+          entityId TEXT NOT NULL,
+          field TEXT NOT NULL,
+          editedAt INTEGER NOT NULL,
+          PRIMARY KEY (profileId, entityType, entityId, field)
+        );
+      `,
+      ).run();
+    },
+    29: (db) => {
+      // The sent record ("I sent this friend this show"), one row per show
+      // per tagged friend per send, synced as the `sent` entity (see
+      // _Avoiding repeat sends_ in docs/architecture.md). The old table
+      // was keyed by show and contact ids, which vanish with the show or
+      // the friend, and nothing read it, so it is recreated empty.
+      console.log("[DB] Migration v29: Recreating the sent record by friend profile and show");
+      db.exec(`
+        DROP TABLE IF EXISTS sent_recommendations;
+        CREATE TABLE sent_recommendations (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          friendProfileId TEXT NOT NULL,
+          tmdbId INTEGER,
+          title TEXT NOT NULL,
+          sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        );
+        CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
+      `);
+    },
   };
 
   const highestKnownVersion = Object.keys(migrations).length;
   if (highestKnownVersion !== LATEST_SCHEMA_VERSION) {
     throw new Error(
       `[DB] LATEST_SCHEMA_VERSION (${LATEST_SCHEMA_VERSION}) is out of sync with the migrations dict (${highestKnownVersion} entries). ` +
-      `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
+        `Bump LATEST_SCHEMA_VERSION whenever you add a migration.`,
     );
   }
 

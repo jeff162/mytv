@@ -1,19 +1,41 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import PageHeader from './PageHeader';
-import { X, UserPlus, Trash2, Key, Copy, Check, Users, Info, ChevronRight, ClipboardPaste, Edit3 } from 'lucide-react';
-import { api } from '../lib/api';
-import { useAuth } from '../lib/AuthContext';
-import { useRecs } from '../lib/RecsContext';
-import { cn } from '../lib/utils';
-import { parseImportBundle } from '../lib/bundleUtils';
-import type { Contact } from '../lib/types';
+import React, { useState, useEffect } from "react";
+import { motion, AnimatePresence } from "motion/react";
+import PageHeader from "./PageHeader";
+import {
+  X,
+  UserPlus,
+  Trash2,
+  Key,
+  Copy,
+  Check,
+  Users,
+  Info,
+  ChevronRight,
+  ClipboardPaste,
+  Edit3,
+} from "lucide-react";
+import { api, ServerUnreachableError } from "../lib/api";
+import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsServer";
+import { useServerCheck } from "../lib/useServerReachable";
+import { useAuth } from "../lib/AuthContext";
+import { useRecs } from "../lib/RecsContext";
+import { cn } from "../lib/utils";
+import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
+import type { Contact } from "../lib/types";
 
-export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: boolean, onClose: () => void, initialAddContext?: { name: string, profileId: string, secret?: string } }) => {
+export const ContactSheet = ({
+  isOpen,
+  onClose,
+  initialAddContext,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  initialAddContext?: { name: string; profileId: string; secret?: string };
+}) => {
   const { activeProfile } = useAuth();
   const {
     contacts,
@@ -26,27 +48,28 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
   const [copied, setCopied] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editName, setEditName] = useState('');
+  const [editName, setEditName] = useState("");
   const [error, setError] = useState<string | null>(null);
-  
+
   // Add Friend Form
   const [isAdding, setIsAdding] = useState(!!initialAddContext);
   const [isImporting, setIsImporting] = useState(false);
-  const [importPayload, setImportPayload] = useState('');
+  const importCheck = useServerCheck(isImporting);
+  const [importPayload, setImportPayload] = useState("");
   const [previewData, setPreviewData] = useState<any>(null);
-  const [newName, setNewName] = useState(initialAddContext?.name || '');
-  const [newProfileId, setNewProfileId] = useState(initialAddContext?.profileId || '');
-  const [newSecret, setNewSecret] = useState(initialAddContext?.secret || '');
+  const [newName, setNewName] = useState(initialAddContext?.name || "");
+  const [newProfileId, setNewProfileId] = useState(initialAddContext?.profileId || "");
+  const [newSecret, setNewSecret] = useState(initialAddContext?.secret || "");
 
   useEffect(() => {
     if (initialAddContext) {
       setIsAdding(true);
       setNewName(initialAddContext.name);
       setNewProfileId(initialAddContext.profileId);
-      setNewSecret(initialAddContext.secret || '');
+      setNewSecret(initialAddContext.secret || "");
     }
   }, [initialAddContext]);
-  
+
   const formRef = React.useRef<HTMLFormElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const scrollContainerRef = React.useRef<HTMLDivElement>(null);
@@ -55,7 +78,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     if (isAdding || isImporting) {
       // 300ms is the standard animation duration. Wait until it's finished to calculate layout and scroll.
       setTimeout(() => {
-        // Focus first, but tell the browser NOT to auto-scroll. 
+        // Focus first, but tell the browser NOT to auto-scroll.
         // Auto-scrolling only brings the focused input into view, hiding the rest of the form.
         if (isAdding) {
           const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window as any).MSStream;
@@ -63,26 +86,35 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
             inputRef.current?.focus({ preventScroll: true });
           }
         }
-        
+
         // Now safely scroll the entire container to the bottom so the whole form is visible
         if (scrollContainerRef.current) {
           scrollContainerRef.current.scrollTo({
             top: scrollContainerRef.current.scrollHeight,
-            behavior: 'smooth'
+            behavior: "smooth",
           });
         }
       }, 350);
     }
   }, [isAdding, isImporting]);
 
-  // Your unique secret (deterministic from ID for now, or stored in localstorage if we want to be fancier)
-  // For simplicity, we just use a sub-slice of the user ID or a fixed key.
-  const mySecret = localStorage.getItem(`mytv_secret_${activeProfile?.id}`) || 
-    (() => {
-      const s = Math.random().toString(36).substring(2, 10).toUpperCase();
-      localStorage.setItem(`mytv_secret_${activeProfile?.id}`, s);
-      return s;
-    })();
+  // The profile's share secret, kept on the server with the profile.
+  // Empty until loaded, which keeps the invite buttons disabled.
+  const [mySecret, setMySecret] = useState("");
+  useEffect(() => {
+    setMySecret("");
+    if (!isOpen || !activeProfile?.id) return;
+    let cancelled = false;
+    api
+      .getShareSecret(activeProfile.id)
+      .then(({ shareSecret }) => {
+        if (!cancelled) setMySecret(shareSecret);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeProfile?.id]);
 
   useEffect(() => {
     if (isOpen) {
@@ -96,9 +128,9 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       setIsAdding(false);
       setIsImporting(false);
       setPreviewData(null);
-      setNewName('');
-      setNewProfileId('');
-      setNewSecret('');
+      setNewName("");
+      setNewProfileId("");
+      setNewSecret("");
       setError(null);
     }
   }, [isOpen]);
@@ -120,9 +152,13 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       return;
     }
 
-    const existingByProfile = newProfileId ? contacts.find(c => c.friendProfileId === newProfileId) : undefined;
-    const normalizedNewSecret = (newSecret || '').trim();
-    const normalizedExistingSecret = existingByProfile ? (existingByProfile.secret || '').trim() : '';
+    const existingByProfile = newProfileId
+      ? contacts.find((c) => c.friendProfileId === newProfileId)
+      : undefined;
+    const normalizedNewSecret = (newSecret || "").trim();
+    const normalizedExistingSecret = existingByProfile
+      ? (existingByProfile.secret || "").trim()
+      : "";
 
     if (existingByProfile && normalizedExistingSecret === normalizedNewSecret) {
       setError(`${existingByProfile.name} is already in your Friend Network!`);
@@ -141,9 +177,9 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       });
       if (!created) throw new Error("Failed to add friend");
       setError(null);
-      setNewName('');
-      setNewProfileId('');
-      setNewSecret('');
+      setNewName("");
+      setNewProfileId("");
+      setNewSecret("");
       setIsAdding(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add friend");
@@ -166,7 +202,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
 
   const cancelEdit = () => {
     setEditingId(null);
-    setEditName('');
+    setEditName("");
   };
 
   const commitEdit = async () => {
@@ -181,7 +217,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       await ctxUpdateContact(editingId, { name: trimmed });
       cancelEdit();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to rename friend');
+      setError(e instanceof Error ? e.message : "Failed to rename friend");
     }
   };
 
@@ -192,7 +228,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       } else {
         const textArea = document.createElement("textarea");
         textArea.value = text;
-        // Avoid scrolling 
+        // Avoid scrolling
         textArea.style.top = "0";
         textArea.style.left = "0";
         textArea.style.position = "fixed";
@@ -202,9 +238,9 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
         textArea.select();
 
         try {
-          document.execCommand('copy');
+          document.execCommand("copy");
         } catch (err) {
-          console.error('Failed to copy via execCommand', err);
+          console.error("Failed to copy via execCommand", err);
         }
 
         document.body.removeChild(textArea);
@@ -212,7 +248,7 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
       setCopied(type);
       setTimeout(() => setCopied(null), 2000);
     } catch (e) {
-      console.error('Failed to copy', e);
+      console.error("Failed to copy", e);
     }
   };
 
@@ -227,52 +263,60 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
         setError("No valid MyTV bundle found.");
         return;
       }
-      if (parsedData.type === 'mytv-friend-invite') {
+      if (parsedData.type === "mytv-friend-invite") {
         setIsImporting(false);
-        setImportPayload('');
+        setImportPayload("");
         setIsAdding(true);
-        setNewName(parsedData.name || '');
-        setNewProfileId(parsedData.profileId || '');
-        setNewSecret(parsedData.secret || '');
-      } else if (parsedData.type === 'mytv-recommendations-file') {
-        const friendName = parsedData.senderName || 'Anonymous';
+        setNewName(parsedData.name || "");
+        setNewProfileId(parsedData.profileId || "");
+        setNewSecret(parsedData.secret || "");
+      } else if (parsedData.type === "mytv-recommendations-file") {
+        const friendName = parsedData.senderName || "Anonymous";
         setLoading(true);
         try {
           // Dry run first to show preview
-          const res = await api.importShareBundle(parsedData, mySecret, true);
-          if (res.offline) {
-             setError("Network is slow or offline. Could not analyze bundle right now.");
-          } else if (res.preview) {
-             setPreviewData({
-                parsedData,
-                count: res.showsCount,
-                newCount: res.newCount,
-                duplicateCount: res.duplicateCount,
-                from: res.from,
-                shows: res.shows
-             });
+          const res = await api.importShareBundle(parsedData, true);
+          if (res.preview) {
+            setPreviewData({
+              parsedData,
+              count: res.showsCount,
+              newCount: res.newCount,
+              receivedBeforeCount: res.receivedBeforeCount,
+              duplicateCount: res.duplicateCount,
+              from: res.from,
+              shows: res.shows,
+            });
           } else {
-             setError("Failed to analyze bundle.");
+            setError("Failed to analyze bundle.");
           }
         } catch (err: any) {
-          if ((err instanceof Error && err.message.includes('Friend ID not recognized')) || err.unrecognizedProfileId) {
-             const wantToAdd = window.confirm(`This recommendation is from an unrecognized friend (${err.senderName || friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`);
-             if (wantToAdd) {
-               setIsImporting(false);
-               // do NOT clear importPayload so they can just switch back
-               setIsAdding(true);
-               setNewName(err.senderName || friendName);
-               setNewProfileId(err.unrecognizedProfileId || parsedData.senderId);
-               setNewSecret('');
-             }
+          if (
+            (err instanceof Error && err.message.includes("Friend ID not recognized")) ||
+            err.unrecognizedProfileId
+          ) {
+            const wantToAdd = window.confirm(
+              `This recommendation is from an unrecognized friend (${err.senderName || friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`,
+            );
+            if (wantToAdd) {
+              setIsImporting(false);
+              // do NOT clear importPayload so they can just switch back
+              setIsAdding(true);
+              setNewName(err.senderName || friendName);
+              setNewProfileId(err.unrecognizedProfileId || parsedData.senderId);
+              setNewSecret("");
+            }
+          } else if (err instanceof ServerUnreachableError) {
+            setError(IMPORT_NEEDS_SERVER);
           } else {
-             setError("Failed to import file: " + (err.message || 'Unknown error'));
+            setError("Failed to import file: " + (err.message || "Unknown error"));
           }
         } finally {
           setLoading(false);
         }
       } else {
-        setError("This bundle type is not supported here. Go to Settings > Manage Data to import backups.");
+        setError(
+          "This bundle type is not supported here. Go to Settings > Manage Data to import backups.",
+        );
       }
     } catch (e) {
       setError("Invalid format. Paste a valid MyTV bundle.");
@@ -285,15 +329,21 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
     if (!previewData?.parsedData) return;
     setLoading(true);
     try {
-      const res = await api.importShareBundle(previewData.parsedData, mySecret, false);
+      const res = await api.importShareBundle(previewData.parsedData, false);
       setIsImporting(false);
-      setImportPayload('');
+      setImportPayload("");
       setPreviewData(null);
-      setSuccessMsg(`Successfully imported ${res.count || 0} show${res.count === 1 ? '' : 's'} from ${res.from || 'friend'}!`);
+      setSuccessMsg(
+        `Successfully imported ${res.count || 0} show${res.count === 1 ? "" : "s"} from ${res.from || "friend"}!`,
+      );
       setTimeout(() => setSuccessMsg(null), 3000);
-      window.dispatchEvent(new CustomEvent('mytv-hard-refresh'));
+      window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
     } catch (e: any) {
-      setError(e.message || "Failed to commit import.");
+      setError(
+        e instanceof ServerUnreachableError
+          ? IMPORT_NEEDS_SERVER
+          : e.message || "Failed to commit import.",
+      );
     } finally {
       setLoading(false);
     }
@@ -302,40 +352,43 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
   const copyInvite = () => {
     const inviteObj = {
       type: "mytv-friend-invite",
-      name: activeProfile?.name || 'A Friend',
+      name: activeProfile?.name || "A Friend",
       profileId: activeProfile?.id,
-      secret: mySecret
+      secret: mySecret,
     };
-    
+
     // Encode the invite object, treating characters as utf-8 safely in browser
     const jsonStr = JSON.stringify(inviteObj);
     const b64 = btoa(unescape(encodeURIComponent(jsonStr)));
     const invite = `-----BEGIN MYTV BUNDLE-----\n${b64}\n-----END MYTV BUNDLE-----`;
-    
-    copyToClipboard(invite, 'invite');
+
+    copyToClipboard(invite, "invite");
   };
 
   if (!isOpen) return null;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-      <motion.div 
+      <motion.div
         initial={{ y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: "100%", opacity: 0 }}
         className="w-full max-w-lg bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800 max-h-[85vh] flex flex-col overflow-hidden"
       >
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
-          <PageHeader 
+          <PageHeader
             title="Friend Network"
             subtitle="Connect to share recommendations"
             rightContent={
-              <button onClick={onClose} className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors">
+              <button
+                onClick={onClose}
+                className="p-2 hover:bg-zinc-100 dark:hover:bg-zinc-800 rounded-full transition-colors"
+              >
                 <X size={20} className="text-zinc-400" />
               </button>
             }
           />
-          
+
           {successMsg && (
             <div className="mb-4 bg-green-50 dark:bg-green-950/30 text-green-600 dark:text-green-400 p-3 rounded-xl text-xs font-medium border border-green-200 dark:border-green-900/50 flex items-start gap-2 shrink-0">
               <Check size={14} className="mt-0.5 shrink-0" />
@@ -353,63 +406,76 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
               <p className="text-xs text-zinc-600 dark:text-zinc-400 mb-4 leading-relaxed">
                 Give these to a friend so they can add you as a trusted source.
               </p>
-              
+
               <div className="space-y-4">
-                <button 
+                <button
                   onClick={copyInvite}
-                  className="w-full py-3 px-4 bg-white dark:bg-zinc-800 border-2 border-indigo-200 dark:border-indigo-900/50 rounded-xl flex items-center justify-between group hover:border-indigo-500 transition-all shadow-sm"
+                  disabled={!mySecret}
+                  className="w-full py-3 px-4 bg-white dark:bg-zinc-800 border-2 border-indigo-200 dark:border-indigo-900/50 rounded-xl flex items-center justify-between group hover:border-indigo-500 transition-all shadow-sm disabled:opacity-50 disabled:pointer-events-none"
                 >
                   <div className="flex items-center gap-3">
                     <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-900/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                       <Copy size={16} />
                     </div>
                     <div className="text-left">
-                      <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">Generate invite msg</p>
-                      <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">Copy ID & Secret</p>
+                      <p className="text-[10px] font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400">
+                        Generate invite msg
+                      </p>
+                      <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
+                        Copy ID & Secret
+                      </p>
                     </div>
                   </div>
-                  {copied === 'invite' ? (
+                  {copied === "invite" ? (
                     <div className="flex items-center gap-1 text-green-600 font-bold text-[10px] uppercase">
                       <Check size={14} /> Ready to paste
                     </div>
                   ) : (
-                    <ChevronRight size={16} className="text-zinc-300 group-hover:text-indigo-500 group-hover:translate-x-1 transition-all" />
+                    <ChevronRight
+                      size={16}
+                      className="text-zinc-300 group-hover:text-indigo-500 group-hover:translate-x-1 transition-all"
+                    />
                   )}
                 </button>
 
                 <div className="space-y-3 pt-2">
                   <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Profile ID</span>
-                  <div className="flex gap-2">
-                    <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate">
-                      {activeProfile?.id}
-                    </code>
-                    <button
-                      onClick={() => copyToClipboard(activeProfile?.id || '', 'id')}
-                      className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-                    >
-                      {copied === 'id' ? <Check size={14} /> : <Copy size={14} />}
-                    </button>
+                    <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">
+                      Your Profile ID
+                    </span>
+                    <div className="flex gap-2">
+                      <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate">
+                        {activeProfile?.id}
+                      </code>
+                      <button
+                        onClick={() => copyToClipboard(activeProfile?.id || "", "id")}
+                        className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
+                      >
+                        {copied === "id" ? <Check size={14} /> : <Copy size={14} />}
+                      </button>
+                    </div>
                   </div>
-                </div>
 
-                <div className="flex flex-col gap-1">
-                  <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">Your Shared Secret</span>
-                  <div className="flex gap-2">
-                    <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate tracking-widest">
-                      {mySecret}
-                    </code>
-                    <button 
-                      onClick={() => copyToClipboard(mySecret, 'secret')}
-                      className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
-                    >
-                      {copied === 'secret' ? <Check size={14} /> : <Copy size={14} />}
-                    </button>
+                  <div className="flex flex-col gap-1">
+                    <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">
+                      Your Shared Secret
+                    </span>
+                    <div className="flex gap-2">
+                      <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate tracking-widest">
+                        {mySecret}
+                      </code>
+                      <button
+                        onClick={() => copyToClipboard(mySecret, "secret")}
+                        disabled={!mySecret}
+                        className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
+                      >
+                        {copied === "secret" ? <Check size={14} /> : <Copy size={14} />}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
 
             {/* Friends List */}
             <section>
@@ -420,15 +486,21 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                 </h3>
                 {!isAdding && !isImporting && (
                   <div className="flex items-center gap-2">
-                    <button 
-                      onClick={() => { setIsImporting(true); setIsAdding(false); }}
+                    <button
+                      onClick={() => {
+                        setIsImporting(true);
+                        setIsAdding(false);
+                      }}
                       className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase flex items-center gap-1 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-2 py-1 rounded transition-colors"
                     >
                       <ClipboardPaste size={12} />
                       Import
                     </button>
-                    <button 
-                      onClick={() => { setIsAdding(true); setIsImporting(false); }}
+                    <button
+                      onClick={() => {
+                        setIsAdding(true);
+                        setIsImporting(false);
+                      }}
                       className="text-[10px] font-black text-indigo-600 dark:text-indigo-400 uppercase flex items-center gap-1 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-2 py-1 rounded transition-colors"
                     >
                       <UserPlus size={12} />
@@ -439,85 +511,118 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
               </div>
 
               {isImporting && (
-                 <motion.form 
-                   initial={{ opacity: 0, y: -10 }}
-                   animate={{ opacity: 1, y: 0 }}
-                   onSubmit={previewData ? (e) => { e.preventDefault(); handleConfirmPreviewInfo(); } : handleImportSubmit}
-                   className="bg-indigo-50 dark:bg-indigo-950/20 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 mb-6 space-y-4"
-                 >
-                   {error && (
-                     <div className="bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 p-3 rounded-xl text-xs font-medium border border-red-200 dark:border-red-900/50 flex items-start gap-2">
-                       <Info size={14} className="mt-0.5 shrink-0" />
-                       <p>{error}</p>
-                     </div>
-                   )}
-                   
-                   {!previewData ? (
-                     <div className="flex flex-col gap-1">
-                       <label htmlFor="contact-import-payload" className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest">Paste Bundle</label>
-                       <textarea
-                         id="contact-import-payload"
-                         name="contact-import-payload"
-                         autoFocus
-                         required
-                         placeholder="Paste recommend/invite bundle here..."
-                         className="w-full bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-4 py-3 text-base sm:text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none h-24"
-                         value={importPayload}
-                         onChange={e => setImportPayload(e.target.value)}
-                       />
-                     </div>
-                   ) : (
-                     <div className="bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl p-4 text-center space-y-2">
-                        <div className="mx-auto w-10 h-10 bg-indigo-100 dark:bg-indigo-900/50 rounded-full flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-2">
-                           <ClipboardPaste size={20} />
-                        </div>
-                        <h4 className="text-sm font-bold text-zinc-900 dark:text-white">
-                           Import Recommendations
-                        </h4>
-                        <p className="text-xs text-zinc-500 dark:text-zinc-400">
-                           {previewData.newCount > 0 && <><span className="font-semibold">{previewData.newCount}</span> new</>}
-                           {previewData.newCount > 0 && previewData.duplicateCount > 0 && " and "}
-                           {previewData.duplicateCount > 0 && <><span className="font-semibold">{previewData.duplicateCount}</span> duplicate</>}
-                           {(previewData.newCount === 0 && previewData.duplicateCount === 0) && "0"} recommendation{previewData.newCount + previewData.duplicateCount === 1 ? '' : 's'}<br/>from <span className="font-semibold">{previewData.from}</span>
-                        </p>
-                        {previewData.shows && previewData.shows.length > 0 && (
-                           <div className="pt-2 flex flex-wrap justify-center gap-1">
-                              {previewData.shows.slice(0, 5).map((s: any, i: number) => (
-                                 <div key={i} className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded truncate max-w-[100px]">
-                                    {s.title}
-                                 </div>
-                              ))}
-                              {previewData.shows.length > 5 && (
-                                 <div className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
-                                    +{previewData.shows.length - 5} more
-                                 </div>
-                              )}
-                           </div>
-                        )}
-                     </div>
-                   )}
+                <motion.form
+                  initial={{ opacity: 0, y: -10 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  onSubmit={
+                    previewData
+                      ? (e) => {
+                          e.preventDefault();
+                          handleConfirmPreviewInfo();
+                        }
+                      : handleImportSubmit
+                  }
+                  className="bg-indigo-50 dark:bg-indigo-950/20 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50 mb-6 space-y-4"
+                >
+                  {error && (
+                    <div className="bg-red-50 dark:bg-red-950/30 text-red-600 dark:text-red-400 p-3 rounded-xl text-xs font-medium border border-red-200 dark:border-red-900/50 flex items-start gap-2">
+                      <Info size={14} className="mt-0.5 shrink-0" />
+                      <p>{error}</p>
+                    </div>
+                  )}
 
-                   <div className="flex gap-2 font-bold">
-                     <button 
-                       type="button"
-                       onClick={() => { setIsImporting(false); setImportPayload(''); setPreviewData(null); setError(null); }}
-                       className="flex-1 py-2 rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-300 dark:hover:bg-zinc-600 transition-colors text-xs"
-                     >
-                       Cancel
-                     </button>
-                     <button 
-                       type="submit"
-                       disabled={loading || (!importPayload.trim() && !previewData)}
-                       className="flex-1 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors text-xs disabled:opacity-50"
-                     >
-                       {loading ? (previewData ? 'Saving...' : 'Checking...') : (previewData ? 'Confirm Import' : 'Import')}
-                     </button>
-                   </div>
-                 </motion.form>
+                  <OfflineNote check={importCheck} message={IMPORT_OFFLINE_NOTE} />
+
+                  {!previewData ? (
+                    <div className="flex flex-col gap-1">
+                      <label
+                        htmlFor="contact-import-payload"
+                        className="text-[9px] font-black text-indigo-600 dark:text-indigo-400 uppercase tracking-widest"
+                      >
+                        Paste Bundle
+                      </label>
+                      <textarea
+                        id="contact-import-payload"
+                        name="contact-import-payload"
+                        autoFocus
+                        required
+                        placeholder="Paste recommend/invite bundle here..."
+                        className="w-full bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl px-4 py-3 text-base sm:text-xs font-mono focus:ring-2 focus:ring-indigo-500 outline-none h-24"
+                        value={importPayload}
+                        onChange={(e) => setImportPayload(e.target.value)}
+                      />
+                    </div>
+                  ) : (
+                    <div className="bg-white dark:bg-zinc-900 border border-indigo-100 dark:border-indigo-900/50 rounded-xl p-4 text-center space-y-2">
+                      <div className="mx-auto w-10 h-10 bg-indigo-100 dark:bg-indigo-900/50 rounded-full flex items-center justify-center text-indigo-600 dark:text-indigo-400 mb-2">
+                        <ClipboardPaste size={20} />
+                      </div>
+                      <h4 className="text-sm font-bold text-zinc-900 dark:text-white">
+                        Import Recommendations
+                      </h4>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                        {joinPhrases(importPreviewParts(previewData)) || "0"} recommendation
+                        {(previewData.newCount ?? 0) +
+                          (previewData.receivedBeforeCount ?? 0) +
+                          (previewData.duplicateCount ?? 0) ===
+                        1
+                          ? ""
+                          : "s"}
+                        <br />
+                        from <span className="font-semibold">{previewData.from}</span>
+                      </p>
+                      {previewData.shows && previewData.shows.length > 0 && (
+                        <div className="pt-2 flex flex-wrap justify-center gap-1">
+                          {previewData.shows.slice(0, 5).map((s: any, i: number) => (
+                            <div
+                              key={i}
+                              className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded truncate max-w-[100px]"
+                            >
+                              {s.title}
+                            </div>
+                          ))}
+                          {previewData.shows.length > 5 && (
+                            <div className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded">
+                              +{previewData.shows.length - 5} more
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="flex gap-2 font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsImporting(false);
+                        setImportPayload("");
+                        setPreviewData(null);
+                        setError(null);
+                      }}
+                      className="flex-1 py-2 rounded-lg bg-zinc-200 dark:bg-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-300 dark:hover:bg-zinc-600 transition-colors text-xs"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={loading || (!importPayload.trim() && !previewData)}
+                      className="flex-1 py-2 rounded-lg bg-indigo-600 text-white hover:bg-indigo-700 transition-colors text-xs disabled:opacity-50"
+                    >
+                      {loading
+                        ? previewData
+                          ? "Saving..."
+                          : "Checking..."
+                        : previewData
+                          ? "Confirm Import"
+                          : "Import"}
+                    </button>
+                  </div>
+                </motion.form>
               )}
 
               {isAdding && (
-                <motion.form 
+                <motion.form
                   ref={formRef}
                   initial={{ opacity: 0, y: -10 }}
                   animate={{ opacity: 1, y: 0 }}
@@ -531,19 +636,24 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     </div>
                   )}
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="contact-friend-name" className="text-[9px] font-black text-zinc-500 uppercase">Friend's Name</label>
+                    <label
+                      htmlFor="contact-friend-name"
+                      className="text-[9px] font-black text-zinc-500 uppercase"
+                    >
+                      Friend's Name
+                    </label>
                     <input
                       id="contact-friend-name"
                       name="contact-friend-name"
                       ref={inputRef}
                       value={newName}
-                      onChange={e => setNewName(e.target.value)}
+                      onChange={(e) => setNewName(e.target.value)}
                       placeholder="e.g. Charlie"
                       className="w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
                     />
                     {suggestions.length > 0 && (
                       <div className="flex flex-wrap gap-2 mt-2">
-                        {suggestions.map(suggestion => (
+                        {suggestions.map((suggestion) => (
                           <button
                             key={suggestion}
                             type="button"
@@ -557,41 +667,54 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     )}
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="contact-friend-profile-id" className="text-[9px] font-black text-zinc-500 uppercase">Friend's Profile ID <span className="opacity-60">(Optional)</span></label>
+                    <label
+                      htmlFor="contact-friend-profile-id"
+                      className="text-[9px] font-black text-zinc-500 uppercase"
+                    >
+                      Friend's Profile ID <span className="opacity-60">(Optional)</span>
+                    </label>
                     <input
                       id="contact-friend-profile-id"
                       name="contact-friend-profile-id"
                       value={newProfileId}
-                      onChange={e => setNewProfileId(e.target.value)}
+                      onChange={(e) => setNewProfileId(e.target.value)}
                       placeholder="Paste ID here if they use MyTV"
                       className="w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none font-mono"
                     />
                   </div>
                   <div className="flex flex-col gap-1">
-                    <label htmlFor="contact-friend-secret" className="text-[9px] font-black text-zinc-500 uppercase">Shared Secret <span className="opacity-60">(Optional)</span></label>
+                    <label
+                      htmlFor="contact-friend-secret"
+                      className="text-[9px] font-black text-zinc-500 uppercase"
+                    >
+                      Shared Secret <span className="opacity-60">(Optional)</span>
+                    </label>
                     <input
                       id="contact-friend-secret"
                       name="contact-friend-secret"
                       value={newSecret}
-                      onChange={e => setNewSecret(e.target.value)}
+                      onChange={(e) => setNewSecret(e.target.value)}
                       placeholder="Paste Secret here if they use MyTV"
                       className="w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none font-mono uppercase tracking-widest"
                     />
                   </div>
-                  
+
                   <div className="flex gap-2 pt-2">
-                    <button 
-                      type="button" 
-                      onClick={() => { setIsAdding(false); setError(null); }}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAdding(false);
+                        setError(null);
+                      }}
                       className="flex-1 py-2 text-xs font-bold text-zinc-500 hover:bg-zinc-200 dark:hover:bg-zinc-700 rounded-xl transition-colors"
                     >
                       Cancel
                     </button>
-                    <button 
+                    <button
                       disabled={loading}
                       className="flex-1 py-2 text-xs font-bold bg-indigo-600 text-white rounded-xl hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-lg shadow-indigo-500/20"
                     >
-                      {loading ? 'Adding...' : 'Save Friend'}
+                      {loading ? "Adding..." : "Save Friend"}
                     </button>
                   </div>
                 </motion.form>
@@ -600,11 +723,13 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
               <div className="space-y-2">
                 {contacts.length === 0 && !isAdding && (
                   <div className="text-center py-8 bg-zinc-50 dark:bg-zinc-800/30 rounded-2xl border-2 border-dashed border-zinc-100 dark:border-zinc-800">
-                    <p className="text-xs text-zinc-400 font-medium italic">No friends added yet.</p>
+                    <p className="text-xs text-zinc-400 font-medium italic">
+                      No friends added yet.
+                    </p>
                   </div>
                 )}
-                
-                {contacts.map(c => (
+
+                {contacts.map((c) => (
                   <div
                     key={c.id}
                     className="flex items-center justify-between p-3 bg-white dark:bg-zinc-800 rounded-2xl border border-zinc-100 dark:border-zinc-700 gap-2"
@@ -616,8 +741,13 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') { e.preventDefault(); commitEdit(); }
-                            else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              commitEdit();
+                            } else if (e.key === "Escape") {
+                              e.preventDefault();
+                              cancelEdit();
+                            }
                           }}
                           className="flex-1 min-w-0 bg-white dark:bg-zinc-900 border border-indigo-300 dark:border-indigo-700 rounded-lg px-2 py-1.5 text-sm font-bold text-zinc-900 dark:text-zinc-100 focus:ring-2 focus:ring-indigo-500 outline-none"
                           placeholder="Friend's name"
@@ -640,8 +770,12 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                     ) : (
                       <>
                         <div className="min-w-0 flex-1">
-                          <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">{c.name}</p>
-                          <p className="text-[10px] text-zinc-500 font-mono truncate">{c.friendProfileId}</p>
+                          <p className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">
+                            {c.name}
+                          </p>
+                          <p className="text-[10px] text-zinc-500 font-mono truncate">
+                            {c.friendProfileId}
+                          </p>
                         </div>
                         <button
                           onClick={() => beginEdit(c)}
@@ -664,11 +798,13 @@ export const ContactSheet = ({ isOpen, onClose, initialAddContext }: { isOpen: b
                             "flex items-center justify-center rounded-lg transition-all duration-300",
                             deletingId === c.id
                               ? "bg-red-600 text-white min-w-[60px] flex-col py-1"
-                              : "p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20"
+                              : "p-2 text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/20",
                           )}
                         >
                           <Trash2 size={deletingId === c.id ? 16 : 14} />
-                          {deletingId === c.id && <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>}
+                          {deletingId === c.id && (
+                            <span className="text-[7px] font-black uppercase mt-0.5">Confirm</span>
+                          )}
                         </button>
                       </>
                     )}

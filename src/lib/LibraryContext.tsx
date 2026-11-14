@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -24,27 +24,25 @@
 // the offline write queue flushes; we re-fetch to surface the
 // reconciled server state.
 
-import React, { createContext, useContext, useEffect, useState, useCallback, useMemo } from 'react';
-import { useAuth } from './AuthContext';
-import { api } from './api';
-import { parseTmdbData } from './utils';
-import { getBlockingSource, getEffectiveActive, getSourceByServiceName } from './sourceGraph';
-import type {
-  Show,
-  ShowInput,
-  ShowStatus,
-  ShowUpdate,
-  Source,
-  SourceInput,
-  SourceUpdate,
-} from './types';
+import React, {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useMemo,
+  useRef,
+} from "react";
+import { useToast } from "./ToastContext";
+import { useAuth } from "./AuthContext";
+import { api, saveOfflineCopy } from "./api";
+import { getWatchedProgressUpdate } from "./utils";
+import { getEffectiveActive } from "./sourceGraph";
+import { annotateShows, type AnnotatedShow } from "./libraryGroups";
+import { createLocalEntityId } from "./syncOperations";
+import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
 
-// A show with `isSuspended` computed from whether its `service`
-// matches a source whose `isActive === 0`.
-export interface AnnotatedShow extends Show {
-  isSuspended: boolean;
-  suspendedSince: string | null;
-}
+export type { AnnotatedShow };
 
 interface LibraryContextType {
   shows: AnnotatedShow[];
@@ -61,13 +59,15 @@ interface LibraryContextType {
 
   // --- Show mutators ---
   addShow: (input: ShowInput) => Promise<Show | null>;
-  updateShow: (id: string, updates: ShowUpdate) => Promise<void>;
+  // Resolves false if the change was not saved (and was rolled back).
+  updateShow: (id: string, updates: ShowUpdate) => Promise<boolean>;
   deleteShow: (id: string) => Promise<void>;
   // Bumps episode/season; rolls into the next aired season when
   // the current one is exhausted; flips status to 'caught-up' when
   // there is no next season available. Mirrors the calculation
-  // previously inlined in WatchNow.markWatched.
-  markWatched: (show: AnnotatedShow) => Promise<void>;
+  // previously inlined in WatchNow.markWatched. Returns this click's
+  // undo; the save itself continues in the background.
+  markWatched: (show: AnnotatedShow) => () => void;
   // Un-archive: clears `isArchived` and sets status back to 'watching'.
   restore: (show: AnnotatedShow) => Promise<void>;
   // Records the latest aired episode as acknowledged so the show
@@ -82,21 +82,35 @@ interface LibraryContextType {
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
 
-function annotate(shows: Show[], sources: Source[]): AnnotatedShow[] {
-  return shows.map((show) => {
-    const source = getSourceByServiceName(sources, show.service);
-    const blockingSource = source ? getBlockingSource(source, sources) : null;
-    return {
-      ...show,
-      isSuspended: !!blockingSource,
-      suspendedSince: blockingSource?.suspendedAt ?? null,
-    };
-  });
-}
-
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
-  const [rawShows, setRawShows] = useState<Show[]>([]);
+  const toast = useToast();
+  const [rawShows, setRawShowsState] = useState<Show[]>([]);
+  // Show mutators read the latest shows from this ref, not from the
+  // render they were created in. A second Watched click that lands
+  // before React re-renders must build on the first click's optimistic
+  // change; reading the rendered copy repeats the first click instead,
+  // with the same position and base progress version.
+  const rawShowsRef = useRef<Show[]>([]);
+  const setRawShows = useCallback((next: Show[] | ((prev: Show[]) => Show[])) => {
+    rawShowsRef.current = typeof next === "function" ? next(rawShowsRef.current) : next;
+    setRawShowsState(rawShowsRef.current);
+  }, []);
+  // For a change made on this page (an edit, add or delete, or undoing one):
+  // also saved as the offline copy of the list, so a reload while offline
+  // still shows it. Loads from the server use setRawShows, since the request
+  // saves its own answer.
+  const changeShows = useCallback(
+    (next: Show[] | ((prev: Show[]) => Show[])) => {
+      setRawShows(next);
+      saveOfflineCopy("/api/shows", rawShowsRef.current);
+    },
+    [setRawShows],
+  );
+  // Show saves go out one at a time so the server sees them in click
+  // order; otherwise a later click could arrive first and make the
+  // earlier one look stale.
+  const showSaves = useRef<Promise<void>>(Promise.resolve());
   const [sources, setSources] = useState<Source[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -104,7 +118,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // Annotated view derived from raw state — auto-recomputes when
   // either shows or sources change, so toggling a source's
   // `isActive` instantly re-derives `isSuspended` for every show.
-  const shows = useMemo(() => annotate(rawShows, sources), [rawShows, sources]);
+  const shows = useMemo(() => annotateShows(rawShows, sources), [rawShows, sources]);
 
   const refetch = useCallback(async () => {
     if (!activeProfile) {
@@ -115,14 +129,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     }
     try {
       setError(null);
-      const [showsData, sourcesData] = await Promise.all([
-        api.getShows(),
-        api.getSources(),
-      ]);
+      const [showsData, sourcesData] = await Promise.all([api.getShows(), api.getSources()]);
       setRawShows(Array.isArray(showsData) ? showsData : []);
       setSources(Array.isArray(sourcesData) ? sourcesData : []);
     } catch (e) {
-      console.error('Library fetch failed', e);
+      console.error("Library fetch failed", e);
       setError(e instanceof Error ? e : new Error(String(e)));
     } finally {
       setLoading(false);
@@ -138,177 +149,277 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // Single subscription to the offline-queue's "I just flushed,
   // please reconcile" event. No other component should listen.
   useEffect(() => {
-    const handler = () => { refetch(); };
-    window.addEventListener('mytv-force-refresh-data', handler);
-    return () => window.removeEventListener('mytv-force-refresh-data', handler);
+    const handler = () => {
+      refetch();
+    };
+    window.addEventListener("mytv-force-refresh-data", handler);
+    return () => window.removeEventListener("mytv-force-refresh-data", handler);
   }, [refetch]);
 
   // --- Show mutators (optimistic) ---
 
-  const updateShow = useCallback(async (id: string, updates: ShowUpdate) => {
-    const previous = rawShows;
-    // Mirror the server's PATCH rule (server/routes/shows.ts): when
-    // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
-    // `lastWatchedAt` is bumped to now. We replicate that here so the
-    // optimistic local state matches what the server will eventually
-    // return. Without this, the WatchNow "Available Now" sort uses a
-    // stale `lastWatchedAt` until the next refetch, and the order
-    // visibly shifts when the daily refresh / queue flush reconciles
-    // the real timestamp. An explicit `lastWatchedAt` in `updates`
-    // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
-    const enriched: ShowUpdate = { ...updates };
-    if (
-      enriched.lastWatchedAt === undefined &&
-      (enriched.currentEpisode !== undefined ||
-        enriched.currentSeason !== undefined ||
-        enriched.isArchived === 1)
-    ) {
-      enriched.lastWatchedAt = new Date().toISOString();
-    }
-    setRawShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...enriched } : s)));
-    try {
-      await api.updateShow(id, enriched);
-    } catch (e) {
-      console.error('updateShow failed, refetching', e);
-      setRawShows(previous);
-      await refetch();
-    }
-  }, [rawShows, refetch]);
-
-  const deleteShow = useCallback(async (id: string) => {
-    const previous = rawShows;
-    setRawShows((prev) => prev.filter((s) => s.id !== id));
-    try {
-      await api.deleteShow(id);
-    } catch (e) {
-      console.error('deleteShow failed, refetching', e);
-      setRawShows(previous);
-      await refetch();
-    }
-  }, [rawShows, refetch]);
-
-  // Adds aren't optimistic — the server assigns the id, and
-  // forecasting it would just complicate temp-id replacement. Refetch
-  // on success picks up the canonical row.
-  const addShow = useCallback(async (input: ShowInput): Promise<Show | null> => {
-    try {
-      const created = await api.addShow(input);
-      await refetch();
-      return created as Show;
-    } catch (e) {
-      console.error('addShow failed', e);
-      return null;
-    }
-  }, [refetch]);
-
-  const markWatched = useCallback(async (show: AnnotatedShow) => {
-    let nextEpisode = (show.currentEpisode ?? 0) + 1;
-    let nextSeason = show.currentSeason ?? 1;
-    let nextStatus: ShowStatus = 'watching';
-
-    const data = parseTmdbData(show.tmdbData);
-    if (data) {
-      const seasons = data.seasons ?? [];
-      const currentSeasonData = seasons.find((s) => s.season_number === nextSeason);
-      const epCount = currentSeasonData?.episode_count ?? 0;
-      if (currentSeasonData && epCount > 0 && nextEpisode >= epCount) {
-        const nextSeasonData = seasons.find((s) => s.season_number === nextSeason + 1);
-        const nextEpCount = nextSeasonData?.episode_count ?? 0;
-        if (nextSeasonData && nextEpCount > 0) {
-          nextSeason = nextSeason + 1;
-          nextEpisode = 0;
-        } else {
-          nextStatus = 'caught-up';
-        }
+  const updateShow = useCallback(
+    async (id: string, updates: ShowUpdate): Promise<boolean> => {
+      const previous = rawShowsRef.current;
+      const current = previous.find((s) => s.id === id);
+      // Mirror the server's PATCH rule (server/routes/shows.ts): when
+      // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
+      // `lastWatchedAt` is bumped to now. We replicate that here so the
+      // optimistic local state matches what the server will eventually
+      // return. Without this, the WatchNow "Available Now" sort uses a
+      // stale `lastWatchedAt` until the next refetch, and the order
+      // visibly shifts when the daily refresh / queue flush reconciles
+      // the real timestamp. An explicit `lastWatchedAt` in `updates`
+      // (e.g., the undo snapshot, or `startWatchingNewRelease`) wins.
+      const enriched: ShowUpdate = { ...updates };
+      if (
+        enriched.lastWatchedAt === undefined &&
+        (enriched.currentEpisode !== undefined ||
+          enriched.currentSeason !== undefined ||
+          enriched.isArchived === 1)
+      ) {
+        enriched.lastWatchedAt = Date.now();
       }
-    }
+      const changesProgress =
+        enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
+      const baseProgressVersion = changesProgress ? current?.progressVersion : undefined;
+      // The server bumps progressVersion by one on a progress change, so
+      // the next click's base matches what the server will hold.
+      const optimistic =
+        baseProgressVersion == null
+          ? enriched
+          : { ...enriched, progressVersion: baseProgressVersion + 1 };
+      changeShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
 
-    await updateShow(show.id, {
-      currentEpisode: nextEpisode,
-      currentSeason: nextSeason,
-      status: nextStatus,
-      isArchived: 0,
-    });
-  }, [updateShow]);
+      const save = showSaves.current.then(async () => {
+        try {
+          await api.updateShow(id, enriched, baseProgressVersion);
+          return true;
+        } catch (e) {
+          if ((e as { error?: unknown })?.error === "stale show progress version") {
+            toast.info(
+              `"${current?.title ?? "This show"}" was updated on another device, so this change wasn't saved. Showing the latest.`,
+            );
+            await refetch();
+            return false;
+          }
+          console.error("updateShow failed, refetching", e);
+          changeShows(previous);
+          await refetch();
+          return false;
+        }
+      });
+      showSaves.current = save.then(() => undefined);
+      return save;
+    },
+    [refetch, changeShows, toast],
+  );
 
-  const restore = useCallback(async (show: AnnotatedShow) => {
-    await updateShow(show.id, { isArchived: 0, status: 'watching' });
-  }, [updateShow]);
+  const deleteShow = useCallback(
+    async (id: string) => {
+      const previous = rawShows;
+      changeShows((prev) => prev.filter((s) => s.id !== id));
+      try {
+        await api.deleteShow(id);
+      } catch (e) {
+        console.error("deleteShow failed, refetching", e);
+        changeShows(previous);
+        await refetch();
+      }
+    },
+    [rawShows, refetch, changeShows],
+  );
 
-  const dismissNotification = useCallback(async (show: AnnotatedShow, season: number, episode: number) => {
-    await updateShow(show.id, { lastAcknowledgedEpisode: `S${season}E${episode}` });
-  }, [updateShow]);
+  // Optimistic like the edits: the id is made here, so the show is listed
+  // at once, offline too, where the add is queued and sent when the server
+  // is back. Online, the refetch swaps in the server's row (same id). The
+  // fields the server fills in are mirrored: no watch time yet, created
+  // now, first progress version.
+  const addShow = useCallback(
+    async (input: ShowInput): Promise<Show | null> => {
+      const withId = { ...input, id: input.id || createLocalEntityId("show") };
+      const optimistic: Show = {
+        service: null,
+        tmdbId: null,
+        currentSeason: 1,
+        currentEpisode: 0,
+        status: "watching",
+        posterUrl: null,
+        nextEpisodeReleaseDate: null,
+        lastAiredDate: null,
+        totalSeasons: null,
+        totalEpisodes: null,
+        tmdbData: null,
+        isArchived: 0,
+        lastAcknowledgedEpisode: null,
+        rating: null,
+        comments: null,
+        ...withId,
+        lastWatchedAt: null,
+        createdAt: Date.now(),
+        progressVersion: 1,
+      };
+      changeShows((prev) => [optimistic, ...prev]);
+      try {
+        const created = await api.addShow(withId);
+        if ((created as { offline?: boolean }).offline) return optimistic;
+        await refetch();
+        return created as Show;
+      } catch (e) {
+        console.error("addShow failed", e);
+        changeShows((prev) => prev.filter((s) => s.id !== optimistic.id));
+        return null;
+      }
+    },
+    [refetch, changeShows],
+  );
+
+  const markWatched = useCallback(
+    (show: AnnotatedShow): (() => void) => {
+      const current = rawShowsRef.current.find((s) => s.id === show.id) ?? show;
+      const progress = getWatchedProgressUpdate(current);
+
+      const saved = updateShow(show.id, {
+        currentEpisode: progress.currentEpisode,
+        currentSeason: progress.currentSeason,
+        status: progress.status,
+        isArchived: 0,
+      });
+
+      // Capture lastWatchedAt explicitly so undo reverts the sort
+      // position too. Without it, updateShow's optimistic rule bumps
+      // lastWatchedAt to now and the show stays at the top of
+      // Available Now after the undo.
+      const before: ShowUpdate = {
+        currentSeason: current.currentSeason,
+        currentEpisode: current.currentEpisode,
+        status: current.status,
+        isArchived: current.isArchived,
+        lastWatchedAt: current.lastWatchedAt,
+      };
+      // Undo only a click that was saved. If the server refused it, the
+      // page already shows the other device's progress, and writing the
+      // pre-click position would wind that back.
+      return () => {
+        void saved.then((ok) => (ok ? updateShow(show.id, before) : undefined));
+      };
+    },
+    [updateShow],
+  );
+
+  const restore = useCallback(
+    async (show: AnnotatedShow) => {
+      await updateShow(show.id, { isArchived: 0, status: "watching" });
+    },
+    [updateShow],
+  );
+
+  const dismissNotification = useCallback(
+    async (show: AnnotatedShow, season: number, episode: number) => {
+      await updateShow(show.id, { lastAcknowledgedEpisode: `S${season}E${episode}` });
+    },
+    [updateShow],
+  );
 
   // --- Source mutators (optimistic) ---
 
-  const addSource = useCallback(async (input: SourceInput): Promise<Source | null> => {
-    try {
-      const created = await api.addSource(input);
-      await refetch();
-      return created as Source;
-    } catch (e) {
-      console.error('addSource failed', e);
-      return null;
-    }
-  }, [refetch]);
+  // Like changeShows, for the source list.
+  const changeSources = useCallback((next: Source[]) => {
+    setSources(next);
+    saveOfflineCopy("/api/sources", next);
+  }, []);
 
-  const updateSource = useCallback(async (id: string, updates: SourceUpdate) => {
-    const previous = sources;
-    setSources((prev) => prev.map((s) => (s.id === id ? { ...s, ...updates } : s)));
-    try {
-      await api.updateSource(id, updates);
-    } catch (e) {
-      console.error('updateSource failed, refetching', e);
-      setSources(previous);
-      await refetch();
-    }
-  }, [sources, refetch]);
+  const addSource = useCallback(
+    async (input: SourceInput): Promise<Source | null> => {
+      try {
+        const created = await api.addSource(input);
+        await refetch();
+        return created as Source;
+      } catch (e) {
+        console.error("addSource failed", e);
+        return null;
+      }
+    },
+    [refetch],
+  );
 
-  const deleteSource = useCallback(async (id: string) => {
-    const previous = sources;
-    setSources((prev) => prev.filter((s) => s.id !== id));
-    try {
-      await api.deleteSource(id);
-    } catch (e) {
-      console.error('deleteSource failed, refetching', e);
-      setSources(previous);
-      await refetch();
-    }
-  }, [sources, refetch]);
+  const updateSource = useCallback(
+    async (id: string, updates: SourceUpdate) => {
+      const previous = sources;
+      changeSources(sources.map((s) => (s.id === id ? { ...s, ...updates } : s)));
+      try {
+        await api.updateSource(id, updates);
+      } catch (e) {
+        console.error("updateSource failed, refetching", e);
+        changeSources(previous);
+        await refetch();
+      }
+    },
+    [refetch, sources, changeSources],
+  );
+
+  const deleteSource = useCallback(
+    async (id: string) => {
+      const previous = sources;
+      changeSources(sources.filter((s) => s.id !== id));
+      try {
+        await api.deleteSource(id);
+      } catch (e) {
+        console.error("deleteSource failed, refetching", e);
+        changeSources(previous);
+        await refetch();
+      }
+    },
+    [refetch, sources, changeSources],
+  );
 
   const refresh = useCallback(async () => {
     await api.refreshShows();
     await refetch();
   }, [refetch]);
 
-  const value = useMemo<LibraryContextType>(() => ({
-    shows,
-    sources,
-    loading,
-    error,
-    refetch,
-    refresh,
-    addShow,
-    updateShow,
-    deleteShow,
-    markWatched,
-    restore,
-    dismissNotification,
-    addSource,
-    updateSource,
-    deleteSource,
-  }), [
-    shows, sources, loading, error,
-    refetch, refresh,
-    addShow, updateShow, deleteShow, markWatched, restore, dismissNotification,
-    addSource, updateSource, deleteSource,
-  ]);
+  const value = useMemo<LibraryContextType>(
+    () => ({
+      shows,
+      sources,
+      loading,
+      error,
+      refetch,
+      refresh,
+      addShow,
+      updateShow,
+      deleteShow,
+      markWatched,
+      restore,
+      dismissNotification,
+      addSource,
+      updateSource,
+      deleteSource,
+    }),
+    [
+      shows,
+      sources,
+      loading,
+      error,
+      refetch,
+      refresh,
+      addShow,
+      updateShow,
+      deleteShow,
+      markWatched,
+      restore,
+      dismissNotification,
+      addSource,
+      updateSource,
+      deleteSource,
+    ],
+  );
 
   return <LibraryContext.Provider value={value}>{children}</LibraryContext.Provider>;
 }
 
 export function useLibrary(): LibraryContextType {
   const ctx = useContext(LibraryContext);
-  if (!ctx) throw new Error('useLibrary must be used within LibraryProvider');
+  if (!ctx) throw new Error("useLibrary must be used within LibraryProvider");
   return ctx;
 }

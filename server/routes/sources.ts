@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -15,18 +15,24 @@ import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import { buildUpdateClause, SOURCE_UPDATABLE_COLUMNS } from "../updateClause";
+import {
+  buildUpdateClause,
+  SOURCE_UPDATABLE_COLUMNS,
+  sqlExpression,
+  type SqlExpression,
+} from "../updateClause";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
+import { recordServerSyncOperation } from "../services/syncLog";
+import { listSources } from "../services/profileSnapshot";
+import { findInvalidTimestampField } from "../timestamps";
 
 const router = Router();
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const scopeId = getSourceScopeId(req.accountId, req.profileId);
-    const sources = db.prepare("SELECT * FROM sources WHERE profileId = ? ORDER BY name ASC").all(scopeId);
-    res.json(sources);
+    res.json(listSources(req.accountId, req.profileId));
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -34,38 +40,87 @@ router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   const incoming = normalizeSourceLinks(req.body ?? {});
-  const { name, type, isActive, networkName, aliasForSourceId, providedBySourceId } = incoming;
+  const {
+    id: requestedId,
+    name,
+    type,
+    isActive,
+    networkName,
+    aliasForSourceId,
+    providedBySourceId,
+  } = incoming;
 
   try {
-    const accountId = req.accountId || 'local';
+    const accountId = req.accountId || "local";
+    const activeProfileId = req.profileId || "";
     const scopeId = getSourceScopeId(accountId, req.profileId);
-    const trimmedName = String(name || '').trim();
+    const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
 
-    const existing = db.prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)").get(scopeId, trimmedName);
+    const existing = db
+      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)")
+      .get(scopeId, trimmedName);
     if (existing) {
       return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
     }
 
-    const id = crypto.randomUUID();
-    const allSources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(scopeId) as SourceRow[];
-    const validationError = validateSourceLinks(id, [...allSources, {
+    const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+    const allSources = db
+      .prepare("SELECT * FROM sources WHERE profileId = ?")
+      .all(scopeId) as SourceRow[];
+    const validationError = validateSourceLinks(
       id,
-      userId: accountId,
-      profileId: scopeId,
-      name: trimmedName,
-      type,
-      isActive: isActive ?? 1,
-      networkName: networkName || null,
-      aliasForSourceId: aliasForSourceId || null,
-      providedBySourceId: aliasForSourceId ? null : (providedBySourceId || null),
-      suspendedAt: null,
-      updatedAt: new Date().toISOString(),
-    }], { aliasForSourceId, providedBySourceId });
+      [
+        ...allSources,
+        {
+          id,
+          userId: accountId,
+          profileId: scopeId,
+          name: trimmedName,
+          type,
+          isActive: isActive ?? 1,
+          networkName: networkName || null,
+          aliasForSourceId: aliasForSourceId || null,
+          providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
+          suspendedAt: null,
+          detailsVersion: 1,
+          availabilityVersion: 1,
+          relationshipVersion: 1,
+          updatedAt: Date.now(),
+        },
+      ],
+      { aliasForSourceId, providedBySourceId },
+    );
     if (validationError) return res.status(400).json({ error: validationError });
 
-    db.prepare("INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(id, accountId, scopeId, trimmedName, type, isActive ?? 1, networkName || null, aliasForSourceId || null, aliasForSourceId ? null : (providedBySourceId || null), null);
+    db.prepare(
+      "INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    ).run(
+      id,
+      accountId,
+      scopeId,
+      trimmedName,
+      type,
+      isActive ?? 1,
+      networkName || null,
+      aliasForSourceId || null,
+      aliasForSourceId ? null : providedBySourceId || null,
+      null,
+    );
+    const row = selectSourceForSync(id, scopeId);
+    if (row) {
+      recordServerSyncOperation({
+        accountId,
+        profileId: activeProfileId,
+        entityType: "source",
+        entityId: id,
+        action: "create",
+        payload: sourceSyncPayload(row),
+        createdAt: row.updatedAt,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
     res.json({
       id,
       name: trimmedName,
@@ -73,8 +128,11 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
       isActive: isActive ?? 1,
       networkName: networkName || null,
       aliasForSourceId: aliasForSourceId || null,
-      providedBySourceId: aliasForSourceId ? null : (providedBySourceId || null),
+      providedBySourceId: aliasForSourceId ? null : providedBySourceId || null,
       suspendedAt: null,
+      detailsVersion: 1,
+      availabilityVersion: 1,
+      relationshipVersion: 1,
     });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
@@ -83,14 +141,21 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
 
 router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
+  const invalidTimestamp = findInvalidTimestampField(req.body ?? {});
+  if (invalidTimestamp) {
+    return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
+  }
   const updates = normalizeSourceLinks(req.body ?? {});
   const keys = Object.keys(updates);
   if (keys.length === 0) return res.json({ status: "no updates" });
 
   const scopeId = getSourceScopeId(req.accountId, req.profileId);
+  const activeProfileId = req.profileId || "";
 
   if (updates.name) {
-    const existing = db.prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?").get(scopeId, updates.name.trim(), id);
+    const existing = db
+      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?) AND id != ?")
+      .get(scopeId, updates.name.trim(), id);
     if (existing) {
       return res.status(400).json({ error: `Source \"${updates.name}\" already exists.` });
     }
@@ -98,14 +163,44 @@ router.patch("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   try {
-    const allSources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(scopeId) as SourceRow[];
+    const allSources = db
+      .prepare("SELECT * FROM sources WHERE profileId = ?")
+      .all(scopeId) as SourceRow[];
     const validationError = validateSourceLinks(id, allSources, updates);
     if (validationError) return res.status(400).json({ error: validationError });
 
+    if (hasAnyUpdate(updates, ["name", "type", "networkName"])) {
+      updates.detailsVersion = sqlIncrement("detailsVersion");
+    }
+    if (hasAnyUpdate(updates, ["isActive", "suspendedAt"])) {
+      updates.availabilityVersion = sqlIncrement("availabilityVersion");
+    }
+    if (hasAnyUpdate(updates, ["aliasForSourceId", "providedBySourceId"])) {
+      updates.relationshipVersion = sqlIncrement("relationshipVersion");
+    }
+
     const built = buildUpdateClause(SOURCE_UPDATABLE_COLUMNS, updates);
     if (!built) return res.json({ status: "no updates" });
-    const stmt = db.prepare(`UPDATE sources SET ${built.setClause}, updatedAt = CURRENT_TIMESTAMP WHERE id = ? AND profileId = ?`);
-    stmt.run(...built.values, id, scopeId);
+    const stmt = db.prepare(
+      `UPDATE sources SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+    );
+    const result = stmt.run(...built.values, Date.now(), id, scopeId);
+    if (result.changes > 0) {
+      const row = selectSourceForSync(id, scopeId);
+      if (row) {
+        recordServerSyncOperation({
+          accountId: req.accountId || "local",
+          profileId: activeProfileId,
+          entityType: "source",
+          entityId: id,
+          action: "update",
+          payload: sourceSyncPayload(row),
+          createdAt: row.updatedAt,
+          requestMethod: req.method,
+          requestUrl: req.originalUrl,
+        });
+      }
+    }
     res.json({ status: "updated" });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
@@ -116,18 +211,48 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   try {
     const scopeId = getSourceScopeId(req.accountId, req.profileId);
+    const activeProfileId = req.profileId || "";
+    const row = selectSourceForSync(id, scopeId);
     const result = db.transaction(() => {
-      db.prepare("UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND aliasForSourceId = ?").run(scopeId, id);
-      db.prepare("UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE profileId = ? AND providedBySourceId = ?").run(scopeId, id);
+      db.prepare(
+        "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE profileId = ? AND aliasForSourceId = ?",
+      ).run(Date.now(), scopeId, id);
+      db.prepare(
+        "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE profileId = ? AND providedBySourceId = ?",
+      ).run(Date.now(), scopeId, id);
 
-      let deleted = db.prepare("DELETE FROM sources WHERE id = ? AND profileId = ?").run(id, scopeId);
-      if (deleted.changes === 0 && process.env.AUTHORIZATION_REQUIRED !== 'true') {
-        db.prepare("UPDATE sources SET aliasForSourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE aliasForSourceId = ?").run(id);
-        db.prepare("UPDATE sources SET providedBySourceId = NULL, updatedAt = CURRENT_TIMESTAMP WHERE providedBySourceId = ?").run(id);
+      let deleted = db
+        .prepare("DELETE FROM sources WHERE id = ? AND profileId = ?")
+        .run(id, scopeId);
+      if (deleted.changes === 0) {
+        db.prepare(
+          "UPDATE sources SET aliasForSourceId = NULL, updatedAt = ? WHERE aliasForSourceId = ?",
+        ).run(Date.now(), id);
+        db.prepare(
+          "UPDATE sources SET providedBySourceId = NULL, updatedAt = ? WHERE providedBySourceId = ?",
+        ).run(Date.now(), id);
         deleted = db.prepare("DELETE FROM sources WHERE id = ?").run(id);
       }
       return deleted;
     })();
+
+    if (row && result.changes > 0) {
+      recordServerSyncOperation({
+        accountId: req.accountId || "local",
+        profileId: activeProfileId,
+        entityType: "source",
+        entityId: id,
+        action: "delete",
+        payload: {
+          id,
+          profileId: scopeId,
+          updatedAt: Date.now(),
+        },
+        tombstoneProfileId: scopeId,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+    }
 
     res.json({ status: "deleted", changes: result.changes });
   } catch (e) {
@@ -136,3 +261,25 @@ router.delete("/api/sources/:id", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 export default router;
+
+function hasAnyUpdate(updates: Record<string, unknown>, keys: string[]): boolean {
+  return keys.some((key) => Object.hasOwn(updates, key));
+}
+
+function sqlIncrement(column: string): SqlExpression {
+  return sqlExpression(`${column} + 1`);
+}
+
+function selectSourceForSync(id: string, profileId: string): SourceRow | null {
+  return (
+    (db.prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?").get(id, profileId) as
+      SourceRow | undefined) ?? null
+  );
+}
+
+function sourceSyncPayload(row: SourceRow): Record<string, unknown> {
+  return {
+    ...row,
+    isActive: row.isActive === 1,
+  };
+}

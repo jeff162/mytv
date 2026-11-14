@@ -1,57 +1,58 @@
 # Agent Instructions for MyTV
 
-This file provides context for AI assistants working on the MyTV codebase.
+This file is the entry point for AI assistants working on MyTV. It is loaded every session, so it stays
+short: the few rules that always apply, then pointers to the docs that hold the detail. Read a doc when
+the task calls for it rather than all of them up front, which keeps context focused on the task.
 
-## Development Philosophy
+## Hard rule: a question is not a build request
 
-### 1. Comprehensive Solutions over One-Off Fixes
+When the user asks a question, reports what the app did, asks "is this right?", or thinks out loud about
+a direction, answer and, if useful, propose. Do not edit files. Start changing things only on an
+explicit go ("go ahead", "do it", "fix it", "add it"). Answering a design question, or the user picking
+among offered options, is not a go.
 
-When asked to implement a feature or fix a bug, identify the underlying root cause and correct the system as a whole rather than patching the immediate symptom. For example:
+This is deliberately firm because it is the rule most easily talked out of "just this once": if a
+situation feels like an exception, that feeling is the rule firing. Unrequested edits cost the user
+review time and can land on files they are editing. Check it before acting, not after.
 
-- If asked to handle a specific shutdown signal (like SIGINT), proactively handle all standard termination signals (SIGTERM, SIGHUP).
-- If fixing a responsive CSS issue, assess the structural CSS for related or systemic layout bugs instead of just adding a mobile breakpoint.
+## Other rules that always apply
 
-### 2. High-Quality Production Mindset
+- **No git writes unless explicitly asked**, and do not offer to commit. The user handles commits and
+  pushes. Details in `docs/agent-profile.md`.
+- **Propose wider scope before taking it.** Fixing the cause rather than the symptom is welcome, but
+  explain what was found and propose the larger change first, so the user can decide how to sequence
+  it.
+- **Stricter instruction wins.** Some rules appear in more than one file so each entry point stands on
+  its own. If two statements seem to conflict (between docs, comments or these instruction files),
+  follow the stricter one and point out the conflict rather than silently rewriting either.
 
-Treat this as a high-quality production application. Anticipate edge cases, maintain strict type compliance, ensure accessibility, and always follow security best practices.
+## Start Here
 
-### 3. Proactive Improvement
+MyTV has two clients: the original React web app served by a Node/Express household server, and a
+Flutter client in `clients/flutter/` that is becoming the primary installed app everywhere: native
+builds, and on iPhone its web build served by the household server (ADR-020). The Flutter app keeps
+its own local SQLite database, works without a server, and syncs a profile with the household server
+when one is connected. The web app is the behavioral reference: Flutter is a port of its
+show-management rules, not a reinterpretation.
 
-If fulfilling a request uncovers technical debt, a duplicated pattern, or a brittle feature, address it globally.
+For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Reading Order".
 
-### 4. Maintainability over Cleverness
+## Which doc to read
 
-Prefer clear behavior and readable code over clever or overly abstract solutions. Preserve existing product conventions unless there is a deliberate reason to change them. Interfaces should support natural workflows.
+| Before | Read |
+| --- | --- |
+| Starting substantial work in a session | `docs/agent-profile.md` (working habits, environment footguns, verification) |
+| Any non-trivial change | `docs/collaboration-notes.md` (decision principles, code structure, testing) |
+| Writing or changing code comments | `docs/code-commenting-style.md` |
+| Editing anything in `docs/` | `docs/collaboration-notes.md` → *Documentation* |
+| Working on or answering questions about sync, persistence or shared systems | `docs/architecture.md`, and `docs/sync-scenarios.md` for sync behavior |
+| Changing Watch Now, Library, Recs, show dialogs or show-state rules (either client) | `docs/flutter-parity.md`, then the matching web implementation |
+| Building or changing UI | `docs/ui-patterns.md` |
+| Running, testing or verifying anything | `docs/DEVELOPMENT.md` |
+| Reversing or adding an architectural decision | `docs/decisions.md` |
+| Deferring work, or starting something that may already be planned | `docs/backlog/README.md` |
+| Preparing a release | `docs/RELEASE.md` |
 
-## AI Collaboration & Code Quality
-
-### 1. Code Commenting
-
-- Comment **systems and intent**, not individual lines.
-- Place comments at **system entry points** (top of module, key function, or complex logic).
-- Do not comment simple CRUD, structural UI narration (e.g., "Render Header"), or obvious logic.
-
-### 2. Keeping Documentation Updated
-
-- If a change introduces or alters a shared system, persistence rule, UI pattern, or invariant, **update the relevant markdown files** (`docs/architecture.md`, `docs/ui-patterns.md`, or this `AGENTS.md` file) so future agents understand the new architecture.
-- **Context Over Dictates**: When updating documentation, capture the *why*, the thought process, and the intended behavior rather than just writing out rules (e.g. "Do this", "Don't do that"). Provide context so future agents can make the right decisions when maintaining or extending functionality.
-
-### 3. Component Strategy & Architecture
-
-- Prefer reusing shared components and transient interactions over duplicating page-specific variants.
-- Assume optimistic UI is acceptable when it keeps local interaction smooth and failures are low-risk.
-- Review `docs/architecture.md` and `docs/ui-patterns.md` before implementing major structural changes.
-
-## General Information
-
-For details on the architecture, backend patterns, and notification systems, see `docs/architecture.md`.
-For details on UI rules, modal construction, and Tailwind usage, see `docs/ui-patterns.md`.
-For pending tasks, known issues, and future enhancements, see `docs/TODO.md`. Agents should check and update this file when deferring non-critical work.
-
-## Developer Notes
-
-- When adding new components, use **Tailwind CSS 4** utility classes.
-- Use **Motion** (`motion/react`) for layout transitions.
-- All icons must come from **lucide-react**.
-- Ensure any new environment variables are added to `.env.example`.
-- Build-time constants sourced from `package.json` (e.g. `__APP_VERSION__`, `__APP_REPO_URL__`) are wired through `vite.config.ts`'s `define` block and declared in `src/vite-env.d.ts`. Never hardcode the version or repo URL in components — surface a new `__APP_*__` constant from there instead so `package.json` stays the single source of truth.
+"Only investigating" or "only answering a question" is not a reason to skip the relevant doc:
+rebuilding the model from source wastes time and misses the why. Use the code to verify a doc, and fix
+the doc if it is stale.

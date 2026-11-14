@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+class SyncOperation {
+  const SyncOperation({
+    required this.operationId,
+    required this.deviceId,
+    required this.profileId,
+    required this.entityType,
+    required this.action,
+    required this.createdAt,
+    this.entityId,
+    this.payload,
+    this.appliedAt,
+    this.request,
+  });
+
+  final String operationId;
+  final String deviceId;
+  final String profileId;
+  final String entityType;
+  final String? entityId;
+  final String action;
+  final Map<String, Object?>? payload;
+  final int createdAt;
+  final int? appliedAt;
+  final SyncRequestMeta? request;
+
+  Map<String, Object?> toJson() {
+    return {
+      'operationId': operationId,
+      'deviceId': deviceId,
+      'profileId': profileId,
+      'entityType': entityType,
+      'entityId': entityId,
+      'action': action,
+      'payload': payload,
+      'createdAt': createdAt,
+      'appliedAt': appliedAt,
+      'request': request?.toJson(),
+    };
+  }
+
+  factory SyncOperation.fromJson(Map<String, Object?> json) {
+    final requestJson = json['request'];
+    return SyncOperation(
+      operationId: json['operationId'] as String,
+      deviceId: json['deviceId'] as String,
+      profileId: json['profileId'] as String,
+      entityType: json['entityType'] as String,
+      entityId: json['entityId'] as String?,
+      action: json['action'] as String,
+      payload: (json['payload'] as Map?)?.cast<String, Object?>(),
+      createdAt: (json['createdAt'] as num).toInt(),
+      appliedAt: (json['appliedAt'] as num?)?.toInt(),
+      request: requestJson is Map<String, Object?>
+          ? SyncRequestMeta.fromJson(requestJson)
+          : null,
+    );
+  }
+}
+
+class SyncRequestMeta {
+  const SyncRequestMeta({this.method, this.url});
+
+  final String? method;
+  final String? url;
+
+  Map<String, Object?> toJson() {
+    return {'method': method, 'url': url};
+  }
+
+  factory SyncRequestMeta.fromJson(Map<String, Object?> json) {
+    return SyncRequestMeta(
+      method: json['method'] as String?,
+      url: json['url'] as String?,
+    );
+  }
+}
+
+class SyncDevice {
+  const SyncDevice({
+    required this.deviceId,
+    required this.accountId,
+    required this.profileId,
+    required this.lastPulledSequence,
+    required this.createdAt,
+    required this.updatedAt,
+    required this.lastSeenAt,
+    this.name,
+  });
+
+  final String deviceId;
+  final String accountId;
+  final String profileId;
+  final String? name;
+  final int lastPulledSequence;
+  final int createdAt;
+  final int updatedAt;
+  final int lastSeenAt;
+
+  factory SyncDevice.fromJson(Map<String, Object?> json) {
+    return SyncDevice(
+      deviceId: json['deviceId'] as String,
+      accountId: json['accountId'] as String,
+      profileId: json['profileId'] as String,
+      name: json['name'] as String?,
+      lastPulledSequence: (json['lastPulledSequence'] as num).toInt(),
+      createdAt: (json['createdAt'] as num).toInt(),
+      updatedAt: (json['updatedAt'] as num).toInt(),
+      lastSeenAt: (json['lastSeenAt'] as num).toInt(),
+    );
+  }
+}
+
+/// The server's sync generations for a profile: numbers it raises when a
+/// restore or wipe replaces the profile's data or the household source list
+/// (`server/services/syncGenerations.ts`). A device that synced against
+/// different numbers is holding data the server replaced.
+class SyncGenerations {
+  const SyncGenerations({
+    required this.profile,
+    required this.householdSources,
+  });
+
+  final int profile;
+  final int householdSources;
+
+  static SyncGenerations? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final profile = json['profile'];
+    final householdSources = json['householdSources'];
+    if (profile is! num || householdSources is! num) return null;
+    return SyncGenerations(
+      profile: profile.toInt(),
+      householdSources: householdSources.toInt(),
+    );
+  }
+}
+
+/// A profile's current rows on the server, with the cursor and generations
+/// they match, read together (`GET /api/sync/snapshot`) so a device that
+/// joins the profile starts from a consistent copy.
+class ProfileSnapshot {
+  const ProfileSnapshot({
+    required this.shows,
+    required this.sources,
+    required this.recommendations,
+    required this.contacts,
+    required this.received,
+    required this.cursor,
+    required this.generations,
+    this.sent = const [],
+  });
+
+  final List<Map<String, Object?>> shows;
+  final List<Map<String, Object?>> sources;
+  final List<Map<String, Object?>> recommendations;
+  final List<Map<String, Object?>> contacts;
+  final List<Map<String, Object?>> received;
+  final List<Map<String, Object?>> sent;
+  final int cursor;
+  final SyncGenerations generations;
+
+  static ProfileSnapshot? fromJson(Map<String, Object?> json) {
+    final cursor = json['cursor'];
+    final generations = SyncGenerations.fromJson(json['generations']);
+    if (cursor is! num || generations == null) return null;
+    List<Map<String, Object?>> rows(String key) => [
+      for (final row in (json[key] as List<dynamic>? ?? const []))
+        if (row is Map) row.cast<String, Object?>(),
+    ];
+    return ProfileSnapshot(
+      shows: rows('shows'),
+      sources: rows('sources'),
+      recommendations: rows('recommendations'),
+      contacts: rows('contacts'),
+      received: rows('received'),
+      sent: rows('sent'),
+      cursor: cursor.toInt(),
+      generations: generations,
+    );
+  }
+}
+
+/// What a household send did (`POST /api/share/send-local`): who got a
+/// send and how many shows it carried, and who was skipped because they
+/// already had every show.
+class HouseholdSendResult {
+  const HouseholdSendResult({required this.sent, required this.skipped});
+
+  final List<({String profileId, int showCount})> sent;
+  final List<String> skipped;
+
+  static HouseholdSendResult fromJson(Map<String, Object?> json) {
+    return HouseholdSendResult(
+      sent: [
+        for (final row in (json['sent'] as List<dynamic>? ?? const []))
+          if (row is Map && row['profileId'] is String)
+            (
+              profileId: row['profileId'] as String,
+              showCount: (row['showCount'] as num?)?.toInt() ?? 0,
+            ),
+      ],
+      skipped: [
+        for (final id in (json['skipped'] as List<dynamic>? ?? const []))
+          if (id is String) id,
+      ],
+    );
+  }
+}
+
+/// The server's answer to a device adding its profile with its data
+/// (`POST /api/sync/profiles`): how its changes were handled, as for a
+/// push, plus the profile as the server stored it and where this device's
+/// cursor now stands.
+class AddProfileResponse {
+  const AddProfileResponse({
+    required this.push,
+    required this.profile,
+    required this.generations,
+  });
+
+  final SyncPushResponse push;
+  final Map<String, Object?> profile;
+  final SyncGenerations generations;
+
+  int get cursor => push.cursor;
+
+  static AddProfileResponse? fromJson(Map<String, Object?> json) {
+    final profile = json['profile'];
+    final generations = SyncGenerations.fromJson(json['generations']);
+    if (profile is! Map || generations == null) return null;
+    return AddProfileResponse(
+      push: SyncPushResponse.fromJson(json),
+      profile: profile.cast<String, Object?>(),
+      generations: generations,
+    );
+  }
+}
+
+/// Why a sync stopped to ask the user before going on.
+enum SyncResetKind {
+  /// The profile was restored or wiped on the server.
+  profileRestored,
+
+  /// The household source list was restored or cleared on the server.
+  householdSourcesRestored,
+
+  /// The server no longer keeps the changes this device missed (it was
+  /// away longer than the server holds them), and it has changes of its
+  /// own the server will not take.
+  deviceAway,
+}
+
+/// A reset waiting for the user's answer, with what it would cost them.
+class PendingSyncReset {
+  const PendingSyncReset({
+    required this.profileId,
+    required this.kind,
+    required this.unsyncedChanges,
+  });
+
+  final String profileId;
+  final SyncResetKind kind;
+
+  /// The changes on this device the server's copy would replace: all of
+  /// the profile's, or for a household sources reset its source changes.
+  final int unsyncedChanges;
+}
+
+/// Thrown by a sync that found a reset waiting for the user's answer. The
+/// device's queued changes for the reset scope are kept until then.
+class SyncResetPending implements Exception {
+  const SyncResetPending(this.kind);
+
+  final SyncResetKind kind;
+
+  @override
+  String toString() => 'SyncResetPending($kind)';
+}
+
+class SyncPushResponse {
+  const SyncPushResponse({
+    required this.success,
+    required this.accepted,
+    required this.applied,
+    required this.storedOnly,
+    required this.skipped,
+    required this.cursor,
+    required this.snapshotRequired,
+    required this.errors,
+    this.conflicts = const [],
+    this.partial = const [],
+    this.profileResetRequired = false,
+    this.householdSourcesResetRequired = false,
+  });
+
+  /// The server refused this push's changes for the profile, or for the
+  /// household source list, because the device sent a generation that is
+  /// no longer current. Those changes were not stored.
+  final bool profileResetRequired;
+  final bool householdSourcesResetRequired;
+
+  final bool success;
+  final int accepted;
+  final int applied;
+  final int storedOnly;
+  final int skipped;
+  final int cursor;
+
+  /// The push's cursor is older than the point the server has purged its
+  /// log to, so this device missed changes that are gone. Nothing was
+  /// stored.
+  final bool snapshotRequired;
+  final List<SyncPushError> errors;
+
+  /// Changes refused because they collide with one made elsewhere since
+  /// this device last pulled. They were not stored, and stay queued: the
+  /// device pulls, compares and holds them for its user to decide.
+  final List<SyncPushError> conflicts;
+
+  /// Updates the server applied with some fields left out, because a
+  /// newer edit of those fields was made elsewhere. The rest applied.
+  final List<SyncPushPartial> partial;
+
+  Set<String> get conflictOperationIds => conflicts
+      .map((conflict) => conflict.operationId)
+      .whereType<String>()
+      .toSet();
+
+  bool get needsReconcilePull => skipped > 0 || snapshotRequired;
+
+  Set<String> get errorOperationIds => errors
+      .map((error) => error.operationId)
+      .whereType<String>()
+      .where((operationId) => operationId.isNotEmpty)
+      .toSet();
+
+  String get errorSummary {
+    final uniqueReasons = errors
+        .map((error) => error.error.trim())
+        .where((error) => error.isNotEmpty)
+        .toSet()
+        .toList();
+    if (uniqueReasons.isEmpty) return 'sync operation rejected';
+    if (uniqueReasons.length == 1) return uniqueReasons.single;
+    return uniqueReasons.join('; ');
+  }
+
+  factory SyncPushResponse.fromJson(Map<String, Object?> json) {
+    final errorsJson = json['errors'] as List<dynamic>? ?? <dynamic>[];
+    final resetRequired = json['resetRequired'];
+    bool reset(String key) =>
+        resetRequired is Map && resetRequired[key] == true;
+    return SyncPushResponse(
+      profileResetRequired: reset('profile'),
+      householdSourcesResetRequired: reset('householdSources'),
+      success: (json['success'] as bool?) ?? false,
+      accepted: (json['accepted'] as num?)?.toInt() ?? 0,
+      applied: (json['applied'] as num?)?.toInt() ?? 0,
+      storedOnly: (json['storedOnly'] as num?)?.toInt() ?? 0,
+      skipped: (json['skipped'] as num?)?.toInt() ?? 0,
+      cursor: (json['cursor'] as num?)?.toInt() ?? 0,
+      snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
+      errors: errorsJson
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushError.fromJson)
+          .toList(),
+      conflicts: (json['conflicts'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushError.fromJson)
+          .toList(),
+      partial: (json['partial'] as List<dynamic>? ?? const [])
+          .whereType<Map<String, Object?>>()
+          .map(SyncPushPartial.fromJson)
+          .whereType<SyncPushPartial>()
+          .toList(),
+    );
+  }
+}
+
+class SyncPushPartial {
+  const SyncPushPartial({required this.operationId, required this.fields});
+
+  final String operationId;
+
+  /// The fields that lost to a newer edit made elsewhere.
+  final List<String> fields;
+
+  static SyncPushPartial? fromJson(Map<String, Object?> json) {
+    final operationId = json['operationId'];
+    if (operationId is! String) return null;
+    return SyncPushPartial(
+      operationId: operationId,
+      fields: [
+        for (final field in (json['fields'] as List? ?? const []))
+          if (field is String) field,
+      ],
+    );
+  }
+}
+
+class SyncPushError {
+  const SyncPushError({required this.operationId, required this.error});
+
+  final String? operationId;
+  final String error;
+
+  factory SyncPushError.fromJson(Map<String, Object?> json) {
+    return SyncPushError(
+      operationId: json['operationId'] as String?,
+      error: json['error'] as String? ?? 'Unknown sync error',
+    );
+  }
+}
+
+class PullSyncResponse {
+  const PullSyncResponse({
+    required this.success,
+    required this.cursor,
+    required this.latestSequence,
+    required this.hasMore,
+    required this.snapshotRequired,
+    required this.operations,
+  });
+
+  final bool success;
+  final int cursor;
+  final int latestSequence;
+  final bool hasMore;
+
+  /// The cursor is older than the point the server has purged its log to,
+  /// so the operations returned do not cover everything this device
+  /// missed, and it has to refresh from the server's current rows.
+  final bool snapshotRequired;
+  final List<SyncOperationWithSequence> operations;
+
+  factory PullSyncResponse.fromJson(Map<String, Object?> json) {
+    final ops = (json['operations'] as List<dynamic>? ?? <dynamic>[])
+        .whereType<Map<String, Object?>>()
+        .map(SyncOperationWithSequence.fromJson)
+        .toList();
+
+    return PullSyncResponse(
+      success: (json['success'] as bool?) ?? false,
+      cursor: (json['cursor'] as num).toInt(),
+      latestSequence: (json['latestSequence'] as num).toInt(),
+      hasMore: (json['hasMore'] as bool?) ?? false,
+      snapshotRequired: (json['snapshotRequired'] as bool?) ?? false,
+      operations: ops,
+    );
+  }
+}
+
+class SyncOperationWithSequence extends SyncOperation {
+  const SyncOperationWithSequence({
+    required super.operationId,
+    required super.deviceId,
+    required super.profileId,
+    required super.entityType,
+    required super.action,
+    required super.createdAt,
+    required this.sequence,
+    required this.receivedAt,
+    super.entityId,
+    super.payload,
+    super.appliedAt,
+    super.request,
+  });
+
+  final int sequence;
+  final int receivedAt;
+
+  factory SyncOperationWithSequence.fromJson(Map<String, Object?> json) {
+    final base = SyncOperation.fromJson(json);
+    return SyncOperationWithSequence(
+      operationId: base.operationId,
+      deviceId: base.deviceId,
+      profileId: base.profileId,
+      entityType: base.entityType,
+      action: base.action,
+      createdAt: base.createdAt,
+      entityId: base.entityId,
+      payload: base.payload,
+      appliedAt: base.appliedAt,
+      request: base.request,
+      sequence: (json['sequence'] as num).toInt(),
+      receivedAt: (json['receivedAt'] as num).toInt(),
+    );
+  }
+}

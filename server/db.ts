@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -19,10 +19,10 @@ import type { CountRow } from "./db/types";
 
 const dbName = process.env.DB_NAME || "mytv.db";
 export const db = new Database(dbName);
-db.pragma('journal_mode = WAL');
-db.pragma('synchronous = NORMAL');
-db.pragma('temp_store = MEMORY');
-db.pragma('cache_size = -10000'); // 10MB cache
+db.pragma("journal_mode = WAL");
+db.pragma("synchronous = NORMAL");
+db.pragma("temp_store = MEMORY");
+db.pragma("cache_size = -10000"); // 10MB cache
 
 // Pidfile lives next to the DB so it inherits the same configurable
 // location: `DB_NAME=/var/lib/mytv/foo.db` → `/var/lib/mytv/foo.pid`.
@@ -31,10 +31,10 @@ db.pragma('cache_size = -10000'); // 10MB cache
 // instead of probing a hardcoded port (which is fragile and would
 // kill an unrelated process if something else has taken the port).
 const parsedDbPath = path.parse(dbName);
-export const PIDFILE_PATH = path.join(parsedDbPath.dir, parsedDbPath.name + '.pid');
+export const PIDFILE_PATH = path.join(parsedDbPath.dir, parsedDbPath.name + ".pid");
 
 export function writePidfile(): void {
-  fs.writeFileSync(PIDFILE_PATH, String(process.pid) + '\n');
+  fs.writeFileSync(PIDFILE_PATH, String(process.pid) + "\n");
 }
 
 // Only remove the pidfile if it still names *us*. Guards against an
@@ -44,7 +44,7 @@ export function writePidfile(): void {
 // short-circuits the second start before it gets here.
 function removePidfile(): void {
   try {
-    const contents = fs.readFileSync(PIDFILE_PATH, 'utf8').trim();
+    const contents = fs.readFileSync(PIDFILE_PATH, "utf8").trim();
     if (contents === String(process.pid)) {
       fs.unlinkSync(PIDFILE_PATH);
     }
@@ -74,16 +74,19 @@ process.on("SIGHUP", handleGracefulShutdown);
 // `applyMigrations` becomes a no-op. An existing database keeps
 // the old behavior — bootstrap is a no-op for tables it already
 // has, and the migrations run to bring it up to the latest shape.
-const isFreshInstall = (db
-  .prepare("SELECT count(*) as count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")
-  .get() as CountRow).count === 0;
+const isFreshInstall =
+  (
+    db
+      .prepare(
+        "SELECT count(*) as count FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'",
+      )
+      .get() as CountRow
+  ).count === 0;
 
 // Two paths from here:
 //   - Fresh install: `buildBaseSchema(db)` creates every table and
 //     index in their latest shape, we stamp `user_version` at LATEST
-//     directly, and `applyMigrations` is skipped. The base-schema
-//     constructor is also reusable for seeding scratch databases
-//     during cross-version backup restore (see docs/TODO.md).
+//     directly, and `applyMigrations` is skipped.
 //   - Existing install (any version): `applyMigrations` brings it
 //     up to LATEST. No schema bootstrap here — every migration that
 //     creates a new table or column already uses IF NOT EXISTS, so
@@ -99,25 +102,36 @@ if (isFreshInstall) {
   // hit `applyMigrations` instead and so don't get this row written;
   // their absence of an explicit value means `isHouseholdMode` falls
   // back to `false`, preserving their per-profile source data.
-  //
-  // Skipped under AUTHORIZATION_REQUIRED=true because in that mode
-  // accounts are independent users and `isHouseholdMode` short-
-  // circuits to `false` anyway — the row would just be dead weight.
-  if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
-    db.prepare(`
-      INSERT INTO account_settings (accountId, key, value)
-      VALUES ('local', 'householdSources', 'true')
-    `).run();
-  }
+  db.prepare(
+    `
+    INSERT INTO account_settings (accountId, key, value)
+    VALUES ('local', 'householdSources', 'true')
+  `,
+  ).run();
 
   console.log(`[DB] Fresh install: schema initialized at v${LATEST_SCHEMA_VERSION}`);
 } else {
   applyMigrations(db);
 }
 
-if (process.env.AUTHORIZATION_REQUIRED !== 'true') {
-  const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as CountRow;
-  if (profileCount.count === 0) {
-    console.log("No profiles found. Starting fresh.");
+const profileCount = db.prepare("SELECT COUNT(*) as count FROM profiles").get() as CountRow;
+if (profileCount.count === 0) {
+  console.log("No profiles found. Starting fresh.");
+}
+
+// Shrinks the file after an operation that removes a lot at once
+// (deleting a profile, a Replace restore, Delete All My Data). SQLite
+// reuses freed pages but never returns them, so without this the file
+// stays at its largest size. These operations are rare and the user waits
+// for them, so the rewrite and the writes it blocks go unnoticed. Called
+// after the delete has committed, because VACUUM cannot run inside a
+// transaction; a failure is logged rather than reported, since the delete
+// itself succeeded.
+export function compactDatabase(): void {
+  try {
+    db.exec("VACUUM");
+    db.pragma("optimize");
+  } catch (error) {
+    console.error("[DB] Compaction failed:", error);
   }
 }

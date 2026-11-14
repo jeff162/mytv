@@ -1,0 +1,360 @@
+{
+  "description": "How a profile's source links (Same as, Provided by) decide what a source and a show's service look like. Read by server/tests/sourceRules.test.ts (src/lib/sourceGraph.ts) and clients/flutter/test/source_rules_test.dart (SourceHelper). For each source: its alias root, whether it can be watched now, the line under its tile, and every source it depends on. For each service name a show might carry: the name shown on the show, and whether the show is suspended and since when. A service is read trimmed, so stray spaces still find their source.",
+  "cases": [
+    {
+      "id": "standalone-sources",
+      "sources": [
+        { "id": "netflix", "name": "Netflix" },
+        { "id": "max", "name": "Max", "isActive": false, "suspendedAt": 1782864000000 },
+        { "id": "wnbc", "name": "WNBC 4", "type": "ota", "networkName": "NBC" }
+      ],
+      "expected": {
+        "sources": {
+          "netflix": { "root": "netflix", "active": true, "label": null, "dependsOn": ["netflix"] },
+          "max": { "root": "max", "active": false, "label": null, "dependsOn": ["max"] },
+          "wnbc": { "root": "wnbc", "active": true, "label": "NBC", "dependsOn": ["wnbc"] }
+        },
+        "services": [
+          {
+            "service": "Netflix",
+            "display": "Netflix",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          {
+            "service": "netflix",
+            "display": "Netflix",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          {
+            "service": "Max",
+            "display": "Max",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          },
+          {
+            "service": "Criterion",
+            "display": "Criterion",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          {
+            "service": " Netflix ",
+            "display": "Netflix",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          {
+            "service": "Max ",
+            "display": "Max",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          },
+          {
+            "service": " Criterion",
+            "display": "Criterion",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          { "service": "  ", "display": "", "suspended": false, "suspendedSince": null },
+          { "service": "", "display": "", "suspended": false, "suspendedSince": null },
+          { "service": null, "display": "", "suspended": false, "suspendedSince": null }
+        ]
+      }
+    },
+    {
+      "id": "an-alias-follows-the-source-it-names",
+      "sources": [
+        { "id": "disney", "name": "Disney+" },
+        {
+          "id": "disney-plus",
+          "name": "Disney Plus",
+          "aliasForSourceId": "disney",
+          "isActive": false
+        }
+      ],
+      "expected": {
+        "sources": {
+          "disney": { "root": "disney", "active": true, "label": null, "dependsOn": ["disney"] },
+          "disney-plus": {
+            "root": "disney",
+            "active": true,
+            "label": "Same as Disney+",
+            "dependsOn": ["disney", "disney-plus"]
+          }
+        },
+        "services": [
+          {
+            "service": "Disney Plus",
+            "display": "Disney+",
+            "suspended": false,
+            "suspendedSince": null
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-alias-of-a-suspended-source",
+      "sources": [
+        { "id": "max", "name": "Max", "isActive": false, "suspendedAt": 1782864000000 },
+        { "id": "hbo", "name": "HBO Max", "aliasForSourceId": "max" }
+      ],
+      "expected": {
+        "sources": {
+          "max": { "root": "max", "active": false, "label": null, "dependsOn": ["max"] },
+          "hbo": {
+            "root": "max",
+            "active": false,
+            "label": "Same as Max",
+            "dependsOn": ["hbo", "max"]
+          }
+        },
+        "services": [
+          {
+            "service": "HBO Max",
+            "display": "Max",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          },
+          { "service": "Max", "display": "Max", "suspended": true, "suspendedSince": 1782864000000 }
+        ]
+      }
+    },
+    {
+      "id": "a-carried-channel-with-its-provider-on",
+      "sources": [
+        { "id": "fubo", "name": "fuboTV" },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "fubo" }
+      ],
+      "expected": {
+        "sources": {
+          "fubo": { "root": "fubo", "active": true, "label": null, "dependsOn": ["fubo"] },
+          "bravo": {
+            "root": "bravo",
+            "active": true,
+            "label": "Via fuboTV",
+            "dependsOn": ["bravo", "fubo"]
+          }
+        },
+        "services": [
+          { "service": "Bravo", "display": "fuboTV", "suspended": false, "suspendedSince": null },
+          { "service": "fuboTV", "display": "fuboTV", "suspended": false, "suspendedSince": null }
+        ]
+      }
+    },
+    {
+      "id": "a-carried-channel-off-because-its-provider-is",
+      "sources": [
+        { "id": "fubo", "name": "fuboTV", "isActive": false, "suspendedAt": 1782864000000 },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "fubo" }
+      ],
+      "expected": {
+        "sources": {
+          "fubo": { "root": "fubo", "active": false, "label": null, "dependsOn": ["fubo"] },
+          "bravo": {
+            "root": "bravo",
+            "active": false,
+            "label": "Via fuboTV",
+            "dependsOn": ["bravo", "fubo"]
+          }
+        },
+        "services": [
+          {
+            "service": "Bravo",
+            "display": "fuboTV",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          }
+        ]
+      }
+    },
+    {
+      "id": "a-carried-channel-suspended-on-its-own",
+      "sources": [
+        { "id": "fubo", "name": "fuboTV" },
+        {
+          "id": "bravo",
+          "name": "Bravo",
+          "providedBySourceId": "fubo",
+          "isActive": false,
+          "suspendedAt": 1785542400000
+        }
+      ],
+      "expected": {
+        "sources": {
+          "fubo": { "root": "fubo", "active": true, "label": null, "dependsOn": ["fubo"] },
+          "bravo": {
+            "root": "bravo",
+            "active": false,
+            "label": "Via fuboTV",
+            "dependsOn": ["bravo", "fubo"]
+          }
+        },
+        "services": [
+          {
+            "service": "Bravo",
+            "display": "fuboTV",
+            "suspended": true,
+            "suspendedSince": 1785542400000
+          },
+          { "service": "fuboTV", "display": "fuboTV", "suspended": false, "suspendedSince": null }
+        ]
+      }
+    },
+    {
+      "id": "a-carrier-that-is-an-alias-of-a-suspended-source",
+      "sources": [
+        { "id": "yttv", "name": "YouTube TV", "isActive": false, "suspendedAt": 1782864000000 },
+        { "id": "youtube", "name": "YouTube", "aliasForSourceId": "yttv" },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "youtube" }
+      ],
+      "expected": {
+        "sources": {
+          "yttv": { "root": "yttv", "active": false, "label": null, "dependsOn": ["yttv"] },
+          "youtube": {
+            "root": "yttv",
+            "active": false,
+            "label": "Same as YouTube TV",
+            "dependsOn": ["youtube", "yttv"]
+          },
+          "bravo": {
+            "root": "bravo",
+            "active": false,
+            "label": "Via YouTube",
+            "dependsOn": ["bravo", "youtube", "yttv"]
+          }
+        },
+        "services": [
+          {
+            "service": "Bravo",
+            "display": "YouTube TV",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          },
+          {
+            "service": "YouTube",
+            "display": "YouTube TV",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          }
+        ]
+      }
+    },
+    {
+      "id": "an-alias-of-a-carried-channel",
+      "sources": [
+        { "id": "fubo", "name": "fuboTV" },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "fubo" },
+        { "id": "bravo-tv", "name": "Bravo TV", "aliasForSourceId": "bravo" }
+      ],
+      "expected": {
+        "sources": {
+          "fubo": { "root": "fubo", "active": true, "label": null, "dependsOn": ["fubo"] },
+          "bravo": {
+            "root": "bravo",
+            "active": true,
+            "label": "Via fuboTV",
+            "dependsOn": ["bravo", "fubo"]
+          },
+          "bravo-tv": {
+            "root": "bravo",
+            "active": true,
+            "label": "Same as Bravo",
+            "dependsOn": ["bravo", "bravo-tv", "fubo"]
+          }
+        },
+        "services": [
+          { "service": "Bravo TV", "display": "fuboTV", "suspended": false, "suspendedSince": null }
+        ]
+      }
+    },
+    {
+      "id": "a-channel-carried-through-two-providers",
+      "sources": [
+        { "id": "sling", "name": "Sling", "isActive": false, "suspendedAt": 1782864000000 },
+        { "id": "amc", "name": "AMC", "providedBySourceId": "sling" },
+        { "id": "amc-plus", "name": "AMC+", "providedBySourceId": "amc" }
+      ],
+      "expected": {
+        "sources": {
+          "sling": { "root": "sling", "active": false, "label": null, "dependsOn": ["sling"] },
+          "amc": {
+            "root": "amc",
+            "active": false,
+            "label": "Via Sling",
+            "dependsOn": ["amc", "sling"]
+          },
+          "amc-plus": {
+            "root": "amc-plus",
+            "active": false,
+            "label": "Via AMC",
+            "dependsOn": ["amc", "amc-plus", "sling"]
+          }
+        },
+        "services": [
+          {
+            "service": "AMC+",
+            "display": "AMC",
+            "suspended": true,
+            "suspendedSince": 1782864000000
+          }
+        ]
+      }
+    },
+    {
+      "id": "links-to-a-missing-source-fall-back-to-the-source-itself",
+      "sources": [
+        { "id": "hbo", "name": "HBO Max", "aliasForSourceId": "gone" },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "gone" },
+        { "id": "amc", "name": "AMC", "providedBySourceId": "gone", "isActive": false }
+      ],
+      "expected": {
+        "sources": {
+          "hbo": {
+            "root": "hbo",
+            "active": true,
+            "label": "Same as another source",
+            "dependsOn": ["hbo"]
+          },
+          "bravo": {
+            "root": "bravo",
+            "active": true,
+            "label": "Provided by another source",
+            "dependsOn": ["bravo"]
+          },
+          "amc": {
+            "root": "amc",
+            "active": false,
+            "label": "Provided by another source",
+            "dependsOn": ["amc"]
+          }
+        },
+        "services": [
+          {
+            "service": "HBO Max",
+            "display": "HBO Max",
+            "suspended": false,
+            "suspendedSince": null
+          },
+          { "service": "Bravo", "display": "Bravo", "suspended": false, "suspendedSince": null },
+          { "service": "AMC", "display": "AMC", "suspended": true, "suspendedSince": null }
+        ]
+      }
+    },
+    {
+      "id": "an-alias-cycle-ends-where-it-started",
+      "sources": [
+        { "id": "a", "name": "A", "aliasForSourceId": "b" },
+        { "id": "b", "name": "B", "aliasForSourceId": "a" }
+      ],
+      "expected": {
+        "sources": {
+          "a": { "root": "a", "active": true, "label": "Same as B", "dependsOn": ["a", "b"] },
+          "b": { "root": "b", "active": true, "label": "Same as A", "dependsOn": ["a", "b"] }
+        },
+        "services": [{ "service": "A", "display": "A", "suspended": false, "suspendedSince": null }]
+      }
+    }
+  ]
+}

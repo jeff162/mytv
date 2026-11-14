@@ -1,11 +1,11 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { precacheAndRoute, createHandlerBoundToURL } from 'workbox-precaching';
-import { registerRoute, NavigationRoute } from 'workbox-routing';
-import { NetworkOnly, NetworkFirst } from 'workbox-strategies';
+import { precacheAndRoute, createHandlerBoundToURL } from "workbox-precaching";
+import { registerRoute, NavigationRoute } from "workbox-routing";
+import { NetworkOnly, NetworkFirst } from "workbox-strategies";
 
 /// <reference lib="webworker" />
 declare let self: ServiceWorkerGlobalScope;
@@ -22,29 +22,31 @@ precacheAndRoute(self.__WB_MANIFEST);
 // `createHandlerBoundToURL('/index.html')` reuses the precache
 // entry for index.html as the response for any navigation request,
 // except `/api/*` (handled by the routes below).
-registerRoute(new NavigationRoute(
-  createHandlerBoundToURL('/index.html'),
-  { denylist: [/^\/api\//, /^\/cache\//] },
-));
+registerRoute(
+  new NavigationRoute(createHandlerBoundToURL("/index.html"), {
+    denylist: [/^\/api\//, /^\/cache\//],
+  }),
+);
 
 // Take control of open clients immediately on activation so a fresh
 // install doesn't have to wait for a reload before serving offline.
 self.skipWaiting();
-self.addEventListener('activate', (event) => {
+self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
 // For mutating requests (POST, PATCH, DELETE)
 registerRoute(
-  ({ url, request }) => url.pathname.startsWith('/api/') && ['POST', 'PATCH', 'PUT', 'DELETE'].includes(request.method),
-  new NetworkOnly()
+  ({ url, request }) =>
+    url.pathname.startsWith("/api/") && ["POST", "PATCH", "PUT", "DELETE"].includes(request.method),
+  new NetworkOnly(),
 );
 
 // For GET requests, try network first, then fallback to cache
 registerRoute(
-  ({ url, request }) => url.pathname.startsWith('/api/') && request.method === 'GET',
+  ({ url, request }) => url.pathname.startsWith("/api/") && request.method === "GET",
   new NetworkFirst({
-    cacheName: 'api-get-cache',
+    cacheName: "api-get-cache",
     networkTimeoutSeconds: 3,
     matchOptions: {
       ignoreSearch: true,
@@ -56,15 +58,15 @@ registerRoute(
             return response;
           }
           return null;
-        }
-      }
-    ]
-  })
+        },
+      },
+    ],
+  }),
 );
 
 // Listen for messages to trigger sync or skip waiting
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
     self.skipWaiting();
   }
 });

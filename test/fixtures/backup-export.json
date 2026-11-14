@@ -1,0 +1,394 @@
+{
+  "description": "A device backup and the file it must produce. Flutter builds `expected` from `device`; the server imports `expected` and its own export has the same row fields. `hashVectors` hold the integrity hash on awkward values. Generated with the server's computeIntegrityHash.",
+  "exportedAt": 1780000000000,
+  "device": {
+    "session": {
+      "accountId": "local",
+      "instanceId": "instance-1",
+      "serverName": "Living Room MyTV",
+      "mdnsName": "mytv",
+      "accountSettings": {
+        "householdSources": false,
+        "enableAI": true,
+        "showRecommendations": true
+      }
+    },
+    "profile": {
+      "id": "profile-1",
+      "name": "Jamie",
+      "avatar": null,
+      "originKind": "server",
+      "originDeviceId": null,
+      "originDeviceName": null
+    },
+    "shareSecret": "ABCD1234",
+    "schemaVersion": 6,
+    "shows": [
+      {
+        "id": "show-1",
+        "profileId": "profile-1",
+        "title": "Severance",
+        "status": "watching",
+        "isArchived": false,
+        "service": "Apple TV+",
+        "updatedAt": 1780000000000,
+        "rawJson": {
+          "id": "show-1",
+          "title": "Severance",
+          "tmdbId": 95396,
+          "currentSeason": 2,
+          "currentEpisode": 3,
+          "progressVersion": 4,
+          "posterUrl": "/severance.jpg",
+          "nextEpisodeReleaseDate": null,
+          "lastAiredDate": "2025-03-21",
+          "totalSeasons": 2,
+          "totalEpisodes": 19,
+          "tmdbData": {
+            "name": "Severance",
+            "number_of_seasons": 2,
+            "vote_average": 8.4
+          },
+          "isArchived": false,
+          "lastAcknowledgedEpisode": "S2E2",
+          "rating": 4.5,
+          "comments": "Great",
+          "lastWatchedAt": 1779990000000,
+          "createdAt": 1770000000000,
+          "episodesRemaining": 7
+        }
+      },
+      {
+        "id": "show-2",
+        "profileId": "profile-1",
+        "title": "Café Society — Ünïcode",
+        "status": "caught-up",
+        "isArchived": true,
+        "service": null,
+        "updatedAt": 1780000000001,
+        "rawJson": {
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "tmdbData": "{\"name\":\"Café\"}",
+          "isArchived": 1,
+          "rating": 4
+        }
+      }
+    ],
+    "sources": [
+      {
+        "id": "src-netflix",
+        "profileId": "profile-1",
+        "name": "Netflix",
+        "type": "streaming",
+        "isActive": true,
+        "updatedAt": 1780000000002,
+        "detailsVersion": 1,
+        "availabilityVersion": 1,
+        "relationshipVersion": 1
+      },
+      {
+        "id": "src-cbs",
+        "profileId": "profile-1",
+        "name": "CBS",
+        "type": "ota",
+        "isActive": false,
+        "updatedAt": 1780000000003,
+        "networkName": "CBS",
+        "suspendedAt": 1779000000000,
+        "providedBySourceId": "src-netflix",
+        "detailsVersion": 2,
+        "availabilityVersion": 3,
+        "relationshipVersion": 4
+      }
+    ],
+    "recommendations": [
+      {
+        "id": "rec-1",
+        "profileId": "profile-1",
+        "title": "The Bear",
+        "updatedAt": 1780000000004,
+        "recommender": "Sid",
+        "notes": "Yes chef",
+        "service": "Hulu",
+        "rawJson": {
+          "tmdbId": 136315,
+          "posterUrl": "/bear.jpg",
+          "tmdbData": {
+            "name": "The Bear"
+          },
+          "createdAt": 1779000000004
+        }
+      }
+    ],
+    "contacts": [
+      {
+        "id": "contact-1",
+        "profileId": "profile-1",
+        "name": "Sid",
+        "updatedAt": 1780000000005,
+        "friendProfileId": "profile-sid",
+        "secret": "SIDSECRT"
+      }
+    ]
+  },
+  "expected": {
+    "profile": {
+      "type": "mytv-backup-all",
+      "backupFormat": 2,
+      "schemaVersion": 6,
+      "exportedAt": 1780000000000,
+      "instanceId": "instance-1",
+      "serverName": "Living Room MyTV",
+      "mdnsName": "mytv",
+      "userId": "profile-1",
+      "accountId": "local",
+      "profileId": "profile-1",
+      "shows": [
+        {
+          "id": "show-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "title": "Severance",
+          "service": "Apple TV+",
+          "tmdbId": 95396,
+          "currentSeason": 2,
+          "currentEpisode": 3,
+          "progressVersion": 4,
+          "status": "watching",
+          "posterUrl": "/severance.jpg",
+          "nextEpisodeReleaseDate": null,
+          "lastAiredDate": "2025-03-21",
+          "totalSeasons": 2,
+          "totalEpisodes": 19,
+          "tmdbData": "{\"name\":\"Severance\",\"number_of_seasons\":2,\"vote_average\":8.4}",
+          "isArchived": 0,
+          "lastAcknowledgedEpisode": "S2E2",
+          "rating": 4.5,
+          "comments": "Great",
+          "lastWatchedAt": 1779990000000,
+          "createdAt": 1770000000000,
+          "updatedAt": 1780000000000
+        },
+        {
+          "id": "show-2",
+          "userId": "local",
+          "profileId": "profile-1",
+          "title": "Café Society — Ünïcode",
+          "service": null,
+          "tmdbId": null,
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "progressVersion": 1,
+          "status": "caught-up",
+          "posterUrl": null,
+          "nextEpisodeReleaseDate": null,
+          "lastAiredDate": null,
+          "totalSeasons": null,
+          "totalEpisodes": null,
+          "tmdbData": "{\"name\":\"Café\"}",
+          "isArchived": 1,
+          "lastAcknowledgedEpisode": null,
+          "rating": 4,
+          "comments": null,
+          "lastWatchedAt": null,
+          "createdAt": 1780000000001,
+          "updatedAt": 1780000000001
+        }
+      ],
+      "sources": [
+        {
+          "id": "src-netflix",
+          "userId": "local",
+          "profileId": "profile-1",
+          "name": "Netflix",
+          "type": "streaming",
+          "isActive": 1,
+          "networkName": null,
+          "aliasForSourceId": null,
+          "providedBySourceId": null,
+          "suspendedAt": null,
+          "detailsVersion": 1,
+          "availabilityVersion": 1,
+          "relationshipVersion": 1,
+          "updatedAt": 1780000000002
+        },
+        {
+          "id": "src-cbs",
+          "userId": "local",
+          "profileId": "profile-1",
+          "name": "CBS",
+          "type": "ota",
+          "isActive": 0,
+          "networkName": "CBS",
+          "aliasForSourceId": null,
+          "providedBySourceId": "src-netflix",
+          "suspendedAt": 1779000000000,
+          "detailsVersion": 2,
+          "availabilityVersion": 3,
+          "relationshipVersion": 4,
+          "updatedAt": 1780000000003
+        }
+      ],
+      "recommendations": [
+        {
+          "id": "rec-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "title": "The Bear",
+          "recommender": "Sid",
+          "notes": "Yes chef",
+          "service": "Hulu",
+          "tmdbId": 136315,
+          "posterUrl": "/bear.jpg",
+          "tmdbData": "{\"name\":\"The Bear\"}",
+          "createdAt": 1779000000004,
+          "updatedAt": 1780000000004
+        }
+      ],
+      "contacts": [
+        {
+          "id": "contact-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "name": "Sid",
+          "friendProfileId": "profile-sid",
+          "secret": "SIDSECRT",
+          "updatedAt": 1780000000005
+        }
+      ],
+      "profile": {
+        "id": "profile-1",
+        "accountId": "local",
+        "name": "Jamie",
+        "avatar": null,
+        "originKind": "server",
+        "originDeviceId": null,
+        "originDeviceName": null,
+        "createdAt": null,
+        "shareSecret": "ABCD1234"
+      },
+      "settings": {
+        "householdSources": false,
+        "enableAI": true,
+        "showRecommendations": true
+      },
+      "integrityHash": "21bb1dc29bc75e3cd8ac61e0224805e9467a085d9b45cddb94c2ce50f9cc9997"
+    },
+    "showsOnly": {
+      "type": "mytv-backup-shows",
+      "backupFormat": 2,
+      "schemaVersion": 6,
+      "exportedAt": 1780000000000,
+      "instanceId": "instance-1",
+      "serverName": "Living Room MyTV",
+      "mdnsName": "mytv",
+      "userId": "profile-1",
+      "accountId": "local",
+      "profileId": "profile-1",
+      "shows": [
+        {
+          "id": "show-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "title": "Severance",
+          "service": "Apple TV+",
+          "tmdbId": 95396,
+          "currentSeason": 2,
+          "currentEpisode": 3,
+          "progressVersion": 4,
+          "status": "watching",
+          "posterUrl": "/severance.jpg",
+          "nextEpisodeReleaseDate": null,
+          "lastAiredDate": "2025-03-21",
+          "totalSeasons": 2,
+          "totalEpisodes": 19,
+          "tmdbData": "{\"name\":\"Severance\",\"number_of_seasons\":2,\"vote_average\":8.4}",
+          "isArchived": 0,
+          "lastAcknowledgedEpisode": "S2E2",
+          "rating": 4.5,
+          "comments": "Great",
+          "lastWatchedAt": 1779990000000,
+          "createdAt": 1770000000000,
+          "updatedAt": 1780000000000
+        },
+        {
+          "id": "show-2",
+          "userId": "local",
+          "profileId": "profile-1",
+          "title": "Café Society — Ünïcode",
+          "service": null,
+          "tmdbId": null,
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "progressVersion": 1,
+          "status": "caught-up",
+          "posterUrl": null,
+          "nextEpisodeReleaseDate": null,
+          "lastAiredDate": null,
+          "totalSeasons": null,
+          "totalEpisodes": null,
+          "tmdbData": "{\"name\":\"Café\"}",
+          "isArchived": 1,
+          "lastAcknowledgedEpisode": null,
+          "rating": 4,
+          "comments": null,
+          "lastWatchedAt": null,
+          "createdAt": 1780000000001,
+          "updatedAt": 1780000000001
+        }
+      ],
+      "sources": [],
+      "recommendations": [],
+      "contacts": [],
+      "profile": null,
+      "settings": {
+        "householdSources": false,
+        "enableAI": true,
+        "showRecommendations": true
+      },
+      "integrityHash": "0a29410a0e0744fed9cb27e4c317f20c80439abab4103fae8639d6e850c85be0"
+    }
+  },
+  "hashVectors": [
+    {
+      "value": {
+        "b": 1,
+        "a": [
+          3,
+          2,
+          {
+            "z": null,
+            "y": "é😀 \n\t\"\\/\u0001"
+          }
+        ],
+        "c": true
+      },
+      "hash": "702fe13f48aef68bf61507659a8123512bba8213e0f7f9e96c3a166908841b6f"
+    },
+    {
+      "value": {
+        "whole": 4,
+        "fraction": 0.1,
+        "negative": -12.5,
+        "tiny": 1e-7,
+        "zero": 0,
+        "big": 123456789012
+      },
+      "hash": "cbf92cfbe00b78417f89c87129bea1d8629879d44344d7fb69c17885e1feec13"
+    },
+    {
+      "value": {
+        "nested": {
+          "k2": [],
+          "k1": {}
+        },
+        "": "empty key",
+        "Z": 1,
+        "a": 2,
+        "é": 3
+      },
+      "hash": "50d8078ff9b0fca39b7a948371027e200e639408c5c92b3433c1a9e1b55c92d1"
+    }
+  ]
+}

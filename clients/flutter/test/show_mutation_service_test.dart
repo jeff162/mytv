@@ -1,0 +1,406 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
+import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
+
+import 'support/test_database.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('ShowMutationService', () {
+    late LocalDatabase database;
+
+    setUpAll(() async {
+      database = await initializeTestDatabase();
+    });
+
+    test('show progress updates include base progress version', () async {
+      final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+      final profileId = 'profile-$suffix';
+      final showId = 'show-$suffix';
+      const updatedAt = 1782043200000;
+
+      await database.upsertShow(
+        LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Progress Show',
+          status: 'watching',
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Progress Show',
+            'currentSeason': 6,
+            'currentEpisode': 1,
+            'progressVersion': 4,
+            'updatedAt': updatedAt,
+          }),
+        ),
+      );
+
+      final service = ShowMutationService(
+        database: database,
+        tmdbService: TmdbService(database: database),
+        profileIdProvider: () async => profileId,
+      );
+
+      await service.updateShow(
+        LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Progress Show',
+          status: 'watching',
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Progress Show',
+            'currentSeason': 6,
+            'currentEpisode': 1,
+            'progressVersion': 4,
+            'updatedAt': updatedAt,
+          }),
+        ),
+        title: 'Progress Show',
+        service: null,
+        status: 'watching',
+        isArchived: false,
+        payloadUpdates: const {'currentSeason': 6, 'currentEpisode': 2},
+      );
+
+      final queued = await database.getQueuedOperations(profileId: profileId);
+      final payload =
+          jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
+
+      expect(payload['currentSeason'], 6);
+      expect(payload['currentEpisode'], 2);
+      expect(payload['baseVersions'], {'progress': 4});
+      // Only what changed is sent; the server assigns the new version.
+      expect(payload.containsKey('title'), isFalse);
+      expect(payload.containsKey('progressVersion'), isFalse);
+      final stored = ShowPayloadHelper.decodeObjectMap(
+        (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+      );
+      expect(stored['progressVersion'], 5);
+    });
+
+    // An offline rating made at S1E3 after another device reached S1E5 must
+    // not wind the show back: the server applies every field it is sent.
+    test(
+      'an edit that does not move progress sends only what changed',
+      () async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = 1782043200000;
+        final stored = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Rated Show',
+          status: 'watching',
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Rated Show',
+            'status': 'watching',
+            'isArchived': 0,
+            'currentSeason': 1,
+            'currentEpisode': 3,
+            'progressVersion': 4,
+            'rating': 3,
+            'tmdbData': jsonEncode({'id': 1, 'name': 'Rated Show'}),
+            'updatedAt': updatedAt,
+          }),
+        );
+        await database.upsertShow(stored);
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await service.updateShow(
+          stored,
+          title: 'Rated Show',
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'rating': 5},
+        );
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final payload =
+            jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
+        expect(payload.keys.toSet(), {
+          'id',
+          'profileId',
+          'updatedAt',
+          'rating',
+        });
+        expect(payload['rating'], 5);
+
+        // Saving with nothing changed queues nothing.
+        await service.updateShow(
+          stored,
+          title: 'Rated Show',
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'rating': 5},
+        );
+        expect(
+          await database.getQueuedOperations(profileId: profileId),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'undoing a watched click builds on the current progress version',
+      () async {
+        // The server rejects a backwards progress move whose base version is
+        // not the one it holds, so undo must be based on the version left by
+        // the latest Watched click, not the pre-click copy of the show.
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = 1782043200000;
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await database.upsertShow(
+          LocalShow(
+            id: showId,
+            profileId: profileId,
+            title: 'Undo Show',
+            status: 'watching',
+            updatedAt: updatedAt,
+            rawJson: jsonEncode({
+              'id': showId,
+              'profileId': profileId,
+              'title': 'Undo Show',
+              'currentSeason': 1,
+              'currentEpisode': 1,
+              'progressVersion': 4,
+              'lastWatchedAt': 1780272000000,
+              'updatedAt': updatedAt,
+            }),
+          ),
+        );
+
+        Future<LocalShow> current() async =>
+            (await database.getShow(profileId: profileId, id: showId))!;
+
+        Future<void> markWatched(LocalShow show, int episode) {
+          return service.updateShow(
+            show,
+            title: show.title,
+            service: null,
+            status: 'watching',
+            isArchived: false,
+            payloadUpdates: {
+              'currentSeason': 1,
+              'currentEpisode': episode,
+              'lastWatchedAt': DateTime.utc(
+                2026,
+                6,
+                20 + episode,
+              ).millisecondsSinceEpoch,
+            },
+          );
+        }
+
+        await markWatched(await current(), 2);
+        final beforeSecondClick = await current();
+        await markWatched(beforeSecondClick, 3);
+
+        await service.undoWatchedProgress(beforeSecondClick);
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final undoPayload =
+            jsonDecode(queued.last.payloadJson!) as Map<String, dynamic>;
+        expect(undoPayload['currentEpisode'], 2);
+        expect(undoPayload['lastWatchedAt'], 1782086400000);
+        // Two Watched clicks took the version from 4 to 6.
+        expect(undoPayload['baseVersions'], {'progress': 6});
+
+        final restored = ShowPayloadHelper.decodeObjectMap(
+          (await current()).rawJson,
+        );
+        expect(restored['currentEpisode'], 2);
+        expect(restored['progressVersion'], 7);
+      },
+    );
+
+    test(
+      'two quick Watched taps on the same on-screen copy advance two episodes',
+      () async {
+        // The second tap arrives before the list redraws, so both taps pass
+        // the pre-click copy. Each must still build on the stored row, or the
+        // second repeats the first and the server rejects it as stale.
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        final onScreen = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Double Tap Show',
+          status: 'watching',
+          updatedAt: 1782043200000,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Double Tap Show',
+            'currentSeason': 13,
+            'currentEpisode': 0,
+            'progressVersion': 31,
+          }),
+        );
+        await database.upsertShow(onScreen);
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        final taps = await Future.wait([
+          service.markWatched(onScreen, watchedAt: 1782043300000),
+          service.markWatched(onScreen, watchedAt: 1782043300100),
+        ]);
+
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final payloads = queued
+            .map((item) => jsonDecode(item.payloadJson!) as Map)
+            .toList();
+        expect(payloads.map((p) => p['currentEpisode']), [1, 2]);
+        expect(payloads.map((p) => p['baseVersions']), [
+          {'progress': 31},
+          {'progress': 32},
+        ]);
+        // Each tap's undo restores the row from just before that tap.
+        expect(
+          taps.map(
+            (show) => ShowPayloadHelper.decodeObjectMap(
+              show.rawJson,
+            )['currentEpisode'],
+          ),
+          [0, 1],
+        );
+      },
+    );
+
+    test('an edit from a stale copy keeps newer local progress', () async {
+      final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+      final profileId = 'profile-$suffix';
+      final showId = 'show-$suffix';
+      final onScreen = LocalShow(
+        id: showId,
+        profileId: profileId,
+        title: 'Stale Copy Show',
+        status: 'watching',
+        updatedAt: 1782043200000,
+        rawJson: jsonEncode({
+          'id': showId,
+          'profileId': profileId,
+          'title': 'Stale Copy Show',
+          'currentSeason': 2,
+          'currentEpisode': 4,
+          'progressVersion': 7,
+        }),
+      );
+      await database.upsertShow(onScreen);
+      final service = ShowMutationService(
+        database: database,
+        tmdbService: TmdbService(database: database),
+        profileIdProvider: () async => profileId,
+      );
+
+      await service.markWatched(onScreen, watchedAt: 1782043300000);
+      await service.updateShow(
+        onScreen,
+        title: onScreen.title,
+        service: onScreen.service,
+        status: 'watching',
+        isArchived: false,
+        payloadUpdates: const {'lastAcknowledgedEpisode': 'S2E5'},
+      );
+
+      final stored = ShowPayloadHelper.decodeObjectMap(
+        (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+      );
+      expect(stored['currentEpisode'], 5);
+      expect(stored['progressVersion'], 8);
+      expect(stored['lastAcknowledgedEpisode'], 'S2E5');
+    });
+
+    test(
+      'restore-style updates clear archive state and resume watching',
+      () async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'profile-$suffix';
+        final showId = 'show-$suffix';
+        const updatedAt = 1782043200000;
+        final show = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Archived Show',
+          status: 'completed',
+          isArchived: true,
+          updatedAt: updatedAt,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Archived Show',
+            'status': 'completed',
+            'isArchived': true,
+            'currentSeason': 1,
+            'currentEpisode': 8,
+            'updatedAt': updatedAt,
+          }),
+        );
+
+        await database.upsertShow(show);
+
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+
+        await service.updateShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'watching',
+          isArchived: false,
+        );
+
+        final rows = await database.getShows(profileId: profileId);
+        final restored = rows.single;
+        final restoredPayload =
+            jsonDecode(restored.rawJson!) as Map<String, dynamic>;
+        final queued = await database.getQueuedOperations(profileId: profileId);
+        final queuedPayload =
+            jsonDecode(queued.single.payloadJson!) as Map<String, dynamic>;
+
+        expect(restored.status, 'watching');
+        expect(restored.isArchived, isFalse);
+        expect(restoredPayload['status'], 'watching');
+        expect(restoredPayload['isArchived'], isFalse);
+        expect(queuedPayload['status'], 'watching');
+        expect(queuedPayload['isArchived'], isFalse);
+      },
+    );
+  });
+}

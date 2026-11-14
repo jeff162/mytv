@@ -4,7 +4,7 @@ on:
   # Triggers when a new version tag is pushed (e.g., v1.0.0, v0.8.1)
   push:
     tags:
-      - 'v*'
+      - "v*"
   # Allows you to trigger the build manually from the GitHub Actions tab
   workflow_dispatch:
 
@@ -13,7 +13,11 @@ permissions:
   contents: write
 
 jobs:
+  test:
+    uses: ./.github/workflows/test.yml
+
   build:
+    needs: test
     runs-on: ${{ matrix.os }}
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -25,11 +29,15 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v5
+        with:
+          # Full history and tags, so the About screen's build stamp can say how many commits past
+          # the last release tag this build is (see scripts/build-stamp.js).
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Dependencies
         run: npm install

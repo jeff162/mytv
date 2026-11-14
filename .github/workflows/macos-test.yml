@@ -19,7 +19,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install Dependencies
         run: npm install
@@ -32,13 +32,13 @@ jobs:
           # 'mac-arm64' v. 'mac' 
           APP_PATH=$(ls -d release/mac*/MyTV.app | head -n 1)
           echo "Found app at: $APP_PATH"
-          
+
           # Strip quarantine 
           xattr -cr "$APP_PATH"
-          
+
           # 3. Launch and capture output
           "$APP_PATH/Contents/MacOS/MyTV" > "$GITHUB_WORKSPACE/app_log.txt" 2>&1 &
-          
+
           # 4. Wait a bit, then check if the process is actually running
           sleep 10
           if ! pgrep -i "MyTV" > /dev/null; then
@@ -46,11 +46,11 @@ jobs:
             cat "$GITHUB_WORKSPACE/app_log.txt"
             exit 1
           fi
-          
+
           # 5. Finish the wait and capture
           sleep 30
           screencapture -x "$GITHUB_WORKSPACE/status_check.png" # -x for silent mode
-          
+
           # 6. Kill it
           pkill -i MyTV || true
 

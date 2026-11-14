@@ -1,0 +1,310 @@
+# Sync Scenarios
+
+This document turns MyTV's sync model into concrete behavioral cases. It is a
+manual-test guide and a source for server and Flutter tests. The web/server
+application remains the reference for normal show-management outcomes; these
+cases focus on the local-first and multi-copy behavior that the web-only app
+does not exercise alone.
+
+For the underlying model, see [architecture.md](architecture.md). For page parity
+with the web app, see [flutter-parity.md](flutter-parity.md).
+
+## How to use these scenarios
+
+- Use separate named profiles and devices where possible. Record the profile
+  ID and device IDs when diagnosing a failure.
+- Observe both UI state and durable state: Flutter's local SQLite rows and
+  queue, server rows, sync operations, and device cursor when relevant.
+- Do not declare sync correct merely because a request returned 200. A repaired
+  local database must also refresh the visible Flutter snapshot.
+- Turn a discovered regression into a focused test at the lowest meaningful
+  layer, then retain the scenario here if it remains a useful end-to-end case.
+
+## Core scenarios
+
+### 1. New standalone device creates a profile
+
+**Setup:** Start Flutter with no local database and no reachable household
+server.
+
+**Action:** Name the device, create a profile, add a show, and restart Flutter.
+
+**Expected:** The profile and show remain available offline. No synthetic or
+unnamed default profile is created. The welcome flow does not reappear after
+the active profile is persisted.
+
+### 2. Device joins an existing server profile
+
+**Setup:** A server profile already has shows, sources, recommendations, and
+contacts. Start a fresh Flutter installation.
+
+**Action:** Discover or enter the server, select it, then select the existing
+profile.
+
+**Expected:** Flutter verifies the server identity, stores the profile's
+current server rows with the cursor they match in one step, and only then makes
+the profile active and displays its data. If the server becomes unreachable
+partway, the device says the profile could not be loaded, nothing of it is
+kept, and choosing it again retries. The server URL remains a durable
+hostname/manual address where available rather than replacing it with a
+discovered IP address.
+
+### 3. Device-created profile becomes server-visible
+
+**Setup:** Create a profile and data while Flutter is disconnected.
+
+**Action:** Connect to a household server. Then open the profile's edit dialog
+and choose **Add to [server name]**.
+
+**Expected:** Before the action, the profile stays on the device: Flutter does
+not sync it, and the server refuses sync for a profile it does not have, so
+none of its data reaches the server. After the action, the same stable profile
+ID is on the server with device-origin metadata and the profile's share secret,
+with everything queued while it was device-only, all in one step. The web and
+other devices then see the profile and its data, never the profile without it.
+If the add fails, the profile stays on the device only, with its data, and the
+user is told to try again. A profile deleted on the server while this device
+kept it turns device-only, keeping its data, and is added back the same way,
+with its current shows, recommendations and friends. Its name may
+duplicate another profile name; the chooser disambiguates the device-created
+profile by client name without treating the name as identity.
+
+### 4. Ordinary watched update on reachable Wi-Fi
+
+**Setup:** Flutter and server use the same profile and a show has an available
+next episode.
+
+**Action:** Press Watched once in Flutter.
+
+**Expected:** Flutter advances the local row immediately and displays the
+normal undo notification. The first opportunistic sync attempt begins after a
+short 500 ms debounce, then pulls, compares, pushes, reconciles, and refreshes the
+visible snapshot. The web app reflects the resulting progress after its next
+read/refresh.
+
+### 5. Consecutive watched updates batch safely
+
+**Setup:** As above.
+
+**Action:** Press Watched several times in quick succession.
+
+**Expected:** The local counter advances for every action. The first action is
+not held for the full normal debounce; subsequent nearby actions use the
+normal batching delay. The eventual server state reflects all valid advances,
+not only the first or last queue entry. Undo notifications remain individually
+actionable.
+
+### 6. Offline edits survive a restart
+
+**Setup:** Disconnect or stop the server after Flutter has an active profile.
+
+**Action:** Update show progress, edit a source, add a recommendation, and
+restart Flutter before reconnecting.
+
+**Expected:** Local changes are present and queued after restart. Automatic
+sync backs off after an unreachable attempt rather than repeatedly producing
+network failures. Manual sync can make an immediate attempt. Once the server
+is back, the first screen load that reaches it (the connected dot turning on)
+syncs the queued changes without an edit or manual sync.
+
+### 7. Stale watched progress is rejected and repaired
+
+**Setup:** Flutter and the server share a profile and show. Advance progress on
+the server beyond Flutter's local copy. Without first pulling, advance the
+show once in Flutter.
+
+**Expected:** Flutter updates optimistically, then the server rejects the
+stale operation if it does not advance farther than server progress: the
+farther position wins by rule. Flutter discards that queued operation, tells
+the user in a toast that newer progress from elsewhere won (naming the show),
+records the rejection, refreshes from the canonical snapshot, and updates the
+visible card to the server position. No manual sync should be required to make
+the screen truthful.
+
+### 8. Concurrent forward watched progress resolves forward
+
+**Setup:** Two clients start at the same progress. One advances to a later
+episode while offline; the other advances the server copy to an earlier later
+episode.
+
+**Action:** Synchronize both clients.
+
+**Expected:** The farther watch position wins when the stale operation is an
+advance. The result must not move a user backward merely because the server's
+version changed first. Test restart/re-watch behavior separately because it is
+not simply "highest episode always wins."
+
+### 8a. A collision no rule settles is held for the user
+
+**Setup:** Two Flutter devices share a profile and a source. Take one offline.
+
+**Action:** On the offline device, rename the source. On the online device,
+rename it differently (or suspend it, for a different part of the source, and
+delete a show the offline device then edits). Bring the offline device back.
+
+**Expected:** The returning device pulls, compares, and holds the rename
+instead of sending it: its own name stays on screen, and its other changes
+sync. A suspend on the other device does not collide with a rename and both
+apply. An edit to a show deleted elsewhere is held too. A held change is not
+sent on later syncs until the user decides, and is released by itself if the
+other device's change comes to match it. If the other device's rename lands
+between the returning device's comparison and its push, the server refuses the
+push as a conflict and the device compares again and holds it, with nothing
+lost. With household sources on, a source changed by another profile's device
+collides the same way, though this device never pulls that change.
+
+**Deciding:** A banner says how many changes need a choice; tapping it shows
+each held row with both versions. "Keep this" sends this device's version on
+the next sync and both devices end with it (the rename; the edited show,
+created again). "Use server's version" puts the other version on this device
+(the other name; the show removed here too). A delete held against an edit
+works the same way: keeping it deletes the show everywhere, using the other
+brings it back on this device. Closing the dialog leaves the change held.
+
+### 8b. Edits to different fields of a show both keep
+
+**Setup:** Two Flutter devices share a profile and a show at S1E3. Take one
+offline.
+
+**Action:** On the offline device, rate the show. On the online device, press
+Watched twice (S1E5) and edit the comments. Bring the offline device back.
+Repeat, but rate the show on both devices, the online one second.
+
+**Expected:** Both devices end with the rating, S1E5 and the new comments:
+the offline rating does not wind progress back to S1E3, and the later
+Watched click does not drop the earlier rating. Nothing is held for the user.
+When both devices rated the show, the newer rating wins on both, and the
+returning device says in a toast that its change was skipped for newer data.
+When the offline device changed the rating and the comments in one edit and
+only the rating was newer elsewhere, its comments apply and the toast names
+the rating.
+
+### 9. New device gets a snapshot, not historical reconstruction
+
+**Setup:** Create profile data through the web app, including rows that predate
+native sync registration. Start a new Flutter installation.
+
+**Action:** Join the existing profile.
+
+**Expected:** Current shows, sources, recommendations, and contacts appear
+from canonical server endpoints even if no useful retained operations exist
+for them. The newly seeded client then begins incremental sync at the current
+server cursor.
+
+### 10. A device that missed purged changes refreshes safely
+
+**Setup:** Register a device, keep it away beyond
+`MYTV_SYNC_DEVICE_ACTIVE_DAYS`, then make server-side changes and let another
+device of the profile sync, so the server forgets the absent device and purges
+past its cursor.
+
+**Action:** Reconnect the old device with queued edits.
+
+**Expected:** The server finds the device's cursor older than its purge point
+and requires a snapshot refresh instead of accepting stale pushes against
+discarded history. With queued edits, Flutter keeps them and asks whether to
+reload from the server (dropping them) or keep this device's copy, as for a
+reset (scenario 15). Without any, it refreshes its canonical copy without
+asking. The device can return; it is not permanently blocked. A device away
+just as long whose cursor the log still covers syncs normally.
+
+### 11. Operation-log retention respects active acknowledgments
+
+**Setup:** Connect two active devices to one profile, then create server or
+device operations.
+
+**Action:** Let one device pull without acknowledging, then let it apply and
+acknowledge. Repeat for the other device.
+
+**Expected:** Pulling alone does not advance the retention floor. Operations
+remain until every active device has durably acknowledged them. Devices beyond
+the active window are forgotten, no longer hold the floor, and recover through
+a snapshot on return (scenario 10). Tombstones whose delete was purged are
+removed with it.
+
+### 12. Household sources remain opt-in
+
+**Setup:** Enable household sources on the server. Connect Flutter with its
+device-local household-source setting disabled and a distinct local source.
+
+**Action:** Sync non-source work, then opt into household sources.
+
+**Expected:** Before opt-in, non-source sync works but source changes stay
+device/profile scoped. On opt-in, same-name server sources become canonical,
+missing household sources download, and local-only names are offered to the
+shared server list through sync. A device joining the server must not silently
+enable this behavior.
+
+### 13. Invalid or duplicate source changes do not spread
+
+**Setup:** Create a source operation that duplicates a canonical name or forms
+an invalid alias/provider relationship.
+
+**Action:** Synchronize.
+
+**Expected:** The server rejects it, does not broadcast it as a valid
+operation, and Flutter removes the rejected duplicate/operation before
+reconciling with the canonical server list.
+
+### 14. Future episodes do not create premature new releases
+
+**Setup:** A caught-up show has metadata for a future-dated episode or an
+announced season with no aired episode.
+
+**Action:** Compare web and Flutter Watch Now and Library state before and
+after the release time.
+
+**Expected:** The show stays caught up before an episode is available. Once an
+episode is available, it returns to watching/new-release behavior with the
+correct first unwatched episode. This must remain true after sync, not merely
+in one local UI.
+
+### 15. A restore or wipe on the server reaches devices
+
+**Setup:** Two Flutter devices sync one profile. One goes offline and makes
+edits. With household sources on, a second profile has a device of its own.
+
+**Action:** Replace the profile from a backup on the web (or Delete All My
+Data), then bring the offline device back.
+
+**Expected:** Before sending or applying anything, the returning device finds
+the profile's sync generation changed and asks: reload from the server, which
+drops its unsynced edits (the prompt counts them), or keep its copy, which
+stops syncing that profile on this device until the user reloads it from the
+banner or Sync. The online device asks too. The second profile's device is
+asked only about household sources, and its show edits keep syncing while it
+decides; keeping its list turns household sources off on that device. A
+restored database file older than the device's last sync is asked about the
+same way.
+
+### 16. A server restored from another system becomes a new system
+
+**Setup:** A Flutter device syncs a profile with server B. Make a full backup
+of server A, which has a profile with the same id.
+
+**Action:** Replace server B from server A's full backup in the web app, then
+open the Flutter app.
+
+**Expected:** Server B now has a new install id and announces it over mDNS.
+The device stays offline and asks whether to switch to the server now at its
+address. Staying offline asks again on the next start. Switching connects, and
+the profile's first sync asks whether to reload it from the server or keep
+this device's copy. A profile the device used that server A's backup lacks
+stays on the device as device-only, with its data. A full Merge, or a Replace from server B's own backup,
+keeps B's id and asks nothing at connect.
+
+## Useful diagnostics when a scenario fails
+
+1. Capture the active profile ID, Flutter device ID, server instance ID, and
+   configured server URL.
+2. Record the local show/source row, queued operations, cursor, and rejected
+   operation report before resetting anything.
+3. Compare the server's live row, relevant `sync_operations` records, and the
+   `sync_devices` cursor/last-seen row.
+4. Check whether the failure is in local mutation, push acceptance, pull,
+   canonical snapshot reconciliation, persisted data, or UI refresh.
+5. Preserve timestamps in UTC and distinguish operation transport sequence from
+   row timestamps and concern versions.
+
+The development runbook contains reset and mDNS diagnostics:
+[DEVELOPMENT.md](DEVELOPMENT.md).

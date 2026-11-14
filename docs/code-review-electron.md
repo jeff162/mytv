@@ -36,10 +36,8 @@ a planned future enhancement, this needs some refactoring.
 
 5. The resulting executables should be named so they do not contain spaces which require quoting. Hyphens can be used or just run words together.
 
-6. Often npm run build && npm starts runs in to the issue where we need to run "npm run rebuild:node" because sqlite3 was built for the electron version. The electron version contains rebuild:node in the various pack:run, should we do something similar with rebuild:node in dev and build? Is there some way to detect if it needs rebuilding?
+6. The user docs for the portable image electron build need to be updated to add the "--no-sandbox" option to the run command.
 
-7. The user docs for the portable image electron build need to be updated to add the "--no-sandbox" option to the run command.
+7. The user docs for the Linux electron builds (portable and installable .deb) should mention that they need to be run with an available X display for the electron window.
 
-8. The user docs for the Linux electron builds (portable and installable .deb) should mention that they need to be run with an available X display for the electron window.
-
-9. For the open data directory button this can just become show data directory that shows the location and it could be a link that brings up the file browser. Many times people just want to know where it is.
+8. For the open data directory button this can just become show data directory that shows the location and it could be a link that brings up the file browser. Many times people just want to know where it is.

@@ -1,0 +1,3269 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'src/auth/auth_service.dart';
+import 'src/config/client_config.dart';
+import 'src/config/config_precedence_service.dart';
+import 'src/contacts/friend_network_sheet.dart';
+import 'src/contacts/contact_mutation_service.dart';
+import 'src/backup/backup_export.dart';
+import 'src/backup/backup_import.dart';
+import 'src/device/device_identity_service.dart';
+import 'src/device/native_share.dart';
+import 'src/discovery/server_discovery_service.dart';
+import 'src/home/home_snapshot.dart';
+import 'src/home/home_snapshot_service.dart';
+import 'src/home/library_tab_content.dart';
+import 'src/home/reload_spinner_timing.dart';
+import 'src/home/recs_tab_content.dart';
+import 'src/home/watch_now_tab_content.dart';
+import 'src/legal/mytv_legal.dart';
+import 'src/local/local_database.dart';
+import 'src/local/local_models.dart';
+import 'src/recommendations/add_recommendation_form.dart';
+import 'src/recommendations/household_inbox.dart';
+import 'src/recommendations/share_import_service.dart';
+import 'src/recommendations/recommendation_details_filler.dart';
+import 'src/recommendations/recommendation_mutation_service.dart';
+import 'src/recommendations/sent_record.dart';
+import 'src/recommendations/share_bundle.dart';
+import 'src/recommendations/share_sheet.dart';
+import 'src/scheduler/task_error_policy.dart';
+import 'src/scheduler/scheduler_service.dart';
+import 'src/security/secure_settings_service.dart';
+import 'src/server/server_connection_service.dart';
+import 'src/server/sync_banner.dart';
+import 'src/server/sync_collision_dialog.dart';
+import 'src/server/sync_reset_dialog.dart';
+import 'src/shows/library_ordering.dart';
+import 'src/theme/mytv_theme.dart';
+import 'src/theme/toast_stack.dart';
+import 'src/shows/add_show_dialog.dart';
+import 'src/shows/show_dialogs.dart';
+import 'src/shows/update_progress_dialog.dart';
+import 'src/shows/show_mutation_service.dart';
+import 'src/shows/show_payload_helper.dart';
+import 'src/sources/source_edit_sheet.dart';
+import 'src/sources/source_helper.dart';
+import 'src/sources/source_reactivated_dialog.dart';
+import 'src/sources/source_reactivation.dart';
+import 'src/sources/sources_page.dart';
+import 'src/sources/source_mutation_service.dart';
+import 'src/settings/device_settings_dialogs.dart';
+import 'src/settings/device_settings_service.dart';
+import 'src/settings/local_configuration_page.dart';
+import 'src/settings/manage_data_page.dart';
+import 'src/settings/settings_tab.dart';
+import 'src/session/local_profile_dialogs.dart';
+import 'src/session/profile_setup_content.dart';
+import 'src/session/profile_share_secret_store.dart';
+import 'src/session/session_bootstrap.dart';
+import 'src/session/session_models.dart';
+import 'src/session/session_profile_service.dart';
+import 'src/sync/local_sync_service.dart';
+import 'src/sync/opportunistic_sync_service.dart';
+import 'src/sync/sync_client.dart';
+import 'src/sync/sync_collisions.dart';
+import 'src/sync/sync_orchestrator.dart';
+import 'src/sync/sync_types.dart';
+import 'src/tmdb/tmdb_models.dart';
+import 'src/tmdb/tmdb_key_provisioning_service.dart';
+import 'src/tmdb/tmdb_service.dart';
+import 'src/update/web_build.dart';
+import 'src/update/web_build_update.dart';
+
+void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  registerMyTvLicense();
+  runApp(const MyTvApp());
+}
+
+class MyTvApp extends StatefulWidget {
+  const MyTvApp({super.key});
+
+  @override
+  State<MyTvApp> createState() => _MyTvAppState();
+}
+
+class _MyTvAppState extends State<MyTvApp> {
+  final ToastController _toasts = ToastController();
+
+  @override
+  void dispose() {
+    _toasts.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'MyTV',
+      theme: buildMyTvTheme(),
+      darkTheme: buildMyTvDarkTheme(defaultTargetPlatform),
+      themeMode: ThemeMode.system,
+      // Toasts sit above the navigator, so a message shows over every
+      // screen, page and dialog, not only the home screen.
+      builder: (context, child) =>
+          ToastLayer(controller: _toasts, child: child!),
+      home: _HomeScreen(toasts: _toasts),
+    );
+  }
+}
+
+class _HomeScreen extends StatefulWidget {
+  const _HomeScreen({required this.toasts});
+
+  final ToastController toasts;
+
+  @override
+  State<_HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
+  static const _watchedSyncDebounceDelay = Duration(milliseconds: 500);
+
+  /// How long Accept waits for a recommendation's TMDB details before
+  /// creating the show without them. The web waits on the server the same
+  /// way; past this the TMDB refresh fills the details in later.
+  static const _acceptTmdbWait = Duration(seconds: 5);
+
+  final _serverUrlController = TextEditingController();
+  final _deviceNameController = TextEditingController();
+  final _tmdbApiKeyController = TextEditingController();
+  final _tmdbWatchRegionController = TextEditingController();
+  late final AuthService _authService;
+  late final DeviceIdentityService _deviceIdentityService;
+  late final SchedulerService _schedulerService;
+  late final SecureSettingsService _secureSettingsService;
+  late final DeviceSettingsService _deviceSettingsService;
+  late final ServerDiscoveryService _serverDiscoveryService;
+  late final ServerConnectionService _serverConnectionService;
+  late final ShowMutationService _showMutationService;
+  late final RecommendationMutationService _recommendationMutationService;
+  late final ShareImportService _shareImportService;
+  late final ContactMutationService _contactMutationService;
+  late final SourceMutationService _sourceMutationService;
+  late final SessionProfileService _sessionProfileService;
+  late final SyncOrchestrator _syncOrchestrator;
+  late final OpportunisticSyncService _opportunisticSyncService;
+  late final TmdbService _tmdbService;
+  late final RecommendationDetailsFiller _recommendationDetails;
+  late final HouseholdInbox _householdInbox;
+  late final WebBuildUpdate _webBuildUpdate;
+  HomeSnapshotService? _homeSnapshotService;
+  SessionBootstrapService? _bootstrapService;
+  late Future<HomeSnapshot> _snapshotFuture;
+  HomeSnapshot? _lastSnapshot;
+  // Whether the screen on display is profile setup. A reload keeps it
+  // until fresh data decides otherwise; see the snapshot builder.
+  bool _showingProfileSetup = false;
+  final ReloadSpinnerTiming _reloadSpinner = ReloadSpinnerTiming();
+  Timer? _reloadSpinnerTimer;
+  int _reloadGeneration = 0;
+  late final Future<String> _deviceIdFuture;
+  String? _activeProfileId;
+  bool _useMdnsDiscovery = true;
+  bool _savingConfig = false;
+  bool _isResettingDevice = false;
+  bool _isDeletingData = false;
+  bool _isSyncing = false;
+  bool _refreshingShowData = false;
+  bool _exporting = false;
+  bool _importing = false;
+  bool _showRefreshSpinner = false;
+  bool _evaluatingScheduledTasks = false;
+  bool _discoveringServers = false;
+  int _selectedTabIndex = 0;
+  int _libraryBucketIndex = 0;
+  bool _libraryFilterNewOnly = false;
+  Set<String>? _libraryShareSelection;
+  bool _hasHydratedUiFromSnapshot = false;
+  List<DiscoveredServer> _discoveredServers = const [];
+  ToastController get _toasts => widget.toasts;
+
+  /// Bumped after each rebuild of the home screen, so a page pushed over
+  /// it rebuilds from current state rather than keeping the values it was
+  /// opened with (see [_pushLivePage]).
+  final ValueNotifier<int> _homeRebuilt = ValueNotifier(0);
+  bool _homeRebuiltPending = false;
+
+  void _hydrateUiFromSnapshot(HomeSnapshot data) {
+    if (_hasHydratedUiFromSnapshot) {
+      return;
+    }
+
+    _serverUrlController.text = data.config.serverBaseUrl;
+    _deviceNameController.text = data.deviceName;
+    _useMdnsDiscovery = data.config.useMdnsDiscovery;
+    _tmdbApiKeyController.text = data.tmdbApiKey;
+    _tmdbWatchRegionController.text = data.tmdbWatchRegion;
+    _activeProfileId = data.session.activeProfileId;
+    _hasHydratedUiFromSnapshot = true;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _authService = AuthService(database: LocalDatabase.instance);
+    _deviceIdentityService = DeviceIdentityService(
+      database: LocalDatabase.instance,
+    );
+    _schedulerService = SchedulerService(database: LocalDatabase.instance);
+    _secureSettingsService = SecureSettingsService();
+    _serverDiscoveryService = const ServerDiscoveryService();
+    _serverConnectionService = ServerConnectionService(
+      database: LocalDatabase.instance,
+      discoveryService: _serverDiscoveryService,
+    );
+    _deviceSettingsService = DeviceSettingsService(
+      database: LocalDatabase.instance,
+      secureSettings: _secureSettingsService,
+      authService: _authService,
+      schedulerService: _schedulerService,
+      serverConnectionService: _serverConnectionService,
+    );
+    _syncOrchestrator = SyncOrchestrator(
+      database: LocalDatabase.instance,
+      authService: _authService,
+      deviceIdProvider: () => _deviceIdFuture,
+      profileIdProvider: _getStoredActiveProfileId,
+      onProfileRemovedFromServer: _handleProfileRemovedFromServer,
+      onResetPending: _handleSyncResetPending,
+      // A change the server refused is gone from this device, so the user
+      // is told rather than left to find it in Local Configuration.
+      onChangesRefused: (detail) {
+        if (mounted) _showMessage(detail);
+      },
+      serverConnectionService: _serverConnectionService,
+    );
+    _opportunisticSyncService = OpportunisticSyncService(
+      synchronize: _performSyncNow,
+    );
+    _tmdbService = TmdbService(secureSettings: _secureSettingsService);
+    _recommendationDetails = RecommendationDetailsFiller(
+      fill: (recommendation) => _recommendationMutationService.fillTmdbDetails(
+        recommendation,
+        _tmdbService.fetchShowDetails,
+      ),
+      onFilled: _refreshSnapshot,
+    );
+    _showMutationService = ShowMutationService(
+      database: LocalDatabase.instance,
+      tmdbService: _tmdbService,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _recommendationMutationService = RecommendationMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _shareImportService = ShareImportService(
+      database: LocalDatabase.instance,
+      recommendations: _recommendationMutationService,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _contactMutationService = ContactMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _sourceMutationService = SourceMutationService(
+      database: LocalDatabase.instance,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+    _householdInbox = HouseholdInbox(
+      fetch: () => _withSyncClient((client) => client.fetchHouseholdInbox()),
+      accept: (id) =>
+          _withSyncClient((client) => client.acceptHouseholdInboxItem(id)),
+      decline: (id) =>
+          _withSyncClient((client) => client.declineHouseholdInboxItem(id)),
+      readSetting: LocalDatabase.instance.getSetting,
+      writeSetting: (key, value) =>
+          LocalDatabase.instance.setSetting(key: key, value: value),
+      isUnreachableError: TaskErrorPolicy.isLikelyOfflineError,
+    )..addListener(_onHouseholdInboxChanged);
+    _sessionProfileService = SessionProfileService(
+      bootstrapServiceProvider: () => _bootstrapService!,
+    );
+    _webBuildUpdate = WebBuildUpdate(
+      runningId: myTvWebBuildId,
+      fetchServed: fetchServedBuild,
+      reload: reloadToServedBuild,
+    )..addListener(_onWebBuildUpdateChanged);
+    unawaited(_webBuildUpdate.check());
+    _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
+    _snapshotFuture = _initializeAndLoad();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _evaluateScheduledTasks();
+      _requestOpportunisticSync();
+      // A Home Screen app is mostly resumed rather than started, so a new
+      // build is looked for here too.
+      unawaited(_webBuildUpdate.check());
+    }
+  }
+
+  Future<HomeSnapshot> _initializeAndLoad() async {
+    await LocalDatabase.instance.initialize();
+    await _authService.initialize();
+    await _secureSettingsService.migrateLegacyTmdbApiKeyFromDatabase(
+      LocalDatabase.instance,
+    );
+
+    // Bootstrap config with precedence rules (app_settings > env fallback > defaults)
+    final configPrecedenceService = ConfigPrecedenceService(
+      database: LocalDatabase.instance,
+      serverConnectionService: _serverConnectionService,
+    );
+    await configPrecedenceService.bootstrapConfig();
+
+    _bootstrapService = SessionBootstrapService(
+      database: LocalDatabase.instance,
+      authState: _authService.currentState,
+      discoveryService: _serverDiscoveryService,
+      serverConnectionService: _serverConnectionService,
+    );
+    _homeSnapshotService = HomeSnapshotService(
+      database: LocalDatabase.instance,
+      bootstrapService: _bootstrapService!,
+      secureSettingsService: _secureSettingsService,
+    );
+
+    // Ensure standard scheduler tasks exist
+    await _schedulerService.ensureStandardTasks();
+    unawaited(_evaluateScheduledTasks());
+    unawaited(_refreshDiscoveredServers());
+
+    final data = await _loadSnapshot();
+    _noteServerReachability(data);
+    _announceProfilesKeptOnDevice(data);
+    _offerServerSwitch(data);
+    unawaited(_refreshHouseholdInbox(data));
+    return data;
+  }
+
+  /// Whether the last loaded screen reached the server; null before the
+  /// first load.
+  bool? _serverReachable;
+
+  /// A load that finds the server reachable when the last one did not (or
+  /// at startup) requests a sync, so the connected dot and syncing switch
+  /// on together. Otherwise changes made offline wait for the next edit,
+  /// resume or Sync, while the dot says the device is connected. Syncing
+  /// whether or not anything is queued here, because the server may have
+  /// changes for this device.
+  void _noteServerReachability(HomeSnapshot data) {
+    final reachable = data.session.instanceId.isNotEmpty;
+    final cameBack = reachable && _serverReachable != true;
+    _serverReachable = reachable;
+    if (cameBack) _requestOpportunisticSync();
+  }
+
+  Future<void> _evaluateScheduledTasks() async {
+    if (_evaluatingScheduledTasks) {
+      return;
+    }
+
+    _evaluatingScheduledTasks = true;
+    final dueTasks = await _schedulerService.checkDueAndReturn();
+
+    try {
+      for (final task in dueTasks) {
+        try {
+          switch (task.id) {
+            case 'sync':
+              await _handleSyncTask();
+              break;
+            case 'date-rollover':
+              _handleDateRolloverTask();
+              break;
+            case 'tmdb-refresh':
+              await _handleTmdbRefreshTask();
+              break;
+          }
+          await _schedulerService.markTaskComplete(task.id);
+        } catch (e) {
+          // Reduce offline log noise by backing off retries for network failures.
+          if (TaskErrorPolicy.isLikelyOfflineError(e)) {
+            final retryDelay = TaskErrorPolicy.retryDelayForTask(task.id);
+            await _schedulerService.deferTask(task.id, retryDelay: retryDelay);
+            debugPrint(
+              'Scheduled task ${task.id} deferred for ${retryDelay.inMinutes}m after network failure: $e',
+            );
+            continue;
+          }
+
+          // Log but don't crash if a task fails
+          debugPrint('Scheduled task ${task.id} failed: $e');
+        }
+      }
+    } finally {
+      _evaluatingScheduledTasks = false;
+    }
+  }
+
+  void _scheduleUiHydration(HomeSnapshot data) {
+    if (_hasHydratedUiFromSnapshot || !mounted) {
+      return;
+    }
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _hasHydratedUiFromSnapshot) {
+        return;
+      }
+
+      setState(() {
+        _hydrateUiFromSnapshot(data);
+      });
+    });
+  }
+
+  Future<void> _handleSyncTask() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
+    await _opportunisticSyncService.runNow();
+  }
+
+  void _handleDateRolloverTask() {
+    _refreshSnapshot();
+  }
+
+  Future<void> _handleTmdbRefreshTask() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
+    final updatedCount =
+        await _showMutationService.refreshTmdbMetadataForActiveProfile() +
+        (await _tmdbService.isConfigured()
+            ? await _recommendationMutationService.refreshTmdbDetails(
+                _tmdbService.fetchShowDetails,
+              )
+            : 0);
+
+    if (updatedCount <= 0) {
+      return;
+    }
+
+    _refreshSnapshot();
+  }
+
+  /// The Settings header's Refresh, as on the web: fetches the latest TMDB
+  /// details (air dates) for the library now, and counts as the day's
+  /// scheduled refresh.
+  Future<void> _refreshShowDataNow() async {
+    if (_refreshingShowData) return;
+    // Without a key the refresh does nothing, so saying it worked would be
+    // wrong. The web refreshes through the server, which has its own key.
+    if (!await _tmdbService.isConfigured()) {
+      _showMessage(
+        'Add a TMDB API key in Local Configuration to refresh show data.',
+      );
+      return;
+    }
+
+    final spinner = ReloadSpinnerTiming()..start();
+    setState(() => _refreshingShowData = true);
+    final spinnerTimer = Timer(spinner.showAfter, () {
+      if (!mounted || !_refreshingShowData) return;
+      spinner.markShown();
+      setState(() => _showRefreshSpinner = true);
+    });
+
+    String message;
+    try {
+      await _handleTmdbRefreshTask();
+      await _schedulerService.markTaskComplete('tmdb-refresh');
+      message = 'Watchlist updated with latest air dates!';
+    } catch (e) {
+      message = TaskErrorPolicy.isLikelyOfflineError(e)
+          ? 'You are currently offline. Cannot refresh.'
+          : 'Refresh failed. Check your internet connection.';
+    }
+
+    spinnerTimer.cancel();
+    final remaining = spinner.remainingVisible;
+    if (remaining > Duration.zero) await Future<void>.delayed(remaining);
+    if (!mounted) return;
+    setState(() {
+      _refreshingShowData = false;
+      _showRefreshSpinner = false;
+    });
+    _showMessage(message);
+  }
+
+  Future<String?> _getStoredActiveProfileId() async {
+    return LocalDatabase.instance.getSetting('session.activeProfileId');
+  }
+
+  Future<bool> _hasStoredActiveProfile() async {
+    final activeProfileId = await _getStoredActiveProfileId();
+    return activeProfileId != null && activeProfileId.isNotEmpty;
+  }
+
+  void _handleProfileRemovedFromServer(AppProfile profile) {
+    _announceProfileKeptOnDevice(
+      profile,
+      _lastSnapshot?.session.serverName ?? 'the server',
+    );
+    _refreshSnapshot();
+  }
+
+  void _announceProfilesKeptOnDevice(HomeSnapshot data) {
+    for (final profile in data.session.profilesRemovedFromServer) {
+      _announceProfileKeptOnDevice(profile, data.session.serverName);
+    }
+  }
+
+  void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
+    _showMessage(
+      "${profile.name} isn't on $serverName, so it's kept on this device "
+      'only. You can add it again from its edit dialog.',
+    );
+  }
+
+  /// Only one reset prompt at a time: syncs that run while it is open find
+  /// the same reset and would ask again.
+  bool _resetPromptOpen = false;
+
+  /// Whether the held collisions are being reviewed, so a second tap on
+  /// the banner does not open them twice.
+  bool _reviewingCollisions = false;
+
+  /// A profile kept apart after a reset is not syncing at all, so its
+  /// banner wins over held collisions, which wait until it syncs again.
+  /// Both need the user to act on their data, so they win over a newer
+  /// build, which waits behind them.
+  Widget? _syncBanner(HomeSnapshot data) {
+    if (data.keptOnDevice) {
+      return SyncBanner(
+        message: "This profile isn't syncing · Tap to reload",
+        onTap: () => unawaited(_offerReloadOfKeptProfile()),
+      );
+    }
+    final count = data.collisionsToDecide;
+    if (count == 0) return _webBuildBanner();
+    return SyncBanner(
+      message: count == 1
+          ? '1 change needs your choice'
+          : '$count changes need your choice',
+      onTap: () => unawaited(_reviewHeldCollisions()),
+    );
+  }
+
+  /// Opens the held collisions one at a time, oldest first, until the user
+  /// closes one without choosing or none is left. Each choice is local:
+  /// it rewrites or drops the held changes, and the sync it requests
+  /// sends what was kept.
+  Future<void> _reviewHeldCollisions() async {
+    if (!mounted || _reviewingCollisions) return;
+    _reviewingCollisions = true;
+    try {
+      while (mounted) {
+        final rows = await _syncOrchestrator.heldRows();
+        if (rows.isEmpty || !mounted) break;
+        final sources = {
+          for (final source in _lastSnapshot?.sources ?? const <LocalSource>[])
+            source.id: source.name,
+        };
+        final decided = await showSyncCollisionDialog(
+          context: context,
+          row: rows.first,
+          sourceName: (id) => sources[id],
+          onChoose: (choice) => _resolveHeldCollision(rows.first, choice),
+        );
+        if (!decided) break;
+      }
+    } finally {
+      _reviewingCollisions = false;
+    }
+    _refreshSnapshot();
+  }
+
+  Future<bool> _resolveHeldCollision(
+    HeldRow row,
+    SyncCollisionChoice choice,
+  ) async {
+    try {
+      switch (choice) {
+        case SyncCollisionChoice.keepThisDevice:
+          await _syncOrchestrator.keepThisDevicesVersion(row);
+        case SyncCollisionChoice.useOther:
+          await _syncOrchestrator.useOtherVersion(row);
+      }
+    } catch (e) {
+      debugPrint('Resolving a sync collision failed: $e');
+      _showMessage("Couldn't save your choice. Try again.");
+      return false;
+    }
+    _requestOpportunisticSync();
+    return true;
+  }
+
+  /// A server the user chose to stay offline from in this run, so reloads
+  /// do not ask again. The next start asks again.
+  String? _declinedServerIdentity;
+
+  void _offerServerSwitch(HomeSnapshot data) {
+    final change = data.session.serverIdentityChange;
+    if (change == null || change.instanceId == _declinedServerIdentity) {
+      return;
+    }
+    unawaited(_askToSwitchServer(change, switchTo: _switchToChangedServer));
+  }
+
+  Future<void> _askToSwitchServer(
+    ServerIdentityChange change, {
+    required Future<bool> Function() switchTo,
+  }) async {
+    if (!mounted || _resetPromptOpen) return;
+    _resetPromptOpen = true;
+    try {
+      await showSyncResetDialog(
+        context: context,
+        prompt: SyncResetPrompt.serverChanged,
+        serverName: change.serverName,
+        unsyncedChanges: 0,
+        onChoose: (choice) async {
+          if (choice == SyncResetChoice.server) return switchTo();
+          _declinedServerIdentity = change.instanceId;
+          return true;
+        },
+      );
+    } finally {
+      _resetPromptOpen = false;
+    }
+  }
+
+  /// Connects to the server now at the saved address, letting go of the one
+  /// this device last synced with (see
+  /// `SessionBootstrapService.connectToConfiguredServer`).
+  Future<bool> _switchToChangedServer() async {
+    try {
+      final session = await _bootstrapService!.connectToConfiguredServer(
+        allowServerIdentityChange: true,
+      );
+      if (!mounted) return true;
+      setState(() {
+        _activeProfileId = session.activeProfileId;
+        _hasHydratedUiFromSnapshot = false;
+        _snapshotFuture = _reloadSnapshot(
+          () => _homeSnapshotService!.load(sessionOverride: session),
+        );
+      });
+      _requestOpportunisticSync();
+      return true;
+    } on Object catch (error) {
+      final config = await _serverConnectionService.stableConfig();
+      _showMessage(_serverConnectErrorMessage(error, config.serverBaseUrl));
+      return false;
+    }
+  }
+
+  void _handleSyncResetPending(PendingSyncReset reset) {
+    if (reset.profileId != _activeProfileId) return;
+    final prompt = switch (reset.kind) {
+      SyncResetKind.profileRestored => SyncResetPrompt.profileRestored,
+      SyncResetKind.householdSourcesRestored =>
+        SyncResetPrompt.householdSourcesRestored,
+      SyncResetKind.deviceAway => SyncResetPrompt.deviceAway,
+    };
+    unawaited(_showSyncResetPrompt(prompt, reset.unsyncedChanges));
+  }
+
+  /// Offers the server's copy again for a profile whose copy here was kept
+  /// after a reset.
+  Future<void> _offerReloadOfKeptProfile() async {
+    final profileId = _activeProfileId;
+    if (profileId == null) return;
+    final counts = await LocalDatabase.instance.getCounts(profileId: profileId);
+    await _showSyncResetPrompt(
+      SyncResetPrompt.keptOnDevice,
+      counts.queuedOperations,
+    );
+  }
+
+  Future<void> _showSyncResetPrompt(
+    SyncResetPrompt prompt,
+    int unsyncedChanges,
+  ) async {
+    if (!mounted || _resetPromptOpen) return;
+    _resetPromptOpen = true;
+    try {
+      await showSyncResetDialog(
+        context: context,
+        prompt: prompt,
+        serverName: _lastSnapshot?.session.serverName ?? '',
+        unsyncedChanges: unsyncedChanges,
+        onChoose: (choice) => _resolveSyncReset(prompt, choice),
+      );
+    } finally {
+      _resetPromptOpen = false;
+    }
+  }
+
+  Future<bool> _resolveSyncReset(
+    SyncResetPrompt prompt,
+    SyncResetChoice choice,
+  ) async {
+    try {
+      switch ((prompt, choice)) {
+        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.server):
+          await _syncOrchestrator.reloadHouseholdSourcesFromServer();
+        case (SyncResetPrompt.householdSourcesRestored, SyncResetChoice.device):
+          await _syncOrchestrator.stopUsingHouseholdSources();
+        case (SyncResetPrompt.keptOnDevice, SyncResetChoice.device):
+          return true;
+        case (_, SyncResetChoice.server):
+          await _syncOrchestrator.reloadProfileFromServer();
+        case (_, SyncResetChoice.device):
+          await _syncOrchestrator.keepDeviceCopy();
+      }
+    } catch (e) {
+      debugPrint('Sync reset failed: $e');
+      if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
+      _showMessage(
+        TaskErrorPolicy.isLikelyOfflineError(e)
+            ? "Couldn't reach the server. Try again."
+            : 'Sync failed: $e',
+      );
+      return false;
+    }
+    _refreshSnapshot();
+    return true;
+  }
+
+  Future<void> _synchronizeNow() async {
+    await _opportunisticSyncService.runNow(
+      bypassRetryGap: true,
+      suppressOfflineErrors: false,
+    );
+  }
+
+  Future<void> _performSyncNow() async {
+    if (!await _hasStoredActiveProfile()) {
+      return;
+    }
+    try {
+      await _syncOrchestrator.synchronizeNow();
+    } catch (error) {
+      if (TaskErrorPolicy.isLikelyOfflineError(error)) _markServerUnreachable();
+      rethrow;
+    }
+    // The reload below then finds nothing new to sync for.
+    _serverReachable = true;
+    if (_homeSnapshotService != null) {
+      _refreshSnapshot();
+      // A failed reload is reported by the screen.
+      unawaited(_snapshotFuture.then(_refreshHouseholdInbox, onError: (_) {}));
+    }
+  }
+
+  void _requestOpportunisticSync({Duration? initialDebounceDelay}) {
+    if (!mounted) return;
+    _opportunisticSyncService.requestSync(
+      initialDebounceDelay: initialDebounceDelay,
+    );
+  }
+
+  Future<void> _refreshDiscoveredServers() async {
+    if (_discoveringServers) {
+      return;
+    }
+
+    if (mounted) {
+      setState(() {
+        _discoveringServers = true;
+      });
+    } else {
+      _discoveringServers = true;
+    }
+
+    try {
+      final servers = await _serverDiscoveryService.discover();
+      if (!mounted) return;
+      setState(() {
+        _discoveredServers = servers;
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _discoveringServers = false;
+        });
+      } else {
+        _discoveringServers = false;
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _homeRebuilt.dispose();
+    _householdInbox.dispose();
+    _webBuildUpdate.dispose();
+    _opportunisticSyncService.dispose();
+    _reloadSpinnerTimer?.cancel();
+    _bootstrapService?.dispose();
+    _serverUrlController.dispose();
+    _deviceNameController.dispose();
+    _tmdbApiKeyController.dispose();
+    _tmdbWatchRegionController.dispose();
+    super.dispose();
+  }
+
+  Future<HomeSnapshot> _loadSnapshot() async {
+    return _homeSnapshotService!.load();
+  }
+
+  /// Reloads the screen's data. [offline] skips contacting the server, for
+  /// use right after it proved unreachable.
+  void _refreshSnapshot({VoidCallback? updateState, bool offline = false}) {
+    if (!mounted) {
+      return;
+    }
+
+    setState(() {
+      updateState?.call();
+      _snapshotFuture = _reloadSnapshot(
+        offline ? _homeSnapshotService!.loadOffline : _loadSnapshot,
+      );
+    });
+  }
+
+  Future<HomeSnapshot> _reloadSnapshot(
+    Future<HomeSnapshot> Function() load,
+  ) async {
+    final generation = ++_reloadGeneration;
+    _reloadSpinner.start();
+    _reloadSpinnerTimer?.cancel();
+    // Rebuild when the spinner is due, in case the screen is waiting on it.
+    _reloadSpinnerTimer = Timer(_reloadSpinner.showAfter, () {
+      if (mounted && generation == _reloadGeneration) setState(() {});
+    });
+    try {
+      final data = await load();
+      _noteServerReachability(data);
+      _announceProfilesKeptOnDevice(data);
+      _offerServerSwitch(data);
+      // The inbox follows the reload's online state, so it goes offline and
+      // back with the banner.
+      final access = _householdInboxAccess(data);
+      if (_householdInbox.needsRefresh(
+        profileId: data.session.activeProfileId,
+        access: access,
+      )) {
+        unawaited(_refreshHouseholdInbox(data));
+      }
+      if (generation == _reloadGeneration) {
+        final remaining = _reloadSpinner.remainingVisible;
+        if (remaining > Duration.zero) {
+          await Future<void>.delayed(remaining);
+        }
+      }
+      return data;
+    } finally {
+      if (generation == _reloadGeneration) _reloadSpinnerTimer?.cancel();
+    }
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) {
+      return;
+    }
+
+    _toasts.show(message);
+  }
+
+  void _showWatchedUndoToast(LocalShow previousShow) {
+    _toasts.undo(
+      'Marked watched: ${previousShow.title}',
+      () => unawaited(_undoMarkShowWatched(previousShow)),
+    );
+  }
+
+  bool _needsProfileSetup(HomeSnapshot data) {
+    final activeProfileId = _activeProfileId ?? data.session.activeProfileId;
+    if (activeProfileId == null || activeProfileId.isEmpty) {
+      return true;
+    }
+
+    return data.session.profiles.every(
+      (profile) => profile.id != activeProfileId,
+    );
+  }
+
+  Future<void> _showCreateShowDialog() async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
+    final request = await showCreateShowDialog(
+      context: context,
+      searchShows: data.searchForMatchesWhenAddingShows
+          ? _tmdbService.searchShows
+          : null,
+      fetchShowBundle: _tmdbService.fetchShowBundle,
+      fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
+      sources: data.sources,
+      trackedStatusByTmdbId: {
+        for (final show in data.shows)
+          ?ShowPayloadHelper.extractTmdbIdFromShow(
+            show,
+          ): ShowPayloadHelper.trackedStatus(
+            status: show.status,
+            isArchived: show.isArchived,
+          ),
+      },
+      libraryTitles: [for (final show in data.shows) show.title],
+    );
+
+    if (request == null) return;
+    // Like the web's Add Show, a service not yet in Sources is added, and
+    // there is no message after.
+    await _maybeCreateServiceSource(request.service, data.sources);
+    await _createLocalShow(
+      title: request.title,
+      service: request.service,
+      status: request.status,
+      tmdbBundle: request.tmdbBundle,
+      payloadUpdates: request.payloadUpdates,
+    );
+  }
+
+  Future<void> _showUpdateProgressDialog(LocalShow show) async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
+    final request = await showUpdateProgressDialog(
+      context: context,
+      show: show,
+      sources: data.sources,
+      fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
+    );
+
+    if (request == null) return;
+    await _maybeCreateServiceSource(request.service, data.sources);
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: request.service,
+      status: request.status,
+      isArchived: false,
+      payloadUpdates: request.payloadUpdates,
+    );
+
+    if (mounted) {
+      _showMessage('Show progress updated locally and queued for sync.');
+    }
+  }
+
+  Future<void> _showArchiveShowDialog(LocalShow show) async {
+    await _showReviewOrArchiveDialog(show, reviewOnly: false);
+  }
+
+  Future<void> _showReviewShowDialog(LocalShow show) async {
+    await _showReviewOrArchiveDialog(show, reviewOnly: true);
+  }
+
+  Future<void> _showReviewOrArchiveDialog(
+    LocalShow show, {
+    required bool reviewOnly,
+  }) async {
+    final request = await showArchiveShowDialog(
+      context: context,
+      show: show,
+      reviewOnly: reviewOnly,
+    );
+
+    if (request == null) return;
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      status: request.status,
+      isArchived: request.isArchived,
+      payloadUpdates: request.payloadUpdates,
+    );
+    // No message afterwards: the web's ArchiveModal just closes.
+  }
+
+  Future<void> _restoreShow(LocalShow show) async {
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      status: 'watching',
+      isArchived: false,
+    );
+
+    if (mounted) {
+      _showMessage('Show restored locally and queued for sync.');
+    }
+  }
+
+  Future<void> _maybeCreateServiceSource(
+    String? service,
+    List<LocalSource> sources,
+  ) async {
+    final normalizedService = service?.trim();
+    if (normalizedService == null ||
+        normalizedService.isEmpty ||
+        normalizedService.toLowerCase() == 'other' ||
+        normalizedService.toLowerCase() == 'unknown') {
+      return;
+    }
+
+    final exists = sources.any(
+      (source) => source.name.toLowerCase() == normalizedService.toLowerCase(),
+    );
+    if (exists) {
+      return;
+    }
+
+    await _sourceMutationService.createSource(
+      name: normalizedService,
+      type: 'streaming',
+      networkName: null,
+      aliasForSourceId: null,
+      providedBySourceId: null,
+      suspendedAt: null,
+    );
+  }
+
+  Future<void> _createLocalShow({
+    required String title,
+    required String? service,
+    required String status,
+    TmdbShowBundle? tmdbBundle,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
+  }) async {
+    await _showMutationService.createShow(
+      title: title,
+      service: service,
+      status: status,
+      tmdbBundle: tmdbBundle,
+      payloadUpdates: payloadUpdates,
+    );
+
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  Future<void> _updateLocalShow(
+    LocalShow show, {
+    required String title,
+    required String? service,
+    required String status,
+    required bool isArchived,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
+    Duration? syncDebounceDelay,
+  }) async {
+    await _showMutationService.updateShow(
+      show,
+      title: title,
+      service: service,
+      status: status,
+      isArchived: isArchived,
+      payloadUpdates: payloadUpdates,
+    );
+
+    _refreshSnapshot();
+    _requestOpportunisticSync(initialDebounceDelay: syncDebounceDelay);
+  }
+
+  Future<void> _deleteLocalShow(LocalShow show) async {
+    await _showMutationService.deleteShow(show);
+
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  Future<void> _createLocalSource({
+    required String name,
+    required String type,
+    required String? networkName,
+    required String? aliasForSourceId,
+    required String? providedBySourceId,
+    required int? suspendedAt,
+  }) async {
+    await _sourceMutationService.createSource(
+      name: name,
+      type: type,
+      networkName: networkName,
+      aliasForSourceId: aliasForSourceId,
+      providedBySourceId: providedBySourceId,
+      suspendedAt: suspendedAt,
+    );
+
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  Future<void> _updateLocalSource(
+    LocalSource source, {
+    required String name,
+    required String type,
+    required String? networkName,
+    required String? aliasForSourceId,
+    required String? providedBySourceId,
+    required int? suspendedAt,
+    required bool isActive,
+  }) async {
+    await _sourceMutationService.updateSource(
+      source,
+      name: name,
+      type: type,
+      networkName: networkName,
+      aliasForSourceId: aliasForSourceId,
+      providedBySourceId: providedBySourceId,
+      suspendedAt: suspendedAt,
+      isActive: isActive,
+    );
+
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  /// Opens a web link in the device's browser, saying so if it cannot.
+  Future<void> _openLink(Uri url) async {
+    var opened = false;
+    try {
+      opened = await launchUrl(url, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      debugPrint('Opening $url failed: $e');
+    }
+    if (!opened) _showMessage('Could not open $url');
+  }
+
+  /// Runs after the home screen builds; at most one bump per frame.
+  void _signalHomeRebuilt() {
+    if (_homeRebuiltPending) return;
+    _homeRebuiltPending = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _homeRebuiltPending = false;
+      if (mounted) _homeRebuilt.value++;
+    });
+  }
+
+  /// Pushes a full-screen page built from the home screen's current state,
+  /// rebuilt each time that state changes. The page covers the home
+  /// screen's sync banner, so it shows the same banner above itself: a
+  /// collision is most often held while the user is still on the page where
+  /// they made the change (Sources, say).
+  void _pushLivePage(Widget Function(HomeSnapshot data) build) {
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ValueListenableBuilder<int>(
+            valueListenable: _homeRebuilt,
+            builder: (context, _, _) {
+              final data = _lastSnapshot!;
+              final banner = _syncBanner(data);
+              // The page keeps its place in the tree whether or not the
+              // banner shows, so it keeps its state (a half-typed edit)
+              // when the banner comes or goes.
+              return Column(
+                children: [
+                  if (banner == null)
+                    const SizedBox.shrink()
+                  else
+                    Material(
+                      type: MaterialType.transparency,
+                      child: SafeArea(bottom: false, child: banner),
+                    ),
+                  Expanded(
+                    // The banner takes the status bar's space.
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeTop: banner != null,
+                      child: build(data),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openLocalConfiguration() {
+    _pushLivePage(
+      (data) => LocalConfigurationPage(
+        data: data,
+        serverUrlController: _serverUrlController,
+        deviceNameController: _deviceNameController,
+        tmdbApiKeyController: _tmdbApiKeyController,
+        tmdbWatchRegionController: _tmdbWatchRegionController,
+        discoveredServers: _discoveredServers,
+        discoveringServers: _discoveringServers,
+        savingConfig: _savingConfig,
+        isSyncing: _isSyncing,
+        onServerSelected: _connectToDiscoveredServer,
+        onRefreshServers: _refreshDiscoveredServers,
+        onSaveConfig: _saveConfig,
+        onConnectToServer: () =>
+            unawaited(_connectToServerFromSetup(switchToHome: false)),
+        onClearTmdbApiKey: _clearTmdbApiKey,
+        onFetchTmdbKeyFromServer: _fetchTmdbKeyFromServer,
+        onManualSync: _performManualSync,
+      ),
+    );
+  }
+
+  void _openManageData() {
+    _pushLivePage((data) {
+      // No profile only for the moment between Clear Device Data and this
+      // page closing.
+      final profileId = _activeProfileId ?? data.session.activeProfileId;
+      return ManageDataPage(
+        exporting: _exporting,
+        importing: _importing,
+        serverConnected: data.session.instanceId.isNotEmpty,
+        deleteAvailability: profileId == null
+            ? ProfileResetAvailability.notSyncing
+            : _profileResetAvailability(data, profileId),
+        isDeletingData: _isDeletingData,
+        isResettingDevice: _isResettingDevice,
+        savingConfig: _savingConfig,
+        onExport: (choice, anchor) => unawaited(_exportData(choice, anchor)),
+        onImport: (anchor) => unawaited(_importData(anchor)),
+        onDeleteProfileData: () => unawaited(_deleteProfileData()),
+        onResetDeviceData: () => unawaited(_resetDeviceData()),
+      );
+    });
+  }
+
+  /// Manage Data's Export. Backups of this profile are built on the device
+  /// from its own data, so they work offline and for a profile the server
+  /// has never seen; Full Server Backup is the server's own file.
+  Future<void> _exportData(ExportChoice choice, BuildContext anchor) async {
+    final data = _lastSnapshot;
+    if (_exporting || data == null) return;
+    final session = data.session;
+    final profileId = _activeProfileId ?? session.activeProfileId;
+    final profile = _sessionProfileService.activeProfileFor(session, profileId);
+    if (profileId == null || profile == null) return;
+
+    setState(() => _exporting = true);
+    try {
+      final now = DateTime.now();
+      final mdnsName = session.instanceId.isEmpty ? null : session.mdnsName;
+      final secret = await ProfileShareSecretStore(
+        LocalDatabase.instance,
+      ).read(profileId);
+      const pretty = JsonEncoder.withIndent('  ');
+      final (String fileName, String contents) = switch (choice) {
+        ExportChoice.profile || ExportChoice.showsOnly => (
+          backupFileName(
+            mdnsName: mdnsName,
+            scope: profile.name,
+            showsOnly: choice == ExportChoice.showsOnly,
+            now: now,
+          ),
+          pretty.convert(
+            await buildDeviceBackup(
+              choice == ExportChoice.profile
+                  ? DeviceBackupKind.profile
+                  : DeviceBackupKind.showsOnly,
+              DeviceBackupInput(
+                session: session,
+                profile: profile,
+                shareSecret: secret,
+                shows: await LocalDatabase.instance.getShows(
+                  profileId: profileId,
+                ),
+                sources: await LocalDatabase.instance.getSources(
+                  profileId: profileId,
+                ),
+                recommendations: await LocalDatabase.instance
+                    .getRecommendations(profileId: profileId),
+                contacts: await LocalDatabase.instance.getContacts(
+                  profileId: profileId,
+                ),
+                schemaVersion: LocalDatabase.schemaVersion,
+                exportedAt: now.millisecondsSinceEpoch,
+              ),
+            ),
+          ),
+        ),
+        ExportChoice.full => (
+          backupFileName(
+            mdnsName: mdnsName,
+            scope: 'full',
+            showsOnly: false,
+            now: now,
+          ),
+          await _withSyncClient((client) => client.getFullBackup()),
+        ),
+        ExportChoice.recommendations => (
+          recommendationsFileName(now),
+          pretty.convert(
+            (await _recommendationsEnvelope(
+              profileId: profileId,
+              senderName: profile.name,
+              secret: secret,
+              shows: data.shows,
+            )).toJson(),
+          ),
+        ),
+      };
+      if (!anchor.mounted) return;
+      final delivery = await shareOrSaveFile(
+        fileName: fileName,
+        contents: contents,
+        mimeType: 'application/json',
+        anchor: anchor,
+      );
+      if (delivery case FileSaved(:final path)) {
+        _showMessage('Saved to $path');
+      }
+    } on ShareSheetError catch (e) {
+      _showMessage(e.message);
+    } catch (e) {
+      debugPrint('Export failed: $e');
+      _showMessage('Failed to export data: $e');
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  /// Manage Data's Import, as the web's: a friend invite opens the Friend
+  /// Network, and a profile backup is merged into this profile on the device
+  /// and queued for sync like any edit.
+  Future<void> _importData(BuildContext anchor) async {
+    final data = _lastSnapshot;
+    if (_importing || data == null) return;
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    if (profileId == null) return;
+
+    final ImportFile file;
+    try {
+      final picked = await openFile();
+      if (picked == null) return;
+      file = await readImportFile(await picked.readAsString());
+    } catch (e) {
+      debugPrint('Import failed: $e');
+      _showMessage('Failed to read file: $e');
+      return;
+    }
+    switch (file) {
+      case RefusedImportFile(:final message):
+        _showMessage(message);
+      case FriendInviteImportFile(
+        :final name,
+        profileId: final friendId,
+        :final secret,
+      ):
+        await _showFriendNetworkSheet(
+          data.session,
+          FriendDraft(name: name, friendProfileId: friendId, secret: secret),
+        );
+      case BackupImportFile(:final backup, :final showCount):
+        if (!anchor.mounted) return;
+        final strategy = await showImportStrategyDialog(
+          context: anchor,
+          showCount: showCount,
+          replace: _profileResetAvailability(data, profileId),
+        );
+        if (strategy == null || !mounted) return;
+        setState(() => _importing = true);
+        try {
+          final summary = switch (strategy) {
+            ReplaceImportStrategy()
+                when data.session.deviceOnlyProfileIds.contains(profileId) =>
+              _importSummary(
+                await replaceProfileOnDevice(
+                  database: LocalDatabase.instance,
+                  profileId: profileId,
+                  backup: backup,
+                ),
+              ),
+            ReplaceImportStrategy() =>
+              await _syncOrchestrator.replaceProfileOnServer(backup)
+                  ? 'Import complete.'
+                  : 'Nothing was imported. Answer the sync question first, '
+                        'then try again.',
+            MergeImportStrategy() => _importSummary(
+              await mergeBackupIntoProfile(
+                database: LocalDatabase.instance,
+                profileId: profileId,
+                backup: backup,
+              ),
+            ),
+            RecommendationsImportStrategy(:final recommenderName) =>
+              _recommendationImportSummary(
+                await importBackupAsRecommendations(
+                  database: LocalDatabase.instance,
+                  profileId: profileId,
+                  backup: backup,
+                  recommenderName: recommenderName,
+                ),
+              ),
+          };
+          _refreshSnapshot();
+          _requestOpportunisticSync();
+          _showMessage(summary);
+        } catch (e) {
+          debugPrint('Import failed: $e');
+          if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
+          _showMessage('Failed to import file: $e');
+        } finally {
+          if (mounted) setState(() => _importing = false);
+        }
+    }
+  }
+
+  /// Manage Data's Delete All My Data, whose tap-twice button is the
+  /// confirmation. Like Replace, it runs on the server for a profile on
+  /// one and on this device for a profile only here.
+  Future<void> _deleteProfileData() async {
+    final data = _lastSnapshot;
+    if (_isDeletingData || data == null) return;
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    if (profileId == null) return;
+    setState(() => _isDeletingData = true);
+    try {
+      final String message;
+      if (data.session.deviceOnlyProfileIds.contains(profileId)) {
+        await deleteProfileDataOnDevice(
+          database: LocalDatabase.instance,
+          profileId: profileId,
+        );
+        message = 'All your data was deleted.';
+      } else {
+        message = await _syncOrchestrator.deleteProfileDataOnServer()
+            ? 'All your data was deleted.'
+            : 'Nothing was deleted. Answer the sync question first, then '
+                  'try again.';
+      }
+      _refreshSnapshot();
+      _showMessage(message);
+    } catch (e) {
+      debugPrint('Delete data failed: $e');
+      if (TaskErrorPolicy.isLikelyOfflineError(e)) _markServerUnreachable();
+      _showMessage('Failed to delete data: $e');
+    } finally {
+      if (mounted) setState(() => _isDeletingData = false);
+    }
+  }
+
+  /// Replace and Delete All My Data run on the server for a profile on one,
+  /// so its other devices learn of it, and on this device for a profile
+  /// only here.
+  ProfileResetAvailability _profileResetAvailability(
+    HomeSnapshot data,
+    String profileId,
+  ) {
+    if (data.session.deviceOnlyProfileIds.contains(profileId)) {
+      return ProfileResetAvailability.onDevice;
+    }
+    if (data.keptOnDevice) return ProfileResetAvailability.notSyncing;
+    return data.session.instanceId.isEmpty
+        ? ProfileResetAvailability.needsConnection
+        : ProfileResetAvailability.onServer;
+  }
+
+  static String _importSummary(BackupMergeResult result) {
+    String count(int n, String one, String many) => '$n ${n == 1 ? one : many}';
+    final parts = [
+      if (result.showsAdded > 0)
+        '${count(result.showsAdded, 'show', 'shows')} added',
+      if (result.showsUpdated > 0)
+        '${count(result.showsUpdated, 'show', 'shows')} updated',
+      if (result.sourcesAdded > 0)
+        '${count(result.sourcesAdded, 'source', 'sources')} added',
+      if (result.recommendationsAdded > 0)
+        '${count(result.recommendationsAdded, 'recommendation', 'recommendations')} added',
+      if (result.friendsAdded > 0)
+        '${count(result.friendsAdded, 'friend', 'friends')} added',
+    ];
+    return parts.isEmpty
+        ? 'Import complete. Nothing in the backup was new.'
+        : 'Import complete: ${parts.join(', ')}.';
+  }
+
+  static String _recommendationImportSummary(
+    RecommendationImportResult result,
+  ) {
+    String count(int n) =>
+        '$n ${n == 1 ? 'recommendation' : 'recommendations'}';
+    final parts = [
+      if (result.added > 0) '${count(result.added)} added',
+      if (result.updated > 0) '${count(result.updated)} updated',
+    ];
+    return parts.isEmpty
+        ? 'Import complete. Nothing in the backup was new.'
+        : 'Import complete: ${parts.join(', ')}.';
+  }
+
+  /// Every show as one share code for friends, as the web's Export as
+  /// Recommendations.
+  Future<ShareEnvelope> _recommendationsEnvelope({
+    required String profileId,
+    required String senderName,
+    required String? secret,
+    required List<LocalShow> shows,
+  }) {
+    if (secret == null) {
+      throw const ShareSheetError(
+        'This profile has no share secret yet, so it cannot create share '
+        'codes. Sync with your household server and try again.',
+      );
+    }
+    final name = senderName.trim();
+    return encryptShareEnvelope(
+      ShareBundle(
+        senderName: name.isEmpty ? 'A Friend' : name,
+        shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
+        timestamp: DateTime.now().millisecondsSinceEpoch,
+      ),
+      secret: secret,
+      senderId: profileId,
+    );
+  }
+
+  /// Opened from Library's Manage Sources button and from Settings.
+  void _openSourcesPage() {
+    _pushLivePage(
+      (data) => SourcesPage(
+        sources: data.sources,
+        onAddService: (name, type) => unawaited(_addSource(name, type)),
+        onActivate: (source) => unawaited(_setSourceActive(source, true)),
+        onSuspend: (source) => unawaited(_setSourceActive(source, false)),
+        onDelete: (source) => unawaited(_deleteSource(source)),
+        onSaveEdit: _saveSourceEdit,
+        onAddCustom: (name, type, networkName) =>
+            unawaited(_addSource(name, type, networkName: networkName)),
+        onNotice: _showMessage,
+      ),
+    );
+  }
+
+  /// From a major service's tile or the Add Custom Source form on the
+  /// Sources page. No message on success, as on the web.
+  Future<void> _addSource(
+    String name,
+    String type, {
+    String? networkName,
+  }) async {
+    try {
+      await _createLocalSource(
+        name: name,
+        type: type,
+        networkName: networkName,
+        aliasForSourceId: null,
+        providedBySourceId: null,
+        suspendedAt: null,
+      );
+    } catch (e) {
+      debugPrint('Adding source $name failed: $e');
+      _showMessage('Failed to add source. Try again.');
+    }
+  }
+
+  /// Suspending records when, which the Library's suspended groups and the
+  /// new-episode checks read; turning a source back on clears it. Turning
+  /// one on also restores archived caught-up shows on it with something new
+  /// since it was suspended, and lists them in a summary. All as on the
+  /// web, with no message otherwise.
+  Future<void> _setSourceActive(LocalSource source, bool active) async {
+    final data = _lastSnapshot;
+    final restores = active && data != null
+        ? showsToRestoreOnReactivation(data.shows, data.sources, source)
+        : const <({LocalShow show, NewReleaseBadge badge})>[];
+    try {
+      await _updateLocalSource(
+        source,
+        name: source.name,
+        type: source.type,
+        networkName: source.networkName,
+        aliasForSourceId: source.aliasForSourceId,
+        providedBySourceId: source.providedBySourceId,
+        suspendedAt: active ? null : DateTime.now().millisecondsSinceEpoch,
+        isActive: active,
+      );
+      for (final (:show, badge: _) in restores) {
+        await _updateLocalShow(
+          show,
+          title: show.title,
+          service: show.service,
+          status: 'watching',
+          isArchived: false,
+        );
+      }
+    } catch (e) {
+      debugPrint('Updating source ${source.name} failed: $e');
+      _showMessage('Unable to update source status. Try again.');
+      return;
+    }
+    if (restores.isEmpty || !mounted) return;
+    await showSourceReactivatedDialog(
+      context: context,
+      sourceName: source.name,
+      shows: [
+        for (final (:show, :badge) in restores)
+          (title: show.title, badgeLabel: restoreBadgeLabel(show, badge)),
+      ],
+    );
+  }
+
+  /// The Sources page's Edit sheet. Availability is read from the current
+  /// row, in case it changed while the sheet was open. Returns whether it
+  /// saved; on failure the sheet stays open, as on the web.
+  Future<bool> _saveSourceEdit(LocalSource source, SourceEdit edit) async {
+    final current =
+        SourceHelper.sourceById(
+          _lastSnapshot?.sources ?? const [],
+          source.id,
+        ) ??
+        source;
+    try {
+      await _updateLocalSource(
+        current,
+        name: edit.name,
+        type: edit.type,
+        networkName: edit.networkName,
+        aliasForSourceId: edit.aliasForSourceId,
+        providedBySourceId: edit.providedBySourceId,
+        suspendedAt: current.suspendedAt,
+        isActive: current.isActive,
+      );
+      return true;
+    } catch (e) {
+      debugPrint('Saving source ${source.name} failed: $e');
+      _showMessage('Unable to save source changes. Try again.');
+      return false;
+    }
+  }
+
+  /// The tile's tap-twice trash is the confirmation; no message afterwards,
+  /// as on the web.
+  Future<void> _deleteSource(LocalSource source) async {
+    await _sourceMutationService.deleteSource(source);
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  /// Saves from the Recs add form. Like the web there is no message on
+  /// success. Returns whether it was saved.
+  Future<bool> _saveRecommendation(RecommendationDraft draft) async {
+    try {
+      await _recommendationMutationService.createRecommendation(
+        title: draft.title,
+        recommender: draft.recommender,
+        service: draft.service,
+        notes: draft.notes,
+        tmdbId: draft.tmdbId,
+        posterUrl: draft.posterUrl,
+      );
+    } catch (e) {
+      _showMessage('Failed to add recommendation.');
+      return false;
+    }
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+    return true;
+  }
+
+  /// Show suggestions for the Recs add form. With no TMDB key there are
+  /// none, and the title is typed by hand.
+  Future<List<TmdbSearchResult>> _searchShowsIfConfigured(String query) async {
+    if (!await _tmdbService.isConfigured()) return const [];
+    return _tmdbService.searchShows(query);
+  }
+
+  /// The card's tap-twice button is the confirmation, and like the web there
+  /// is no message afterwards.
+  Future<void> _deleteRecommendation(LocalRecommendation recommendation) async {
+    await _recommendationMutationService.deleteRecommendation(recommendation);
+
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  /// Accepts like the web: the show is created, the page stays on Recs, and
+  /// an undo toast can put the recommendation back. Returns whether it was
+  /// accepted.
+  Future<bool> _acceptRecommendation(LocalRecommendation recommendation) async {
+    final LocalShow show;
+    try {
+      final data = await _snapshotFuture;
+      final tmdbBundle = await _fetchTmdbBundleForAccept(recommendation);
+      await _maybeCreateServiceSource(recommendation.service, data.sources);
+      show = await _recommendationMutationService.acceptRecommendation(
+        recommendation,
+        tmdbBundle: tmdbBundle,
+      );
+    } catch (e) {
+      _showMessage('Failed to accept recommendation.');
+      return false;
+    } finally {
+      _refreshSnapshot();
+      _requestOpportunisticSync();
+    }
+
+    if (mounted) {
+      _toasts.undo(
+        'Accepted: ${recommendation.title}',
+        () => unawaited(_undoAcceptRecommendation(recommendation, show)),
+      );
+    }
+    return true;
+  }
+
+  Future<TmdbShowBundle?> _fetchTmdbBundleForAccept(
+    LocalRecommendation recommendation,
+  ) async {
+    final tmdbId = ShowPayloadHelper.asIntValue(
+      ShowPayloadHelper.decodeObjectMap(recommendation.rawJson)['tmdbId'],
+    );
+    if (tmdbId == null || !await _tmdbService.isConfigured()) return null;
+    try {
+      return await _tmdbService
+          .fetchShowBundle(tmdbId)
+          .timeout(_acceptTmdbWait);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Like the web's undo, a service added to Sources by the accept stays.
+  Future<void> _undoAcceptRecommendation(
+    LocalRecommendation recommendation,
+    LocalShow show,
+  ) async {
+    try {
+      await _showMutationService.deleteShow(show);
+      await _recommendationMutationService.restoreRecommendation(
+        recommendation,
+      );
+    } catch (e) {
+      _showMessage(
+        'Could not undo. Recommendation may need to be re-added manually.',
+      );
+    } finally {
+      _refreshSnapshot();
+      _requestOpportunisticSync();
+    }
+  }
+
+  /// Imports a friend's code on the device, then refreshes and syncs.
+  /// Returns how many recommendations were added.
+  Future<int> _importShareCode(ShareImportPreview preview) async {
+    final count = await _shareImportService.import(preview);
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+    return count;
+  }
+
+  Future<void> _showFriendNetworkSheet(
+    SessionBootstrapResult session, [
+    FriendDraft? draft,
+  ]) {
+    final profileId = _activeProfileId ?? session.activeProfileId;
+    final profileName = session.profiles
+        .where((profile) => profile.id == profileId)
+        .map((profile) => profile.name.trim())
+        .firstOrNull;
+
+    return showFriendNetworkSheet(
+      context: context,
+      profileId: profileId,
+      // The web's invite falls back to the same name.
+      profileName: profileName == null || profileName.isEmpty
+          ? 'A Friend'
+          : profileName,
+      loadShareSecret: () async => profileId == null
+          ? null
+          : await ProfileShareSecretStore(
+              LocalDatabase.instance,
+            ).read(profileId),
+      loadData: () async {
+        if (profileId == null) {
+          return (
+            contacts: const <LocalContact>[],
+            recommendations: const <LocalRecommendation>[],
+          );
+        }
+        return (
+          contacts: await LocalDatabase.instance.getContacts(
+            profileId: profileId,
+          ),
+          recommendations: await LocalDatabase.instance.getRecommendations(
+            profileId: profileId,
+          ),
+        );
+      },
+      onAddFriend: (draft) => _afterLocalChange(
+        _contactMutationService.createContact(
+          name: draft.name,
+          friendProfileId: draft.friendProfileId,
+          secret: draft.secret,
+        ),
+      ),
+      onRenameFriend: (contact, name) => _afterLocalChange(
+        _contactMutationService.updateContact(
+          contact,
+          name: name,
+          friendProfileId: contact.friendProfileId,
+          secret: contact.secret,
+        ),
+      ),
+      onDeleteFriend: (contact) =>
+          _afterLocalChange(_contactMutationService.deleteContact(contact)),
+      checkShareCode: _shareImportService.check,
+      importShareCode: _importShareCode,
+      initialDraft: draft,
+    );
+  }
+
+  /// Waits for a local write, then refreshes the screen and queues a sync.
+  Future<void> _afterLocalChange(Future<void> change) async {
+    await change;
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  Future<void> _saveConfig() async {
+    final rawUrl = _serverUrlController.text.trim();
+    final deviceName = _deviceNameController.text.trim();
+    final tmdbApiKey = _tmdbApiKeyController.text.trim();
+    final tmdbWatchRegion = _tmdbWatchRegionController.text
+        .trim()
+        .toUpperCase();
+
+    setState(() {
+      _savingConfig = true;
+    });
+
+    try {
+      await _deviceSettingsService.saveDeviceSettings(
+        serverBaseUrl: rawUrl,
+        useMdnsDiscovery: _useMdnsDiscovery,
+        deviceName: deviceName,
+        tmdbApiKey: tmdbApiKey,
+        tmdbWatchRegion: tmdbWatchRegion,
+      );
+      _refreshSnapshot();
+      _showMessage('Device settings saved locally.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingConfig = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _connectToServerFromSetup({
+    String? transientBaseUrl,
+    bool allowServerIdentityChange = false,
+    bool switchToHome = true,
+  }) async {
+    final rawUrl = _serverUrlController.text.trim();
+    setState(() {
+      _savingConfig = true;
+    });
+
+    try {
+      await _saveDeviceName();
+      final currentConfig = await _serverConnectionService.stableConfig();
+      await _serverConnectionService.saveStableConfig(
+        currentConfig.copyWith(serverBaseUrl: rawUrl),
+      );
+      final session = await _bootstrapService!.connectToConfiguredServer(
+        transientBaseUrl: transientBaseUrl,
+        allowServerIdentityChange: allowServerIdentityChange,
+      );
+      if (session.canProvideTmdbKey) {
+        await _provisionTmdbKeyIfEmpty(showStoredMessage: true);
+      }
+      setState(() {
+        if (switchToHome) {
+          _selectedTabIndex = 0;
+        }
+        _activeProfileId = session.activeProfileId;
+        _hasHydratedUiFromSnapshot = false;
+        _snapshotFuture = _reloadSnapshot(
+          () => _homeSnapshotService!.load(sessionOverride: session),
+        );
+      });
+      if (session.profiles.isEmpty) {
+        _showMessage(
+          'Connected to ${session.serverName}, but no profiles are available yet.',
+        );
+      }
+    } on ServerIdentityMismatchException catch (error) {
+      if (!mounted) return;
+      var switched = false;
+      await _askToSwitchServer(
+        ServerIdentityChange(
+          instanceId: error.actualInstanceId,
+          serverName: error.serverName,
+        ),
+        switchTo: () async {
+          switched = true;
+          await _connectToServerFromSetup(
+            transientBaseUrl: transientBaseUrl,
+            allowServerIdentityChange: true,
+            switchToHome: switchToHome,
+          );
+          return true;
+        },
+      );
+      // Kept the previous server: the new address stays saved but is not
+      // connected, so stop showing the previous server as connected.
+      if (!switched) _refreshSnapshot(offline: true);
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage(
+          '${_serverConnectErrorMessage(error, rawUrl)} The address is saved.',
+        );
+        // The address stays saved (an address entered away from home works
+        // once back), but the page must stop showing the previous server as
+        // connected. Offline, so rediscovery cannot swap the address back.
+        _refreshSnapshot(offline: true);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingConfig = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _connectToDiscoveredServer(DiscoveredServer server) async {
+    _serverUrlController.text = server.baseUrl;
+    await _connectToServerFromSetup(
+      transientBaseUrl: server.resolvedBaseUrl,
+      allowServerIdentityChange: true,
+      switchToHome: _selectedTabIndex != 3,
+    );
+  }
+
+  /// Names the address tried, so a mistyped one is easy to spot.
+  String _serverConnectErrorMessage(Object error, String address) {
+    final tried = address.isEmpty
+        ? ClientAppConfig.defaults.serverBaseUrl
+        : address;
+    // A server that answered but not as MyTV expects (a wrong port, say):
+    // the reason helps. A timeout or network error says nothing more useful.
+    if (error is SessionBootstrapException) {
+      return 'Could not connect to $tried: ${error.message}.';
+    }
+    debugPrint('Connecting to $tried failed: $error');
+    return 'Could not reach $tried.';
+  }
+
+  TmdbKeyProvisioningService _tmdbKeyProvisioningService() {
+    return TmdbKeyProvisioningService(
+      authState: _authService.currentState,
+      secureSettings: _secureSettingsService,
+      serverConnectionService: _serverConnectionService,
+    );
+  }
+
+  Future<TmdbKeyProvisioningResult> _provisionTmdbKeyIfEmpty({
+    bool showStoredMessage = false,
+  }) async {
+    final result = await _tmdbKeyProvisioningService().provisionIfEmpty();
+    if (result == TmdbKeyProvisioningResult.stored) {
+      final key = await _secureSettingsService.readTmdbApiKey();
+      _tmdbApiKeyController.text = key ?? '';
+      if (showStoredMessage) {
+        _showMessage('TMDB API key copied from server.');
+      }
+    }
+    return result;
+  }
+
+  Future<void> _fetchTmdbKeyFromServer() async {
+    final hasExistingKey = _tmdbApiKeyController.text.trim().isNotEmpty;
+    if (hasExistingKey) {
+      final shouldReplace = await showDialog<bool>(
+        context: context,
+        builder: (context) {
+          return AlertDialog(
+            title: const Text('Replace TMDB API Key?'),
+            content: const Text(
+              'This will replace the TMDB API key stored on this device with the key provided by the connected server.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(context).pop(false),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.of(context).pop(true),
+                child: const Text('Replace'),
+              ),
+            ],
+          );
+        },
+      );
+      if (shouldReplace != true) {
+        return;
+      }
+    }
+
+    setState(() {
+      _savingConfig = true;
+    });
+
+    try {
+      final result = await _tmdbKeyProvisioningService().fetchAndStore();
+      if (result == TmdbKeyProvisioningResult.stored) {
+        final key = await _secureSettingsService.readTmdbApiKey();
+        _tmdbApiKeyController.text = key ?? '';
+        _refreshSnapshot();
+        _showMessage('TMDB API key copied from server.');
+      } else if (result == TmdbKeyProvisioningResult.unavailable) {
+        _showMessage('This server is not providing a TMDB API key.');
+      } else {
+        _showMessage('Could not fetch the TMDB API key from the server.');
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _savingConfig = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _clearTmdbApiKey() async {
+    final confirmed = await confirmClearTmdbApiKeyDialog(context: context);
+
+    if (!confirmed) {
+      return;
+    }
+
+    await _deviceSettingsService.clearTmdbApiKey();
+
+    _tmdbApiKeyController.clear();
+    _refreshSnapshot();
+    _showMessage('TMDB API key removed from this device.');
+  }
+
+  /// From Manage Data's Danger Zone, whose tap-twice button is the
+  /// confirmation, as the web's Delete All My Data.
+  Future<void> _resetDeviceData() async {
+    setState(() {
+      _isResettingDevice = true;
+    });
+
+    try {
+      await _deviceSettingsService.resetDeviceData();
+
+      _bootstrapService = SessionBootstrapService(
+        database: LocalDatabase.instance,
+        authState: _authService.currentState,
+        discoveryService: _serverDiscoveryService,
+        serverConnectionService: _serverConnectionService,
+      );
+
+      _serverUrlController.clear();
+      _deviceNameController.clear();
+      _tmdbApiKeyController.clear();
+      _tmdbWatchRegionController.clear();
+      _activeProfileId = null;
+      _useMdnsDiscovery = ClientAppConfig.defaults.useMdnsDiscovery;
+      _selectedTabIndex = 0;
+      _libraryBucketIndex = 0;
+      _hasHydratedUiFromSnapshot = false;
+      _discoveredServers = const [];
+
+      _refreshSnapshot();
+      unawaited(_refreshDiscoveredServers());
+      // The pages over the home screen belong to the profile just cleared.
+      if (mounted) {
+        Navigator.of(context).popUntil((route) => route.isFirst);
+      }
+      _showMessage('Device data reset complete.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isResettingDevice = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _onActiveProfileChanged(String? profileId) async {
+    if (profileId == null || profileId == _activeProfileId) return;
+    await _activateProfile(profileId);
+  }
+
+  Future<void> _selectProfileFromSetup(String profileId) async {
+    await _saveDeviceName();
+    await _onActiveProfileChanged(profileId);
+  }
+
+  Future<void> _activateProfile(String profileId) async {
+    if (await _syncOrchestrator.needsJoin(profileId)) {
+      await _joinProfile(profileId);
+      return;
+    }
+    await _sessionProfileService.setActiveProfileId(profileId);
+    if (mounted) {
+      setState(() {
+        _activeProfileId = profileId;
+        _isSyncing = true;
+      });
+    }
+
+    try {
+      await _syncOrchestrator.bootstrapActiveProfileFromServer();
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage(
+          'Profile selected, but server data could not be loaded: $error',
+        );
+      }
+    } finally {
+      if (mounted) {
+        _refreshSnapshot(
+          updateState: () {
+            _activeProfileId = profileId;
+            _isSyncing = false;
+          },
+        );
+      }
+    }
+  }
+
+  /// Joins a server profile this device has never held. It becomes the
+  /// active profile only once its data is stored here; if joining fails,
+  /// nothing changes and the user can try again.
+  Future<void> _joinProfile(String profileId) async {
+    if (mounted) {
+      setState(() {
+        _isSyncing = true;
+      });
+    }
+    var joined = false;
+    var unreachable = false;
+    try {
+      await _syncOrchestrator.joinProfile(profileId);
+      await _sessionProfileService.setActiveProfileId(profileId);
+      joined = true;
+    } on Object catch (error) {
+      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
+      if (mounted) {
+        _showMessage(
+          unreachable
+              ? "Server unavailable, could not load profile. "
+                    "Try again when server is available."
+              : "Couldn't load this profile: $error",
+        );
+      }
+    } finally {
+      if (mounted) {
+        _refreshSnapshot(
+          updateState: () {
+            if (joined) _activeProfileId = profileId;
+            _isSyncing = false;
+          },
+          offline: unreachable,
+        );
+      }
+    }
+  }
+
+  Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
+    if (!mounted) return;
+    final name = await showCreateLocalProfileDialog(context: context);
+
+    if (name == null) return;
+    await _saveDeviceName();
+    final AppProfile profile;
+    final bool serverUnreachable;
+    try {
+      (:profile, :serverUnreachable) = await _sessionProfileService
+          .createProfile(session, name: name);
+    } on Object catch (error) {
+      if (mounted) {
+        _showMessage('Could not create profile: $error');
+      }
+      return;
+    }
+
+    _refreshSnapshot(
+      updateState: () {
+        _activeProfileId = profile.id;
+      },
+      offline: serverUnreachable,
+    );
+    final serverName = session.serverName;
+    _showMessage(
+      session.instanceId.isEmpty
+          ? 'Local profile created.'
+          : serverUnreachable
+          ? "Couldn't reach $serverName, so ${profile.name} was created on "
+                'this device only. You can add it to $serverName later from '
+                'its edit dialog.'
+          : 'Local profile created and linked to this server.',
+    );
+  }
+
+  Future<void> _saveDeviceName() async {
+    await DeviceIdentityService(
+      database: LocalDatabase.instance,
+    ).setDeviceName(_deviceNameController.text);
+  }
+
+  Future<void> _showProfileChooser(SessionBootstrapResult session) async {
+    final action = await showProfileChooserDialog(
+      context: context,
+      profiles: session.profiles,
+      activeProfileId: _activeProfileId ?? session.activeProfileId,
+      canEditProfile: (profile) =>
+          session.deviceOnlyProfileIds.contains(profile.id),
+    );
+    if (action == null) return;
+
+    switch (action.type) {
+      case ProfileChooserActionType.select:
+        final profile = action.profile;
+        if (profile == null) return;
+        await _onActiveProfileChanged(profile.id);
+        break;
+      case ProfileChooserActionType.add:
+        await _showAddProfileDialog(session);
+        break;
+      case ProfileChooserActionType.edit:
+        final profile = action.profile;
+        if (profile == null) return;
+        await _showRenameLocalProfileDialog(session, profileOverride: profile);
+        break;
+    }
+  }
+
+  Future<void> _showRenameLocalProfileDialog(
+    SessionBootstrapResult session, {
+    AppProfile? profileOverride,
+  }) async {
+    final activeProfile =
+        profileOverride ??
+        _sessionProfileService.activeProfileFor(session, _activeProfileId);
+    if (activeProfile == null) {
+      return;
+    }
+
+    final action = await showRenameLocalProfileDialog(
+      context: context,
+      currentName: activeProfile.name,
+      serverName: session.instanceId.isEmpty ? null : session.serverName,
+    );
+
+    if (action == null) return;
+    if (action.type == ProfileEditActionType.delete) {
+      await _confirmDeleteLocalProfile(session, profileOverride: activeProfile);
+      return;
+    }
+    if (action.type == ProfileEditActionType.addToServer) {
+      await _addProfileToServer(session, activeProfile);
+      return;
+    }
+    final name = action.name;
+    if (name == null) return;
+    await _sessionProfileService.renameLocalProfile(activeProfile, name: name);
+
+    _refreshSnapshot();
+    _showMessage('Local profile renamed.');
+  }
+
+  /// Puts a device-only profile on the connected server with everything it
+  /// changed while it was only here, then makes it the active profile and
+  /// syncs it, so it picks up anything the server adds (such as household
+  /// sources).
+  Future<void> _addProfileToServer(
+    SessionBootstrapResult session,
+    AppProfile profile,
+  ) async {
+    if (_isSyncing) return;
+    setState(() {
+      _isSyncing = true;
+    });
+    var unreachable = false;
+    try {
+      await _syncOrchestrator.addProfileToServer(profile);
+      if (_activeProfileId != profile.id) {
+        await _sessionProfileService.setActiveProfileId(profile.id);
+        _activeProfileId = profile.id;
+      }
+      _showMessage('${profile.name} is now on ${session.serverName}.');
+      try {
+        await _syncOrchestrator.synchronizeNow();
+      } on Object {
+        // The profile is on the server; the next sync catches up.
+      }
+    } on Object catch (error) {
+      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
+      _showMessage(
+        unreachable
+            ? "Couldn't reach ${session.serverName}, so ${profile.name} is "
+                  "still on this device only. Try again when it's back."
+            : "Couldn't add ${profile.name} to ${session.serverName}: $error",
+      );
+    } finally {
+      _refreshSnapshot(
+        updateState: () {
+          _isSyncing = false;
+        },
+        offline: unreachable,
+      );
+    }
+  }
+
+  Future<void> _confirmDeleteLocalProfile(
+    SessionBootstrapResult session, {
+    AppProfile? profileOverride,
+  }) async {
+    final activeProfile =
+        profileOverride ??
+        _sessionProfileService.activeProfileFor(session, _activeProfileId);
+    if (activeProfile == null) {
+      return;
+    }
+
+    final confirmed = await confirmDeleteLocalProfileDialog(
+      context: context,
+      profileName: activeProfile.name,
+    );
+
+    if (!confirmed) return;
+    final deleted = await _sessionProfileService.deleteLocalProfile(
+      activeProfile,
+    );
+
+    _refreshSnapshot();
+    _showMessage(
+      deleted
+          ? 'Local profile deleted.'
+          : 'At least one local profile must remain.',
+    );
+  }
+
+  Future<void> _performManualSync() async {
+    if (_isSyncing) return;
+    setState(() {
+      _isSyncing = true;
+    });
+    try {
+      final activeProfileId = _activeProfileId;
+      if (activeProfileId != null &&
+          await SessionBootstrapService.isDeviceOnlyProfile(
+            LocalDatabase.instance,
+            activeProfileId,
+          )) {
+        _showMessage(
+          'This profile is only on this device. Add it to the server to sync it.',
+        );
+        return;
+      }
+      if (_lastSnapshot?.keptOnDevice ?? false) {
+        await _offerReloadOfKeptProfile();
+        return;
+      }
+      await _synchronizeNow();
+      _refreshSnapshot();
+      _showMessage('Sync completed successfully.');
+    } catch (e) {
+      _showMessage('Sync failed: $e');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSyncing = false;
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<HomeSnapshot>(
+      future: _snapshotFuture,
+      initialData: _lastSnapshot,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            !snapshot.hasData) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        if (snapshot.hasError) {
+          return Scaffold(
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('Startup initialization failed: ${snapshot.error}'),
+            ),
+          );
+        }
+
+        final data = snapshot.data!;
+        _lastSnapshot = data;
+        _signalHomeRebuilt();
+        // While a reload runs, the builder still has the previous snapshot,
+        // whose settings may be out of date (a just-changed server address).
+        if (snapshot.connectionState == ConnectionState.done) {
+          _scheduleUiHydration(data);
+        }
+        var needsSetup = _needsProfileSetup(data);
+        if (snapshot.connectionState == ConnectionState.waiting &&
+            needsSetup != _showingProfileSetup) {
+          // This data is from before the reload, so it may not have the
+          // profile just created or chosen. Keep the screen that is up
+          // rather than switch on it; if the reload is slow, show the
+          // spinner (see ReloadSpinnerTiming).
+          if (_reloadSpinner.spinnerDue) {
+            _reloadSpinner.markShown();
+            return const Scaffold(
+              body: Center(child: CircularProgressIndicator()),
+            );
+          }
+          needsSetup = _showingProfileSetup;
+        }
+        _showingProfileSetup = needsSetup;
+        if (needsSetup) {
+          return Scaffold(
+            appBar: AppBar(title: const Text("Who's watching?")),
+            body: Padding(
+              padding: const EdgeInsets.all(16),
+              child: ProfileSetupContent(
+                session: data.session,
+                serverUrlController: _serverUrlController,
+                deviceNameController: _deviceNameController,
+                discoveredServers: _discoveredServers,
+                discoveringServers: _discoveringServers,
+                savingConfig: _savingConfig,
+                onProfileSelected: (profileId) {
+                  unawaited(_selectProfileFromSetup(profileId));
+                },
+                onCreateProfile: () => _showAddProfileDialog(data.session),
+                onServerSelected: _connectToDiscoveredServer,
+                onRefreshServers: _refreshDiscoveredServers,
+                onConnectToServer: _connectToServerFromSetup,
+              ),
+            ),
+          );
+        }
+
+        Widget body;
+        switch (_selectedTabIndex) {
+          case 0:
+            body = _buildWatchNowTab(data);
+            break;
+          case 1:
+            body = _buildLibraryTab(data);
+            break;
+          case 2:
+            body = _buildRecsTab(data);
+            break;
+          case 3:
+            body = _buildSettingsTab(data);
+            break;
+          default:
+            body = _buildWatchNowTab(data);
+        }
+
+        // Every tab draws its own in-page header (profile, title, actions),
+        // as on the web, so the app bar holds only the sync banner.
+        final banner = _syncBanner(data);
+        return Scaffold(
+          appBar: PreferredSize(
+            preferredSize: Size.fromHeight(
+              banner == null ? 0 : SyncBanner.height,
+            ),
+            child: SafeArea(
+              bottom: false,
+              child: banner ?? const SizedBox.shrink(),
+            ),
+          ),
+          body: body,
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _selectedTabIndex,
+            onDestinationSelected: (index) {
+              setState(() {
+                _selectedTabIndex = index;
+                // Share mode belongs to the Library page, as on the web.
+                _libraryShareSelection = null;
+              });
+              // Offline, a tab switch tries the server again (within the
+              // sync service's retry gap), so the app reconnects soon after
+              // the server is back without waiting for an edit.
+              if (data.config.serverBaseUrl.trim().isNotEmpty &&
+                  (data.session.instanceId.isEmpty ||
+                      _opportunisticSyncService.waitingOutRetryGap)) {
+                _requestOpportunisticSync();
+              }
+              if (index == _recsTabIndex) {
+                // As on the web, opening Recs clears its dot even if the
+                // sends waiting there are left alone.
+                unawaited(_householdInbox.markSeen());
+                unawaited(_refreshHouseholdInbox(data));
+              }
+            },
+            destinations: [
+              const NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home),
+                label: 'Home',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.video_library_outlined),
+                selectedIcon: Icon(Icons.video_library),
+                label: 'Library',
+              ),
+              NavigationDestination(
+                // The web's red dot for household sends that arrived since
+                // Recs was last opened.
+                icon: Badge(
+                  isLabelVisible: _householdInbox.unseenCount > 0,
+                  backgroundColor: MyTvPalette.of(context).badge,
+                  child: const Icon(Icons.tips_and_updates_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: _householdInbox.unseenCount > 0,
+                  backgroundColor: MyTvPalette.of(context).badge,
+                  child: const Icon(Icons.tips_and_updates),
+                ),
+                label: 'Recs',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.settings_outlined),
+                selectedIcon: Icon(Icons.settings),
+                label: 'Settings',
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildWatchNowTab(HomeSnapshot data) {
+    return WatchNowTabContent(
+      shows: data.shows,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      onAddShow: _showCreateShowDialog,
+      onStartWatchingNewRelease: _startWatchingNewRelease,
+      onDismissNewRelease: _dismissNewRelease,
+      onMarkShowWatched: _markShowWatched,
+      onUpdateProgress: _showUpdateProgressDialog,
+      profileButton: _buildProfileChooser(data),
+    );
+  }
+
+  /// The page header's profile circle, which opens the profile chooser.
+  /// The profile circle on every page header. A green dot marks a device
+  /// connected to its server and syncing this profile; being offline is
+  /// normal for the installed app, so it shows nothing.
+  Widget _buildProfileChooser(HomeSnapshot data) {
+    final session = data.session;
+    final label = _activeProfileName(session) ?? 'Profile';
+    final connected = session.instanceId.isNotEmpty && !data.keptOnDevice;
+    final palette = MyTvPalette.of(context);
+
+    return Tooltip(
+      message: connected
+          ? 'Switch profile (connected to ${session.serverName})'
+          : 'Switch profile',
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: () => _showProfileChooser(session),
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            CircleAvatar(
+              radius: 16,
+              backgroundColor: palette.surfaceMuted,
+              foregroundColor: palette.textSecondary,
+              child: Text(
+                _profileInitials(label),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                ),
+              ),
+            ),
+            if (connected)
+              Positioned(
+                right: -1,
+                bottom: -1,
+                child: Container(
+                  key: const ValueKey('server-connected-dot'),
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: palette.online,
+                    shape: BoxShape.circle,
+                    border: Border.all(color: palette.surface, width: 2),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? _activeProfileName(SessionBootstrapResult session) {
+    return _sessionProfileService
+        .activeProfileFor(session, _activeProfileId ?? session.activeProfileId)
+        ?.name;
+  }
+
+  String _profileInitials(String name) {
+    final parts = name
+        .trim()
+        .split(RegExp(r'\s+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return '?';
+    final first = parts.first[0];
+    final second = parts.length > 1 ? parts.last[0] : '';
+    return (first + second).toUpperCase();
+  }
+
+  Future<void> _startWatchingNewRelease(LocalShow show) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      status: 'watching',
+      isArchived: false,
+      payloadUpdates: {'lastWatchedAt': now},
+    );
+  }
+
+  Future<void> _dismissNewRelease(LocalShow show) async {
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final latest = ShowPayloadHelper.latestAiredEpisode(
+      ShowPayloadHelper.extractTmdbData(raw),
+    );
+    if (latest == null) return;
+
+    await _updateLocalShow(
+      show,
+      title: show.title,
+      service: show.service,
+      status: show.status,
+      isArchived: show.isArchived,
+      payloadUpdates: {
+        'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
+      },
+    );
+  }
+
+  Future<void> _markShowWatched(LocalShow show) async {
+    final previousShow = await _showMutationService.markWatched(
+      show,
+      watchedAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    _refreshSnapshot();
+    _requestOpportunisticSync(initialDebounceDelay: _watchedSyncDebounceDelay);
+
+    if (!mounted) return;
+    _showWatchedUndoToast(previousShow);
+  }
+
+  Future<void> _undoMarkShowWatched(LocalShow previousShow) async {
+    await _showMutationService.undoWatchedProgress(previousShow);
+    _refreshSnapshot();
+    _requestOpportunisticSync();
+  }
+
+  Widget _buildLibraryTab(HomeSnapshot data) {
+    final (
+      active: activeShows,
+      suspended: suspendedShows,
+      archived: archivedShows,
+    ) = LibraryOrdering.buckets(
+      data.shows,
+      data.sources,
+    );
+    final bucketShows = <List<LocalShow>>[
+      activeShows,
+      suspendedShows,
+      archivedShows,
+    ];
+    final newCounts = bucketShows
+        .map(
+          (shows) => shows
+              .where((show) => _hasUnacknowledgedContent(show, data.sources))
+              .length,
+        )
+        .toList();
+
+    final selectedShows = bucketShows[_libraryBucketIndex];
+    final visibleShows = _libraryFilterNewOnly
+        ? selectedShows
+              .where((show) => _hasUnacknowledgedContent(show, data.sources))
+              .toList()
+        : selectedShows;
+    return LibraryTabContent(
+      hasSuspendedShows: suspendedShows.isNotEmpty,
+      newCounts: newCounts,
+      selectedBucketIndex: _libraryBucketIndex,
+      filterNewOnly: _libraryFilterNewOnly,
+      onBucketSelected: (index) {
+        setState(() {
+          _libraryBucketIndex = index;
+          _libraryFilterNewOnly = false;
+        });
+      },
+      onToggleNewFilter: () {
+        setState(() {
+          _libraryFilterNewOnly = !_libraryFilterNewOnly;
+        });
+      },
+      visibleShows: visibleShows,
+      showsEmptyMessage: _libraryBucketIndex == 0
+          ? 'Watchlist is empty.'
+          : (_libraryBucketIndex == 1
+                ? 'No suspended shows found.'
+                : 'Archive is empty.'),
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      onAddShow: _showCreateShowDialog,
+      onUpdateProgress: _showUpdateProgressDialog,
+      onArchiveShow: _showArchiveShowDialog,
+      onReviewShow: _showReviewShowDialog,
+      onRestoreShow: _restoreShow,
+      onShareShow: _toggleShareSelection,
+      shareSelection: _libraryShareSelection,
+      onCancelShare: () => setState(() => _libraryShareSelection = null),
+      onShareSelected: _shareSelectedShows,
+      // The card's delete rail is the confirmation, and the web shows no
+      // message afterwards.
+      onDeleteShow: _deleteLocalShow,
+      onManageSources: _openSourcesPage,
+      profileButton: _buildProfileChooser(data),
+    );
+  }
+
+  bool _hasUnacknowledgedContent(LocalShow show, List<LocalSource> sources) {
+    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
+    return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
+  }
+
+  void _toggleShareSelection(LocalShow show) {
+    setState(() {
+      final selection = _libraryShareSelection;
+      if (selection == null) {
+        _libraryShareSelection = {show.id};
+        return;
+      }
+      final next = {...selection};
+      if (!next.remove(show.id)) next.add(show.id);
+      // Deselecting the last show leaves share mode, as on the web.
+      _libraryShareSelection = next.isEmpty ? null : next;
+    });
+  }
+
+  Future<void> _shareSelectedShows() async {
+    final selection = _libraryShareSelection;
+    if (selection == null || selection.isEmpty) return;
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+
+    final shows = data.shows
+        .where((show) => selection.contains(show.id))
+        .toList();
+    // Back returns to share mode with the picks kept, to add more; picks
+    // emptied in the sheet end it.
+    final kept = await _openShareSheet(
+      data,
+      shows: shows,
+      selected: selection,
+      canGoBack: true,
+    );
+    if (!mounted) return;
+    setState(
+      () => _libraryShareSelection = kept == null || kept.isEmpty ? null : kept,
+    );
+  }
+
+  /// The Recs header's Share, like the web's: every library show is listed
+  /// and none is picked yet.
+  Future<void> _shareFromRecs() async {
+    final data = await _snapshotFuture;
+    if (!mounted) return;
+    await _openShareSheet(data, shows: data.shows, selected: const {});
+  }
+
+  /// Who the Share sheet's Household tab can send to in [data], or why it
+  /// cannot.
+  HouseholdShareState _householdShareState(HomeSnapshot data) {
+    final session = data.session;
+    final activeProfileId = session.activeProfileId;
+    final deviceOnlyIds = session.deviceOnlyProfileIds;
+    final recipients =
+        session.profiles
+            .where((profile) => profile.id != activeProfileId)
+            .where((profile) => !deviceOnlyIds.contains(profile.id))
+            .map(
+              (profile) => ShareRecipient(
+                id: profile.id,
+                label: _profileShareLabel(profile),
+              ),
+            )
+            .toList()
+          ..sort(
+            (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
+          );
+    final hasServer = data.config.serverBaseUrl.trim().isNotEmpty;
+    final connected = session.instanceId.isNotEmpty;
+    final String? message = !hasServer
+        ? 'Connect to a household server to share with household profiles.'
+        : !connected
+        ? 'You need to be connected to the household server to share with '
+              'household profiles.'
+        : deviceOnlyIds.contains(activeProfileId)
+        ? 'This profile is only on this device. Add it to '
+              '${session.serverName} to share with household profiles.'
+        : data.keptOnDevice
+        ? "This profile isn't syncing with ${session.serverName} on this "
+              'device. Reload it from the server to share with household '
+              'profiles.'
+        : null;
+    return (
+      recipients: recipients,
+      unavailableMessage: message,
+      canRetry: hasServer && !connected,
+    );
+  }
+
+  /// Tries the server (a sync, which reloads the screen either way) and
+  /// gives the Household tab's state after it.
+  Future<HouseholdShareState> _recheckHouseholdShare() async {
+    try {
+      await _opportunisticSyncService.runNow(bypassRetryGap: true);
+    } on Object catch (error) {
+      debugPrint('Household recheck sync failed: $error');
+    }
+    return _householdShareState(await _snapshotFuture);
+  }
+
+  /// Opens the Share sheet listing [shows], with [selected] ticked. With
+  /// [canGoBack], returns the shows still picked when the user went Back;
+  /// see [showShareSheet].
+  Future<Set<String>?> _openShareSheet(
+    HomeSnapshot data, {
+    required List<LocalShow> shows,
+    required Set<String> selected,
+    bool canGoBack = false,
+  }) async {
+    final session = data.session;
+    final profileId = session.activeProfileId;
+    final sent = profileId == null
+        ? const <LocalSentRecommendation>[]
+        : await LocalDatabase.instance.getSentRecommendations(
+            profileId: profileId,
+          );
+    if (!mounted) return null;
+    final household = _householdShareState(data);
+    return showShareSheet(
+      context: context,
+      shows: shows,
+      selectedShowIds: selected,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      household: household,
+      recheckHousehold: _recheckHouseholdShare,
+      onCreateCode: (shows) => _createShareCode(session: session, shows: shows),
+      onSendHousehold: (shows, recipientIds) => _sendHouseholdShare(
+        shows,
+        recipientIds,
+        labels: {
+          for (final recipient in household.recipients)
+            recipient.id: recipient.label,
+        },
+      ),
+      checkHousehold: _checkHouseholdShare,
+      // A friend without a profile id cannot be matched to a later send.
+      friends: [
+        for (final contact in data.contacts)
+          if (contact.friendProfileId case final friendProfileId?
+              when friendProfileId.isNotEmpty)
+            ShareFriend(profileId: friendProfileId, name: contact.name),
+      ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+      sent: [
+        for (final row in sent)
+          (
+            friendProfileId: row.friendProfileId,
+            tmdbId: row.tmdbId,
+            title: row.title,
+          ),
+      ],
+      onRecordSent: profileId == null
+          ? null
+          : (shows, friends) async {
+              await SentRecordService(
+                database: LocalDatabase.instance,
+              ).recordSent(
+                profileId: profileId,
+                shows: [
+                  for (final show in shows)
+                    (
+                      title: show.title,
+                      tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
+                    ),
+                ],
+                friendProfileIds: [
+                  for (final friend in friends) friend.profileId,
+                ],
+              );
+              _requestOpportunisticSync();
+            },
+      canGoBack: canGoBack,
+    );
+  }
+
+  /// Which of [shows] each household recipient already has, for the Share
+  /// sheet's marks. The server answers from its own copy, so a show not
+  /// synced yet gets no mark; the send syncs first and filters either way.
+  Future<Map<String, List<String>>> _checkHouseholdShare(
+    List<LocalShow> shows,
+    List<String> recipientIds,
+  ) async {
+    final client = await _buildSyncClient();
+    try {
+      return await client.checkHouseholdRecipients(
+        showIds: [for (final show in shows) show.id],
+        recipientProfileIds: recipientIds,
+      );
+    } finally {
+      client.dispose();
+    }
+  }
+
+  /// Builds the share code on this device with the profile's share secret,
+  /// so sharing with friends works without a server.
+  Future<ShareCode> _createShareCode({
+    required SessionBootstrapResult session,
+    required List<LocalShow> shows,
+  }) async {
+    final profileId = session.activeProfileId;
+    final secret = profileId == null
+        ? null
+        : await ProfileShareSecretStore(LocalDatabase.instance).read(profileId);
+    if (profileId == null || secret == null) {
+      throw const ShareSheetError(
+        'This profile has no share secret yet, so it cannot create share '
+        'codes. Sync with your household server and try again.',
+      );
+    }
+    final senderName = session.profiles
+        .where((profile) => profile.id == profileId)
+        .map((profile) => profile.name.trim())
+        .firstOrNull;
+    final bundle = ShareBundle(
+      senderName: senderName == null || senderName.isEmpty
+          ? 'A Friend'
+          : senderName,
+      shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
+      timestamp: DateTime.now().millisecondsSinceEpoch,
+    );
+    final code = await encryptShareBundle(
+      bundle,
+      secret: secret,
+      senderId: profileId,
+    );
+    return (code: code, bundle: bundle);
+  }
+
+  /// Sends [shows] to household profiles. [labels] names each recipient
+  /// for the result message. Throws a [ShareSheetError] when every
+  /// recipient already had every show, so the sheet stays open saying so.
+  Future<void> _sendHouseholdShare(
+    List<LocalShow> shows,
+    List<String> recipientIds, {
+    required Map<String, String> labels,
+  }) async {
+    SyncClient? client;
+    final HouseholdSendResult result;
+    try {
+      // The server reads the shows from its own copy, so send local
+      // changes first.
+      await _synchronizeNow();
+      client = await _buildSyncClient();
+      result = await client.sendLocalRecommendations(
+        showIds: [for (final show in shows) show.id],
+        recipientProfileIds: recipientIds,
+      );
+    } catch (error) {
+      if (!TaskErrorPolicy.isLikelyOfflineError(error)) rethrow;
+      // Now known to be offline: show it in the banner, and say so in the
+      // sheet, which stays open with the picks kept.
+      _markServerUnreachable();
+      throw const ShareSheetError(
+        "Can't reach the MyTV server. Share again when you're connected.",
+      );
+    } finally {
+      client?.dispose();
+    }
+    String label(String id) => labels[id] ?? 'Someone';
+    final message = householdSendMessage([
+      for (final recipient in result.sent) label(recipient.profileId),
+    ], result.skipped.map(label).toList());
+    // Nothing went anywhere, so the sheet stays open to pick again.
+    if (result.sent.isEmpty) throw ShareSheetError(message);
+    _showMessage(message);
+  }
+
+  static const _recsTabIndex = 2;
+
+  void _onHouseholdInboxChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _onWebBuildUpdateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Widget? _webBuildBanner() {
+    final update = _webBuildUpdate;
+    if (!update.showBanner) return null;
+    if (update.reloading) {
+      return SyncBanner(message: 'Updating MyTV…', onTap: () {});
+    }
+    return SyncBanner(
+      message: 'A new version of MyTV is available · Tap to reload',
+      onTap: () => unawaited(_reloadToNewBuild()),
+      onDismiss: update.dismiss,
+    );
+  }
+
+  Future<void> _reloadToNewBuild() async {
+    try {
+      await _webBuildUpdate.reload();
+    } catch (_) {
+      _showMessage(
+        "Couldn't download the new version of MyTV. Try again when "
+        'the server can be reached.',
+      );
+    }
+  }
+
+  /// Loads the household inbox for the profile [data] shows. There is one
+  /// only with a server, for a profile the server has; while the server
+  /// cannot be reached it shows the copy from the last load.
+  Future<void> _refreshHouseholdInbox(HomeSnapshot data) {
+    return _householdInbox.refresh(
+      profileId: data.session.activeProfileId,
+      access: _householdInboxAccess(data),
+    );
+  }
+
+  HouseholdInboxAccess _householdInboxAccess(HomeSnapshot data) {
+    final session = data.session;
+    final profileId = session.activeProfileId;
+    // A kept copy does not sync, so what an accept creates would never
+    // arrive here.
+    if (data.config.serverBaseUrl.trim().isEmpty ||
+        session.deviceOnlyProfileIds.contains(profileId) ||
+        data.keptOnDevice) {
+      return HouseholdInboxAccess.none;
+    }
+    return session.instanceId.isEmpty
+        ? HouseholdInboxAccess.offline
+        : HouseholdInboxAccess.online;
+  }
+
+  /// Called when anything finds the server unreachable. Reloads without
+  /// contacting the server, so the banner and the inbox switch to offline
+  /// together; the next sync that gets through switches them back.
+  void _markServerUnreachable() {
+    if (_homeSnapshotService == null) return;
+    // Already shown as offline: nothing to switch.
+    if (_lastSnapshot?.session.instanceId.isEmpty ?? false) return;
+    _refreshSnapshot(offline: true);
+  }
+
+  /// Accepting happens on the server, which creates the recommendations;
+  /// a sync then brings them to this device.
+  Future<void> _acceptHouseholdInboxItem(HouseholdInboxItem item) async {
+    final HouseholdAcceptResult? result;
+    try {
+      result = await _householdInbox.acceptItem(item);
+    } catch (e) {
+      _showHouseholdActionError('accept', e);
+      return;
+    }
+    if (result == null) return;
+    _showMessage(householdAcceptMessage(result));
+    try {
+      await _synchronizeNow();
+    } catch (e) {
+      // They arrive with the next sync.
+      debugPrint('Sync after household accept failed: $e');
+    }
+    _refreshSnapshot();
+  }
+
+  Future<void> _declineHouseholdInboxItem(HouseholdInboxItem item) async {
+    try {
+      if (await _householdInbox.declineItem(item)) {
+        _showMessage('Declined recommendation');
+      }
+    } catch (e) {
+      _showHouseholdActionError('decline', e);
+    }
+  }
+
+  void _showHouseholdActionError(String action, Object error) {
+    _showMessage(
+      householdActionError(
+        action,
+        error,
+        reason: error is SyncClientException ? error.message : '$error',
+      ),
+    );
+    // Unreachable, the whole app goes offline. A refusal usually means the
+    // send was handled elsewhere, so reload the list.
+    if (error is HouseholdInboxUnreachable) {
+      _markServerUnreachable();
+      return;
+    }
+    final data = _lastSnapshot;
+    if (data != null) unawaited(_refreshHouseholdInbox(data));
+  }
+
+  /// Runs [action] with a client for the household server, closing it
+  /// afterwards.
+  Future<T> _withSyncClient<T>(
+    Future<T> Function(SyncClient client) action,
+  ) async {
+    final client = await _buildSyncClient();
+    try {
+      return await action(client);
+    } finally {
+      client.dispose();
+    }
+  }
+
+  Future<SyncClient> _buildSyncClient() async {
+    final config = await _serverConnectionService.requestConfig();
+    final deviceId = await _deviceIdFuture;
+    return SyncClient(
+      baseUrl: config.serverBaseUrl,
+      deviceId: deviceId,
+      authTokenProvider: () async => _authService.currentState.token,
+      accountIdProvider: () async => _authService.currentState.accountId,
+      profileIdProvider: _getStoredActiveProfileId,
+    );
+  }
+
+  String _profileShareLabel(AppProfile profile) {
+    final deviceName = profile.originDeviceName?.trim();
+    if (deviceName != null && deviceName.isNotEmpty) {
+      return '${profile.name} ($deviceName)';
+    }
+    return profile.name;
+  }
+
+  Widget _buildRecsTab(HomeSnapshot data) {
+    return RecsTabContent(
+      recommendations: data.recommendations,
+      shows: data.shows,
+      sources: data.sources,
+      posterUrlForPath: _tmdbService.posterUrlForPath,
+      // The web lists friends by name, as the server returns them.
+      friendNames: [for (final contact in data.contacts) contact.name]..sort(),
+      searchShows: _searchShowsIfConfigured,
+      onSaveRecommendation: _saveRecommendation,
+      onAcceptRecommendation: _acceptRecommendation,
+      onDeleteRecommendation: _deleteRecommendation,
+      onMissingDetails: _recommendationDetails.request,
+      onShare: _shareFromRecs,
+      onOpenFriendNetwork: ([draft]) =>
+          _showFriendNetworkSheet(data.session, draft),
+      checkShareCode: _shareImportService.check,
+      importShareCode: _importShareCode,
+      householdInbox: _householdInbox.items,
+      householdInboxOffline: _householdInbox.offline,
+      onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),
+      onDeclineInboxItem: (item) => unawaited(_declineHouseholdInboxItem(item)),
+      profileButton: _buildProfileChooser(data),
+    );
+  }
+
+  Widget _buildSettingsTab(HomeSnapshot data) {
+    return SettingsTab(
+      data: data,
+      useHouseholdSources: data.useHouseholdSources,
+      searchForMatchesWhenAddingShows: data.searchForMatchesWhenAddingShows,
+      onUseHouseholdSourcesChanged: _setUseHouseholdSources,
+      onSearchForMatchesWhenAddingShowsChanged:
+          _setSearchForMatchesWhenAddingShows,
+      onOpenLocalConfiguration: _openLocalConfiguration,
+      onOpenManageData: _openManageData,
+      profileButton: _buildProfileChooser(data),
+      profileName: _activeProfileName(data.session) ?? 'User',
+      refreshingShowData: _refreshingShowData,
+      showRefreshSpinner: _showRefreshSpinner,
+      onRefreshShowData: () => unawaited(_refreshShowDataNow()),
+      onManageSources: _openSourcesPage,
+      onOpenLink: _openLink,
+      webBuildUpdate: _webBuildUpdate,
+      onReloadToNewBuild: () => unawaited(_reloadToNewBuild()),
+    );
+  }
+
+  /// Runs after the Settings confirmation. Returns whether it was saved;
+  /// on failure it says so and the confirmation stays open, as on the web.
+  Future<bool> _setUseHouseholdSources(bool value) async {
+    HouseholdSourceMergeResult? mergeResult;
+    try {
+      if (value) {
+        mergeResult = await _syncOrchestrator.mergeHouseholdSourcesOnOptIn();
+      }
+      await LocalDatabase.instance.setSetting(
+        key: HomeSnapshotService.useHouseholdSourcesKey,
+        value: value ? 'true' : 'false',
+      );
+    } catch (e) {
+      debugPrint('Household sources change failed: $e');
+      _showMessage('Failed to update household sources. Try again.');
+      return false;
+    }
+    _refreshSnapshot();
+
+    // The web shows nothing afterwards. Flutter reports what the merge
+    // moved, because only Flutter merges a device's own sources.
+    if (mergeResult != null) {
+      final uploaded = mergeResult.uploaded;
+      final downloaded = mergeResult.downloaded;
+      _showMessage(
+        'Household sources enabled. Uploaded $uploaded local source${uploaded == 1 ? '' : 's'} and downloaded $downloaded household source${downloaded == 1 ? '' : 's'}.',
+      );
+    }
+    return true;
+  }
+
+  Future<void> _setSearchForMatchesWhenAddingShows(bool value) async {
+    await LocalDatabase.instance.setSetting(
+      key: HomeSnapshotService.searchForMatchesWhenAddingShowsKey,
+      value: value ? 'true' : 'false',
+    );
+    _refreshSnapshot();
+  }
+}

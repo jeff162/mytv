@@ -1,19 +1,24 @@
-# Project general coding guidelines
+# Copilot Instructions
 
-## Code Style
+Follow `AGENTS.md` at the repository root. It is the shared instruction file for every agent on this
+repo, and its "Which doc to read" table says which doc to open for which task. This file only repeats
+the two rules that matter most, in case `AGENTS.md` is not loaded, and the naming conventions that are
+not recorded elsewhere. If anything here seems to conflict with `AGENTS.md`, follow the stricter one and
+point out the conflict.
 
-- Use semantic HTML5 elements (header, main, section, article, etc.)
-- Prefer modern JavaScript (ES6+) features like const/let, arrow functions, and template literals
+## Rules that always apply
 
-## Naming Conventions
+- **A question is not a build request.** When the user asks a question, reports a bug, or thinks out
+  loud, answer and propose. Change files only on an explicit go ("go ahead", "do it", "fix it"), because
+  unrequested edits cost review time and can land on files the user is editing.
+- **No git writes unless explicitly asked** (`add`, `commit`, `push`, `stash`, `reset`, branch changes),
+  and do not offer to commit. The user handles commits and pushes.
 
-- Use PascalCase for component names, interfaces, and type aliases
-- Use camelCase for variables, functions, and methods
-- Prefix private class members with underscore (_)
-- Use ALL_CAPS for constants
+## Naming conventions (TypeScript / web client and server)
 
-## Code Quality
+- PascalCase for components, interfaces and type aliases.
+- camelCase for variables, functions and methods.
+- ALL_CAPS for constants.
+- Prefix private class members with an underscore.
 
-- Use meaningful variable and function names that clearly describe their purpose
-- Include helpful comments for complex logic
-- Add error handling for user inputs and API calls
+Dart code follows the standard Dart style enforced by `flutter analyze` and `dart format`.

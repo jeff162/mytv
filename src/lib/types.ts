@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -24,8 +24,9 @@
 
 // --- Identity ---
 
-// Top-level account scope. Firebase mode: Google user UID.
-// Local mode: the literal string `'local'`.
+// Top-level account scope. Always the literal string `'local'`: one
+// household server has one account. Kept as a column and type so the
+// schema and backups don't change shape.
 export type AccountId = string;
 
 // Per-user identifier within an account. UUID.
@@ -38,12 +39,19 @@ export interface Profile {
   accountId: AccountId;
   name: string;
   avatar: string | null;
-  createdAt?: string;
+  originKind?: "server" | "device";
+  originDeviceId?: string | null;
+  originDeviceName?: string | null;
+  createdAt?: number;
 }
 
 export interface ProfileInput {
+  id?: ProfileId;
   name: string;
   avatar?: string;
+  originKind?: "server" | "device";
+  originDeviceId?: string | null;
+  originDeviceName?: string | null;
 }
 
 export interface ProfileUpdate {
@@ -54,7 +62,7 @@ export interface ProfileUpdate {
 
 // --- Show ---
 
-export type ShowStatus = 'watching' | 'caught-up' | 'archived' | 'completed';
+export type ShowStatus = "watching" | "caught-up" | "archived" | "completed";
 
 export interface Show {
   id: string;
@@ -70,6 +78,8 @@ export interface Show {
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
+  // Server-owned counter bumped whenever the watch position changes.
+  progressVersion?: number;
   status: ShowStatus;
   posterUrl: string | null;
   nextEpisodeReleaseDate: string | null;
@@ -84,13 +94,14 @@ export interface Show {
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
   comments: string | null;
-  lastWatchedAt: string | null;
-  createdAt?: string;
-  updatedAt?: string;
+  lastWatchedAt: number | null;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 // Shape accepted by `POST /api/shows`. Aligns with `addShow` callers.
 export interface ShowInput {
+  id?: string;
   title: string;
   service?: string | null;
   tmdbId?: number | null;
@@ -111,29 +122,32 @@ export interface ShowInput {
 
 // Subset of columns the server allow-lists for PATCH /api/shows/:id
 // (mirrors SHOW_UPDATABLE_COLUMNS in server.ts).
-export type ShowUpdate = Partial<Pick<Show,
-  | 'title'
-  | 'service'
-  | 'tmdbId'
-  | 'currentSeason'
-  | 'currentEpisode'
-  | 'status'
-  | 'posterUrl'
-  | 'nextEpisodeReleaseDate'
-  | 'lastAiredDate'
-  | 'totalSeasons'
-  | 'totalEpisodes'
-  | 'tmdbData'
-  | 'isArchived'
-  | 'lastAcknowledgedEpisode'
-  | 'rating'
-  | 'comments'
-  | 'lastWatchedAt'
->>;
+export type ShowUpdate = Partial<
+  Pick<
+    Show,
+    | "title"
+    | "service"
+    | "tmdbId"
+    | "currentSeason"
+    | "currentEpisode"
+    | "status"
+    | "posterUrl"
+    | "nextEpisodeReleaseDate"
+    | "lastAiredDate"
+    | "totalSeasons"
+    | "totalEpisodes"
+    | "tmdbData"
+    | "isArchived"
+    | "lastAcknowledgedEpisode"
+    | "rating"
+    | "comments"
+    | "lastWatchedAt"
+  >
+>;
 
 // --- Source ---
 
-export type SourceType = 'streaming' | 'ota';
+export type SourceType = "streaming" | "ota";
 
 export interface Source {
   id: string;
@@ -146,29 +160,36 @@ export interface Source {
   networkName: string | null;
   aliasForSourceId?: string | null;
   providedBySourceId?: string | null;
-  suspendedAt?: string | null;
-  updatedAt?: string;
+  suspendedAt?: number | null;
+  detailsVersion?: number;
+  availabilityVersion?: number;
+  relationshipVersion?: number;
+  updatedAt?: number;
 }
 
 export interface SourceInput {
+  id?: string;
   name: string;
   type: SourceType;
   isActive?: 0 | 1;
   networkName?: string | null;
   aliasForSourceId?: string | null;
   providedBySourceId?: string | null;
-  suspendedAt?: string | null;
+  suspendedAt?: number | null;
 }
 
-export type SourceUpdate = Partial<Pick<Source,
-  | 'name'
-  | 'type'
-  | 'isActive'
-  | 'networkName'
-  | 'aliasForSourceId'
-  | 'providedBySourceId'
-  | 'suspendedAt'
->>;
+export type SourceUpdate = Partial<
+  Pick<
+    Source,
+    | "name"
+    | "type"
+    | "isActive"
+    | "networkName"
+    | "aliasForSourceId"
+    | "providedBySourceId"
+    | "suspendedAt"
+  >
+>;
 
 // --- Recommendation ---
 
@@ -185,10 +206,14 @@ export interface Recommendation {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
-  createdAt?: string;
+  // TMDB's `/tv/:id` details, stored on the server and refreshed with the
+  // shows. Null until the card first fills them in.
+  tmdbData?: TmdbShowData | null;
+  createdAt?: number;
 }
 
 export interface RecommendationInput {
+  id?: string;
   title: string;
   recommender?: string | null;
   notes?: string | null;
@@ -221,23 +246,14 @@ export interface Contact {
   name: string;
   friendProfileId: ProfileId | null;
   secret: string | null;
-  updatedAt?: string;
+  updatedAt?: number;
 }
 
 export interface ContactInput {
+  id?: string;
   name: string;
   friendProfileId?: ProfileId | null;
   secret?: string | null;
-}
-
-// --- Network preferences ---
-
-export interface NetworkPreference {
-  userId: AccountId;
-  profileId: ProfileId;
-  networkName: string;
-  serviceName: string;
-  updatedAt?: string;
 }
 
 // --- TMDB ---
@@ -261,9 +277,10 @@ export interface TmdbShowData {
   next_episode_to_air?: TmdbEpisodeRef | null;
   last_episode_to_air?: TmdbEpisodeRef | null;
   seasons?: TmdbSeason[];
-  // Server-injected suggestion based on the current watch providers in
-  // `watch_region`, falling back to `networks[0].name` when TMDB does
-  // not list any subscription/ad-supported/free options for that region.
+  // TMDB's own top pick: the first current provider in `watch_region`,
+  // else `networks[0].name`. Not used for suggestions: clients match the
+  // providers and networks against the profile's sources instead
+  // (`suggestServices` in sourceGraph.ts).
   service?: string | null;
   watch_region?: string;
   watch_providers?: TmdbWatchProviders | null;
@@ -300,10 +317,19 @@ export interface TmdbSeason {
   episode_count?: number;
   air_date?: string | null;
   name?: string;
+  episodes?: TmdbSeasonEpisode[];
   // camelCase aliases observed in older cached rows
   seasonNumber?: number;
   episodeCount?: number;
   airDate?: string | null;
+}
+
+export interface TmdbSeasonEpisode {
+  episode_number?: number;
+  episodeNumber?: number;
+  air_date?: string | null;
+  airDate?: string | null;
+  name?: string;
 }
 
 // `/api/tmdb/search` results.
@@ -357,13 +383,44 @@ export interface SearchResult {
     name: string;
     airDate: string | null;
   }>;
-  source: 'tmdb' | 'ai';
+  source: "tmdb" | "ai";
 }
 
 // --- Share / import ---
 
 export interface ShareBundleResponse {
   payload: string;
+  // The readable contents of `payload`, as encrypted.
+  bundle: ShareBundle;
+}
+
+// "I sent this friend this show": a row of the sent record.
+export interface SentRecommendation {
+  id: string;
+  profileId: ProfileId;
+  friendProfileId: ProfileId;
+  tmdbId: number | null;
+  title: string;
+  sentAt: number;
+}
+
+// What a household send did: who got a send and how many shows it
+// carried, and who was skipped because they already had every show.
+export interface HouseholdSendResult {
+  success: true;
+  sent: Array<{ profileId: ProfileId; showCount: number }>;
+  skipped: ProfileId[];
+}
+
+export interface ShareBundle {
+  senderName: string;
+  shows: Array<{
+    title: string;
+    service?: string | null;
+    tmdbId?: number | null;
+    posterUrl?: string | null;
+  }>;
+  timestamp: number;
 }
 
 // `importShareBundle` returns either a dry-run preview, a committed
@@ -378,7 +435,11 @@ export interface ShareImportResponse {
   offline?: boolean;
   preview?: boolean;
   showsCount?: number;
+  /** Shows the import adds that this friend has not sent before. */
   newCount?: number;
+  /** Shows the import adds again because this friend sent them before. */
+  receivedBeforeCount?: number;
+  /** Shows already in the recommendations or library, which it skips. */
   duplicateCount?: number;
   shows?: Array<{ title: string; posterUrl: string | null }>;
   count?: number;
@@ -403,6 +464,8 @@ export interface ImportDataResponse {
   offline?: boolean;
   error?: string;
   counts?: Record<string, number>;
+  /** A full Replace from another system gave this server a new install id. */
+  instanceChanged?: boolean;
 }
 
 // `deleteSource` returns the SQLite changes count (or the offline
@@ -416,7 +479,9 @@ export interface DeleteSourceResponse {
 // --- Export / import ---
 
 export interface ExportPayload {
-  type: 'mytv-backup-shows' | 'mytv-backup-all' | 'mytv-backup-full';
+  type: "mytv-backup-shows" | "mytv-backup-all" | "mytv-backup-full";
+  // Version of the backup document itself (server/backupFormat.ts).
+  backupFormat?: number;
   userId?: string;
   accountId?: AccountId;
   profileId?: ProfileId;
@@ -424,7 +489,6 @@ export interface ExportPayload {
   sources?: Source[];
   recommendations?: Recommendation[];
   contacts?: Contact[];
-  networkPrefs?: NetworkPreference[];
   profile?: Profile | null;
   // Added in the household-sources change. Optional on read so old
   // backup files (no `settings` field) still parse. Replace-mode
@@ -440,13 +504,23 @@ export interface ExportPayload {
   // MyTV install. Optional on read so backups predating this field
   // (and bundles received from friends) still parse.
   instanceId?: string;
+  // The exporting server's display name (MYTV_SERVER_NAME) and mDNS
+  // hostname label (MDNS_NAME). For people to recognise where a backup
+  // came from; never used to match servers. Absent on older backups.
+  serverName?: string;
+  mdnsName?: string;
   // Full server backup carries every profile's data + every
   // account-scoped table. The fields below are present only on
   // `mytv-backup-full`. profiles[] is the array of profile rows;
   // shows / sources / recommendations / etc. above are unioned
   // across all profiles in this case.
   profiles?: Profile[];
-  accountSettings?: Array<{ accountId: string; key: string; value: string | null; updatedAt?: string }>;
+  accountSettings?: Array<{
+    accountId: string;
+    key: string;
+    value: string | null;
+    updatedAt?: number;
+  }>;
   showRecommenders?: Array<{ showId: string; contactId: string }>;
   recommendationRecommenders?: Array<{ recommendationId: string; contactId: string }>;
   receivedRecommendations?: Array<unknown>;
@@ -456,26 +530,27 @@ export interface ExportPayload {
 
 // --- App config ---
 
-// `/api/config` response. Used by AuthContext to decide whether
-// the deployment expects Firebase-authenticated requests and to
-// surface TMDB-dependent features. Default deployments run without
-// authentication; Firebase auth is opt-in for multi-tenant hosting.
+// `/api/config` response. Used by AuthContext to surface
+// TMDB-dependent features and server identity.
 //
 // `instanceId` is a per-database GUID generated on first server
 // boot and embedded in every backup payload. The DataManager uses
 // it to warn before restoring a backup from a different MyTV
 // install. `mdnsName` is the configured mDNS hostname (e.g. the
-// 'mytv' in `mytv.local`); null when authorizationRequired=true,
-// since mDNS isn't running in that mode. Used as a filename hint
-// when generating backup downloads.
+// 'mytv' in `mytv.local`). Used as a filename hint
+// when generating backup downloads. `serverName` is human display
+// text and is deliberately separate from the network hostname.
+// `backupFormat` is the newest backup format this server can import
+// (see server/backupFormat.ts), so the DataManager can refuse a backup
+// before asking how to import it. Absent from older servers and stale
+// cached configs; the server's own check still applies.
 export interface AppConfig {
-  authorizationRequired: boolean;
   hasTmdb: boolean;
+  canProvideTmdbKey?: boolean;
   instanceId?: string;
   mdnsName?: string | null;
-  httpsConfigured?: boolean;
-  httpsAvailable?: boolean;
-  httpsPort?: number;
+  serverName?: string;
+  backupFormat?: number;
 }
 
 // --- Account-level settings ---
@@ -484,17 +559,10 @@ export interface AppConfig {
 // accountId) so they ride along with backups. `householdSources`
 // also drives the source scope id resolution on every source
 // read/write — see server/sourceScope.ts.
-//
-// `householdAvailable` is environment-derived (server-only): the
-// deployment's AUTHORIZATION_REQUIRED flag. When auth is required,
-// each account is an independent user, so household-shared sources
-// don't apply — the GET masks `householdSources` to false and the
-// PUT rejects any attempt to enable it. The UI hides the toggle.
 export interface AccountSettings {
   householdSources: boolean;
   enableAI: boolean;
   showRecommendations: boolean;
-  householdAvailable?: boolean;
 }
 
 // --- API client envelopes ---

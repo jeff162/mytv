@@ -6,7 +6,7 @@ Thanks for your interest. MyTV is a hobbyist-scale project, so the contribution 
 
 - Open an issue (or comment on an existing one) before sinking time into anything more than a small fix. This protects you from working on a change that won't land — e.g., something already in progress, or a direction the project isn't taking.
 - For a quick fix (typo, small bug, missing null check, etc.) feel free to skip straight to a PR.
-- Look at [docs/TODO.md](./docs/TODO.md) before proposing a new feature — it captures both planned work and explicitly-deferred ideas with reasoning attached.
+- Look at [docs/backlog](./docs/backlog/README.md) before proposing a new feature — it captures both planned work and explicitly-deferred ideas with reasoning attached.
 
 ## Development setup
 
@@ -26,7 +26,7 @@ The app comes up at `http://localhost:3000`. Hot reload is on for both the React
 
 - **TypeScript everywhere**, including server code (executed via `tsx`). No JavaScript except in `.cjs` config files.
 - **`npm run lint`** runs `tsc --noEmit` — the typecheck *is* the lint. PRs must pass it.
-- **No test framework yet.** This is a known gap ([docs/TODO.md](./docs/TODO.md)). PRs that add Vitest scaffolding plus tests for one well-chosen module would be very welcome.
+- **Tests**: `npm test` runs the server tests (Node's built-in runner); the Flutter client has its own suite. Known coverage gaps are listed in [docs/backlog/misc.md](./docs/backlog/misc.md#server-test-coverage-gaps), and PRs that fill one are welcome.
 - **Database schema changes** must go through the migration ladder in [database-migrations.ts](./database-migrations.ts). See [docs/architecture.md](./docs/architecture.md) ("Schema evolution") for the conventions — particularly the rule that migrations evolve a v_(N-1) DB and don't construct tables from empty (that's `buildBaseSchema`'s job).
 - **Comments**: explain *why*, not *what*. Identifiers should already convey what; comments should capture intent, constraints, and non-obvious tradeoffs that would otherwise be lost.
 

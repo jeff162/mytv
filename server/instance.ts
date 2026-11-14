@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -9,12 +9,14 @@
 // backup payload so the import flow can warn when a backup looks
 // like it came from a different MyTV install.
 //
-// Restoring a backup with a mismatched GUID is allowed (the user
-// confirms past the warning), and the backup's GUID overwrites the
-// target's. That can leave two systems holding the same GUID — an
-// accepted trade-off, since the alternative (forcing GUID
-// preservation on the target) would defeat the "this backup is
-// authoritative" semantics of replace mode.
+// A profile import never changes the GUID: one profile does not
+// decide the server's identity, and devices learn of a profile
+// restore through sync generations. A full backup's Replace from
+// another system (a different GUID in the backup) gives this server a
+// new GUID, because it now holds that system's data: devices that knew
+// the old GUID ask before switching to it. A full Replace from this
+// same system, and a full Merge, keep the GUID. A backup's GUID is
+// never copied, so two systems never share one.
 
 import crypto from "crypto";
 import { db } from "./db";
@@ -24,7 +26,8 @@ let cached: string | null = null;
 
 export function getInstanceId(): string {
   if (cached) return cached;
-  const row = db.prepare("SELECT instanceId FROM instance WHERE singleton = 1").get() as Pick<InstanceRow, "instanceId"> | undefined;
+  const row = db.prepare("SELECT instanceId FROM instance WHERE singleton = 1").get() as
+    Pick<InstanceRow, "instanceId"> | undefined;
   if (row?.instanceId) {
     cached = row.instanceId;
     return cached;
@@ -36,9 +39,23 @@ export function getInstanceId(): string {
 }
 
 export function setInstanceId(id: string): void {
-  db.prepare(`
-    INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, ?, CURRENT_TIMESTAMP)
+  db.prepare(
+    `
+    INSERT INTO instance (singleton, instanceId, createdAt) VALUES (1, ?, ?)
     ON CONFLICT(singleton) DO UPDATE SET instanceId = excluded.instanceId
-  `).run(id);
+  `,
+  ).run(id, Date.now());
   cached = id;
+}
+
+// Human display label (MYTV_SERVER_NAME) and mDNS hostname label
+// (MDNS_NAME, without `.local`). Unlike the instance GUID these are
+// configuration, not identity: shown in /api/config, mDNS announcements
+// and backups so people can recognise a server, never used to match one.
+export function getServerName(): string {
+  return (process.env.MYTV_SERVER_NAME || "MyTV").trim() || "MyTV";
+}
+
+export function getMdnsName(): string {
+  return process.env.MDNS_NAME || "mytv";
 }

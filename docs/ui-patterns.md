@@ -6,6 +6,7 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 - **Maintainability over Cleverness:** Favor simple, readable implementations over overly abstract solutions.
 - **Compact Layouts:** Utilize mobile-first Tailwind design (`sm:`, `md:`). Avoid fixed `px` widths where possible; use responsive wrappers like `w-full max-w-lg`.
+- **Styling and motion:** New components use **Tailwind CSS 4** utility classes and **Motion** (`motion/react`) for layout transitions, so the web client keeps one styling approach and one animation library.
 
 ## Page Structure
 
@@ -16,10 +17,26 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 - **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container.
 - **Search Suggestions:** If an input has a dropdown that hides on blur (like TMDB search), attach `onMouseDown={(e) => e.preventDefault()}` to the dropdown container. This prevents the input's blur event from firing and hiding the suggestions before a click registers.
 
+### Pages over the home screen (Flutter)
+
+A Flutter page or dialog pushed over the home screen does not rebuild when the home screen's state changes: it keeps the values it was given when it opened, so a list, a busy flag or a spinner on it goes stale. Open such pages with `_pushLivePage` in `main.dart`, which rebuilds the page from the current snapshot and state after every home-screen rebuild. A tab widget therefore takes an `onOpen…` callback rather than pushing the page itself. Local Configuration, Manage Data and Sources follow this. The page covers the home screen's sync banner, so `_pushLivePage` shows the same banner above it.
+
 ## Transience and Feedback
 
 - Tag, status, and state indicators share uniform, subtle color treatments (e.g., `bg-green-100 text-green-700` for watching). Use these visual cues consistently across all UI elements.
 - Always use `lucide-react` for iconography. Keep stroke widths and sizing consistent (typically size 16-20 for inline actions).
+
+### Steps that need the server
+
+An action that only works with the server answering now (a household send, making or importing a share
+code on the web, a backup import or export, a household-sources switch) should not be set up offline
+only to be refused at the end. When the step opens, check the server again rather than trusting the
+remembered state, and while it cannot be reached show "You need to be connected to MyTV to …" with
+Retry in place of the step's choices. While the server is remembered as reachable, show the step at
+once and run the check behind it. The web's `NeedsServer` (and `OfflineNote` for a form that still
+partly works offline, such as Import, where a friend invite needs no server) does this; in Flutter the
+Share sheet's Household tab does it through `recheckHousehold`. Adding a show or recommendation by
+hand is never blocked: only the search that helps fill it in needs a connection.
 
 ### Undo toasts
 
@@ -35,6 +52,16 @@ Multiple undo toasts stack. When the user undoes one, the timers on the rest are
 
 Don't pile undo toasts onto operations that can't be cleanly reversed — e.g. the inbox-bundle accept that imports many shows server-side. For those, keep a confirm dialog or skip undo entirely.
 
+### Loading indicators
+
+A spinner that appears and vanishes within a moment reads as a flash, the same as the jump it was meant to hide. This applies to both clients, so a loading indicator:
+
+1. Waits a short delay before appearing, so a quick load never shows it.
+2. Once shown, stays up for a minimum time, so it reads as deliberate.
+3. Leaves the current screen in place while waiting, rather than switching to a different screen based on data from before the load.
+
+Flutter's `ReloadSpinnerTiming` (`clients/flutter/lib/src/home/reload_spinner_timing.dart`) is the reference, with its delay and minimum as defaults. The web client's spinners predate this rule, so check them against it when you next touch one.
+
 ### Two-tap confirm for destructive actions
 
 When a destructive action must happen in-place (no toast, e.g. inside a dense grid), follow the two-tap pattern used for source delete and source suspend:
@@ -43,7 +70,7 @@ When a destructive action must happen in-place (no toast, e.g. inside a dense gr
 2. A `setTimeout` clears the confirm state after `~3s` if the user walks away.
 3. Second tap inside the window actually performs the action.
 
-State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation.
+State is held as `confirmingFooId: string | null` per kind so multiple kinds can coexist (delete vs. suspend on the same tile) and tapping one cancels the other. See `src/components/SourceManager.tsx` for the canonical implementation. In Flutter, `TapTwiceDeleteButton` (`clients/flutter/lib/src/theme/tap_twice_delete_button.dart`) is the shared trash button. The Sources page (`clients/flutter/lib/src/sources/sources_page.dart`) keeps its own, because its delete and suspend confirmations share one state, so arming one cancels the other.
 
 ### Tile-grid select / deselect
 

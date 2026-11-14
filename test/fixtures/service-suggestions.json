@@ -1,0 +1,147 @@
+{
+  "description": "Which of a profile's sources a show is on, from its stored TMDB data. Read by server/tests/serviceSuggestions.test.ts (web suggestServices) and clients/flutter/test/service_suggestions_test.dart (SourceHelper.suggestServices).",
+  "cases": [
+    {
+      "id": "one-source-matches",
+      "sources": [
+        { "id": "netflix", "name": "Netflix" },
+        { "id": "hulu", "name": "Hulu" }
+      ],
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "Netflix", "display_priority": 1 }] },
+        "networks": [{ "name": "Netflix" }]
+      },
+      "expected": { "matches": ["Netflix"], "hint": null }
+    },
+    {
+      "id": "aliases-are-one-service-named-by-the-root",
+      "sources": [
+        { "id": "disney", "name": "Disney+" },
+        { "id": "disney-plus", "name": "Disney Plus", "aliasForSourceId": "disney" }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [{ "provider_name": "Disney Plus", "display_priority": 1 }]
+        },
+        "networks": [{ "name": "Disney+" }]
+      },
+      "expected": { "matches": ["Disney+"], "hint": null }
+    },
+    {
+      "id": "a-carried-channel-stays-itself",
+      "sources": [
+        { "id": "fubo", "name": "fuboTV" },
+        { "id": "bravo", "name": "Bravo", "providedBySourceId": "fubo" }
+      ],
+      "tmdbData": { "networks": [{ "name": "Bravo" }] },
+      "expected": { "matches": ["Bravo"], "hint": null }
+    },
+    {
+      "id": "an-ota-source-matches-by-network-name",
+      "sources": [{ "id": "wnbc", "name": "WNBC 4", "type": "ota", "networkName": "NBC" }],
+      "tmdbData": { "networks": [{ "name": "NBC" }] },
+      "expected": { "matches": ["WNBC 4"], "hint": null }
+    },
+    {
+      "id": "a-streaming-source-does-not-match-by-network-name",
+      "sources": [{ "id": "peacock", "name": "Peacock", "networkName": "NBC" }],
+      "tmdbData": { "networks": [{ "name": "NBC" }] },
+      "expected": { "matches": [], "hint": "NBC" }
+    },
+    {
+      "id": "several-matches-in-provider-then-network-order",
+      "sources": [
+        { "id": "fx", "name": "FX" },
+        { "id": "hulu", "name": "Hulu" },
+        { "id": "disney", "name": "Disney Plus" },
+        { "id": "netflix", "name": "Netflix" }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            { "provider_name": "Hulu", "display_priority": 4 },
+            { "provider_name": "Disney Plus", "display_priority": 2 }
+          ],
+          "ads": [{ "provider_name": "Netflix Standard with Ads", "display_priority": 1 }],
+          "free": [{ "provider_name": "Netflix", "display_priority": 9 }]
+        },
+        "networks": [{ "name": "FX" }]
+      },
+      "expected": { "matches": ["Disney Plus", "Hulu", "Netflix", "FX"], "hint": null }
+    },
+    {
+      "id": "equal-priorities-keep-tmdb-order",
+      "sources": [
+        { "id": "a", "name": "Zeta" },
+        { "id": "b", "name": "Alpha" }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            { "provider_name": "Zeta", "display_priority": 3 },
+            { "provider_name": "Alpha", "display_priority": 3 }
+          ]
+        }
+      },
+      "expected": { "matches": ["Zeta", "Alpha"], "hint": null }
+    },
+    {
+      "id": "no-match-hints-at-tmdb-top-provider",
+      "sources": [{ "id": "netflix", "name": "Netflix" }],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            { "provider_name": "Peacock Premium Plus", "display_priority": 5 },
+            { "provider_name": "Peacock Premium", "display_priority": 3 }
+          ]
+        },
+        "networks": [{ "name": "NBC" }]
+      },
+      "expected": { "matches": [], "hint": "Peacock Premium" }
+    },
+    {
+      "id": "rent-and-buy-are-ignored",
+      "sources": [{ "id": "apple", "name": "Apple TV" }],
+      "tmdbData": {
+        "watch_providers": {
+          "buy": [{ "provider_name": "Apple TV", "display_priority": 1 }],
+          "rent": [{ "provider_name": "Apple TV", "display_priority": 1 }]
+        },
+        "networks": [{ "name": "AMC" }]
+      },
+      "expected": { "matches": [], "hint": "AMC" }
+    },
+    {
+      "id": "a-suspended-source-still-matches",
+      "sources": [{ "id": "max", "name": "Max", "isActive": false, "suspendedAt": 1782864000000 }],
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "Max", "display_priority": 1 }] }
+      },
+      "expected": { "matches": ["Max"], "hint": null }
+    },
+    {
+      "id": "names-match-ignoring-case-and-spaces",
+      "sources": [{ "id": "yttv", "name": "YouTube TV " }],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [{ "provider_name": "youtube tv", "display_priority": 1 }]
+        }
+      },
+      "expected": { "matches": ["YouTube TV "], "hint": null }
+    },
+    {
+      "id": "an-alias-to-a-missing-source-is-its-own-root",
+      "sources": [{ "id": "max", "name": "HBO Max", "aliasForSourceId": "gone" }],
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "HBO Max", "display_priority": 1 }] }
+      },
+      "expected": { "matches": ["HBO Max"], "hint": null }
+    },
+    {
+      "id": "no-tmdb-data",
+      "sources": [{ "id": "netflix", "name": "Netflix" }],
+      "tmdbData": null,
+      "expected": { "matches": [], "hint": null }
+    }
+  ]
+}

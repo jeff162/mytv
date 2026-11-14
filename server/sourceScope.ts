@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -27,12 +27,13 @@ import type { AccountSettingRow } from "./db/types";
 
 export const HOUSEHOLD_SOURCE_SCOPE_ID = "__household__";
 
-export type AccountSettingKey =
-  | "householdSources"
-  | "enableAI"
-  | "showRecommendations";
+export type AccountSettingKey = "householdSources" | "enableAI" | "showRecommendations";
 
-export function getAccountSetting<T = unknown>(accountId: string, key: AccountSettingKey, fallback: T): T {
+export function getAccountSetting<T = unknown>(
+  accountId: string,
+  key: AccountSettingKey,
+  fallback: T,
+): T {
   const row = db
     .prepare("SELECT value FROM account_settings WHERE accountId = ? AND key = ?")
     .get(accountId, key) as Pick<AccountSettingRow, "value"> | undefined;
@@ -46,31 +47,27 @@ export function getAccountSetting<T = unknown>(accountId: string, key: AccountSe
 
 export function setAccountSetting(accountId: string, key: AccountSettingKey, value: unknown): void {
   const encoded = JSON.stringify(value);
-  db.prepare(`
+  db.prepare(
+    `
     INSERT INTO account_settings (accountId, key, value, updatedAt)
-    VALUES (?, ?, ?, CURRENT_TIMESTAMP)
-    ON CONFLICT(accountId, key) DO UPDATE SET value = excluded.value, updatedAt = CURRENT_TIMESTAMP
-  `).run(accountId, key, encoded);
+    VALUES (?, ?, ?, ?)
+    ON CONFLICT(accountId, key) DO UPDATE SET value = excluded.value, updatedAt = excluded.updatedAt
+  `,
+  ).run(accountId, key, encoded, Date.now());
 }
 
 export function isHouseholdMode(accountId: string): boolean {
-  // Household mode is only meaningful when the deployment treats
-  // every profile in an account as the same group of people. Under
-  // `AUTHORIZATION_REQUIRED=true` accounts are independent users,
-  // so we ignore any stale `householdSources=true` row left over
-  // from a prior local-mode install — source queries fall back to
-  // per-profile scope. The settings route also masks the value on
-  // the wire so the UI never offers to flip it.
-  //
-  // For fresh no-auth installs the default is `true`, seeded once at
-  // schema bootstrap (`server/db.ts`); existing pre-feature accounts
-  // have no row and so fall through to `false` here, which preserves
-  // their per-profile source data.
-  if (process.env.AUTHORIZATION_REQUIRED === 'true') return false;
+  // For fresh installs the default is `true`, seeded once at schema
+  // bootstrap (`server/db.ts`); existing pre-feature accounts have no
+  // row and so fall through to `false` here, which preserves their
+  // per-profile source data.
   return getAccountSetting<boolean>(accountId, "householdSources", false) === true;
 }
 
-export function getSourceScopeId(accountId: string | undefined, profileId: string | undefined): string {
+export function getSourceScopeId(
+  accountId: string | undefined,
+  profileId: string | undefined,
+): string {
   if (accountId && isHouseholdMode(accountId)) return HOUSEHOLD_SOURCE_SCOPE_ID;
   return profileId ?? "";
 }

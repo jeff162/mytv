@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -14,7 +14,12 @@ import { Router } from "express";
 import { Type } from "@google/genai";
 import { ai } from "../ai";
 import { authMiddleware } from "../auth";
-import { searchShows, fetchShowDetailsWithProviders, tmdbApiKey, TMDB_IMAGE_BASE } from "../services/tmdb";
+import {
+  searchShows,
+  fetchShowDetailsWithProviders,
+  tmdbApiKey,
+  TMDB_IMAGE_BASE,
+} from "../services/tmdb";
 
 const router = Router();
 
@@ -42,7 +47,7 @@ router.post("/api/search", authMiddleware, async (req, res) => {
           },
         },
       });
-      return res.json({ ...JSON.parse(response.text!), source: 'ai' });
+      return res.json({ ...JSON.parse(response.text!), source: "ai" });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ error: "Failed to fetch show details via AI" });
@@ -59,28 +64,31 @@ router.post("/api/search", authMiddleware, async (req, res) => {
     const details = await fetchShowDetailsWithProviders(show.id);
     if (!details) return res.status(500).json({ error: "Failed to fetch show details via TMDB" });
 
-    const service = details.service || 'Unknown';
-    const nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
+    const service = details.service || "Unknown";
+    const nextEpisodeDate = details.next_episode_to_air
+      ? details.next_episode_to_air.air_date
+      : null;
     const lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
 
     res.json({
       title: details.name,
       tmdbId: details.id,
       service,
-      posterUrl: details.poster_path ? `${TMDB_IMAGE_BASE}/w500${details.poster_path}` : '',
+      posterUrl: details.poster_path ? `${TMDB_IMAGE_BASE}/w500${details.poster_path}` : "",
       nextEpisodeReleaseDate: nextEpisodeDate,
       lastAiredDate,
       totalSeasons: details.number_of_seasons,
       totalEpisodes: details.number_of_episodes,
       tmdbData: details,
       description: details.overview,
-      seasons: details.seasons?.map((s: any) => ({
-        seasonNumber: s.season_number,
-        episodeCount: s.episode_count,
-        name: s.name,
-        airDate: s.air_date,
-      })) || [],
-      source: 'tmdb',
+      seasons:
+        details.seasons?.map((s: any) => ({
+          seasonNumber: s.season_number,
+          episodeCount: s.episode_count,
+          name: s.name,
+          airDate: s.air_date,
+        })) || [],
+      source: "tmdb",
     });
   } catch (error) {
     console.error("TMDB Error:", error);

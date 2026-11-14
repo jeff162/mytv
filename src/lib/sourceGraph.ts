@@ -1,9 +1,14 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import type { Source } from './types';
+import type { Source, TmdbShowData, TmdbWatchProvider } from "./types";
+
+// How a profile's source links (aliasForSourceId, providedBySourceId) decide
+// what a source and a show's service look like. Mirrored by `SourceHelper`
+// in the Flutter client and held to the same results by
+// test/fixtures/source-rules.json.
 
 interface ServiceLike {
   service: string | null;
@@ -13,12 +18,22 @@ function sourceMapFor(sources: Source[]) {
   return new Map(sources.map((source) => [source.id, source]));
 }
 
-export function getSourceByServiceName(sources: Source[], serviceName: string | null | undefined): Source | null {
-  if (!serviceName) return null;
-  return sources.find((source) => source.name.toLowerCase() === serviceName.toLowerCase()) ?? null;
+export function getSourceByServiceName(
+  sources: Source[],
+  serviceName: string | null | undefined,
+): Source | null {
+  // Trimmed, as Flutter's `SourceHelper` reads a service, so a stray
+  // space from a backup or another device still finds its source.
+  const name = serviceName?.trim().toLowerCase();
+  if (!name) return null;
+  return sources.find((source) => source.name.toLowerCase() === name) ?? null;
 }
 
-export function getAliasRootSource(source: Source, sources: Source[], visited = new Set<string>()): Source {
+export function getAliasRootSource(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source {
   if (visited.has(source.id)) return source;
   visited.add(source.id);
   if (!source.aliasForSourceId) return source;
@@ -30,7 +45,11 @@ export function getEffectiveSource(source: Source, sources: Source[]): Source {
   return getAliasRootSource(source, sources);
 }
 
-export function getEffectiveActive(source: Source, sources: Source[], visited = new Set<string>()): boolean {
+export function getEffectiveActive(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): boolean {
   if (visited.has(source.id)) return source.isActive === 1;
   visited.add(source.id);
 
@@ -49,7 +68,11 @@ export function getEffectiveActive(source: Source, sources: Source[], visited = 
   return true;
 }
 
-export function getSourceLineage(source: Source, sources: Source[], visited = new Set<string>()): Source[] {
+export function getSourceLineage(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source[] {
   if (visited.has(source.id)) return [];
   visited.add(source.id);
 
@@ -69,7 +92,11 @@ export function getSourceLineage(source: Source, sources: Source[], visited = ne
   return lineage;
 }
 
-export function doesSourceDependOnSource(source: Source, targetSourceId: string, sources: Source[]): boolean {
+export function doesSourceDependOnSource(
+  source: Source,
+  targetSourceId: string,
+  sources: Source[],
+): boolean {
   return getSourceLineage(source, sources).some((item) => item.id === targetSourceId);
 }
 
@@ -87,10 +114,14 @@ export function getEffectiveSourceForShow(show: ServiceLike, sources: Source[]):
 // then if that root is provided by another source, surface the
 // carrier's alias-rooted name. If the stored service name doesn't
 // match any source the user has configured, return it unchanged.
-export function getDisplaySourceName(serviceName: string | null | undefined, sources: Source[]): string {
-  if (!serviceName) return '';
-  const direct = getSourceByServiceName(sources, serviceName);
-  if (!direct) return serviceName;
+export function getDisplaySourceName(
+  serviceName: string | null | undefined,
+  sources: Source[],
+): string {
+  const name = serviceName?.trim();
+  if (!name) return "";
+  const direct = getSourceByServiceName(sources, name);
+  if (!direct) return name;
 
   const aliasRoot = getAliasRootSource(direct, sources);
   if (aliasRoot.providedBySourceId) {
@@ -100,7 +131,11 @@ export function getDisplaySourceName(serviceName: string | null | undefined, sou
   return aliasRoot.name;
 }
 
-export function getBlockingSource(source: Source, sources: Source[], visited = new Set<string>()): Source | null {
+export function getBlockingSource(
+  source: Source,
+  sources: Source[],
+  visited = new Set<string>(),
+): Source | null {
   if (visited.has(source.id)) return null;
   visited.add(source.id);
 
@@ -123,11 +158,77 @@ export function getRelationshipLabel(source: Source, sources: Source[]): string 
   const sourceMap = sourceMapFor(sources);
   if (source.aliasForSourceId) {
     const target = sourceMap.get(source.aliasForSourceId);
-    return target ? `Same as ${target.name}` : 'Same as another source';
+    return target ? `Same as ${target.name}` : "Same as another source";
   }
   if (source.providedBySourceId) {
     const provider = sourceMap.get(source.providedBySourceId);
-    return provider ? `Via ${provider.name}` : 'Provided by another source';
+    return provider ? `Via ${provider.name}` : "Provided by another source";
   }
   return source.networkName ?? null;
+}
+
+export interface ServiceSuggestions {
+  // The profile's sources the show can be watched on, best first, each
+  // named by its alias root so two names for one service count once.
+  matches: string[];
+  // TMDB's own top pick, offered only when none of the profile's sources
+  // match. It is a hint: nothing picks it without the user.
+  hint: string | null;
+}
+
+function byDisplayPriority(providers: TmdbWatchProvider[] | undefined): string[] {
+  if (!Array.isArray(providers)) return [];
+  return [...providers]
+    .sort(
+      (a, b) =>
+        (a.display_priority ?? Number.MAX_SAFE_INTEGER) -
+        (b.display_priority ?? Number.MAX_SAFE_INTEGER),
+    )
+    .map((provider) => provider.provider_name);
+}
+
+// Which of the profile's sources a show is on, from the TMDB data stored
+// with it. Candidates are TMDB's current providers for the watch region
+// (subscription, then ad-supported, then free, each in TMDB's order), then
+// the show's original networks. A candidate matches a source by name, or
+// an OTA source by its network name. Aliases and carried channels need no
+// graph walk to match, because each is a source with its own name; aliases
+// are walked only to merge matches that are one service. A carried channel
+// stays itself (Bravo, not the carrier), as a show's stored service does.
+// Mirrored by `SourceHelper.suggestServices` in the Flutter client and held
+// to the same results by test/fixtures/service-suggestions.json.
+export function suggestServices(
+  tmdbData: TmdbShowData | null | undefined,
+  sources: Source[],
+): ServiceSuggestions {
+  const providers = tmdbData?.watch_providers;
+  const candidates = [
+    ...byDisplayPriority(providers?.flatrate),
+    ...byDisplayPriority(providers?.ads),
+    ...byDisplayPriority(providers?.free),
+    ...(tmdbData?.networks ?? []).map((network) => network.name),
+  ]
+    .map((name) => (typeof name === "string" ? name.trim() : ""))
+    .filter((name) => name.length > 0);
+
+  const sortedSources = [...sources].sort((a, b) =>
+    a.name.toLowerCase().localeCompare(b.name.toLowerCase()),
+  );
+  const matches: string[] = [];
+  const seenRoots = new Set<string>();
+  for (const candidate of candidates) {
+    const key = candidate.toLowerCase();
+    for (const source of sortedSources) {
+      const matchesName = source.name.trim().toLowerCase() === key;
+      const matchesNetwork =
+        source.type === "ota" && (source.networkName ?? "").trim().toLowerCase() === key;
+      if (!matchesName && !matchesNetwork) continue;
+      const root = getAliasRootSource(source, sources);
+      if (seenRoots.has(root.id)) continue;
+      seenRoots.add(root.id);
+      matches.push(root.name);
+    }
+  }
+
+  return { matches, hint: matches.length === 0 ? (candidates[0] ?? null) : null };
 }

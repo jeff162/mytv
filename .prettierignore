@@ -1,0 +1,11 @@
+# Prettier also skips everything in .gitignore.
+
+# The Flutter client is formatted by `dart format`, and holds generated
+# platform files.
+clients/
+
+# Docs are wrapped by hand.
+*.md
+
+# Written by npm.
+package-lock.json

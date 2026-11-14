@@ -1,22 +1,28 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
 // Backup / restore / wipe endpoints. Three import strategies:
 //
-//   - 'replace'         — drop the active profile's rows and insert
-//                         the backup's; profile-scoped, so contacts
-//                         (account-scoped) are left alone.
-//   - 'additive'        — merge by tmdbId / lowercase-name match;
-//                         compares updatedAt timestamps and skips
-//                         older rows.
+//   - 'replace'         — drop the active profile's rows that the
+//                         backup carries (shows only, for a
+//                         shows-only backup) and insert the
+//                         backup's. Raises the sync generations of
+//                         what it replaced, so devices reload
+//                         (server/services/syncGenerations.ts).
+//   - 'additive'        — merge by tmdbId / lowercase-name match
+//                         (a show without a tmdbId by row id, then
+//                         title: `matchHandEnteredShows`); compares
+//                         updatedAt timestamps and skips older rows.
 //   - 'recommendations' — a backup payload of shows is treated as
 //                         a list of recommendations from a named
 //                         recommender (the import payload's
 //                         `recommenderName`). Used to import a
 //                         friend's library as suggestions rather
-//                         than as your own watch state.
+//                         than as your own watch state. A show
+//                         already recommended gets the name added
+//                         to its recommender list (`withRecommender`).
 //
 // Source-list scoping rules:
 //   - Export: sources are queried under the *source scope* in effect
@@ -24,17 +30,19 @@
 //     shared list keyed by the `__household__` sentinel; otherwise
 //     it's the active profile id. The payload also carries a
 //     `settings` object (householdSources, enableAI,
-//     showRecommendations) so a wipe-and-restore reproduces the
-//     toggles too.
-//   - Replace import: settings come from the backup, then sources
-//     are written under whichever scope the backup specified
-//     (the resulting toggle value drives the new scope id).
-//   - Additive (merge) import: settings are NOT restored — the
-//     target wins for the household flag. Sources are merged into
+//     showRecommendations); only a full server backup restores it,
+//     because the toggles belong to the whole account.
+//   - Replace import: the target's current scope is emptied and the
+//     backup's sources are written into it. In household mode that
+//     replaces the shared list, so its generation is raised too.
+//   - Additive (merge) import: sources are merged into
 //     the *target's* current scope. For each source in the backup,
 //     if a same-named row already exists in the target the target
 //     wins entirely (including suspendedAt). Sources only present
 //     in the backup are inserted with their suspendedAt preserved.
+//   - Either way, "Same as" / "Provided by" links follow their
+//     source to the id it has after the import; a link to a source
+//     the backup lacks is dropped.
 //
 // `/api/export/recommendations` re-uses the share-bundle envelope
 // (encrypted with the user's shared secret) — same wire format as
@@ -43,25 +51,38 @@
 
 import { Router } from "express";
 import crypto from "crypto";
-import { db } from "../db";
+import { compactDatabase, db } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
+import { BACKUP_FORMAT_VERSION, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
-import {
-  getAccountSetting,
-  getSourceScopeId,
-  setAccountSetting,
-  type AccountSettingKey,
-} from "../sourceScope";
-import { getInstanceId, setInstanceId } from "../instance";
-import type {
-  ContactRow,
-  ProfileRow,
-  RecommendationRow,
-  ShowRow,
-  SourceRow,
-} from "../db/types";
+import { getProfileShareSecret, newShareSecret } from "../shareSecret";
+import { raiseSyncGeneration } from "../services/syncGenerations";
+import { deleteProfileRows } from "../services/profileDeletion";
+import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
+import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
+import { refreshMdnsAnnouncement } from "../mdns";
+import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
+import { recordFieldEdits } from "../services/fieldEdits";
+
+// The fields a Merge copies from a backup's newer copy of a show, recorded
+// as edited at the backup row's time so newest edit wins still holds for
+// them (server/services/fieldEdits.ts).
+const MERGED_SHOW_FIELDS = [
+  "currentSeason",
+  "currentEpisode",
+  "status",
+  "posterUrl",
+  "rating",
+  "comments",
+  "lastWatchedAt",
+  "totalSeasons",
+  "totalEpisodes",
+  "tmdbData",
+  "isArchived",
+  "lastAcknowledgedEpisode",
+];
 
 const router = Router();
 
@@ -79,24 +100,30 @@ function readAccountSettings(accountId: string): Required<BackupSettings> {
   };
 }
 
-// SHA-256 of the JSON-serialized backup payload. Backups aren't
-// encrypted, so this is an integrity check rather than a security
-// boundary — a tampered file is detectable, not prevented. The
-// round trip is stable because:
-//   - Producer constructs `payloadWithoutHash`, hashes it, then
-//     emits `{ ...payloadWithoutHash, integrityHash }`. The hash
-//     field is always last on the wire.
-//   - Consumer destructures `{ integrityHash, ...rest } = body`.
-//     V8 preserves insertion order for string keys, so `rest`
-//     re-serializes to the exact bytes the producer hashed.
-// If a future change reorders fields in the export response, the
-// hash check on older backups stays valid because the consumer
-// hashes whatever order it received.
-function computeIntegrityHash(payloadWithoutHash: object): string {
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify(payloadWithoutHash))
-    .digest('hex');
+// SHA-256 of the backup's canonical JSON: object keys sorted at every
+// level, array order kept, and a JSON round trip first so the producer's
+// in-memory values (undefined fields, Dates) hash the same as the parsed
+// file. Canonical form means any reader that parses and re-serializes the
+// file, in any language, computes the same hash; nothing depends on key
+// order surviving. Backups aren't encrypted, so this detects tampering and
+// corruption rather than preventing it.
+function canonicalJson(value: unknown): string {
+  const sortKeys = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(sortKeys);
+    if (v && typeof v === "object") {
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
+        out[key] = sortKeys((v as Record<string, unknown>)[key]);
+      }
+      return out;
+    }
+    return v;
+  };
+  return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
+}
+
+export function computeIntegrityHash(payloadWithoutHash: object): string {
+  return crypto.createHash("sha256").update(canonicalJson(payloadWithoutHash)).digest("hex");
 }
 
 interface IntegrityCheckResult {
@@ -104,25 +131,37 @@ interface IntegrityCheckResult {
   reason?: string;
 }
 
-// Verify a backup body's `integrityHash` against a fresh hash of
-// its other fields. Backups predating this field (no `integrityHash`
-// key) skip verification and return ok — we don't want to lock
-// existing users out of their own data. Mismatch is a hard failure
+// Verify a backup's `integrityHash` against a fresh hash of its
+// other fields. The caller passes the backup file exactly as exported,
+// never the import request around it, so import options can't leak
+// into the hash. A missing hash is refused too: every backup that
+// passes the format check was written by a version that adds one, so
+// a missing hash means the file was edited. Mismatch is a hard failure
 // because the alternative is silently importing a corrupted file.
-function verifyBackupIntegrity(body: { integrityHash?: unknown } & Record<string, unknown>): IntegrityCheckResult {
-  if (typeof body !== 'object' || body == null) {
-    return { ok: false, reason: 'Backup payload is not an object.' };
+function verifyBackupIntegrity(
+  body: { integrityHash?: unknown } & Record<string, unknown>,
+): IntegrityCheckResult {
+  if (typeof body !== "object" || body == null || Array.isArray(body)) {
+    return { ok: false, reason: "Backup payload is not an object." };
   }
   const claimed = body.integrityHash;
-  if (claimed === undefined || claimed === null) return { ok: true };
-  if (typeof claimed !== 'string') {
-    return { ok: false, reason: 'integrityHash is present but not a string.' };
+  if (claimed === undefined || claimed === null) {
+    return {
+      ok: false,
+      reason: "Backup is missing its integrity hash — the file may have been modified.",
+    };
+  }
+  if (typeof claimed !== "string") {
+    return { ok: false, reason: "integrityHash is present but not a string." };
   }
   const { integrityHash: _omit, ...rest } = body;
   void _omit;
   const computed = computeIntegrityHash(rest);
   if (computed !== claimed) {
-    return { ok: false, reason: 'Backup integrity check failed — the file may be corrupt or modified.' };
+    return {
+      ok: false,
+      reason: "Backup integrity check failed — the file may be corrupt or modified.",
+    };
   }
   return { ok: true };
 }
@@ -131,27 +170,19 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const type = req.query.type; // 'shows' | 'all' | 'full'
     const accountId = req.accountId!;
-    const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
     const instanceId = getInstanceId();
 
-    if (type === 'full') {
+    if (type === "full") {
       // "Full" is a server-wide snapshot: every profile, every
       // account-scoped row, every share cross-reference. Restoring
-      // it overwrites everything, so we restrict it to the no-auth
-      // model where one user owns the whole instance. Multi-tenant
-      // (Firebase) deployments would let one user dump or trample
-      // every other user's data, which is exactly the trust
-      // boundary AUTHORIZATION_REQUIRED exists to enforce.
-      if (!noAuth) {
-        return res.status(403).json({ error: "Full server backup is only available when AUTHORIZATION_REQUIRED is not set." });
-      }
+      // it overwrites everything. That is acceptable because the
+      // whole server belongs to one household.
       const snapshot = db.transaction(() => ({
         profiles: db.prepare("SELECT * FROM profiles").all(),
         shows: db.prepare("SELECT * FROM shows").all(),
         sources: db.prepare("SELECT * FROM sources").all(),
         recommendations: db.prepare("SELECT * FROM recommendations").all(),
         contacts: db.prepare("SELECT * FROM contacts").all(),
-        networkPrefs: db.prepare("SELECT * FROM network_preferences").all(),
         accountSettings: db.prepare("SELECT * FROM account_settings").all(),
         showRecommenders: db.prepare("SELECT * FROM show_recommenders").all(),
         recommendationRecommenders: db.prepare("SELECT * FROM recommendation_recommenders").all(),
@@ -161,10 +192,13 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       }))();
 
       const payload = {
-        type: 'mytv-backup-full',
+        type: "mytv-backup-full",
+        backupFormat: BACKUP_FORMAT_VERSION,
         schemaVersion: LATEST_SCHEMA_VERSION,
-        exportedAt: new Date().toISOString(),
+        exportedAt: Date.now(),
         instanceId,
+        serverName: getServerName(),
+        mdnsName: getMdnsName(),
         ...snapshot,
       };
       res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
@@ -173,13 +207,16 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     const shows = db.prepare("SELECT * FROM shows WHERE profileId = ?").all(req.profileId);
 
-    if (type === 'shows') {
-      const payloadId = accountId === 'local' ? req.profileId : accountId;
+    if (type === "shows") {
+      const payloadId = accountId === "local" ? req.profileId : accountId;
       const payload = {
-        type: 'mytv-backup-shows',
+        type: "mytv-backup-shows",
+        backupFormat: BACKUP_FORMAT_VERSION,
         schemaVersion: LATEST_SCHEMA_VERSION,
-        exportedAt: new Date().toISOString(),
+        exportedAt: Date.now(),
         instanceId,
+        serverName: getServerName(),
+        mdnsName: getMdnsName(),
         userId: payloadId,
         accountId,
         profileId: req.profileId,
@@ -187,7 +224,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         sources: [],
         recommendations: [],
         contacts: [],
-        networkPrefs: [],
         profile: null,
         settings: readAccountSettings(accountId),
       };
@@ -197,22 +233,23 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
     const sourceScopeId = getSourceScopeId(accountId, req.profileId);
     const sources = db.prepare("SELECT * FROM sources WHERE profileId = ?").all(sourceScopeId);
-    const recommendations = db.prepare("SELECT * FROM recommendations WHERE profileId = ?").all(req.profileId);
+    const recommendations = db
+      .prepare("SELECT * FROM recommendations WHERE profileId = ?")
+      .all(req.profileId);
     const contacts = db.prepare("SELECT * FROM contacts WHERE profileId = ?").all(req.profileId);
-    const networkPrefs = db.prepare("SELECT * FROM network_preferences WHERE profileId = ?").all(req.profileId);
 
-    let profile = null;
-    if (noAuth || accountId === 'local') {
-      profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
-    }
+    const profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
 
-    const payloadId = accountId === 'local' ? req.profileId : accountId;
+    const payloadId = req.profileId;
 
     const payload = {
-      type: 'mytv-backup-all',
+      type: "mytv-backup-all",
+      backupFormat: BACKUP_FORMAT_VERSION,
       schemaVersion: LATEST_SCHEMA_VERSION,
-      exportedAt: new Date().toISOString(),
+      exportedAt: Date.now(),
       instanceId,
+      serverName: getServerName(),
+      mdnsName: getMdnsName(),
       userId: payloadId,
       accountId,
       profileId: req.profileId,
@@ -220,7 +257,6 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       sources,
       recommendations,
       contacts,
-      networkPrefs,
       profile,
       settings: readAccountSettings(accountId),
     };
@@ -233,16 +269,22 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const { mySecret } = req.body;
-    if (!mySecret) return res.status(400).json({ error: "No shared secret available." });
+    const mySecret = getProfileShareSecret(req.profileId);
+    if (!mySecret) return res.status(404).json({ error: "Profile not found." });
 
-    const shows = db.prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?").all(req.profileId) as Pick<ShowRow, 'title' | 'service' | 'tmdbId' | 'posterUrl' | 'tmdbData'>[];
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as Pick<ProfileRow, 'id' | 'name'> | undefined;
+    const shows = db
+      .prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?")
+      .all(req.profileId) as Pick<
+      ShowRow,
+      "title" | "service" | "tmdbId" | "posterUrl" | "tmdbData"
+    >[];
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
+      Pick<ProfileRow, "id" | "name"> | undefined;
     const senderName = req.body.senderName || (user ? user.name : "A Friend");
 
     const bundle: ShareBundleData = {
       senderName,
-      shows: shows.map(s => ({
+      shows: shows.map((s) => ({
         title: s.title,
         service: s.service,
         tmdbId: s.tmdbId,
@@ -258,49 +300,114 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
     // lockstep with share/bundle.
     const armored = encryptBundle(bundle, mySecret, req.profileId!);
     // Re-extract the inner JSON envelope for the legacy response shape.
-    const envelope = JSON.parse(Buffer.from(armored.split('\n')[1], 'base64').toString('utf-8'));
+    const envelope = JSON.parse(Buffer.from(armored.split("\n")[1], "base64").toString("utf-8"));
     res.json(envelope);
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
 });
 
+// Pairs the backup's shows that have no TMDB id with the profile's shows
+// that have none, so merging the same backup again updates them instead
+// of adding copies. A backup restored into the profile it came from keeps
+// its row ids, so those match first; any left over match by title,
+// ignoring case and surrounding spaces. Each profile show pairs at most
+// once, so two shows sharing a title stay two. Flutter's device restore
+// pairs them the same way (`_matchHandEnteredShows` in
+// `backup_import.dart`), held to `test/fixtures/backup-merge.json`.
+export function matchHandEnteredShows<
+  B extends { id?: unknown; title?: unknown; tmdbId?: unknown },
+  P extends { id: string; title: string },
+>(backupShows: B[], profileShows: P[]): Map<B, P> {
+  const unmatched = backupShows.filter((show) => show.tmdbId == null);
+  const available = [...profileShows];
+  const matches = new Map<B, P>();
+  const pair = (isMatch: (backup: B, profile: P) => boolean) => {
+    for (const backup of unmatched) {
+      if (matches.has(backup)) continue;
+      const index = available.findIndex((profile) => isMatch(backup, profile));
+      if (index >= 0) matches.set(backup, available.splice(index, 1)[0]);
+    }
+  };
+  const titleKey = (title: unknown) =>
+    String(title ?? "")
+      .trim()
+      .toLowerCase();
+  pair((backup, profile) => backup.id === profile.id);
+  pair((backup, profile) => titleKey(backup.title) === titleKey(profile.title));
+  return matches;
+}
+
+// Request body: `{ backup, strategy?, recommenderName? }`. `backup` is
+// the exported file untouched; the import options sit beside it so they
+// can never change what the integrity hash covers.
 router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
-  // Integrity check before any side effects. Older backups without
-  // an integrityHash skip the check and proceed (we don't want to
-  // lock anyone out of their pre-feature backups). Anything with a
-  // mismatched hash is refused with a 400 — silent partial imports
-  // of corrupted data are the worst-case outcome we're protecting
-  // against here.
-  const integrity = verifyBackupIntegrity(req.body ?? {});
+  const { backup: rawBackup, strategy = "additive", recommenderName } = req.body;
+  const importName =
+    (typeof recommenderName === "string" && recommenderName.trim()) || "Backup Import";
+  if (!rawBackup || typeof rawBackup !== "object" || Array.isArray(rawBackup)) {
+    return res.status(400).json({ error: "Request must include the backup file as `backup`." });
+  }
+
+  // The format check comes first: a newer format may not hash the same
+  // way, and an older one would be refused anyway.
+  const format = upgradeBackupFormat(rawBackup);
+  if (!format.ok) {
+    return res.status(400).json({ error: format.error });
+  }
+
+  // Integrity check before any side effects. A missing or mismatched
+  // hash is refused with a 400 — silent partial imports of corrupted
+  // data are the worst-case outcome we're protecting against here.
+  const integrity = verifyBackupIntegrity(rawBackup);
   if (!integrity.ok) {
     return res.status(400).json({ error: integrity.reason });
   }
 
-  const { type, shows = [], sources = [], recommendations = [], contacts = [], networkPrefs = [], profile, settings, strategy = 'additive', recommenderName = 'Backup Import', instanceId: incomingInstanceId } = req.body;
-  const incomingSettings: BackupSettings | undefined = settings && typeof settings === 'object' ? settings : undefined;
-  const noAuth = process.env.AUTHORIZATION_REQUIRED !== 'true';
+  const backup: Record<string, any> = format.backup;
+
+  const {
+    type,
+    shows: rawShows = [],
+    sources = [],
+    recommendations = [],
+    contacts = [],
+    profile,
+    instanceId: incomingInstanceId,
+  } = backup;
+  const showsOnly = type === "mytv-backup-shows";
   const accountId = req.accountId!;
+  // A profile backup's shows are read as Flutter's device restore reads
+  // them (`ShowPayloadHelper.asStringValue`): title and service trimmed, a
+  // blank service as none, and a show without a title skipped, so both
+  // restores give the same rows.
+  const shows = (Array.isArray(rawShows) ? rawShows : []).flatMap((show: any) => {
+    const title = typeof show?.title === "string" ? show.title.trim() : "";
+    if (!title) return [];
+    const service = typeof show.service === "string" ? show.service.trim() : "";
+    return [{ ...show, title, service: service || null }];
+  });
 
   // Full server backup is its own beast — every table, every
-  // profile. Same gate as the export side: only available in the
-  // no-auth single-tenant model where one user owns the whole
-  // instance. Branches early so the per-profile pipeline below
+  // profile. Branches early so the per-profile pipeline below
   // doesn't have to special-case the multi-profile shape.
-  if (type === 'mytv-backup-full') {
-    if (!noAuth) {
-      return res.status(403).json({ error: "Full server backup is only available when AUTHORIZATION_REQUIRED is not set." });
-    }
+  if (type === "mytv-backup-full") {
     try {
-      const result = importFullBackup(req.body, strategy);
-      // GUID rule: if the user proceeded past the mismatch warning
-      // (or there was no mismatch), inherit the backup's instanceId
-      // so subsequent backups stay tagged with the source-of-truth
-      // identity. See server/instance.ts for the policy rationale.
-      if (incomingInstanceId && typeof incomingInstanceId === 'string') {
-        setInstanceId(incomingInstanceId);
+      const result = importFullBackup(backup, strategy, accountId);
+      if (strategy === "replace") compactDatabase();
+      // A Replace with another system's backup leaves this server holding
+      // that system's data, so it becomes a new system with a new id;
+      // devices that knew it ask before switching (server/instance.ts).
+      // A backup without an id cannot be shown to be from elsewhere.
+      const newSystem =
+        strategy === "replace" &&
+        typeof incomingInstanceId === "string" &&
+        incomingInstanceId !== getInstanceId();
+      if (newSystem) {
+        setInstanceId(crypto.randomUUID());
+        refreshMdnsAnnouncement();
       }
-      return res.json({ success: true, ...result });
+      return res.json({ success: true, ...result, instanceChanged: newSystem });
     } catch (e: any) {
       console.error("[ERROR] Import Full Backup:", e);
       return res.status(500).json({ error: e.message });
@@ -309,68 +416,109 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
   try {
     db.transaction(() => {
-
-      // Replace mode reproduces the backup verbatim, including
-      // the household-sources flag. Settings have to be applied
-      // *before* we compute the source scope id so the new sources
-      // land under the right key.
-      if (strategy === 'replace' && incomingSettings) {
-        for (const key of ['householdSources', 'enableAI', 'showRecommendations'] as AccountSettingKey[]) {
-          if (typeof incomingSettings[key] === 'boolean') {
-            setAccountSetting(accountId, key, incomingSettings[key]);
-          }
-        }
-      }
-
       const sourceScopeId = getSourceScopeId(accountId, req.profileId);
 
-      if (strategy === 'replace') {
+      // Replace makes the backup the truth for what it carries, and
+      // touches nothing else: a shows-only backup replaces the shows, a
+      // complete one also the profile's sources, recommendations and
+      // friends. Account settings are left
+      // alone, as they are for every profile. Devices learn of it
+      // through the raised sync generations.
+      if (strategy === "replace") {
         db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
-        // Replace = "the backup is source of truth." Clear every
-        // source row in the account, not just the active scope, so
-        // we never leave orphaned rows behind in the slot the
-        // (potentially flipped) householdSources setting just left.
-        db.prepare("DELETE FROM sources WHERE userId = ?").run(accountId);
-        db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
-        db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
+        if (!showsOnly) {
+          db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+            accountId,
+            sourceScopeId,
+          );
+          db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
+          db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
+          if (sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
+            raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+          }
+        }
+        raiseSyncGeneration(accountId, req.profileId!);
       }
 
-      if (strategy === 'recommendations') {
+      if (strategy === "recommendations") {
         const insertRec = db.prepare(`
-          INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
+        const importedAt = Date.now();
 
         for (const show of shows) {
           if (!show.tmdbId) continue;
-          const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
+          const existingShow = db
+            .prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?")
+            .get(req.profileId, show.tmdbId) as Pick<ShowRow, "id"> | undefined;
           if (existingShow) continue;
 
-          const existingRec = db.prepare("SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<RecommendationRow, 'id' | 'recommender'> | undefined;
+          const existingRec = db
+            .prepare(
+              "SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?",
+            )
+            .get(req.profileId, show.tmdbId) as
+            Pick<RecommendationRow, "id" | "recommender"> | undefined;
           if (existingRec) {
-            if (existingRec.recommender && !existingRec.recommender.includes(recommenderName)) {
-              const newRecommender = existingRec.recommender ? existingRec.recommender + ', ' + recommenderName : recommenderName;
-              db.prepare("UPDATE recommendations SET recommender = ? WHERE id = ?").run(newRecommender, existingRec.id);
+            const recommender = withRecommender(existingRec.recommender, importName);
+            if (recommender !== existingRec.recommender) {
+              db.prepare(
+                "UPDATE recommendations SET recommender = ?, updatedAt = ? WHERE id = ?",
+              ).run(recommender, importedAt, existingRec.id);
+              recordFieldEdits(
+                req.profileId ?? "",
+                "recommendation",
+                existingRec.id,
+                ["recommender"],
+                importedAt,
+              );
             }
             continue;
           }
 
           insertRec.run(
-            crypto.randomUUID(), accountId, req.profileId, show.title, recommenderName, show.comments || '', show.service, show.tmdbId, show.posterUrl, new Date().toISOString(),
+            crypto.randomUUID(),
+            accountId,
+            req.profileId,
+            show.title,
+            importName,
+            show.comments || "",
+            show.service,
+            show.tmdbId,
+            show.posterUrl,
+            importedAt,
+            importedAt,
           );
         }
         return; // Stop here, don't import the rest
       }
 
       // Migrate shows (additive or replace)
+      const handEnteredMatches =
+        strategy === "additive"
+          ? matchHandEnteredShows(
+              shows,
+              db
+                .prepare(
+                  "SELECT id, title, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
+                )
+                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "updatedAt">[],
+            )
+          : new Map();
       for (const show of shows) {
-        if (strategy === 'additive') {
-          // Check if show exists by tmdbId
-          const existing = db.prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id' | 'updatedAt'> | undefined;
+        if (strategy === "additive") {
+          const existing =
+            show.tmdbId == null
+              ? handEnteredMatches.get(show)
+              : (db
+                  .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
+                  .get(req.profileId, show.tmdbId) as
+                  Pick<ShowRow, "id" | "updatedAt"> | undefined);
           if (existing) {
             // Ensure we use timestamps for comparison. If backup is older, skip.
-            const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-            const newTime = show.updatedAt ? new Date(show.updatedAt).getTime() : Date.now();
+            const existingTime = existing.updatedAt ?? 0;
+            const newTime = show.updatedAt ?? Date.now();
 
             if (newTime > existingTime) {
               const updateStmt = db.prepare(`
@@ -380,8 +528,27 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                 WHERE id = ?
               `);
               updateStmt.run(
-                show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.rating, show.comments, show.lastWatchedAt, show.updatedAt || new Date().toISOString(),
-                show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, existing.id,
+                show.currentSeason,
+                show.currentEpisode,
+                show.status,
+                show.posterUrl,
+                show.rating,
+                show.comments,
+                show.lastWatchedAt,
+                show.updatedAt ?? Date.now(),
+                show.totalSeasons,
+                show.totalEpisodes,
+                show.tmdbData,
+                show.isArchived,
+                show.lastAcknowledgedEpisode,
+                existing.id,
+              );
+              recordFieldEdits(
+                req.profileId ?? "",
+                "show",
+                existing.id,
+                MERGED_SHOW_FIELDS,
+                newTime,
               );
             }
             continue;
@@ -395,7 +562,28 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         insertStmt.run(
-          crypto.randomUUID(), accountId, req.profileId, show.title, show.service, show.tmdbId, show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.nextEpisodeReleaseDate, show.lastAiredDate, show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, show.rating, show.comments, show.lastWatchedAt, show.createdAt, show.updatedAt || new Date().toISOString(),
+          crypto.randomUUID(),
+          accountId,
+          req.profileId,
+          show.title,
+          show.service,
+          show.tmdbId,
+          show.currentSeason,
+          show.currentEpisode,
+          show.status,
+          show.posterUrl,
+          show.nextEpisodeReleaseDate,
+          show.lastAiredDate,
+          show.totalSeasons,
+          show.totalEpisodes,
+          show.tmdbData,
+          show.isArchived,
+          show.lastAcknowledgedEpisode,
+          show.rating,
+          show.comments,
+          show.lastWatchedAt,
+          show.createdAt,
+          show.updatedAt ?? Date.now(),
         );
       }
 
@@ -408,25 +596,77 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       //     backup's suspendedAt/isActive preserved.
       // Replace mode falls through the conflict check (the scope was
       // emptied above) and just inserts everything.
+      //
+      // Inserted sources get new ids, so "Same as" / "Provided by"
+      // links are remapped: to the new id, or to the target's source
+      // when the backup's one was skipped for it.
+      const sourceIds = new Map<string, string>();
+      const sourcesToInsert: Array<{ src: any; id: string }> = [];
+      // A second same-named source in the backup merges into the first.
+      const plannedByName = new Map<string, string>();
       for (const src of sources) {
-        if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?").get(sourceScopeId, src.name.toLowerCase()) as Pick<SourceRow, 'id'> | undefined;
-          if (existing) continue; // target wins entirely
+        // Replace emptied the scope, so only the backup's own earlier
+        // same-named source can match; names stay unique either way.
+        const existing =
+          strategy === "additive"
+            ? (db
+                .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
+                .get(sourceScopeId, src.name.toLowerCase()) as Pick<SourceRow, "id"> | undefined)
+            : undefined;
+        const existingId = existing?.id ?? plannedByName.get(src.name.toLowerCase());
+        if (existingId) {
+          if (src.id) sourceIds.set(src.id, existingId);
+          continue; // target wins entirely
         }
+        const id = crypto.randomUUID();
+        if (src.id) sourceIds.set(src.id, id);
+        plannedByName.set(src.name.toLowerCase(), id);
+        sourcesToInsert.push({ src, id });
+      }
 
-        db.prepare("INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), accountId, sourceScopeId, src.name, src.type, src.isActive, src.networkName, src.aliasForSourceId || null, src.providedBySourceId || null, src.suspendedAt || null, src.updatedAt || new Date().toISOString(),
+      for (const { src, id } of sourcesToInsert) {
+        db.prepare(
+          "INSERT OR REPLACE INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(
+          id,
+          accountId,
+          sourceScopeId,
+          src.name,
+          src.type,
+          src.isActive,
+          src.networkName,
+          remapSourceLink(src.aliasForSourceId, sourceIds),
+          remapSourceLink(src.providedBySourceId, sourceIds),
+          src.suspendedAt || null,
+          src.detailsVersion || 1,
+          src.availabilityVersion || 1,
+          src.relationshipVersion || 1,
+          src.updatedAt ?? Date.now(),
         );
       }
 
       // Migrate recommendations
       for (const rec of recommendations) {
-        if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(req.profileId, rec.tmdbId) as Pick<RecommendationRow, 'id'> | undefined;
+        if (strategy === "additive") {
+          const existing = db
+            .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
+            .get(req.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
           if (existing) continue; // Basic additive for recommendations
         }
-        db.prepare("INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), accountId, req.profileId, rec.title, rec.recommender, rec.notes, rec.service, rec.tmdbId, rec.posterUrl, rec.createdAt,
+        db.prepare(
+          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(
+          crypto.randomUUID(),
+          accountId,
+          req.profileId,
+          rec.title,
+          rec.recommender,
+          rec.notes,
+          rec.service,
+          rec.tmdbId,
+          rec.posterUrl,
+          typeof rec.tmdbData === "string" ? rec.tmdbData : null,
+          rec.createdAt,
         );
       }
 
@@ -438,8 +678,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       // `profileId` field on very old backups (pre-v6, when that
       // column held the friend's id rather than the owner's).
       for (const contact of contacts) {
-        if (strategy === 'additive') {
-          const existing = db.prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?").get(req.profileId, contact.name.toLowerCase()) as Pick<ContactRow, 'id'> | undefined;
+        if (strategy === "additive") {
+          const existing = db
+            .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
+            .get(req.profileId, contact.name.toLowerCase()) as Pick<ContactRow, "id"> | undefined;
           if (existing) continue;
         }
         // Pre-v6 backups stored the friend's id in `profileId` and
@@ -448,35 +690,35 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // but it now means "owning profile" — so check field
         // presence (`in`) rather than truthiness to decide which
         // shape we're looking at.
-        const friendId = ('friendProfileId' in contact)
-          ? (contact.friendProfileId ?? null)
-          : (contact.profileId ?? null);
-        db.prepare("INSERT OR REPLACE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-          crypto.randomUUID(), accountId, req.profileId, contact.name, friendId, contact.secret, contact.updatedAt || new Date().toISOString(),
+        const friendId =
+          "friendProfileId" in contact
+            ? (contact.friendProfileId ?? null)
+            : (contact.profileId ?? null);
+        db.prepare(
+          "INSERT OR REPLACE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ).run(
+          crypto.randomUUID(),
+          accountId,
+          req.profileId,
+          contact.name,
+          friendId,
+          contact.secret,
+          contact.updatedAt ?? Date.now(),
         );
       }
 
-      // Migrate network prefs
-      for (const pref of networkPrefs) {
-        db.prepare("INSERT OR REPLACE INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES (?, ?, ?, ?, ?)").run(
-          accountId, req.profileId, pref.networkName, pref.serviceName, pref.updatedAt || new Date().toISOString(),
+      if (profile && profile.id === req.profileId) {
+        // A backup without a secret leaves the profile's own in place.
+        db.prepare("UPDATE profiles SET name = ?, avatar = ?, shareSecret = ? WHERE id = ?").run(
+          profile.name,
+          profile.avatar,
+          backupShareSecret(profile) ?? getProfileShareSecret(req.profileId),
+          req.profileId,
         );
-      }
-
-      // Update profile when running without auth (or for the local sentinel account)
-      if ((noAuth || accountId === 'local') && profile && profile.id === req.profileId) {
-        db.prepare("UPDATE profiles SET name = ?, avatar = ? WHERE id = ?").run(profile.name, profile.avatar, req.profileId);
-      }
-
-      // GUID rule (per-profile import): same as full — if the
-      // backup carries an instanceId, inherit it. The DataManager
-      // shows the mismatch warning before sending, so by the time
-      // we get here the user has already accepted.
-      if (incomingInstanceId && typeof incomingInstanceId === 'string') {
-        setInstanceId(incomingInstanceId);
       }
     })();
 
+    if (strategy === "replace") compactDatabase();
     res.json({ success: true, count: shows.length });
   } catch (e: any) {
     console.error("[ERROR] Import Data:", e);
@@ -488,23 +730,38 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const accountId = req.accountId!;
     const sourceScopeId = getSourceScopeId(accountId, req.profileId);
-    const shows = db.prepare("SELECT posterUrl FROM shows WHERE profileId = ?").all(req.profileId) as Pick<ShowRow, 'posterUrl'>[];
-    const recs = db.prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?").all(req.profileId) as Pick<RecommendationRow, 'posterUrl'>[];
-    const imagesToClean = [...shows.map(s => s.posterUrl), ...recs.map(r => r.posterUrl)].filter(Boolean);
+    const shows = db
+      .prepare("SELECT posterUrl FROM shows WHERE profileId = ?")
+      .all(req.profileId) as Pick<ShowRow, "posterUrl">[];
+    const recs = db
+      .prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?")
+      .all(req.profileId) as Pick<RecommendationRow, "posterUrl">[];
+    const imagesToClean = [
+      ...shows.map((s) => s.posterUrl),
+      ...recs.map((r) => r.posterUrl),
+    ].filter(Boolean);
 
     db.transaction(() => {
       db.prepare("DELETE FROM shows WHERE profileId = ?").run(req.profileId);
       // Wipe sources from the active scope. In household mode this
       // clears the shared list for everyone — matches what "Delete
       // All My Data" promises in the UI.
-      db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(accountId, sourceScopeId);
+      db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+        accountId,
+        sourceScopeId,
+      );
       db.prepare("DELETE FROM recommendations WHERE profileId = ?").run(req.profileId);
-      db.prepare("DELETE FROM network_preferences WHERE profileId = ?").run(req.profileId);
       // Contacts are profile-scoped (v12+), so wiping this
       // profile's data includes its friends list.
       db.prepare("DELETE FROM contacts WHERE profileId = ?").run(req.profileId);
+      // Devices learn of the wipe through the raised generations.
+      raiseSyncGeneration(accountId, req.profileId!);
+      if (sourceScopeId === HOUSEHOLD_SOURCE_SCOPE_ID) {
+        raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+      }
     })();
 
+    compactDatabase();
     imagesToClean.forEach(cleanupCachedImage);
 
     res.json({ success: true });
@@ -525,7 +782,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
 //
 // Additive strategy: match each backup profile against the target
 // by id. If found, run the per-profile additive merge for that
-// profile's shows / sources / recommendations / network prefs
+// profile's shows / sources / recommendations
 // (mirroring the per-profile import rules above). If not found,
 // insert the profile row + every row that references it verbatim.
 // Account-scoped tables (account_settings, contacts) follow
@@ -535,67 +792,139 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
 //
 // Both strategies run inside a single db.transaction() so a
 // partway failure doesn't leave the database half-restored.
-function importFullBackup(payload: any, strategy: 'replace' | 'additive'): { profilesProcessed: number } {
+function importFullBackup(
+  payload: any,
+  strategy: "replace" | "additive",
+  accountId: string,
+): { profilesProcessed: number } {
   const profiles: any[] = Array.isArray(payload.profiles) ? payload.profiles : [];
   const shows: any[] = Array.isArray(payload.shows) ? payload.shows : [];
   const sources: any[] = Array.isArray(payload.sources) ? payload.sources : [];
-  const recommendations: any[] = Array.isArray(payload.recommendations) ? payload.recommendations : [];
+  const recommendations: any[] = Array.isArray(payload.recommendations)
+    ? payload.recommendations
+    : [];
   const contacts: any[] = Array.isArray(payload.contacts) ? payload.contacts : [];
-  const networkPrefs: any[] = Array.isArray(payload.networkPrefs) ? payload.networkPrefs : [];
-  const accountSettings: any[] = Array.isArray(payload.accountSettings) ? payload.accountSettings : [];
-  const showRecommenders: any[] = Array.isArray(payload.showRecommenders) ? payload.showRecommenders : [];
-  const recommendationRecommenders: any[] = Array.isArray(payload.recommendationRecommenders) ? payload.recommendationRecommenders : [];
-  const receivedRecommendations: any[] = Array.isArray(payload.receivedRecommendations) ? payload.receivedRecommendations : [];
-  const sentRecommendations: any[] = Array.isArray(payload.sentRecommendations) ? payload.sentRecommendations : [];
-  const pendingRecommendations: any[] = Array.isArray(payload.pendingRecommendations) ? payload.pendingRecommendations : [];
+  const accountSettings: any[] = Array.isArray(payload.accountSettings)
+    ? payload.accountSettings
+    : [];
+  const showRecommenders: any[] = Array.isArray(payload.showRecommenders)
+    ? payload.showRecommenders
+    : [];
+  const recommendationRecommenders: any[] = Array.isArray(payload.recommendationRecommenders)
+    ? payload.recommendationRecommenders
+    : [];
+  const receivedRecommendations: any[] = Array.isArray(payload.receivedRecommendations)
+    ? payload.receivedRecommendations
+    : [];
+  const sentRecommendations: any[] = Array.isArray(payload.sentRecommendations)
+    ? payload.sentRecommendations
+    : [];
+  const pendingRecommendations: any[] = Array.isArray(payload.pendingRecommendations)
+    ? payload.pendingRecommendations
+    : [];
 
   db.transaction(() => {
-    if (strategy === 'replace') {
+    if (strategy === "replace") {
+      // Every profile the restore replaces or removes, and the household
+      // source list, get a new sync generation so their devices learn of
+      // it. A removed profile's devices also find it gone on their next
+      // sync, and its remaining rows (its sync log and devices) go.
+      const restoredProfileIds = new Set(
+        profiles.map((p) => p.id).filter((id): id is string => typeof id === "string"),
+      );
+      const currentProfileIds = (
+        db.prepare("SELECT id FROM profiles").all() as Array<{ id: string }>
+      ).map((p) => p.id);
+      for (const profileId of new Set([...currentProfileIds, ...restoredProfileIds])) {
+        raiseSyncGeneration(accountId, profileId);
+      }
+      raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+      for (const profileId of currentProfileIds) {
+        if (!restoredProfileIds.has(profileId)) deleteProfileRows(profileId);
+      }
+
       // Order doesn't matter — there are no FK constraints in this
       // schema (the explicit FK on sources was removed in v2). Wipe
       // everything, then bulk-insert.
       for (const table of [
-        'profiles', 'shows', 'sources', 'recommendations', 'contacts', 'network_preferences',
-        'account_settings', 'show_recommenders', 'recommendation_recommenders',
-        'received_recommendations', 'sent_recommendations', 'pending_recommendations',
+        "profiles",
+        "shows",
+        "sources",
+        "recommendations",
+        "contacts",
+        "account_settings",
+        "show_recommenders",
+        "recommendation_recommenders",
+        "received_recommendations",
+        "sent_recommendations",
+        "pending_recommendations",
       ]) {
         db.prepare(`DELETE FROM ${table}`).run();
       }
 
       for (const p of profiles) {
-        db.prepare("INSERT INTO profiles (id, accountId, name, avatar, createdAt) VALUES (?, ?, ?, ?, ?)").run(
-          p.id, p.accountId || 'local', p.name, p.avatar || null, p.createdAt || new Date().toISOString(),
+        db.prepare(
+          `
+          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        ).run(
+          p.id,
+          p.accountId || "local",
+          p.name,
+          p.avatar || null,
+          p.originKind === "device" ? "device" : "server",
+          p.originDeviceId || null,
+          p.originDeviceName || null,
+          p.createdAt ?? Date.now(),
+          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       for (const s of shows) insertShowRaw(s);
       for (const s of sources) insertSourceRaw(s);
       for (const r of recommendations) insertRecommendationRaw(r);
       for (const c of contacts) insertContactRaw(c);
-      for (const n of networkPrefs) insertNetworkPrefRaw(n);
       for (const a of accountSettings) {
-        db.prepare("INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)").run(
-          a.accountId, a.key, a.value, a.updatedAt || new Date().toISOString(),
-        );
+        db.prepare(
+          "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
+        ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
       }
       for (const r of showRecommenders) {
-        db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(r.showId, r.contactId);
+        db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(
+          r.showId,
+          r.contactId,
+        );
       }
       for (const r of recommendationRecommenders) {
-        db.prepare("INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)").run(r.recommendationId, r.contactId);
+        db.prepare(
+          "INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)",
+        ).run(r.recommendationId, r.contactId);
       }
       for (const r of receivedRecommendations) {
-        db.prepare("INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt) VALUES (?, ?, ?, ?, ?, ?)").run(
-          r.id, r.userId, r.profileId, r.tmdbId ?? null, r.contactId, r.receivedAt || new Date().toISOString(),
+        db.prepare(
+          "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        ).run(
+          r.id,
+          r.userId,
+          r.profileId,
+          r.tmdbId ?? null,
+          r.contactId,
+          r.receivedAt ?? Date.now(),
+          r.friendProfileId ?? null,
+          r.title ?? null,
         );
       }
-      for (const r of sentRecommendations) {
-        db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)").run(
-          r.recommendationId, r.contactId, r.sentAt || new Date().toISOString(),
-        );
-      }
+      fillReceivedFriendProfileIds();
+      for (const r of sentRecommendations) insertSentRaw(r);
       for (const r of pendingRecommendations) {
-        db.prepare("INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt, status) VALUES (?, ?, ?, ?, ?, ?)").run(
-          r.id, r.senderProfileId, r.recipientProfileId, r.recommendationIds, r.sentAt || new Date().toISOString(), r.status || 'pending',
+        db.prepare(
+          "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
+        ).run(
+          r.id,
+          r.senderProfileId,
+          r.recipientProfileId,
+          r.recommendationIds,
+          r.sentAt ?? Date.now(),
         );
       }
       return;
@@ -603,13 +932,26 @@ function importFullBackup(payload: any, strategy: 'replace' | 'additive'): { pro
 
     // Additive: merge per profile, then merge account-scoped tables.
     const existingProfileIds = new Set(
-      (db.prepare("SELECT id FROM profiles").all() as Pick<ProfileRow, 'id'>[]).map(p => p.id),
+      (db.prepare("SELECT id FROM profiles").all() as Pick<ProfileRow, "id">[]).map((p) => p.id),
     );
 
     for (const p of profiles) {
       if (!existingProfileIds.has(p.id)) {
-        db.prepare("INSERT INTO profiles (id, accountId, name, avatar, createdAt) VALUES (?, ?, ?, ?, ?)").run(
-          p.id, p.accountId || 'local', p.name, p.avatar || null, p.createdAt || new Date().toISOString(),
+        db.prepare(
+          `
+          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `,
+        ).run(
+          p.id,
+          p.accountId || "local",
+          p.name,
+          p.avatar || null,
+          p.originKind === "device" ? "device" : "server",
+          p.originDeviceId || null,
+          p.originDeviceName || null,
+          p.createdAt ?? Date.now(),
+          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       // existing profile rows are not modified — target wins on
@@ -617,34 +959,76 @@ function importFullBackup(payload: any, strategy: 'replace' | 'additive'): { pro
     }
 
     for (const show of shows) {
-      const existing = db.prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?").get(show.profileId, show.tmdbId) as Pick<ShowRow, 'id' | 'updatedAt'> | undefined;
+      const existing = db
+        .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
+        .get(show.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
       if (existing) {
-        const existingTime = existing.updatedAt ? new Date(existing.updatedAt).getTime() : 0;
-        const newTime = show.updatedAt ? new Date(show.updatedAt).getTime() : Date.now();
+        const existingTime = existing.updatedAt ?? 0;
+        const newTime = show.updatedAt ?? Date.now();
         if (newTime > existingTime) {
-          db.prepare(`
+          db.prepare(
+            `
             UPDATE shows
                SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
                    totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
              WHERE id = ?
-          `).run(
-            show.currentSeason, show.currentEpisode, show.status, show.posterUrl, show.rating, show.comments, show.lastWatchedAt, show.updatedAt || new Date().toISOString(),
-            show.totalSeasons, show.totalEpisodes, show.tmdbData, show.isArchived, show.lastAcknowledgedEpisode, existing.id,
+          `,
+          ).run(
+            show.currentSeason,
+            show.currentEpisode,
+            show.status,
+            show.posterUrl,
+            show.rating,
+            show.comments,
+            show.lastWatchedAt,
+            show.updatedAt ?? Date.now(),
+            show.totalSeasons,
+            show.totalEpisodes,
+            show.tmdbData,
+            show.isArchived,
+            show.lastAcknowledgedEpisode,
+            existing.id,
           );
+          recordFieldEdits(show.profileId, "show", existing.id, MERGED_SHOW_FIELDS, newTime);
         }
         continue;
       }
       insertShowRaw(show);
     }
 
+    // Sources keep their ids here, but one skipped for a same-named
+    // source already on the target has that source's id instead, and
+    // links to it must follow.
+    const sourceIds = new Map<string, string>();
+    const sourcesToInsert: any[] = [];
+    const plannedByName = new Map<string, string>();
     for (const src of sources) {
-      const existing = db.prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?").get(src.profileId, String(src.name || '').toLowerCase()) as Pick<SourceRow, 'id'> | undefined;
-      if (existing) continue; // target wins on source conflict (mirrors per-profile additive)
-      insertSourceRaw(src);
+      const nameKey = `${src.profileId}\u0000${String(src.name || "").toLowerCase()}`;
+      const existing = db
+        .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = ?")
+        .get(src.profileId, String(src.name || "").toLowerCase()) as
+        Pick<SourceRow, "id"> | undefined;
+      const existingId = existing?.id ?? plannedByName.get(nameKey);
+      if (existingId) {
+        if (src.id) sourceIds.set(src.id, existingId);
+        continue; // target wins on source conflict (mirrors per-profile additive)
+      }
+      if (src.id) sourceIds.set(src.id, src.id);
+      plannedByName.set(nameKey, src.id);
+      sourcesToInsert.push(src);
+    }
+    for (const src of sourcesToInsert) {
+      insertSourceRaw({
+        ...src,
+        aliasForSourceId: remapSourceLink(src.aliasForSourceId, sourceIds),
+        providedBySourceId: remapSourceLink(src.providedBySourceId, sourceIds),
+      });
     }
 
     for (const rec of recommendations) {
-      const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?").get(rec.profileId, rec.tmdbId) as Pick<RecommendationRow, 'id'> | undefined;
+      const existing = db
+        .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
+        .get(rec.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
       if (existing) continue;
       insertRecommendationRaw(rec);
     }
@@ -654,47 +1038,58 @@ function importFullBackup(payload: any, strategy: 'replace' | 'additive'): { pro
       // dedup per (profileId, lowercased name): the same friend
       // can legitimately exist on multiple profiles, but the same
       // friend twice on one profile is the conflict to skip.
-      const existing = db.prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?").get(c.profileId, String(c.name || '').toLowerCase()) as Pick<ContactRow, 'id'> | undefined;
+      const existing = db
+        .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
+        .get(c.profileId, String(c.name || "").toLowerCase()) as Pick<ContactRow, "id"> | undefined;
       if (existing) continue;
       insertContactRaw(c);
-    }
-
-    for (const n of networkPrefs) {
-      // PK is (userId, networkName); INSERT OR IGNORE preserves the
-      // target's choice when both sides have an opinion.
-      db.prepare("INSERT OR IGNORE INTO network_preferences (userId, profileId, networkName, serviceName, updatedAt) VALUES (?, ?, ?, ?, ?)").run(
-        n.userId || 'local', n.profileId, n.networkName, n.serviceName, n.updatedAt || new Date().toISOString(),
-      );
     }
 
     for (const a of accountSettings) {
       // PK is (accountId, key); INSERT OR IGNORE = target wins on
       // existing keys. Mirrors the per-profile import rule that
       // settings come from the target on merge.
-      db.prepare("INSERT OR IGNORE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)").run(
-        a.accountId, a.key, a.value, a.updatedAt || new Date().toISOString(),
-      );
+      db.prepare(
+        "INSERT OR IGNORE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
+      ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
     }
 
     for (const r of showRecommenders) {
-      db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(r.showId, r.contactId);
+      db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(
+        r.showId,
+        r.contactId,
+      );
     }
     for (const r of recommendationRecommenders) {
-      db.prepare("INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)").run(r.recommendationId, r.contactId);
+      db.prepare(
+        "INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)",
+      ).run(r.recommendationId, r.contactId);
     }
     for (const r of receivedRecommendations) {
-      db.prepare("INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt) VALUES (?, ?, ?, ?, ?, ?)").run(
-        r.id, r.userId, r.profileId, r.tmdbId ?? null, r.contactId, r.receivedAt || new Date().toISOString(),
+      db.prepare(
+        "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run(
+        r.id,
+        r.userId,
+        r.profileId,
+        r.tmdbId ?? null,
+        r.contactId,
+        r.receivedAt ?? Date.now(),
+        r.friendProfileId ?? null,
+        r.title ?? null,
       );
     }
-    for (const r of sentRecommendations) {
-      db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, ?)").run(
-        r.recommendationId, r.contactId, r.sentAt || new Date().toISOString(),
-      );
-    }
+    fillReceivedFriendProfileIds();
+    for (const r of sentRecommendations) insertSentRaw(r);
     for (const r of pendingRecommendations) {
-      db.prepare("INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt, status) VALUES (?, ?, ?, ?, ?, ?)").run(
-        r.id, r.senderProfileId, r.recipientProfileId, r.recommendationIds, r.sentAt || new Date().toISOString(), r.status || 'pending',
+      db.prepare(
+        "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
+      ).run(
+        r.id,
+        r.senderProfileId,
+        r.recipientProfileId,
+        r.recommendationIds,
+        r.sentAt ?? Date.now(),
       );
     }
   })();
@@ -710,32 +1105,88 @@ function importFullBackup(payload: any, strategy: 'replace' | 'additive'): { pro
 // profile, where there's no graph to preserve.
 
 function insertShowRaw(s: any): void {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO shows
     (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments, lastWatchedAt, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    s.id, s.userId || 'local', s.profileId, s.title, s.service, s.tmdbId, s.currentSeason, s.currentEpisode, s.status, s.posterUrl, s.nextEpisodeReleaseDate, s.lastAiredDate, s.totalSeasons, s.totalEpisodes, s.tmdbData, s.isArchived, s.lastAcknowledgedEpisode, s.rating, s.comments, s.lastWatchedAt, s.createdAt || new Date().toISOString(), s.updatedAt || new Date().toISOString(),
+  `,
+  ).run(
+    s.id,
+    s.userId || "local",
+    s.profileId,
+    s.title,
+    s.service,
+    s.tmdbId,
+    s.currentSeason,
+    s.currentEpisode,
+    s.status,
+    s.posterUrl,
+    s.nextEpisodeReleaseDate,
+    s.lastAiredDate,
+    s.totalSeasons,
+    s.totalEpisodes,
+    s.tmdbData,
+    s.isArchived,
+    s.lastAcknowledgedEpisode,
+    s.rating,
+    s.comments,
+    s.lastWatchedAt,
+    s.createdAt ?? Date.now(),
+    s.updatedAt ?? Date.now(),
   );
 }
 
+// Where a "Same as" / "Provided by" link points after an import, given
+// each backup source id's id on this server. A link to a source the
+// backup does not hold is dropped rather than left pointing at nothing.
+function remapSourceLink(link: unknown, sourceIds: Map<string, string>): string | null {
+  return typeof link === "string" && link ? (sourceIds.get(link) ?? null) : null;
+}
+
 function insertSourceRaw(s: any): void {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO sources
-    (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    s.id, s.userId || 'local', s.profileId, s.name, s.type, s.isActive, s.networkName || null, s.aliasForSourceId || null, s.providedBySourceId || null, s.suspendedAt || null, s.updatedAt || new Date().toISOString(),
+    (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, detailsVersion, availabilityVersion, relationshipVersion, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    s.id,
+    s.userId || "local",
+    s.profileId,
+    s.name,
+    s.type,
+    s.isActive,
+    s.networkName || null,
+    s.aliasForSourceId || null,
+    s.providedBySourceId || null,
+    s.suspendedAt || null,
+    s.detailsVersion || 1,
+    s.availabilityVersion || 1,
+    s.relationshipVersion || 1,
+    s.updatedAt ?? Date.now(),
   );
 }
 
 function insertRecommendationRaw(r: any): void {
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO recommendations
     (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    r.id, r.userId || 'local', r.profileId, r.title, r.recommender, r.notes, r.service, r.tmdbId, r.posterUrl, r.createdAt || new Date().toISOString(),
+  `,
+  ).run(
+    r.id,
+    r.userId || "local",
+    r.profileId,
+    r.title,
+    r.recommender,
+    r.notes,
+    r.service,
+    r.tmdbId,
+    r.posterUrl,
+    r.createdAt ?? Date.now(),
   );
 }
 
@@ -744,26 +1195,77 @@ function insertContactRaw(c: any): void {
   // backup verbatim (the row already targets the right profile).
   // Friend-id resolution disambiguates the v12+ format from the
   // legacy pre-v6 format where `profileId` meant the friend.
-  const isLegacyFormat = !('friendProfileId' in c);
+  const isLegacyFormat = !("friendProfileId" in c);
   const friendId = isLegacyFormat ? (c.profileId ?? null) : (c.friendProfileId ?? null);
   const owningProfileId = isLegacyFormat ? null : (c.profileId ?? null);
-  db.prepare(`
+  db.prepare(
+    `
     INSERT OR REPLACE INTO contacts
     (id, userId, profileId, name, friendProfileId, secret, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
-  `).run(
-    c.id, c.userId || 'local', owningProfileId, c.name, friendId, c.secret, c.updatedAt || new Date().toISOString(),
-  );
-}
-
-function insertNetworkPrefRaw(n: any): void {
-  db.prepare(`
-    INSERT OR REPLACE INTO network_preferences
-    (userId, profileId, networkName, serviceName, updatedAt)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(
-    n.userId || 'local', n.profileId, n.networkName, n.serviceName, n.updatedAt || new Date().toISOString(),
+  `,
+  ).run(
+    c.id,
+    c.userId || "local",
+    owningProfileId,
+    c.name,
+    friendId,
+    c.secret,
+    c.updatedAt ?? Date.now(),
   );
 }
 
 export default router;
+
+// The recommender list (names joined by ", ") with [name] added, or the
+// list unchanged when it already holds that name, ignoring case. Shared
+// with Flutter's device import through test/fixtures/backup-recommendations.json.
+function withRecommender(list: string | null, name: string): string {
+  const names = (list ?? "")
+    .split(",")
+    .map((n) => n.trim())
+    .filter(Boolean);
+  if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return list!;
+  return [...names, name].join(", ");
+}
+
+// A profile's share secret from a backup, or null for backups from
+// before schema 21, which carry none.
+function backupShareSecret(profile: { shareSecret?: unknown }): string | null {
+  return typeof profile.shareSecret === "string" && profile.shareSecret.trim()
+    ? profile.shareSecret.trim()
+    : null;
+}
+
+// Backups written before schema 22 carry received rows without the
+// friend's profile id. Fill it in from the restored contacts, as
+// migration 22 does for an upgraded database.
+function fillReceivedFriendProfileIds(): void {
+  db.prepare(
+    `
+    UPDATE received_recommendations
+    SET friendProfileId = (
+      SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
+    )
+    WHERE friendProfileId IS NULL
+  `,
+  ).run();
+}
+
+// A sent row from a backup. Backups written before schema 29 carry rows
+// in the old shape (show and contact ids), which nothing can read, so
+// those are dropped.
+function insertSentRaw(r: any): void {
+  if (!r?.id || !r.profileId || !r.friendProfileId || !r.title) return;
+  db.prepare(
+    "INSERT OR IGNORE INTO sent_recommendations (id, userId, profileId, friendProfileId, tmdbId, title, sentAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+  ).run(
+    r.id,
+    r.userId || "local",
+    r.profileId,
+    r.friendProfileId,
+    r.tmdbId ?? null,
+    r.title,
+    r.sentAt ?? Date.now(),
+  );
+}

@@ -1,0 +1,57 @@
+/*
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+ * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+ */
+
+// A profile's current rows, as the web app's list routes and a device's
+// sync snapshot (`GET /api/sync/snapshot`) return them. One reader for
+// both, so a device that joins gets exactly what the routes it reads on
+// every sync return.
+
+import { db } from "../db";
+import type { RecommendationRow } from "../db/types";
+import { getSourceScopeId } from "../sourceScope";
+import { recommendationPayload } from "./recommendationDetails";
+
+export function listShows(profileId: string | undefined): unknown[] {
+  return db
+    .prepare("SELECT * FROM shows WHERE profileId = ? ORDER BY updatedAt DESC")
+    .all(profileId);
+}
+
+/** The profile's sources: the household list while the account shares one. */
+export function listSources(
+  accountId: string | undefined,
+  profileId: string | undefined,
+): unknown[] {
+  return db
+    .prepare("SELECT * FROM sources WHERE profileId = ? ORDER BY name ASC")
+    .all(getSourceScopeId(accountId, profileId));
+}
+
+export function listRecommendations(profileId: string | undefined): Record<string, unknown>[] {
+  const rows = db
+    .prepare("SELECT * FROM recommendations WHERE profileId = ? ORDER BY createdAt DESC")
+    .all(profileId) as RecommendationRow[];
+  return rows.map(recommendationPayload);
+}
+
+export function listContacts(profileId: string | undefined): unknown[] {
+  return db.prepare("SELECT * FROM contacts WHERE profileId = ? ORDER BY name ASC").all(profileId);
+}
+
+export function listReceived(profileId: string | undefined): unknown[] {
+  return db
+    .prepare(
+      "SELECT id, profileId, tmdbId, contactId, receivedAt, friendProfileId, title FROM received_recommendations WHERE profileId = ? ORDER BY receivedAt",
+    )
+    .all(profileId);
+}
+
+export function listSent(profileId: string | undefined): unknown[] {
+  return db
+    .prepare(
+      "SELECT id, profileId, friendProfileId, tmdbId, title, sentAt FROM sent_recommendations WHERE profileId = ? ORDER BY sentAt",
+    )
+    .all(profileId);
+}

@@ -1,0 +1,418 @@
+import assert from "node:assert/strict";
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+// A restore or wipe on the server reaches devices through sync
+// generations (server/services/syncGenerations.ts, docs/sync-scenarios.md
+// scenario 15).
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-sync-generations-"));
+process.env.DB_NAME = path.join(tempDir, "test.db");
+
+const { db } = await import("../db");
+const dataIORoutes = (await import("../routes/dataIO")).default;
+const profilesRoutes = (await import("../routes/profiles")).default;
+const syncRoutes = (await import("../routes/sync")).default;
+const { computeIntegrityHash } = await import("../routes/dataIO");
+const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
+
+test.after(() => {
+  db.close();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test.beforeEach(() => {
+  db.exec(
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings;",
+  );
+});
+
+type Generations = { profile: number; householdSources: number };
+
+function setHouseholdSources(on: boolean) {
+  db.prepare(
+    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', ?, 0)",
+  ).run(JSON.stringify(on));
+}
+
+function setAccountToggle(key: string, value: boolean) {
+  db.prepare(
+    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', ?, ?, 0)",
+  ).run(key, JSON.stringify(value));
+}
+
+function accountToggle(key: string): unknown {
+  const row = db
+    .prepare("SELECT value FROM account_settings WHERE accountId = 'local' AND key = ?")
+    .get(key) as { value: string } | undefined;
+  return row ? JSON.parse(row.value) : undefined;
+}
+
+function insertSource(profileId: string, name: string) {
+  db.prepare(
+    "INSERT INTO sources (id, userId, profileId, name, type, isActive, updatedAt) VALUES (?, 'local', ?, ?, 'streaming', 1, 1000)",
+  ).run(`${profileId}-${name}`, profileId, name);
+}
+
+function insertShow(profileId: string, title: string) {
+  db.prepare(
+    "INSERT INTO shows (id, userId, profileId, title, status, updatedAt) VALUES (?, 'local', ?, ?, 'watching', 1000)",
+  ).run(`${profileId}-${title}`, profileId, title);
+}
+
+function insertRecommendation(profileId: string, title: string) {
+  db.prepare(
+    "INSERT INTO recommendations (id, userId, profileId, title, updatedAt) VALUES (?, 'local', ?, ?, 1000)",
+  ).run(`${profileId}-${title}`, profileId, title);
+}
+
+function insertContact(profileId: string, name: string) {
+  db.prepare(
+    "INSERT INTO contacts (id, userId, profileId, name, updatedAt) VALUES (?, 'local', ?, ?, 1000)",
+  ).run(`${profileId}-${name}`, profileId, name);
+}
+
+function names(table: "shows" | "recommendations", profileId: string): string[] {
+  return (
+    db
+      .prepare(`SELECT title FROM ${table} WHERE profileId = ? ORDER BY title`)
+      .all(profileId) as Array<{ title: string }>
+  ).map((row) => row.title);
+}
+
+function nameList(table: "sources" | "contacts", profileId: string): string[] {
+  return (
+    db
+      .prepare(`SELECT name FROM ${table} WHERE profileId = ? ORDER BY name`)
+      .all(profileId) as Array<{ name: string }>
+  ).map((row) => row.name);
+}
+
+function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string) {
+  const complete = type === "mytv-backup-all";
+  const payload = {
+    type,
+    backupFormat: BACKUP_FORMAT_VERSION,
+    exportedAt: 1000,
+    profileId,
+    shows: [{ title: "Restored Show", status: "watching", tmdbId: 1, updatedAt: 2000 }],
+    sources: complete
+      ? [{ id: "b-src", name: "Restored Source", type: "streaming", isActive: 1, updatedAt: 2000 }]
+      : [],
+    recommendations: complete ? [{ title: "Restored Rec", tmdbId: 2, createdAt: 2000 }] : [],
+    contacts: complete
+      ? [
+          {
+            name: "Restored Friend",
+            friendProfileId: "friend-1",
+            secret: "FRIEND01",
+            updatedAt: 2000,
+          },
+        ]
+      : [],
+    profile: null,
+    settings: { householdSources: false, enableAI: false, showRecommendations: false },
+  };
+  return { ...payload, integrityHash: computeIntegrityHash(payload) };
+}
+
+async function withApp(run: (api: Api) => Promise<void>) {
+  const app = express();
+  app.use(express.json({ limit: "50mb" }));
+  [profilesRoutes, dataIORoutes, syncRoutes].forEach((route) => app.use(route));
+  const server = await new Promise<import("node:http").Server>((resolve) => {
+    const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+  });
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Expected in-process server address");
+  try {
+    await run(new Api(`http://127.0.0.1:${address.port}`));
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+class Api {
+  constructor(readonly baseUrl: string) {}
+
+  async createProfile(name: string): Promise<string> {
+    const response = await fetch(`${this.baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).id;
+  }
+
+  async import(profileId: string, body: Record<string, unknown>) {
+    const response = await fetch(`${this.baseUrl}/api/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": profileId },
+      body: JSON.stringify(body),
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+
+  async deleteAll(profileId: string) {
+    const response = await fetch(`${this.baseUrl}/api/data`, {
+      method: "DELETE",
+      headers: { "x-profile-id": profileId },
+    });
+    assert.equal(response.status, 200, await response.clone().text());
+  }
+
+  async generations(profileId: string): Promise<Generations> {
+    const response = await fetch(`${this.baseUrl}/api/sync/pull?deviceId=reader&since=0`, {
+      headers: { "x-profile-id": profileId },
+    });
+    assert.equal(response.status, 200);
+    return (await response.json()).generations;
+  }
+
+  async push(
+    profileId: string,
+    generations: Partial<Generations> | undefined,
+    entityType: "show" | "source",
+  ) {
+    const id = `${entityType}-${Math.random().toString(36).slice(2)}`;
+    const payload =
+      entityType === "show"
+        ? { id, title: "Pushed Show", status: "watching", updatedAt: 3000 }
+        : { id, name: `Pushed ${id}`, type: "streaming", isActive: true, updatedAt: 3000 };
+    const response = await fetch(`${this.baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": profileId },
+      body: JSON.stringify({
+        deviceId: "phone",
+        generations,
+        operations: [
+          {
+            operationId: `op-${id}`,
+            deviceId: "phone",
+            profileId,
+            entityType,
+            entityId: id,
+            action: "create",
+            payload,
+            createdAt: 3000,
+          },
+        ],
+      }),
+    });
+    assert.equal(response.status, 200);
+    const body = await response.json();
+    const stored = db
+      .prepare("SELECT operationId FROM sync_operations WHERE operationId = ?")
+      .get(`op-${id}`);
+    return { body, applied: body.applied === 1, stored: stored !== undefined };
+  }
+}
+
+test("a profile Replace raises the profile's generation, and a device behind it is refused", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(false);
+    const profileId = await api.createProfile("Jo");
+    const before = await api.generations(profileId);
+
+    await api.import(profileId, {
+      backup: backup("mytv-backup-all", profileId),
+      strategy: "replace",
+    });
+
+    const after = await api.generations(profileId);
+    assert.equal(after.profile, before.profile + 1);
+    assert.equal(after.householdSources, before.householdSources);
+
+    const stale = await api.push(profileId, before, "show");
+    assert.equal(stale.applied, false);
+    assert.equal(stale.stored, false);
+    assert.equal(stale.body.resetRequired.profile, true);
+    assert.equal(stale.body.errors.length, 1);
+    assert.deepEqual(names("shows", profileId), ["Restored Show"]);
+
+    const current = await api.push(profileId, after, "show");
+    assert.equal(current.applied, true);
+    assert.equal(current.body.resetRequired.profile, false);
+
+    // An app from before generations sends none and is not checked.
+    const unversioned = await api.push(profileId, undefined, "show");
+    assert.equal(unversioned.applied, true);
+  });
+});
+
+test("a device whose generation is ahead of the server's is refused too", async () => {
+  await withApp(async (api) => {
+    const profileId = await api.createProfile("Jo");
+    const { profile, householdSources } = await api.generations(profileId);
+
+    const ahead = await api.push(profileId, { profile: profile + 3, householdSources }, "show");
+
+    assert.equal(ahead.applied, false);
+    assert.equal(ahead.body.resetRequired.profile, true);
+  });
+});
+
+test("a profile Replace touches only the profile's own data and leaves account settings alone", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(false);
+    setAccountToggle("enableAI", true);
+    const jo = await api.createProfile("Jo");
+    const sid = await api.createProfile("Sid");
+    insertSource(jo, "Old Jo Source");
+    insertSource(sid, "Sid Source");
+    insertShow(sid, "Sid Show");
+    insertContact(jo, "Old Friend");
+    const sidBefore = await api.generations(sid);
+
+    await api.import(jo, { backup: backup("mytv-backup-all", jo), strategy: "replace" });
+
+    assert.deepEqual(nameList("sources", jo), ["Restored Source"]);
+    assert.deepEqual(nameList("sources", sid), ["Sid Source"]);
+    assert.deepEqual(names("shows", sid), ["Sid Show"]);
+    // Friends are replaced, not added to.
+    assert.deepEqual(nameList("contacts", jo), ["Restored Friend"]);
+    assert.equal(accountToggle("householdSources"), false);
+    assert.equal(accountToggle("enableAI"), true);
+    assert.deepEqual(await api.generations(sid), sidBefore);
+  });
+});
+
+test("a shows-only Replace replaces the shows and keeps everything else", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(true);
+    const profileId = await api.createProfile("Jo");
+    insertShow(profileId, "Old Show");
+    insertSource("__household__", "Shared Source");
+    insertRecommendation(profileId, "Kept Rec");
+    insertContact(profileId, "Kept Friend");
+    const before = await api.generations(profileId);
+
+    await api.import(profileId, {
+      backup: backup("mytv-backup-shows", profileId),
+      strategy: "replace",
+    });
+
+    assert.deepEqual(names("shows", profileId), ["Restored Show"]);
+    assert.deepEqual(nameList("sources", "__household__"), ["Shared Source"]);
+    assert.deepEqual(names("recommendations", profileId), ["Kept Rec"]);
+    assert.deepEqual(nameList("contacts", profileId), ["Kept Friend"]);
+    const after = await api.generations(profileId);
+    assert.equal(after.profile, before.profile + 1);
+    assert.equal(after.householdSources, before.householdSources);
+  });
+});
+
+test("a Replace that rewrites the household list asks other profiles' devices only about sources", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(true);
+    const jo = await api.createProfile("Jo");
+    const sid = await api.createProfile("Sid");
+    insertSource("__household__", "Old Shared Source");
+    const sidBefore = await api.generations(sid);
+
+    await api.import(jo, { backup: backup("mytv-backup-all", jo), strategy: "replace" });
+
+    assert.deepEqual(nameList("sources", "__household__"), ["Restored Source"]);
+    const sidAfter = await api.generations(sid);
+    assert.equal(sidAfter.profile, sidBefore.profile);
+    assert.equal(sidAfter.householdSources, sidBefore.householdSources + 1);
+
+    // Sid's device still syncs show changes; only its source changes wait.
+    const show = await api.push(sid, sidBefore, "show");
+    assert.equal(show.applied, true);
+    const source = await api.push(sid, sidBefore, "source");
+    assert.equal(source.applied, false);
+    assert.equal(source.stored, false);
+    assert.equal(source.body.resetRequired.householdSources, true);
+    assert.equal(source.body.resetRequired.profile, false);
+  });
+});
+
+test("Delete All My Data raises the profile's generation, and the household list's when shared", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(false);
+    const profileId = await api.createProfile("Jo");
+    const before = await api.generations(profileId);
+    await api.deleteAll(profileId);
+    const perProfile = await api.generations(profileId);
+    assert.equal(perProfile.profile, before.profile + 1);
+    assert.equal(perProfile.householdSources, before.householdSources);
+
+    setHouseholdSources(true);
+    await api.deleteAll(profileId);
+    const shared = await api.generations(profileId);
+    assert.equal(shared.profile, perProfile.profile + 1);
+    assert.equal(shared.householdSources, perProfile.householdSources + 1);
+  });
+});
+
+test("a full-backup Replace raises every profile's generation and the household list's", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    const sid = await api.createProfile("Sid");
+    const exportResponse = await fetch(`${api.baseUrl}/api/export?type=full`, {
+      headers: { "x-profile-id": jo },
+    });
+    const full = await exportResponse.json();
+    const joBefore = await api.generations(jo);
+    const sidBefore = await api.generations(sid);
+
+    await api.import(jo, { backup: full, strategy: "replace" });
+
+    const joAfter = await api.generations(jo);
+    const sidAfter = await api.generations(sid);
+    assert.equal(joAfter.profile, joBefore.profile + 1);
+    assert.equal(sidAfter.profile, sidBefore.profile + 1);
+    assert.equal(joAfter.householdSources, joBefore.householdSources + 1);
+  });
+});
+
+test("a merge or recommendations import raises no generation", async () => {
+  await withApp(async (api) => {
+    const profileId = await api.createProfile("Jo");
+    const before = await api.generations(profileId);
+
+    await api.import(profileId, {
+      backup: backup("mytv-backup-all", profileId),
+      strategy: "additive",
+    });
+    await api.import(profileId, {
+      backup: backup("mytv-backup-all", profileId),
+      strategy: "recommendations",
+      recommenderName: "Jo",
+    });
+
+    assert.deepEqual(await api.generations(profileId), before);
+  });
+});
+
+test("reading the generations does not mark a device as seen", async () => {
+  await withApp(async (api) => {
+    const profileId = await api.createProfile("Jo");
+    db.prepare(
+      "INSERT INTO sync_devices (deviceId, accountId, profileId, name, lastPulledSequence, createdAt, updatedAt, lastSeenAt) VALUES ('phone', 'local', ?, 'phone', 0, 1000, 1000, 1000)",
+    ).run(profileId);
+    await api.import(profileId, {
+      backup: backup("mytv-backup-all", profileId),
+      strategy: "replace",
+    });
+
+    const response = await fetch(`${api.baseUrl}/api/sync/generations?deviceId=phone`, {
+      headers: { "x-profile-id": profileId },
+    });
+
+    assert.equal(response.status, 200);
+    const seen = db
+      .prepare("SELECT lastSeenAt FROM sync_devices WHERE deviceId = 'phone'")
+      .get() as {
+      lastSeenAt: number;
+    };
+    assert.equal(seen.lastSeenAt, 1000);
+    assert.deepEqual((await response.json()).generations, await api.generations(profileId));
+  });
+});

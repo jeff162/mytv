@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -7,27 +7,131 @@ import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import { encryptBundle, parseEnvelope, decryptBundle, type ShareBundleData } from "../services/share";
+import {
+  encryptBundle,
+  parseEnvelope,
+  decryptBundle,
+  type ShareBundleData,
+} from "../services/share";
+import { getProfileShareSecret } from "../shareSecret";
+import { listReceived, listSent } from "../services/profileSnapshot";
+import { planHouseholdSend, senderShows } from "../services/householdShare";
+import { recordSentShares } from "../services/sentRecord";
+import {
+  classifyIncomingShow,
+  findExistingMatch,
+  findLibraryShowId,
+  importIncomingShows,
+} from "../services/shareImport";
 import type {
   ContactRow,
   PendingRecommendationRow,
   PendingRecommendationWithSenderRow,
   ProfileRow,
-  RecommendationRow,
   ShowRow,
 } from "../db/types";
 
 const router = Router();
 
+/**
+ * The sent record for the active profile: every show the user said they
+ * sent a friend, keyed by the friend's profile id. The web reads it for
+ * the Tag Friends step; devices seed their copy from the sync snapshot.
+ */
 router.get("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
+  res.json(listSent(req.profileId));
+});
+
+/**
+ * Records that the user sent the shows to the friends (contacts), once
+ * they have copied the code. Returns the rows, so the client can read
+ * the record without fetching it again.
+ */
+router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
+  const { showIds, contactIds } = req.body;
   try {
-    const sent = db.prepare("SELECT * FROM sent_recommendations WHERE recommendationId IN (SELECT id FROM recommendations WHERE profileId = ?)").all(req.profileId);
-    res.json(sent);
+    if (!Array.isArray(showIds) || showIds.length === 0) {
+      return res.status(400).json({ error: "No shows specified" });
+    }
+    if (!Array.isArray(contactIds) || contactIds.length === 0) {
+      return res.status(400).json({ error: "No friends specified" });
+    }
+    const shows = ownShows(req.profileId!, showIds);
+    const friendProfileIds = (
+      db
+        .prepare(
+          `SELECT friendProfileId FROM contacts WHERE profileId = ? AND friendProfileId IS NOT NULL AND id IN (${contactIds.map(() => "?").join(",")})`,
+        )
+        .all(req.profileId, ...contactIds) as Pick<ContactRow, "friendProfileId">[]
+    ).map((row) => row.friendProfileId!);
+    const sent = db.transaction(() =>
+      recordSentShares({
+        accountId: req.accountId || "local",
+        profileId: req.profileId!,
+        shows,
+        friendProfileIds,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      }),
+    )();
+    res.json({ success: true, sent });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
 });
 
+type OwnShow = Pick<ShowRow, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
+
+/** The sender's own shows among `showIds`, in that order. */
+function ownShows(profileId: string, showIds: string[]): OwnShow[] {
+  const placeholders = showIds.map(() => "?").join(",");
+  const rows = db
+    .prepare(
+      `SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id IN (${placeholders}) AND profileId = ?`,
+    )
+    .all(...showIds, profileId) as OwnShow[];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return showIds.map((id) => byId.get(id)).filter((row): row is OwnShow => row != null);
+}
+
+/** The other household profiles among `recipientProfileIds`. */
+function householdRecipients(req: AuthedRequest, recipientProfileIds: string[]): string[] {
+  const placeholders = recipientProfileIds.map(() => "?").join(",");
+  const rows = db
+    .prepare(`SELECT id FROM profiles WHERE id IN (${placeholders}) AND accountId = ?`)
+    .all(...recipientProfileIds, req.accountId) as Pick<ProfileRow, "id">[];
+  return rows.map((row) => row.id).filter((id) => id !== req.profileId);
+}
+
+/**
+ * Which of the sender's shows each recipient already has, for the marks
+ * in the Household tab's show list. The same rule decides what a send
+ * leaves out, so the marks say what will happen.
+ */
+router.post("/api/share/household-check", authMiddleware, (req: AuthedRequest, res) => {
+  const { showIds, recipientProfileIds } = req.body;
+  try {
+    if (!Array.isArray(showIds) || !Array.isArray(recipientProfileIds)) {
+      return res.status(400).json({ error: "Shows and recipients are required" });
+    }
+    const plan = planHouseholdSend(
+      req.profileId!,
+      showIds,
+      householdRecipients(req, recipientProfileIds),
+    );
+    res.json({
+      recipients: plan.recipients.map(({ profileId, has }) => ({ profileId, has })),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  }
+});
+
+/**
+ * Sends shows to other household profiles. A recipient gets only the
+ * shows they do not already have, and one left with nothing gets no send
+ * and is reported as skipped, so the result says who got something.
+ */
 router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) => {
   const { showIds, recipientProfileIds } = req.body;
 
@@ -35,62 +139,80 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
     if (!showIds || !Array.isArray(showIds) || showIds.length === 0) {
       return res.status(400).json({ error: "No shows specified" });
     }
-    if (!recipientProfileIds || !Array.isArray(recipientProfileIds) || recipientProfileIds.length === 0) {
+    if (
+      !recipientProfileIds ||
+      !Array.isArray(recipientProfileIds) ||
+      recipientProfileIds.length === 0
+    ) {
       return res.status(400).json({ error: "No recipients specified" });
     }
 
-    // Verify shows belong to sender
-    const placeholders = showIds.map(() => '?').join(',');
-    const existing = db.prepare(`SELECT id FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
-      .all(...showIds, req.profileId);
-    if (existing.length !== showIds.length) {
+    if (ownShows(req.profileId!, showIds).length !== showIds.length) {
       return res.status(400).json({ error: "Some shows not found or not owned by you" });
     }
-
-    // Verify recipients exist (other profiles in same account)
-    const recipientPlaceholders = recipientProfileIds.map(() => '?').join(',');
-    const recipients = db.prepare(`SELECT id, name FROM profiles WHERE id IN (${recipientPlaceholders}) AND accountId = ?`)
-      .all(...recipientProfileIds, req.accountId);
-    if (recipients.length !== recipientProfileIds.length) {
+    const recipients = householdRecipients(req, recipientProfileIds);
+    if (recipients.length !== recipientProfileIds.filter((id) => id !== req.profileId).length) {
       return res.status(400).json({ error: "Some recipients not found" });
     }
 
-    // Create pending recommendations for each recipient
     const insert = db.prepare(`
       INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds)
       VALUES (?, ?, ?, ?)
     `);
+    const outcome = db.transaction(() => {
+      const plan = planHouseholdSend(req.profileId!, showIds, recipients);
+      const sent: Array<{ profileId: string; showCount: number }> = [];
+      const skipped: string[] = [];
+      for (const recipient of plan.recipients) {
+        if (recipient.send.length === 0) {
+          skipped.push(recipient.profileId);
+          continue;
+        }
+        insert.run(
+          crypto.randomUUID(),
+          req.profileId,
+          recipient.profileId,
+          JSON.stringify(recipient.send),
+        );
+        sent.push({ profileId: recipient.profileId, showCount: recipient.send.length });
+      }
+      return { sent, skipped };
+    })();
 
-    for (const recipientId of recipientProfileIds) {
-      if (recipientId === req.profileId) continue; // Don't send to self
-      const id = crypto.randomUUID();
-      insert.run(id, req.profileId, recipientId, JSON.stringify(showIds));
-    }
-
-    res.json({ success: true, sentTo: recipients.length });
+    res.json({ success: true, ...outcome });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
 });
 
+const notPendingError = "This recommendation was already handled or no longer exists.";
+
 router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const pending = db.prepare(`
+    const pending = db
+      .prepare(
+        `
       SELECT pr.*, p.name as senderName
       FROM pending_recommendations pr
       JOIN profiles p ON pr.senderProfileId = p.id
-      WHERE pr.recipientProfileId = ? AND pr.status = 'pending'
+      WHERE pr.recipientProfileId = ?
       ORDER BY pr.sentAt DESC
-    `).all(req.profileId) as PendingRecommendationWithSenderRow[];
+    `,
+      )
+      .all(req.profileId) as PendingRecommendationWithSenderRow[];
 
-    // Enrich with show details for pending local share items
-    const enriched = pending.map(item => {
-      const showIds: string[] = JSON.parse(item.recommendationIds);
-      const placeholders = showIds.map(() => '?').join(',');
-      const shows = db.prepare(`SELECT id, title, posterUrl, service FROM shows WHERE id IN (${placeholders})`)
-        .all(...showIds);
-      return { ...item, shows };
-    });
+    // Each show says what the profile already has that the accept would
+    // skip it for, so the user sees that before accepting.
+    const enriched = pending.map((item) => ({
+      ...item,
+      shows: senderShows(item).map(({ id, title, posterUrl, service, tmdbId }) => ({
+        id,
+        title,
+        posterUrl,
+        service,
+        existing: findExistingMatch(req.profileId!, { title, tmdbId }),
+      })),
+    }));
 
     res.json(enriched);
   } catch (e) {
@@ -98,57 +220,53 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
+// Accepting imports the shows the way a share code from the sender would
+// be imported (see services/shareImport.ts), in one transaction with
+// deleting the send, so a failure leaves it waiting and nothing imported.
 router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
-    
-    // Get the pending recommendation
-    const pending = db.prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ? AND status = 'pending'")
-      .get(id, req.profileId) as PendingRecommendationRow | undefined;
-    if (!pending) {
-      return res.status(404).json({ error: "Pending recommendation not found" });
-    }
+    const profileId = req.profileId!;
 
-    // Get sender's profile name
-    const sender = db.prepare("SELECT name FROM profiles WHERE id = ?").get(pending.senderProfileId) as Pick<ProfileRow, 'name'> | undefined;
-    if (!sender) {
-      return res.status(400).json({ error: "Sender profile not found" });
-    }
-
-    // Mark as accepted
-    db.prepare("UPDATE pending_recommendations SET status = 'accepted' WHERE id = ?").run(id);
-
-    // Import the shows as recommendations for the recipient
-    const showIds = JSON.parse(pending.recommendationIds);
-    let importedCount = 0;
-    const insertRecRecommender = db.prepare(`
-      INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId)
-      VALUES (?, ?)
-    `);
-
-    for (const showId of showIds) {
-      const show = db.prepare("SELECT * FROM shows WHERE id = ?").get(showId) as ShowRow | undefined;
-      if (!show) {
-        continue;
+    const outcome = db.transaction((): { status: number; body: Record<string, unknown> } => {
+      const pending = db
+        .prepare("SELECT * FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
+        .get(id, profileId) as PendingRecommendationRow | undefined;
+      if (!pending) {
+        return { status: 404, body: { error: notPendingError } };
       }
-
-      const existing = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))")
-        .get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-      if (existing) {
-        insertRecRecommender.run(existing.id, pending.senderProfileId);
-        continue;
+      const sender = db
+        .prepare("SELECT name FROM profiles WHERE id = ?")
+        .get(pending.senderProfileId) as Pick<ProfileRow, "name"> | undefined;
+      if (!sender) {
+        return { status: 400, body: { error: "Sender profile not found" } };
       }
+      db.prepare("DELETE FROM pending_recommendations WHERE id = ?").run(id);
 
-      const newId = crypto.randomUUID();
-      db.prepare(`
-        INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(newId, req.accountId, req.profileId, show.title, `Local: ${sender.name}`, null, show.service, show.tmdbId, show.posterUrl);
-      insertRecRecommender.run(newId, pending.senderProfileId);
-      importedCount++;
-    }
+      const shows = senderShows(pending);
 
-    res.json({ success: true, importedCount });
+      // A sender who is also a friend is credited under the friend's name,
+      // as a share code from them would be.
+      const contact = db
+        .prepare("SELECT id, name FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+        .get(profileId, pending.senderProfileId) as Pick<ContactRow, "id" | "name"> | undefined;
+
+      const importedCount = importIncomingShows({
+        accountId: req.accountId || "local",
+        profileId,
+        senderProfileId: pending.senderProfileId,
+        contactId: contact?.id ?? null,
+        recommender: contact?.name ?? sender.name,
+        shows,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      });
+      // Duplicates of what the profile already has.
+      const skippedCount = shows.length - importedCount;
+      return { status: 200, body: { success: true, importedCount, skippedCount } };
+    })();
+
+    res.status(outcome.status).json(outcome.body);
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }
@@ -157,10 +275,11 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
 router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const { id } = req.params;
-    const result = db.prepare("UPDATE pending_recommendations SET status = 'declined' WHERE id = ? AND recipientProfileId = ?")
+    const result = db
+      .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
       .run(id, req.profileId);
     if (result.changes === 0) {
-      return res.status(404).json({ error: "Pending recommendation not found" });
+      return res.status(404).json({ error: notPendingError });
     }
     res.json({ success: true });
   } catch (e) {
@@ -168,24 +287,27 @@ router.post("/api/share/inbox/:id/decline", authMiddleware, (req: AuthedRequest,
   }
 });
 
+// Builds a Friends share code. Nothing is recorded here: a code can be
+// built and dropped, so the sent record is written when the user copies
+// it (`POST /api/share/sent`).
 router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
-  const { showIds, mySecret, contactIds } = req.body;
+  const { showIds } = req.body;
 
   try {
+    const mySecret = getProfileShareSecret(req.profileId);
     if (!mySecret) {
-      return res.status(400).json({ error: "No shared secret available to generate bundle." });
+      return res.status(404).json({ error: "Profile not found." });
     }
 
-    const placeholders = showIds.map(() => '?').join(',');
-    const shows = db.prepare(`SELECT id, title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE id IN (${placeholders}) AND profileId = ?`)
-      .all(...showIds, req.profileId) as Pick<ShowRow, 'id' | 'title' | 'service' | 'tmdbId' | 'posterUrl' | 'tmdbData'>[];
+    const shows = ownShows(req.profileId!, showIds);
 
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as Pick<ProfileRow, 'id' | 'name'> | undefined;
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
+      Pick<ProfileRow, "id" | "name"> | undefined;
     const senderName = req.body.senderName || (user ? user.name : "A Friend");
 
     const bundle: ShareBundleData = {
       senderName,
-      shows: shows.map(s => ({
+      shows: shows.map((s) => ({
         title: s.title,
         service: s.service,
         tmdbId: s.tmdbId,
@@ -196,26 +318,9 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
 
     const payload = encryptBundle(bundle, mySecret, req.profileId!);
 
-    // Track who we sent each show to. The `sent_recommendations`
-    // table's `recommendationId` column stores show IDs (the column
-    // name predates the dual usage); the (recommendationId,
-    // contactId) primary key keeps the rows idempotent so re-sending
-    // the same bundle doesn't bloat the table.
-    if (Array.isArray(contactIds) && contactIds.length > 0) {
-      const validContactIds = (db.prepare(`SELECT id FROM contacts WHERE profileId = ? AND id IN (${contactIds.map(() => '?').join(',')})`)
-        .all(req.profileId, ...contactIds) as Pick<ContactRow, 'id'>[]).map(r => r.id);
-      const insert = db.prepare("INSERT OR IGNORE INTO sent_recommendations (recommendationId, contactId, sentAt) VALUES (?, ?, datetime('now'))");
-      const insertMany = db.transaction(() => {
-        for (const show of shows) {
-          for (const cid of validContactIds) {
-            insert.run(show.id, cid);
-          }
-        }
-      });
-      insertMany();
-    }
-
-    res.json({ payload });
+    // `bundle` is the readable contents of `payload`, so the client can show
+    // what the friend will receive without the client building its own copy.
+    res.json({ payload, bundle });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -233,30 +338,28 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     // Lookup contact by senderId in the plaintext envelope. Scoped
     // to the active profile because contacts are now profile-scoped
     // (v12) — Alice's friend list is independent from Bob's.
-    const contact = db.prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
+    const contact = db
+      .prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
       .get(req.profileId, envelope.senderId) as ContactRow | undefined;
 
     if (!contact) {
       return res.status(401).json({
         error: "Friend ID not recognized",
         unrecognizedProfileId: envelope.senderId,
-        senderName: envelope.senderName || 'A Friend',
+        senderName: envelope.senderName || "A Friend",
       });
     }
 
-    // Gather candidate keys: the secret the user claims, plus every
-    // secret stored against any contact in this profile. Slightly
-    // tighter than before — pre-v12 we'd try every secret in the
-    // account; now Bob's secrets won't accidentally decrypt a
-    // bundle that happened to land on Alice's profile.
+    // Gather candidate keys: every secret stored against a contact in
+    // this profile. Contacts are profile-scoped (v12), so Bob's
+    // friends' secrets won't decrypt a bundle that landed on Alice's
+    // profile.
     const candidateSecrets = new Set<string>();
-    const mySecret = req.body.mySecret;
-    if (mySecret) {
-      candidateSecrets.add(mySecret);
-      candidateSecrets.add(mySecret.trim());
-    }
-
-    const contacts = db.prepare("SELECT secret FROM contacts WHERE profileId = ? AND secret IS NOT NULL AND secret != ''").all(req.profileId) as Pick<ContactRow, 'secret'>[];
+    const contacts = db
+      .prepare(
+        "SELECT secret FROM contacts WHERE profileId = ? AND secret IS NOT NULL AND secret != ''",
+      )
+      .all(req.profileId) as Pick<ContactRow, "secret">[];
     for (const c of contacts) {
       if (!c.secret) continue;
       candidateSecrets.add(c.secret);
@@ -268,88 +371,62 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     const result = decryptBundle(envelope, candidateSecrets);
-    if ('error' in result) {
-      return res.status(401).json({ error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})` });
+    if ("error" in result) {
+      return res.status(401).json({
+        error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})`,
+      });
     }
     const { shows } = result.bundle;
+    const kinds = shows.map((show) =>
+      classifyIncomingShow(req.profileId!, envelope.senderId, show),
+    );
 
     if (isDryRun) {
-      let newCount = 0;
-      let duplicateCount = 0;
-      let watchingCount = 0;
-      for (const show of shows) {
-        const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-        const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
-        const alreadyReceived = db.prepare("SELECT id FROM received_recommendations WHERE profileId = ? AND tmdbId = ? AND contactId = ?").get(req.profileId, show.tmdbId, contact.id) as { id: string } | undefined;
-        if (existingRec || existingShow || alreadyReceived) {
-          duplicateCount++;
-          if (existingShow) watchingCount++;
-        } else {
-          newCount++;
-        }
-      }
       return res.json({
         success: true,
         preview: true,
         showsCount: shows.length,
-        newCount,
-        duplicateCount,
-        watchingCount,
+        // Shows the import adds: brand new ones, plus ones this friend sent
+        // before (a deliberate re-send, so it comes through again).
+        newCount: kinds.filter((kind) => kind === "new").length,
+        receivedBeforeCount: kinds.filter((kind) => kind === "receivedBefore").length,
+        // Shows already in the recommendations or library, which it skips.
+        duplicateCount: kinds.filter((kind) => kind === "duplicate").length,
+        watchingCount: shows.filter(
+          (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId!, show),
+        ).length,
         shows: shows.map((s) => ({ title: s.title, posterUrl: s.posterUrl })),
         from: contact.name,
       });
     }
 
-    let importedCount = 0;
-    const insertRec = db.prepare(`
-      INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-    const insertReceived = db.prepare(`
-      INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId)
-      VALUES (?, ?, ?, ?, ?)
-    `);
-    const insertRecRecommender = db.prepare(`
-      INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId)
-      VALUES (?, ?)
-    `);
-    const insertShowRecommender = db.prepare(`
-      INSERT OR IGNORE INTO show_recommenders (showId, contactId)
-      VALUES (?, ?)
-    `);
-
-    for (const show of shows) {
-      // Always record as received
-      insertReceived.run(crypto.randomUUID(), req.accountId, req.profileId, show.tmdbId, contact.id);
-
-      const existingRec = db.prepare("SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))").get(req.profileId, show.tmdbId, show.title) as Pick<RecommendationRow, 'id'> | undefined;
-      const existingShow = db.prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?").get(req.profileId, show.tmdbId) as Pick<ShowRow, 'id'> | undefined;
-
-      if (existingRec) {
-        // Add recommender to existing recommendation
-        insertRecRecommender.run(existingRec.id, contact.id);
-        continue;
-      }
-
-      if (existingShow) {
-        // Add recommender to existing show
-        insertShowRecommender.run(existingShow.id, contact.id);
-        continue;
-      }
-
-      // Create new recommendation. The bundle shape has no `notes`
-      // field, so we always pass null for that column.
-      const recId = crypto.randomUUID();
-      insertRec.run(recId, req.accountId, req.profileId, show.title, contact.name, null, show.service ?? null, show.tmdbId ?? null, show.posterUrl ?? null);
-      insertRecRecommender.run(recId, contact.id);
-      importedCount++;
-    }
+    const importedCount = db.transaction(() =>
+      importIncomingShows({
+        accountId: req.accountId || "local",
+        profileId: req.profileId!,
+        senderProfileId: envelope.senderId,
+        contactId: contact.id,
+        recommender: contact.name,
+        shows,
+        requestMethod: req.method,
+        requestUrl: req.originalUrl,
+      }),
+    )();
 
     res.json({ success: true, count: importedCount, from: contact.name });
   } catch (e: any) {
     console.error("Import error:", e);
     res.status(400).json({ error: "Invalid share bundle: " + e.message });
   }
+});
+
+/**
+ * The received record for the active profile: every show a friend has sent,
+ * keyed by the friend's profile id. Devices seed and repair their copy from
+ * it; new rows reach them through the sync log.
+ */
+router.get("/api/share/received", authMiddleware, (req: AuthedRequest, res) => {
+  res.json(listReceived(req.profileId));
 });
 
 export default router;

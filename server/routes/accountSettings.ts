@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -48,28 +48,13 @@ const router = Router();
 
 const KNOWN_KEYS: AccountSettingKey[] = ["householdSources", "enableAI", "showRecommendations"];
 
-// Household mode assumes everyone using the account is part of the
-// same group (same physical household, sharing one library instance).
-// When `AUTHORIZATION_REQUIRED=true` the deployment is multi-tenant
-// — distinct Google accounts each create their own profiles, so
-// "share sources across profiles" stops being a sensible default.
-// We hard-disable the toggle in that mode: GET masks it to false,
-// PUT rejects any attempt to enable it.
-function isHouseholdAvailable(): boolean {
-  return process.env.AUTHORIZATION_REQUIRED !== 'true';
-}
-
 router.get("/api/account-settings", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const accountId = req.accountId!;
-    const householdAvailable = isHouseholdAvailable();
     const out = {
-      householdSources: householdAvailable
-        ? getAccountSetting<boolean>(accountId, "householdSources", false)
-        : false,
+      householdSources: getAccountSetting<boolean>(accountId, "householdSources", false),
       enableAI: getAccountSetting<boolean>(accountId, "enableAI", true),
       showRecommendations: getAccountSetting<boolean>(accountId, "showRecommendations", true),
-      householdAvailable,
     };
     res.json(out);
   } catch (e) {
@@ -83,10 +68,6 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
   const body = (req.body ?? {}) as Partial<Record<AccountSettingKey, boolean>>;
 
   try {
-    if ('householdSources' in body && body.householdSources === true && !isHouseholdAvailable()) {
-      return res.status(400).json({ error: "Household sources are not available when authorization is required." });
-    }
-
     db.transaction(() => {
       for (const key of KNOWN_KEYS) {
         if (!(key in body)) continue;
@@ -119,12 +100,18 @@ router.put("/api/account-settings", authMiddleware, (req: AuthedRequest, res) =>
 function promoteToHousehold(accountId: string, activeProfileId: string): void {
   // Clear any leftover household rows from a previous enable so the
   // new snapshot replaces them rather than merging.
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?")
-    .run(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+    accountId,
+    HOUSEHOLD_SOURCE_SCOPE_ID,
+  );
 
-  const activeSources = db.prepare(`
+  const activeSources = db
+    .prepare(
+      `
     SELECT * FROM sources WHERE userId = ? AND profileId = ?
-  `).all(accountId, activeProfileId) as SourceRow[];
+  `,
+    )
+    .all(accountId, activeProfileId) as SourceRow[];
 
   if (activeSources.length === 0) return;
 
@@ -138,7 +125,7 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
 
   const insert = db.prepare(`
     INSERT INTO sources (id, userId, profileId, name, type, isActive, networkName, aliasForSourceId, providedBySourceId, suspendedAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
 
   for (const src of activeSources) {
@@ -153,6 +140,7 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
       src.aliasForSourceId ? (idMap.get(src.aliasForSourceId) ?? null) : null,
       src.providedBySourceId ? (idMap.get(src.providedBySourceId) ?? null) : null,
       src.suspendedAt,
+      Date.now(),
     );
   }
 }
@@ -165,8 +153,10 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
 // would silently overwrite per-profile edits people may have made
 // before turning household mode on.
 function demoteToPerProfile(accountId: string): void {
-  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?")
-    .run(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+  db.prepare("DELETE FROM sources WHERE userId = ? AND profileId = ?").run(
+    accountId,
+    HOUSEHOLD_SOURCE_SCOPE_ID,
+  );
 }
 
 export default router;

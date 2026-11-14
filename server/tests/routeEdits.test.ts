@@ -1,0 +1,1717 @@
+import assert from "node:assert/strict";
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-route-edits-"));
+process.env.DB_NAME = path.join(tempDir, "test.db");
+
+const { db } = await import("../db");
+const recommendationsRoutes = (await import("../routes/recommendations")).default;
+const contactsRoutes = (await import("../routes/contacts")).default;
+const profilesRoutes = (await import("../routes/profiles")).default;
+const showsRoutes = (await import("../routes/shows")).default;
+const syncRoutes = (await import("../routes/sync")).default;
+const shareRoutes = (await import("../routes/share")).default;
+const { decryptBundle, encryptBundle, parseEnvelope } = await import("../services/share");
+
+test.after(() => {
+  db.close();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test.beforeEach(() => {
+  db.exec(
+    "DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_log_floors; DELETE FROM sync_tombstones; DELETE FROM sync_field_edits; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM pending_recommendations;",
+  );
+  // Requests without x-profile-id act as the first profile, or as
+  // `primary-user` when there is none. Sync refuses unknown profiles, so
+  // that fallback profile has to exist.
+  db.prepare(
+    "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
+  ).run();
+  delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
+});
+
+test("web show updates are recorded for device sync pulls", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "3 Body Problem",
+        service: "Netflix",
+        tmdbId: 108545,
+        currentSeason: 1,
+        currentEpisode: 0,
+        status: "watching",
+        tmdbData: { id: 108545, name: "3 Body Problem" },
+      }),
+    });
+    assert.equal(createResponse.status, 200);
+    const created = (await createResponse.json()) as { id: string };
+
+    const patchResponse = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        currentSeason: 1,
+        currentEpisode: 8,
+        status: "completed",
+        isArchived: 1,
+        lastAcknowledgedEpisode: "S1E8",
+      }),
+    });
+    assert.equal(patchResponse.status, 200);
+
+    const operations = db
+      .prepare(
+        "SELECT * FROM sync_operations WHERE entityType = 'show' AND entityId = ? ORDER BY sequence",
+      )
+      .all(created.id) as Array<{ action: string; deviceId: string; payload: string }>;
+    assert.equal(operations.length, 2);
+    assert.equal(operations[0].action, "create");
+    assert.equal(operations[1].action, "update");
+    assert.equal(operations[1].deviceId, "__server__");
+
+    const payload = JSON.parse(operations[1].payload) as Record<string, unknown>;
+    assert.equal(payload.currentSeason, 1);
+    assert.equal(payload.currentEpisode, 8);
+    assert.equal(payload.status, "completed");
+    assert.equal(payload.isArchived, true);
+    assert.deepEqual(payload.tmdbData, { id: 108545, name: "3 Body Problem" });
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      operations: Array<{ entityId: string; action: string }>;
+    };
+    assert.deepEqual(
+      pullBody.operations.map((operation) => [operation.entityId, operation.action]),
+      [
+        [created.id, "create"],
+        [created.id, "update"],
+      ],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("profiles allow duplicate display names and preserve origin metadata", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  try {
+    const firstResponse = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Jamie" }),
+    });
+    assert.equal(firstResponse.status, 200);
+
+    const secondResponse = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Jamie",
+        originKind: "device",
+        originDeviceId: "device-1",
+        originDeviceName: "Kitchen tablet",
+      }),
+    });
+    assert.equal(secondResponse.status, 200);
+    const created = (await secondResponse.json()) as Record<string, unknown>;
+    assert.equal(created.name, "Jamie");
+    assert.equal(created.originKind, "device");
+    assert.equal(created.originDeviceId, "device-1");
+    assert.equal(created.originDeviceName, "Kitchen tablet");
+
+    const rows = db.prepare("SELECT * FROM profiles WHERE name = ?").all("Jamie") as Array<
+      Record<string, unknown>
+    >;
+    assert.equal(rows.length, 2);
+    assert.deepEqual(new Set(rows.map((row) => row.originKind)), new Set(["server", "device"]));
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("sync pull completes when only same-device operations remain", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          {
+            operationId: "op-phone-1-only",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "show",
+            entityId: "show-phone-1-only",
+            action: "create",
+            payload: {
+              id: "show-phone-1-only",
+              title: "Phone only show",
+              updatedAt: 1782046800000,
+            },
+            createdAt: 1782046800000,
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as { cursor: number };
+    assert.ok(pushBody.cursor > 0);
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-1&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as {
+      cursor: number;
+      latestSequence: number;
+      hasMore: boolean;
+      operations: unknown[];
+    };
+    assert.equal(pullBody.cursor, pushBody.cursor);
+    assert.equal(pullBody.latestSequence, pushBody.cursor);
+    assert.equal(pullBody.hasMore, false);
+    assert.deepEqual(pullBody.operations, []);
+
+    const beforeAckDevice = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ?")
+      .get("phone-1") as { lastPulledSequence: number };
+    assert.equal(beforeAckDevice.lastPulledSequence, 0);
+
+    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cursor: pushBody.cursor }),
+    });
+    assert.equal(ackResponse.status, 200);
+    const afterAckDevice = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ?")
+      .get("phone-1") as { lastPulledSequence: number };
+    assert.equal(afterAckDevice.lastPulledSequence, pushBody.cursor);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("an emptied log still catches a device that missed purged changes", async () => {
+  seedSyncOperation("op-gap-1", "show-gap-1");
+  seedSyncOperation("op-gap-2", "show-gap-2");
+  const latest = latestSequence();
+  seedSyncDevice("phone-current", 0);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const ackBody = await acknowledge(baseUrl, "phone-current", latest);
+    assert.equal(ackBody.purgedOperations, 2);
+    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
+    assert.equal(retained.count, 0);
+
+    // A device that never saw the purged changes has a gap...
+    const stale = await pull(baseUrl, "phone-new", 0);
+    assert.equal(stale.snapshotRequired, true);
+    assert.equal(stale.cursor, latest);
+
+    // ...and one that applied them does not, and its cursor does not fall back.
+    const current = await pull(baseUrl, "phone-current", latest);
+    assert.equal(current.snapshotRequired, false);
+    assert.equal(current.cursor, latest);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("active devices hold the sync log purge floor", async () => {
+  seedSyncOperation("op-held-1", "show-held-1");
+  seedSyncOperation("op-held-2", "show-held-2");
+  seedSyncDevice("phone-1", 0);
+  seedSyncDevice("phone-2", 0);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const ackResponse = await fetch(`${baseUrl}/api/sync/devices/phone-1/cursor`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cursor: 2 }),
+    });
+    assert.equal(ackResponse.status, 200);
+    const ackBody = (await ackResponse.json()) as { purgedOperations: number };
+    assert.equal(ackBody.purgedOperations, 0);
+
+    const retained = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
+    assert.equal(retained.count, 2);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("devices away longer than the window are forgotten and have a gap on return", async () => {
+  process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS = "30";
+  seedSyncOperation("op-purge-1", "show-purge-1");
+  seedSyncOperation("op-purge-2", "show-purge-2");
+  const latest = latestSequence();
+  seedSyncDevice("phone-current", 0);
+  seedSyncDevice("phone-old", 0, THIRTY_ONE_DAYS_MS);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const ackBody = await acknowledge(baseUrl, "phone-current", latest);
+    assert.equal(ackBody.purgedOperations, 2);
+    assert.equal(
+      db.prepare("SELECT deviceId FROM sync_devices WHERE deviceId = ?").get("phone-old"),
+      undefined,
+    );
+
+    const pullBody = await pull(baseUrl, "phone-old", 0);
+    assert.equal(pullBody.snapshotRequired, true);
+  } finally {
+    delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a push made before the purge point is refused without applying", async () => {
+  seedSyncOperation("op-before-gap", "show-before-gap");
+  const latest = latestSequence();
+  seedSyncDevice("phone-current", 0);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    await acknowledge(baseUrl, "phone-current", latest);
+
+    const stalePush = await pushShowCreate(baseUrl, "phone-old", 0, "show-from-gap");
+    assert.equal(stalePush.accepted, 0);
+    assert.equal(stalePush.applied, 0);
+    assert.equal(stalePush.skipped, 1);
+    assert.equal(stalePush.snapshotRequired, true);
+    assert.deepEqual(
+      stalePush.errors.map((error) => error.operationId),
+      ["op-show-from-gap"],
+    );
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = ?").get("show-from-gap"), undefined);
+    assert.equal(
+      db
+        .prepare("SELECT operationId FROM sync_operations WHERE operationId = ?")
+        .get("op-show-from-gap"),
+      undefined,
+    );
+
+    const currentPush = await pushShowCreate(baseUrl, "phone-current", latest, "show-current");
+    assert.equal(currentPush.applied, 1);
+    assert.equal(currentPush.snapshotRequired, false);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("tombstones are pruned with the log they belong to", async () => {
+  seedSyncOperation("op-delete-old", "show-deleted-old");
+  const oldSequence = latestSequence();
+  seedSyncOperation("op-delete-new", "show-deleted-new");
+  const newSequence = latestSequence();
+  const insertTombstone = db.prepare(
+    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt, operationId) VALUES ('local', ?, ?, ?, 1782046800000, ?)",
+  );
+  insertTombstone.run("primary-user", "show", "show-deleted-old", "op-delete-old");
+  insertTombstone.run("primary-user", "show", "show-deleted-new", "op-delete-new");
+  insertTombstone.run("__household__", "source", "source-deleted", "op-delete-old");
+  seedSyncDevice("phone-1", 0);
+  seedSyncDevice("phone-2", 0);
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    await acknowledge(baseUrl, "phone-1", newSequence);
+    await acknowledge(baseUrl, "phone-2", oldSequence);
+
+    const remaining = db
+      .prepare("SELECT entityId FROM sync_tombstones ORDER BY entityId")
+      .all() as Array<{ entityId: string }>;
+    assert.deepEqual(
+      remaining.map((row) => row.entityId),
+      ["show-deleted-new", "source-deleted"],
+    );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a web edit records its fields, so an older device edit to them loses", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, syncRoutes]);
+  try {
+    const created = (await (
+      await fetch(`${baseUrl}/api/shows`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ title: "Severance", rating: 3 }),
+      })
+    ).json()) as { id: string };
+    const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ rating: 4 }),
+    });
+    assert.equal(patched.status, 200);
+
+    // A device's offline edit from before the web's, sent after it.
+    const before = Date.now() - 60_000;
+    const push = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        cursor: latestSequence(),
+        operations: [
+          {
+            operationId: "op-old-rating",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "show",
+            entityId: created.id,
+            action: "update",
+            payload: { id: created.id, rating: 1, comments: "offline note", updatedAt: before },
+            createdAt: before,
+          },
+        ],
+      }),
+    });
+    assert.equal(push.status, 200);
+    assert.deepEqual(
+      db.prepare("SELECT rating, comments FROM shows WHERE id = ?").get(created.id),
+      { rating: 4, comments: "offline note" },
+    );
+    // The device is told which of its fields lost, so it can tell its user.
+    const pushBody = (await push.json()) as { partial: unknown };
+    assert.deepEqual(pushBody.partial, [{ operationId: "op-old-rating", fields: ["rating"] }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a sync snapshot returns the profile's rows with the cursor they match", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes, contactsRoutes, syncRoutes]);
+  try {
+    const created = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ title: "Severance", currentSeason: 1, currentEpisode: 0 }),
+    });
+    assert.equal(created.status, 200);
+    const snapshotResponse = await fetch(`${baseUrl}/api/sync/snapshot`);
+    assert.equal(snapshotResponse.status, 200);
+    const snapshot = (await snapshotResponse.json()) as {
+      shows: Array<{ title: string }>;
+      sources: unknown[];
+      recommendations: unknown[];
+      contacts: unknown[];
+      received: unknown[];
+      cursor: number;
+      generations: { profile: number; householdSources: number };
+    };
+    assert.deepEqual(
+      snapshot.shows.map((show) => show.title),
+      ["Severance"],
+    );
+    assert.deepEqual(snapshot.contacts, []);
+    // The show's creation is the latest change the copy includes.
+    assert.equal(snapshot.cursor, latestSequence());
+    assert.deepEqual(snapshot.generations, { profile: 0, householdSources: 0 });
+    // Reading a snapshot does not register a device.
+    const devices = db.prepare("SELECT COUNT(*) AS count FROM sync_devices").get() as {
+      count: number;
+    };
+    assert.equal(devices.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a device adds its profile, its data and itself in one step", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const body = addProfileBody("device-profile", "show-from-device");
+    const first = await postAddProfile(baseUrl, body);
+    assert.equal(first.status, 200);
+    const added = (await first.json()) as {
+      profile: { id: string; name: string; originKind: string };
+      applied: number;
+      cursor: number;
+    };
+    assert.equal(added.profile.name, "Jo");
+    assert.equal(added.profile.originKind, "device");
+    assert.equal(added.applied, 1);
+    const show = db.prepare("SELECT profileId FROM shows WHERE id = ?").get("show-from-device") as {
+      profileId: string;
+    };
+    assert.equal(show.profileId, "device-profile");
+    const secret = db
+      .prepare("SELECT shareSecret FROM profiles WHERE id = ?")
+      .get("device-profile") as { shareSecret: string };
+    assert.equal(secret.shareSecret, "JOSECRET");
+    const device = db
+      .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ? AND profileId = ?")
+      .get("phone-1", "device-profile") as { lastPulledSequence: number };
+    assert.equal(device.lastPulledSequence, added.cursor);
+
+    // A repeat, as after a lost response, changes nothing.
+    const repeat = await postAddProfile(baseUrl, body);
+    assert.equal(repeat.status, 200);
+    const repeated = (await repeat.json()) as { applied: number; skipped: number };
+    assert.equal(repeated.applied, 0);
+    assert.equal(repeated.skipped, 1);
+    const profiles = db
+      .prepare("SELECT COUNT(*) AS count FROM profiles WHERE id = ?")
+      .get("device-profile") as { count: number };
+    assert.equal(profiles.count, 1);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a refused profile add leaves nothing behind", async () => {
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const body = addProfileBody("nameless-profile", "show-nameless");
+    (body.profile as Record<string, unknown>).name = "  ";
+    const response = await postAddProfile(baseUrl, body);
+    assert.equal(response.status, 400);
+    assert.equal(
+      db.prepare("SELECT id FROM profiles WHERE id = ?").get("nameless-profile"),
+      undefined,
+    );
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = ?").get("show-nameless"), undefined);
+    assert.equal(
+      db.prepare("SELECT deviceId FROM sync_devices WHERE profileId = ?").get("nameless-profile"),
+      undefined,
+    );
+
+    // Other sync routes still refuse a profile the server does not have.
+    const push = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": "nameless-profile" },
+      body: JSON.stringify({ deviceId: "phone-1", cursor: 0, operations: [] }),
+    });
+    assert.equal(push.status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("edits to deleted rows and deletes of edited rows are conflicts; stale progress is not", async () => {
+  const insertShow = db.prepare(
+    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, createdAt, updatedAt)
+     VALUES (?, 'local', 'primary-user', ?, 1, 5, 3, 'watching', 1000, ?)`,
+  );
+  insertShow.run("show-edited", "Edited elsewhere", 5000);
+  insertShow.run("show-progressed", "Progressed elsewhere", 1000);
+  db.prepare(
+    "INSERT INTO sync_tombstones (accountId, profileId, entityType, entityId, deletedAt) VALUES ('local', 'primary-user', 'show', 'show-deleted', 4000)",
+  ).run();
+  const op = (id: string, entityId: string, action: string, payload: Record<string, unknown>) => ({
+    operationId: id,
+    deviceId: "phone-1",
+    profileId: "primary-user",
+    entityType: "show",
+    entityId,
+    action,
+    payload: { id: entityId, updatedAt: 3000, ...payload },
+    createdAt: 3000,
+  });
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const response = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        cursor: 0,
+        operations: [
+          op("op-update-deleted", "show-deleted", "update", { rating: 4 }),
+          op("op-delete-edited", "show-edited", "delete", {}),
+          op("op-stale-progress", "show-progressed", "update", {
+            currentSeason: 1,
+            currentEpisode: 2,
+            baseVersions: { progress: 1 },
+          }),
+        ],
+      }),
+    });
+    const body = (await response.json()) as {
+      errors: Array<{ operationId: string; error: string }>;
+      conflicts: Array<{ operationId: string; error: string }>;
+    };
+    assert.deepEqual(
+      body.conflicts.map((conflict) => conflict.operationId),
+      ["op-update-deleted", "op-delete-edited"],
+    );
+    // The farther position wins by rule, so the device drops its edit.
+    assert.deepEqual(
+      body.errors.map((error) => error.operationId),
+      ["op-stale-progress"],
+    );
+    assert.ok(db.prepare("SELECT id FROM shows WHERE id = 'show-edited'").get());
+    const stored = db
+      .prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE deviceId = 'phone-1'")
+      .get() as { count: number };
+    assert.equal(stored.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a stale source availability change is refused as a conflict and not broadcast", async () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, isActive, availabilityVersion, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-stale-broadcast",
+    "local",
+    "__household__",
+    "Shared source",
+    "streaming",
+    1,
+    3,
+    1782043200000,
+  );
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          {
+            operationId: "op-stale-source-availability",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "source",
+            entityId: "source-stale-broadcast",
+            action: "update",
+            payload: {
+              id: "source-stale-broadcast",
+              isActive: false,
+              baseVersions: { availability: 2 },
+              updatedAt: 1782046800000,
+            },
+            createdAt: 1782046800000,
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as Record<string, unknown>;
+    // A collision the user decides: kept by the device, not dropped.
+    assert.deepEqual(pushBody.errors, []);
+    assert.deepEqual(pushBody.conflicts, [
+      {
+        operationId: "op-stale-source-availability",
+        error: "stale source availability version",
+      },
+    ]);
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as { operations: unknown[] };
+    assert.deepEqual(pullBody.operations, []);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("invalid source relationship sync operations are not broadcast", async () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, relationshipVersion, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-invalid-broadcast",
+    "local",
+    "__household__",
+    "Invalid relationship source",
+    "streaming",
+    1,
+    1782043200000,
+  );
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          {
+            operationId: "op-invalid-source-relationship",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "source",
+            entityId: "source-invalid-broadcast",
+            action: "update",
+            payload: {
+              id: "source-invalid-broadcast",
+              aliasForSourceId: "source-invalid-broadcast",
+              baseVersions: { relationships: 1 },
+              updatedAt: 1782046800000,
+            },
+            createdAt: 1782046800000,
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as Record<string, unknown>;
+    assert.equal(pushBody.accepted, 1);
+    assert.equal(pushBody.skipped, 1);
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as { operations: unknown[] };
+    assert.deepEqual(pullBody.operations, []);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("duplicate source name sync operations are not broadcast", async () => {
+  db.prepare(
+    `
+    INSERT INTO sources (
+      id, userId, profileId, name, type, updatedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    "source-duplicate-existing",
+    "local",
+    "__household__",
+    "Netflix",
+    "streaming",
+    1782043200000,
+  );
+
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          {
+            operationId: "op-duplicate-source-name",
+            deviceId: "phone-1",
+            profileId: "primary-user",
+            entityType: "source",
+            entityId: "source-duplicate-name",
+            action: "create",
+            payload: {
+              id: "source-duplicate-name",
+              name: "netflix",
+              type: "streaming",
+              updatedAt: 1782046800000,
+            },
+            createdAt: 1782046800000,
+          },
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as Record<string, unknown>;
+    assert.equal(pushBody.accepted, 1);
+    assert.equal(pushBody.skipped, 1);
+
+    const pullResponse = await fetch(`${baseUrl}/api/sync/pull?deviceId=phone-2&since=0`);
+    assert.equal(pullResponse.status, 200);
+    const pullBody = (await pullResponse.json()) as { operations: unknown[] };
+    assert.deepEqual(pullBody.operations, []);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("recommendation patch preserves omitted fields and updates selected ones", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/recommendations`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Original title",
+        recommender: "Original recommender",
+        notes: "Original notes",
+        service: "Original service",
+        tmdbId: 101,
+        posterUrl: "/poster-old.jpg",
+      }),
+    });
+    assert.equal(createResponse.status, 200);
+    const created = (await createResponse.json()) as { id: string };
+
+    const patchResponse = await fetch(`${baseUrl}/api/recommendations/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        recommender: "Updated recommender",
+        notes: null,
+      }),
+    });
+    assert.equal(patchResponse.status, 200);
+
+    const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(created.id) as
+      Record<string, unknown> | undefined;
+    assert.ok(row);
+    assert.equal(row?.title, "Original title");
+    assert.equal(row?.recommender, "Updated recommender");
+    assert.equal(row?.notes, null);
+    assert.equal(row?.service, "Original service");
+    assert.equal(row?.tmdbId, 101);
+    assert.equal(row?.posterUrl, "/poster-old.jpg");
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("contact creation requires a name", async () => {
+  const { server, baseUrl } = await startApp([contactsRoutes]);
+  try {
+    for (const body of [
+      { friendProfileId: "friend-1" },
+      { name: "   ", friendProfileId: "friend-1" },
+    ]) {
+      const response = await fetch(`${baseUrl}/api/contacts`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 400);
+      assert.match(((await response.json()) as { error: string }).error, /name is required/i);
+    }
+    const count = db.prepare("SELECT COUNT(*) AS count FROM contacts").get() as { count: number };
+    assert.equal(count.count, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("contact patch preserves omitted fields and clears explicit nulls", async () => {
+  const { server, baseUrl } = await startApp([contactsRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/contacts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Original contact",
+        friendProfileId: "friend-original",
+        secret: "secret-original",
+      }),
+    });
+    assert.equal(createResponse.status, 200);
+    const created = (await createResponse.json()) as { id: string };
+
+    const patchResponse = await fetch(`${baseUrl}/api/contacts/${created.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        name: "Updated contact",
+        friendProfileId: null,
+      }),
+    });
+    assert.equal(patchResponse.status, 200);
+
+    const row = db.prepare("SELECT * FROM contacts WHERE id = ?").get(created.id) as
+      Record<string, unknown> | undefined;
+    assert.ok(row);
+    assert.equal(row?.name, "Updated contact");
+    assert.equal(row?.friendProfileId, null);
+    assert.equal(row?.secret, "secret-original");
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+function seedSyncOperation(operationId: string, entityId: string) {
+  const timestamp = 1782046800000;
+  db.prepare(
+    `
+    INSERT INTO sync_operations (
+      operationId,
+      accountId,
+      profileId,
+      deviceId,
+      entityType,
+      entityId,
+      action,
+      payload,
+      createdAt,
+      appliedAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    operationId,
+    "local",
+    "primary-user",
+    "__server__",
+    "show",
+    entityId,
+    "update",
+    JSON.stringify({ id: entityId, title: entityId }),
+    timestamp,
+    timestamp,
+  );
+}
+
+function latestSequence(): number {
+  return (
+    db.prepare("SELECT MAX(sequence) AS sequence FROM sync_operations").get() as {
+      sequence: number;
+    }
+  ).sequence;
+}
+
+async function acknowledge(baseUrl: string, deviceId: string, cursor: number) {
+  const response = await fetch(`${baseUrl}/api/sync/devices/${deviceId}/cursor`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ cursor }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as { purgedOperations: number };
+}
+
+async function pull(baseUrl: string, deviceId: string, since: number) {
+  const response = await fetch(`${baseUrl}/api/sync/pull?deviceId=${deviceId}&since=${since}`);
+  assert.equal(response.status, 200);
+  return (await response.json()) as { snapshotRequired: boolean; cursor: number };
+}
+
+async function pushShowCreate(baseUrl: string, deviceId: string, cursor: number, showId: string) {
+  const response = await fetch(`${baseUrl}/api/sync/push`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      deviceId,
+      cursor,
+      operations: [
+        {
+          operationId: `op-${showId}`,
+          deviceId,
+          profileId: "primary-user",
+          entityType: "show",
+          entityId: showId,
+          action: "create",
+          payload: { id: showId, title: showId, updatedAt: 1782046800000 },
+          createdAt: 1782046800000,
+        },
+      ],
+    }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()) as {
+    accepted: number;
+    applied: number;
+    skipped: number;
+    snapshotRequired: boolean;
+    errors: Array<{ operationId: string; error: string }>;
+  };
+}
+
+function addProfileBody(profileId: string, showId: string): Record<string, unknown> {
+  return {
+    deviceId: "phone-1",
+    deviceName: "Jo's phone",
+    profile: {
+      id: profileId,
+      name: "Jo",
+      originKind: "device",
+      originDeviceId: "phone-1",
+      originDeviceName: "Jo's phone",
+      shareSecret: "JOSECRET",
+    },
+    operations: [
+      {
+        operationId: `op-${showId}`,
+        deviceId: "phone-1",
+        profileId,
+        entityType: "show",
+        entityId: showId,
+        action: "create",
+        payload: { id: showId, title: "From the device", updatedAt: 1782046800000 },
+        createdAt: 1782046800000,
+      },
+    ],
+  };
+}
+
+function postAddProfile(baseUrl: string, body: Record<string, unknown>) {
+  return fetch(`${baseUrl}/api/sync/profiles`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-profile-id": (body.profile as { id: string }).id,
+    },
+    body: JSON.stringify(body),
+  });
+}
+
+const THIRTY_ONE_DAYS_MS = 31 * 24 * 60 * 60 * 1000;
+
+function seedSyncDevice(deviceId: string, lastPulledSequence: number, lastSeenAgoMs = 0) {
+  const now = Date.now();
+  db.prepare(
+    `
+    INSERT INTO sync_devices (
+      deviceId,
+      accountId,
+      profileId,
+      name,
+      lastPulledSequence,
+      createdAt,
+      updatedAt,
+      lastSeenAt
+    )
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `,
+  ).run(
+    deviceId,
+    "local",
+    "primary-user",
+    deviceId,
+    lastPulledSequence,
+    now,
+    now - lastSeenAgoMs,
+    now - lastSeenAgoMs,
+  );
+}
+
+async function startApp(routes: Array<express.Router>) {
+  const app = express();
+  app.use(express.json());
+  routes.forEach((route) => app.use(route));
+
+  const server = await new Promise<import("node:http").Server>((resolve) => {
+    const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+  });
+
+  const address = server.address();
+  if (!address || typeof address === "string") {
+    throw new Error("Expected in-process server address");
+  }
+
+  return {
+    server,
+    baseUrl: `http://127.0.0.1:${address.port}`,
+  };
+}
+
+test("sync push refuses operations whose timestamps are not epoch milliseconds", async () => {
+  seedSyncDevice("phone-1", 0);
+  const { server, baseUrl } = await startApp([syncRoutes]);
+  try {
+    const operation = (operationId: string, overrides: Record<string, unknown>) => ({
+      operationId,
+      deviceId: "phone-1",
+      profileId: "primary-user",
+      entityType: "show",
+      entityId: `show-${operationId}`,
+      action: "create",
+      payload: { id: `show-${operationId}`, title: "Old app show", updatedAt: 1782046800000 },
+      createdAt: 1782046800000,
+      ...overrides,
+    });
+    const pushResponse = await fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        deviceId: "phone-1",
+        operations: [
+          // An app older than schema 20 sends ISO text.
+          operation("iso-created", { createdAt: "2026-06-21T13:00:00.000Z" }),
+          operation("iso-payload", {
+            payload: {
+              id: "show-iso-payload",
+              title: "Old app show",
+              lastWatchedAt: "2026-06-21T13:00:00.000Z",
+            },
+          }),
+          operation("valid", {}),
+        ],
+      }),
+    });
+    assert.equal(pushResponse.status, 200);
+    const pushBody = (await pushResponse.json()) as {
+      applied: number;
+      errors: Array<{ operationId: string; error: string }>;
+    };
+    assert.equal(pushBody.applied, 1);
+    assert.deepEqual(
+      pushBody.errors.map((error) => error.operationId),
+      ["iso-created", "iso-payload"],
+    );
+    assert.match(pushBody.errors[0].error, /epoch milliseconds/);
+
+    const stored = db.prepare("SELECT operationId FROM sync_operations ORDER BY sequence").all();
+    assert.deepEqual(stored, [{ operationId: "valid" }]);
+    const shows = db.prepare("SELECT id FROM shows").all();
+    assert.deepEqual(shows, [{ id: "show-valid" }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("show edits refuse a lastWatchedAt that is not epoch milliseconds", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Severance",
+        currentSeason: 1,
+        currentEpisode: 1,
+        status: "watching",
+      }),
+    });
+    const { id } = (await createResponse.json()) as { id: string };
+
+    const response = await fetch(`${baseUrl}/api/shows/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ currentEpisode: 2, lastWatchedAt: "2026-06-21T13:00:00.000Z" }),
+    });
+
+    assert.equal(response.status, 400);
+    const row = db.prepare("SELECT currentEpisode, lastWatchedAt FROM shows WHERE id = ?").get(id);
+    assert.deepEqual(row, { currentEpisode: 1, lastWatchedAt: null });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("web progress edits follow the same stale-version rule as sync push", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes]);
+  const patch = (id: string, body: unknown) =>
+    fetch(`${baseUrl}/api/shows/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const progress = (id: string) =>
+    db.prepare("SELECT currentEpisode, progressVersion FROM shows WHERE id = ?").get(id);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/shows`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        title: "Below Deck",
+        currentSeason: 13,
+        currentEpisode: 0,
+        status: "watching",
+      }),
+    });
+    const { id } = (await createResponse.json()) as { id: string };
+    // Another device marks episode 1 watched; the page still shows version 1.
+    assert.equal(
+      (await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } })).status,
+      200,
+    );
+    assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
+
+    // The page, still on version 1, marks episode 1 again: not ahead, so rejected,
+    // and the reply carries the server copy.
+    const stale = await patch(id, { currentEpisode: 1, baseVersions: { progress: 1 } });
+    assert.equal(stale.status, 409);
+    const body = (await stale.json()) as { error: string; show: { currentEpisode: number } };
+    assert.equal(body.error, "stale show progress version");
+    assert.equal(body.show.currentEpisode, 1);
+
+    // A stale edit that moves backwards is rejected too.
+    assert.equal(
+      (await patch(id, { currentEpisode: 0, baseVersions: { progress: 1 } })).status,
+      409,
+    );
+    assert.deepEqual(progress(id), { currentEpisode: 1, progressVersion: 2 });
+
+    // A stale edit that moves farther ahead still wins.
+    assert.equal(
+      (await patch(id, { currentEpisode: 3, baseVersions: { progress: 1 } })).status,
+      200,
+    );
+    assert.deepEqual(progress(id), { currentEpisode: 3, progressVersion: 3 });
+
+    // The client cannot set the version itself.
+    assert.equal((await patch(id, { progressVersion: 99, comments: "great" })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 3, progressVersion: 3 });
+
+    // An edit without a base version (an older page) is not checked.
+    assert.equal((await patch(id, { currentEpisode: 2 })).status, 200);
+    assert.deepEqual(progress(id), { currentEpisode: 2, progressVersion: 4 });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile's share secret is served only to that profile", async () => {
+  // Alice must be the server's first profile for the headerless check below.
+  db.prepare("DELETE FROM profiles").run();
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  try {
+    const createResponse = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ name: "Alice" }),
+    });
+    const created = (await createResponse.json()) as Record<string, unknown>;
+    assert.equal("shareSecret" in created, false);
+    const aliceId = created.id as string;
+
+    const listResponse = await fetch(`${baseUrl}/api/profiles`);
+    const listed = (await listResponse.json()) as Array<Record<string, unknown>>;
+    assert.equal(listed.length, 1);
+    assert.equal("shareSecret" in listed[0], false);
+
+    const secretUrl = `${baseUrl}/api/profiles/${aliceId}/share-secret`;
+    const ownResponse = await fetch(secretUrl, { headers: { "x-profile-id": aliceId } });
+    assert.equal(ownResponse.status, 200);
+    const { shareSecret } = (await ownResponse.json()) as { shareSecret: string };
+    assert.match(shareSecret, /^[A-Z0-9]{8}$/);
+
+    const otherResponse = await fetch(secretUrl, { headers: { "x-profile-id": "someone-else" } });
+    assert.equal(otherResponse.status, 403);
+    // Without the header the server acts as its first profile, Alice, so a
+    // missing header must be refused rather than trusted.
+    const headerlessResponse = await fetch(secretUrl);
+    assert.equal(headerlessResponse.status, 403);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile created on a device keeps the share secret it brings", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  try {
+    const create = (body: Record<string, unknown>) =>
+      fetch(`${baseUrl}/api/profiles`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name: "Jamie", originKind: "device", ...body }),
+      });
+
+    const created = await create({ id: "local-1", shareSecret: "PHONE123" });
+    assert.equal(created.status, 200);
+    const secretResponse = await fetch(`${baseUrl}/api/profiles/local-1/share-secret`, {
+      headers: { "x-profile-id": "local-1" },
+    });
+    assert.deepEqual(await secretResponse.json(), { shareSecret: "PHONE123" });
+
+    const refused = await create({ id: "local-2", shareSecret: "too short" });
+    assert.equal(refused.status, 400);
+    assert.equal(db.prepare("SELECT id FROM profiles WHERE id = 'local-2'").get(), undefined);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("share codes are encrypted with the sender's stored secret", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
+  try {
+    const createProfile = async (name: string) => {
+      const response = await fetch(`${baseUrl}/api/profiles`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      return ((await response.json()) as { id: string }).id;
+    };
+    const aliceId = await createProfile("Alice");
+    const bobId = await createProfile("Bob");
+    const carolId = await createProfile("Carol");
+    const secretResponse = await fetch(`${baseUrl}/api/profiles/${aliceId}/share-secret`, {
+      headers: { "x-profile-id": aliceId },
+    });
+    const { shareSecret } = (await secretResponse.json()) as { shareSecret: string };
+
+    db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)",
+    ).run(aliceId);
+
+    // Bob has Alice's invite; Carol holds a secret that is not Alice's.
+    const addContact = (profileId: string, secret: string) =>
+      fetch(`${baseUrl}/api/contacts`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": profileId },
+        body: JSON.stringify({ name: "Alice", friendProfileId: aliceId, secret }),
+      });
+    assert.equal((await addContact(bobId, shareSecret)).status, 200);
+    assert.equal((await addContact(carolId, "WRONGKEY")).status, 200);
+
+    // The client sends no secret: the server uses Alice's stored one.
+    const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": aliceId },
+      body: JSON.stringify({ showIds: ["show-1"] }),
+    });
+    assert.equal(bundleResponse.status, 200);
+    const { payload, bundle } = (await bundleResponse.json()) as {
+      payload: string;
+      bundle: unknown;
+    };
+
+    // The readable bundle the client previews is exactly what the code holds.
+    const envelope = parseEnvelope(payload);
+    assert.ok(envelope);
+    const decrypted = decryptBundle(envelope, [shareSecret]);
+    assert.ok("bundle" in decrypted);
+    assert.deepEqual(bundle, decrypted.bundle);
+    assert.equal(decrypted.bundle.shows[0].title, "Severance");
+
+    const importAs = (profileId: string) =>
+      fetch(`${baseUrl}/api/share/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": profileId },
+        body: JSON.stringify({ payload, dryRun: false }),
+      });
+    const bobImport = await importAs(bobId);
+    assert.equal(bobImport.status, 200);
+    assert.equal(((await bobImport.json()) as { count: number }).count, 1);
+    assert.equal((await importAs(carolId)).status, 401);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+// The preview and the import follow the same rules: shows already in the
+// recommendations or library are skipped, and a show this friend sent
+// before comes through again (a deliberate re-send), called out in the
+// preview. Every receipt is recorded and logged for device sync.
+test("share import preview and import agree on duplicates and re-sends", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile', 'ALICEKEY')",
+    ).run();
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('rec-bear', 'local', 'primary-user', 'The Bear', 136315)",
+    ).run();
+    // Alice sent Shogun before; that recommendation has since been deleted.
+    // The row predates schema 22's title, so it matches by TMDB id.
+    db.prepare(
+      "INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'local', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
+    ).run();
+
+    const payload = encryptBundle(
+      {
+        senderName: "Alice",
+        shows: [
+          { title: "Severance", service: "Apple TV+", tmdbId: 95396, posterUrl: null },
+          { title: "the bear", service: "Hulu", tmdbId: null, posterUrl: null },
+          { title: "Shogun", service: "Hulu", tmdbId: 126308, posterUrl: null },
+        ],
+        timestamp: 1782864000000,
+      },
+      "ALICEKEY",
+      "alice-profile",
+    );
+    const send = async (dryRun: boolean) => {
+      const response = await fetch(`${baseUrl}/api/share/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ payload, dryRun }),
+      });
+      assert.equal(response.status, 200);
+      return (await response.json()) as Record<string, unknown>;
+    };
+
+    const preview = await send(true);
+    assert.equal(preview.newCount, 1);
+    assert.equal(preview.receivedBeforeCount, 1);
+    assert.equal(preview.duplicateCount, 1);
+
+    const imported = await send(false);
+    assert.equal(imported.count, 2);
+    const titles = (
+      db
+        .prepare(
+          "SELECT title FROM recommendations WHERE profileId = 'primary-user' ORDER BY title",
+        )
+        .all() as Array<{ title: string }>
+    ).map((row) => row.title);
+    assert.deepEqual(titles, ["Severance", "Shogun", "The Bear"]);
+
+    const receivedResponse = await fetch(`${baseUrl}/api/share/received`);
+    const received = (await receivedResponse.json()) as Array<Record<string, unknown>>;
+    assert.equal(received.length, 4);
+    assert.ok(received.every((row) => row.friendProfileId === "alice-profile"));
+
+    const logged = db
+      .prepare(
+        "SELECT entityType, COUNT(*) AS count FROM sync_operations GROUP BY entityType ORDER BY entityType",
+      )
+      .all() as Array<{ entityType: string; count: number }>;
+    assert.deepEqual(logged, [
+      { entityType: "received", count: 3 },
+      { entityType: "recommendation", count: 2 },
+    ]);
+
+    // Everything is a recommendation now, so a second import adds nothing.
+    const again = await send(true);
+    assert.equal(again.duplicateCount, 3);
+    assert.equal(again.newCount, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+// A household send is accepted the way a share code from the sender is
+// imported: duplicates (including library shows) are skipped, every show
+// is recorded as received from the sender, and what it creates is logged
+// for device sync. A failure leaves the item pending with nothing imported.
+test("household inbox accept follows the share import rules", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.prepare(
+      "INSERT INTO profiles (id, name, shareSecret) VALUES ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY'), ('carol', 'Carol', 'CAROLKEY')",
+    ).run();
+    db.prepare(
+      `INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES
+        ('a-severance', 'local', 'alice', 'Severance', 'Apple TV+', 95396),
+        ('a-bear', 'local', 'alice', 'The Bear', 'Hulu', 136315),
+        ('a-shogun', 'local', 'alice', 'Shogun', 'Hulu', 126308),
+        ('a-andor', 'local', 'alice', 'Andor', 'Disney+', 83867)`,
+    ).run();
+    // Carol has Alice as a friend under her own name for her.
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice', 'ALICEKEY')",
+    ).run();
+
+    const asProfile = (profileId: string) => ({
+      "content-type": "application/json",
+      "x-profile-id": profileId,
+    });
+    const sendResponse = await fetch(`${baseUrl}/api/share/send-local`, {
+      method: "POST",
+      headers: asProfile("alice"),
+      body: JSON.stringify({
+        showIds: ["a-severance", "a-bear", "a-shogun", "a-andor"],
+        recipientProfileIds: ["bob", "carol"],
+      }),
+    });
+    assert.equal(sendResponse.status, 200);
+    // Alice deletes Andor before anyone accepts.
+    db.prepare("DELETE FROM shows WHERE id = 'a-andor'").run();
+    // Bob adds two of the shows himself after the send. A send leaves out
+    // what the recipient already has, so only later additions reach accept.
+    db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES ('b-bear', 'local', 'bob', 'The Bear', 'Hulu', 136315)",
+    ).run();
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('b-rec-shogun', 'local', 'bob', 'Shogun', 126308)",
+    ).run();
+
+    const inboxOf = async (profileId: string) => {
+      const response = await fetch(`${baseUrl}/api/share/inbox`, { headers: asProfile(profileId) });
+      return (await response.json()) as Array<{
+        id: string;
+        senderName: string;
+        shows: Array<{ title: string; existing: string | null }>;
+      }>;
+    };
+    const accept = (profileId: string, id: string) =>
+      fetch(`${baseUrl}/api/share/inbox/${id}/accept`, {
+        method: "POST",
+        headers: asProfile(profileId),
+      });
+
+    const [bobItem] = await inboxOf("bob");
+    assert.equal(bobItem.senderName, "Alice");
+    // Each show says what Bob already has that the accept will skip it for.
+    assert.deepEqual(
+      bobItem.shows.map((show) => [show.title, show.existing]),
+      [
+        ["Severance", null],
+        ["The Bear", "watching"],
+        ["Shogun", "recommendation"],
+      ],
+    );
+
+    // A failure partway through leaves the item pending and nothing written.
+    db.exec(
+      "CREATE TEMP TRIGGER fail_rec BEFORE INSERT ON recommendations BEGIN SELECT RAISE(ABORT, 'forced'); END",
+    );
+    assert.equal((await accept("bob", bobItem.id)).status, 500);
+    db.exec("DROP TRIGGER fail_rec");
+    assert.equal((await inboxOf("bob")).length, 1);
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM received_recommendations").get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
+    assert.equal(
+      (db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as { count: number })
+        .count,
+      0,
+    );
+
+    const bobAccept = await accept("bob", bobItem.id);
+    assert.equal(bobAccept.status, 200);
+    assert.deepEqual(await bobAccept.json(), { success: true, importedCount: 1, skippedCount: 2 });
+    const bobRecs = db
+      .prepare(
+        "SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title",
+      )
+      .all();
+    assert.deepEqual(bobRecs, [
+      { title: "Severance", recommender: "Alice" },
+      { title: "Shogun", recommender: null },
+    ]);
+    const bobReceived = db
+      .prepare(
+        "SELECT title, friendProfileId FROM received_recommendations WHERE profileId = 'bob' ORDER BY title",
+      )
+      .all();
+    assert.deepEqual(bobReceived, [
+      { title: "Severance", friendProfileId: "alice" },
+      { title: "Shogun", friendProfileId: "alice" },
+      { title: "The Bear", friendProfileId: "alice" },
+    ]);
+    const logged = db
+      .prepare(
+        "SELECT entityType, COUNT(*) AS count FROM sync_operations WHERE profileId = 'bob' GROUP BY entityType ORDER BY entityType",
+      )
+      .all();
+    assert.deepEqual(logged, [
+      { entityType: "received", count: 3 },
+      { entityType: "recommendation", count: 1 },
+    ]);
+    assert.equal((await inboxOf("bob")).length, 0);
+    assert.equal((await accept("bob", bobItem.id)).status, 404);
+
+    const [carolItem] = await inboxOf("carol");
+    assert.equal((await accept("carol", carolItem.id)).status, 200);
+    // The accept deleted the send, so a decline from a page still listing
+    // it finds nothing.
+    const lateDecline = await fetch(`${baseUrl}/api/share/inbox/${carolItem.id}/decline`, {
+      method: "POST",
+      headers: asProfile("carol"),
+    });
+    assert.equal(lateDecline.status, 404);
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM pending_recommendations").get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
+    const carolRecommenders = db
+      .prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'")
+      .all();
+    assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("sync is refused for a profile the server does not have", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
+  try {
+    const now = Date.now();
+    const push = () =>
+      fetch(`${baseUrl}/api/sync/push`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-profile-id": "local-phone" },
+        body: JSON.stringify({
+          deviceId: "phone-1",
+          operations: [
+            {
+              operationId: "op-1",
+              deviceId: "phone-1",
+              profileId: "local-phone",
+              entityType: "show",
+              entityId: "show-1",
+              action: "create",
+              payload: { id: "show-1", title: "Severance", status: "watching", updatedAt: now },
+              createdAt: now,
+            },
+          ],
+        }),
+      });
+
+    const refused = await push();
+    assert.equal(refused.status, 404);
+    assert.equal(((await refused.json()) as { profileNotFound?: boolean }).profileNotFound, true);
+    assert.equal(db.prepare("SELECT id FROM shows WHERE id = 'show-1'").get(), undefined);
+    const pull = await fetch(`${baseUrl}/api/sync/pull`, {
+      headers: { "x-profile-id": "local-phone" },
+    });
+    assert.equal(pull.status, 404);
+
+    // Once the device adds its profile, the same push goes through.
+    const created = await fetch(`${baseUrl}/api/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "local-phone", name: "Jamie", originKind: "device" }),
+    });
+    assert.equal(created.status, 200);
+    const accepted = await push();
+    assert.equal(accepted.status, 200);
+    assert.deepEqual(db.prepare("SELECT profileId, title FROM shows WHERE id = 'show-1'").get(), {
+      profileId: "local-phone",
+      title: "Severance",
+    });
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("recommendation TMDB details are stored and refreshed without touching updatedAt", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes, showsRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  let voteAverage: number | null = 8.7;
+  // TMDB answers from here; requests to the test server go through.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    if (voteAverage == null) return new Response("{}", { status: 500 });
+    return Response.json({
+      id: 95396,
+      name: "Severance",
+      first_air_date: "2022-02-18",
+      number_of_seasons: 2,
+      vote_average: voteAverage,
+    });
+  }) as typeof fetch;
+  try {
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId, updatedAt) VALUES ('rec-1', 'local', 'primary-user', 'Severance', 95396, 1000)",
+    ).run();
+    const stored = () =>
+      db.prepare("SELECT tmdbData, updatedAt FROM recommendations WHERE id = 'rec-1'").get() as {
+        tmdbData: string | null;
+        updatedAt: number;
+      };
+
+    const filled = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    assert.equal(filled.status, 200);
+    assert.equal(
+      ((await filled.json()) as { tmdbData: { vote_average: number } }).tmdbData.vote_average,
+      8.7,
+    );
+    assert.equal(stored().updatedAt, 1000, "cache data must not win last-write-wins");
+
+    const list = (await (await fetch(`${baseUrl}/api/recommendations`)).json()) as Array<{
+      tmdbData: { number_of_seasons: number } | null;
+    }>;
+    assert.equal(list[0].tmdbData?.number_of_seasons, 2, "served parsed, like show tmdbData");
+
+    voteAverage = 9.1;
+    const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    assert.equal(
+      ((await refreshed.json()) as { updatedRecommendations: number }).updatedRecommendations,
+      1,
+    );
+    assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
+    assert.equal(stored().updatedAt, 1000);
+
+    // When TMDB can't answer, the stored details stay.
+    voteAverage = null;
+    const failed = await fetch(`${baseUrl}/api/recommendations/rec-1/details`, { method: "POST" });
+    assert.equal(failed.status, 502);
+    assert.equal(JSON.parse(stored().tmdbData!).vote_average, 9.1);
+
+    const logged = db.prepare("SELECT COUNT(*) AS count FROM sync_operations").get() as {
+      count: number;
+    };
+    assert.equal(logged.count, 0, "devices refresh their own copy");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});

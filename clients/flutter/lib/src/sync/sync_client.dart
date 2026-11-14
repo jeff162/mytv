@@ -1,0 +1,450 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+import 'sync_types.dart';
+
+class SyncClient {
+  SyncClient({
+    required this.baseUrl,
+    required this.deviceId,
+    required this.authTokenProvider,
+    required this.accountIdProvider,
+    required this.profileIdProvider,
+    http.Client? httpClient,
+  }) : _httpClient = httpClient ?? http.Client();
+
+  final String baseUrl;
+  final String deviceId;
+  final Future<String?> Function() authTokenProvider;
+  final Future<String> Function() accountIdProvider;
+  final Future<String?> Function() profileIdProvider;
+  final http.Client _httpClient;
+
+  Future<Map<String, String>> _headers() async {
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    headers['x-account-id'] = await accountIdProvider();
+    final profileId = await profileIdProvider();
+    if (profileId != null && profileId.isNotEmpty) {
+      headers['x-profile-id'] = profileId;
+    }
+    final token = await authTokenProvider();
+    if (token != null && token.isNotEmpty) {
+      headers['Authorization'] = 'Bearer $token';
+    }
+    return headers;
+  }
+
+  Uri _uri(String path, [Map<String, String>? query]) {
+    final normalizedBase = baseUrl.endsWith('/')
+        ? baseUrl.substring(0, baseUrl.length - 1)
+        : baseUrl;
+    return Uri.parse('$normalizedBase$path').replace(queryParameters: query);
+  }
+
+  Future<void> registerDevice({required String name}) async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/devices'),
+      headers: await _headers(),
+      body: jsonEncode({'deviceId': deviceId, 'name': name}),
+    );
+    _expectSuccess(response);
+  }
+
+  Future<List<SyncDevice>> getDevices() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/devices'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    final devicesJson = payload['devices'] as List<dynamic>? ?? <dynamic>[];
+    return devicesJson
+        .whereType<Map<String, Object?>>()
+        .map(SyncDevice.fromJson)
+        .toList();
+  }
+
+  /// The profile's share secret. The server serves it only to a request
+  /// acting as that profile.
+  Future<String> getShareSecret({required String profileId}) async {
+    final response = await _httpClient.get(
+      _uri('/api/profiles/${Uri.encodeComponent(profileId)}/share-secret'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    final secret = payload['shareSecret'];
+    if (secret is! String || secret.isEmpty) {
+      throw SyncClientException('Missing share secret', response.statusCode);
+    }
+    return secret;
+  }
+
+  /// The server's backup of every profile (`mytv-backup-full`), as the
+  /// file's text. It is passed on untouched, so its integrity hash holds.
+  Future<String> getFullBackup() async {
+    final response = await _httpClient.get(
+      _uri('/api/export', {'type': 'full'}),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    if (payload['type'] != 'mytv-backup-full') {
+      throw SyncClientException(
+        'The server did not return a full backup',
+        response.statusCode,
+      );
+    }
+    return response.body;
+  }
+
+  /// Imports [backup] into the active profile on the server with
+  /// [strategy] (`replace`, `additive` or `recommendations`). The backup is
+  /// sent as read, beside the options, so its integrity hash still holds.
+  Future<void> importBackup({
+    required Map<String, Object?> backup,
+    required String strategy,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/import'),
+      headers: await _headers(),
+      body: jsonEncode({'backup': backup, 'strategy': strategy}),
+    );
+    _expectSuccess(response);
+  }
+
+  /// Deletes the active profile's shows, sources, recommendations and
+  /// friends on the server (the web's Delete All My Data).
+  Future<void> deleteProfileData() async {
+    final response = await _httpClient.delete(
+      _uri('/api/data'),
+      headers: await _headers(),
+    );
+    _expectSuccess(response);
+  }
+
+  Future<void> updateCursor({required int cursor}) async {
+    final response = await _httpClient.patch(
+      _uri('/api/sync/devices/$deviceId/cursor'),
+      headers: await _headers(),
+      body: jsonEncode({'cursor': cursor}),
+    );
+    _expectSuccess(response);
+  }
+
+  /// The profile's current rows, cursor and generations, read together.
+  Future<ProfileSnapshot> fetchSnapshot() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/snapshot'),
+      headers: await _headers(),
+    );
+    final snapshot = ProfileSnapshot.fromJson(_expectSuccess(response));
+    if (snapshot == null) {
+      throw SyncClientException(
+        'The server did not return a profile snapshot',
+        response.statusCode,
+      );
+    }
+    return snapshot;
+  }
+
+  /// Adds the profile this client acts as to the server, with [operations]
+  /// (everything queued for it) and this device's record, in one step.
+  /// [profile] is the profile's id, name, origin and share secret.
+  /// [householdSourcesGeneration] is the household list's generation this
+  /// device last synced against, checked as for a push.
+  Future<AddProfileResponse> addProfile({
+    required Map<String, Object?> profile,
+    required List<SyncOperation> operations,
+    String? deviceName,
+    int? householdSourcesGeneration,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/profiles'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'deviceId': deviceId,
+        'deviceName': ?deviceName,
+        'profile': profile,
+        'generations': {'householdSources': ?householdSourcesGeneration},
+        'operations': operations
+            .map((operation) => operation.toJson())
+            .toList(),
+      }),
+    );
+    final added = AddProfileResponse.fromJson(_expectSuccess(response));
+    if (added == null) {
+      throw SyncClientException(
+        'The server did not confirm the added profile',
+        response.statusCode,
+      );
+    }
+    return added;
+  }
+
+  /// The profile's current sync generations.
+  Future<SyncGenerations> fetchGenerations() async {
+    final response = await _httpClient.get(
+      _uri('/api/sync/generations'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    final generations = SyncGenerations.fromJson(payload['generations']);
+    if (generations == null) {
+      throw SyncClientException(
+        'The server did not return its sync generations',
+        response.statusCode,
+      );
+    }
+    return generations;
+  }
+
+  /// [profileGeneration] and [householdSourcesGeneration] are the
+  /// generations this device last synced against; the server refuses the
+  /// changes for a scope whose generation differs. Left out, that scope is
+  /// not checked.
+  Future<SyncPushResponse> pushOperations({
+    required List<SyncOperation> operations,
+    required int cursor,
+    String? deviceName,
+    int? profileGeneration,
+    int? householdSourcesGeneration,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/sync/push'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'deviceId': deviceId,
+        'deviceName': deviceName,
+        'cursor': cursor,
+        'generations': {
+          'profile': ?profileGeneration,
+          'householdSources': ?householdSourcesGeneration,
+        },
+        'operations': operations
+            .map((operation) => operation.toJson())
+            .toList(),
+      }),
+    );
+    final payload = _expectSuccess(response);
+    return SyncPushResponse.fromJson(payload);
+  }
+
+  Future<PullSyncResponse> pullOperations({
+    int since = 0,
+    String? excludeDeviceId,
+    int? limit,
+    bool useDeviceCursor = true,
+  }) async {
+    final query = <String, String>{'since': '$since'};
+    if (useDeviceCursor) query['deviceId'] = deviceId;
+    if (excludeDeviceId != null && excludeDeviceId.isNotEmpty) {
+      query['excludeDeviceId'] = excludeDeviceId;
+    }
+    if (limit != null) query['limit'] = '$limit';
+
+    final response = await _httpClient.get(
+      _uri('/api/sync/pull', query),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    return PullSyncResponse.fromJson(payload);
+  }
+
+  Future<int> refreshShowsMetadata() async {
+    final response = await _httpClient.post(
+      _uri('/api/shows/refresh'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    return payload['updatedCount'] as int? ?? 0;
+  }
+
+  Future<List<Map<String, Object?>>> fetchSources() async {
+    final response = await _httpClient.get(
+      _uri('/api/sources'),
+      headers: await _headers(),
+    );
+    final decoded = _decodeJsonResponse(response, expectedPath: '/api/sources');
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, Object?>
+          ? decoded['error'] as String? ??
+                response.reasonPhrase ??
+                'Request failed'
+          : response.reasonPhrase ?? 'Request failed';
+      throw SyncClientException(message, response.statusCode);
+    }
+    if (decoded is! List<dynamic>) {
+      throw SyncClientException(
+        'Invalid JSON list returned from /api/sources',
+        response.statusCode,
+      );
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map((row) => row.cast<String, Object?>())
+        .toList();
+  }
+
+  /// Sends shows to household profiles. The server leaves out what each
+  /// recipient already has; the result says who got a send and who was
+  /// skipped.
+  Future<HouseholdSendResult> sendLocalRecommendations({
+    required List<String> showIds,
+    required List<String> recipientProfileIds,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/send-local'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'showIds': showIds,
+        'recipientProfileIds': recipientProfileIds,
+      }),
+    );
+    return HouseholdSendResult.fromJson(_expectSuccess(response));
+  }
+
+  /// Which of [showIds] each recipient already has, by show id, as the
+  /// server would leave them out of a send.
+  Future<Map<String, List<String>>> checkHouseholdRecipients({
+    required List<String> showIds,
+    required List<String> recipientProfileIds,
+  }) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/household-check'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'showIds': showIds,
+        'recipientProfileIds': recipientProfileIds,
+      }),
+    );
+    final payload = _expectSuccess(response);
+    return {
+      for (final row in (payload['recipients'] as List<dynamic>? ?? const []))
+        if (row is Map && row['profileId'] is String)
+          row['profileId'] as String: [
+            for (final id in (row['has'] as List<dynamic>? ?? const []))
+              if (id is String) id,
+          ],
+    };
+  }
+
+  /// Household sends waiting for the active profile, newest first.
+  Future<List<Map<String, Object?>>> fetchHouseholdInbox() async {
+    return _fetchJsonList('/api/share/inbox');
+  }
+
+  /// Accepts a household send on the server. Returns how many
+  /// recommendations it created, which reach the device through sync, and
+  /// how many shows it skipped as ones the profile already has.
+  Future<({int imported, int skipped})> acceptHouseholdInboxItem(
+    String id,
+  ) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/inbox/${Uri.encodeComponent(id)}/accept'),
+      headers: await _headers(),
+    );
+    final payload = _expectSuccess(response);
+    return (
+      imported: payload['importedCount'] as int? ?? 0,
+      skipped: payload['skippedCount'] as int? ?? 0,
+    );
+  }
+
+  Future<void> declineHouseholdInboxItem(String id) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/inbox/${Uri.encodeComponent(id)}/decline'),
+      headers: await _headers(),
+    );
+    _expectSuccess(response);
+  }
+
+  Future<List<Map<String, Object?>>> _fetchJsonList(String path) async {
+    final response = await _httpClient.get(
+      _uri(path),
+      headers: await _headers(),
+    );
+    final decoded = _decodeJsonResponse(response, expectedPath: path);
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message = decoded is Map<String, Object?>
+          ? decoded['error'] as String? ??
+                response.reasonPhrase ??
+                'Request failed'
+          : response.reasonPhrase ?? 'Request failed';
+      throw SyncClientException(message, response.statusCode);
+    }
+    if (decoded is! List<dynamic>) {
+      throw SyncClientException(
+        'Invalid JSON list returned from $path',
+        response.statusCode,
+      );
+    }
+    return decoded
+        .whereType<Map<String, dynamic>>()
+        .map((row) => row.cast<String, Object?>())
+        .toList();
+  }
+
+  Map<String, Object?> _expectSuccess(http.Response response) {
+    final decoded = _decodeJsonResponse(response);
+    if (decoded is! Map) {
+      throw SyncClientException(
+        'Expected JSON object from ${response.request?.url.path ?? 'sync endpoint'}',
+        response.statusCode,
+      );
+    }
+    final payload = decoded.cast<String, Object?>();
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      final message =
+          payload['error'] as String? ??
+          response.reasonPhrase ??
+          'Request failed';
+      throw SyncClientException(
+        message,
+        response.statusCode,
+        profileNotFound: payload['profileNotFound'] == true,
+      );
+    }
+    return payload;
+  }
+
+  Object? _decodeJsonResponse(http.Response response, {String? expectedPath}) {
+    try {
+      return jsonDecode(response.body);
+    } on FormatException {
+      final bodyPreview = response.body.trimLeft();
+      final looksLikeHtml =
+          bodyPreview.startsWith('<!DOCTYPE html') ||
+          bodyPreview.startsWith('<html');
+      final endpoint =
+          expectedPath ?? response.request?.url.path ?? 'sync endpoint';
+      final detail = looksLikeHtml
+          ? 'Expected JSON from $endpoint but received HTML. Check that the server URL points to the MyTV API server, not a web/dev frontend.'
+          : 'Expected JSON from $endpoint but received an invalid response.';
+      throw SyncClientException(detail, response.statusCode);
+    }
+  }
+
+  void dispose() {
+    _httpClient.close();
+  }
+}
+
+class SyncClientException implements Exception {
+  SyncClientException(
+    this.message,
+    this.statusCode, {
+    this.profileNotFound = false,
+  });
+
+  final String message;
+  final int statusCode;
+
+  /// The server has no profile with the id this device synced as, for
+  /// example because it was deleted there.
+  final bool profileNotFound;
+
+  @override
+  String toString() => 'SyncClientException($statusCode): $message';
+}

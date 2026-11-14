@@ -1,0 +1,795 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+import 'dart:convert';
+
+import '../local/local_models.dart';
+import '../tmdb/tmdb_models.dart';
+
+/// A show's new-release badge: `season` with the new season's number, or
+/// `episode` with how many new episodes.
+typedef NewReleaseBadge = ({String type, int? season, int? count});
+
+class ShowPayloadHelper {
+  const ShowPayloadHelper._();
+
+  static Map<String, Object?> decodeObjectMap(String? rawJson) {
+    if (rawJson == null || rawJson.isEmpty) {
+      return <String, Object?>{};
+    }
+
+    try {
+      final decoded = jsonDecode(rawJson);
+      if (decoded is Map<String, dynamic>) {
+        return decoded.cast<String, Object?>();
+      }
+      if (decoded is Map) {
+        return decoded.cast<String, Object?>();
+      }
+    } catch (_) {
+      return <String, Object?>{};
+    }
+
+    return <String, Object?>{};
+  }
+
+  static int? asIntValue(Object? value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    if (value is String) return int.tryParse(value);
+    return null;
+  }
+
+  static String? asStringValue(Object? value) {
+    if (value == null) return null;
+    final text = value.toString().trim();
+    if (text.isEmpty) {
+      return null;
+    }
+    return text;
+  }
+
+  static bool? asBoolValue(Object? value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final normalized = value.trim().toLowerCase();
+      if (normalized == 'true' || normalized == '1') return true;
+      if (normalized == 'false' || normalized == '0') return false;
+    }
+    return null;
+  }
+
+  static Map<String, Object?>? extractTmdbData(Map<String, Object?> payload) {
+    final tmdbData = payload['tmdbData'];
+    if (tmdbData is Map<String, dynamic>) {
+      return tmdbData.cast<String, Object?>();
+    }
+    if (tmdbData is Map) {
+      return tmdbData.cast<String, Object?>();
+    }
+    return null;
+  }
+
+  /// The poster address to load for a show, or null for the placeholder.
+  ///
+  /// Shows created by the web server store `posterUrl` as a path on that
+  /// server (`/api/image-proxy?url=<TMDB address>`), which only works in a
+  /// browser served from it. Flutter must work with no server, so it unwraps
+  /// the TMDB address instead of prefixing the server's. Any other path with
+  /// no host cannot be loaded and falls through to the TMDB `poster_path`.
+  ///
+  /// [tmdbSize] rewrites a TMDB address to that image width (for example
+  /// [cardPosterSize]), because stored addresses are usually `w500`, about
+  /// twice the data a card needs.
+  static String? posterUrl(
+    Map<String, Object?> payload,
+    String? Function(String? path) posterUrlForPath, {
+    String? tmdbSize,
+  }) {
+    String? sized(String? url) => url == null || tmdbSize == null
+        ? url
+        : withTmdbImageSize(url, tmdbSize);
+
+    for (final key in const ['posterUrl', 'poster', 'image', 'imageUrl']) {
+      final resolved = _loadableImageUrl(asStringValue(payload[key]));
+      if (resolved != null) return sized(resolved);
+    }
+    return sized(
+      posterUrlForPath(
+            asStringValue(extractTmdbData(payload)?['poster_path']),
+          ) ??
+          posterUrlForPath(asStringValue(payload['poster_path'])),
+    );
+  }
+
+  /// TMDB width for 64x96pt card posters: about 192x288px on a 3x phone
+  /// screen. `w185` would be slightly soft there.
+  static const cardPosterSize = 'w342';
+
+  static final _tmdbImageSizeSegment = RegExp(
+    r'^(https?://image\.tmdb\.org/t/p/)[^/]+/',
+  );
+
+  static String withTmdbImageSize(String url, String size) {
+    return url.replaceFirstMapped(
+      _tmdbImageSizeSegment,
+      (match) => '${match[1]}$size/',
+    );
+  }
+
+  static String? _loadableImageUrl(String? value) {
+    if (value == null || value.isEmpty) return null;
+    final uri = Uri.tryParse(value);
+    if (uri == null) return null;
+    if (uri.hasScheme && (uri.scheme == 'http' || uri.scheme == 'https')) {
+      return value;
+    }
+    if (uri.path.endsWith('/api/image-proxy')) {
+      return _loadableImageUrl(uri.queryParameters['url']);
+    }
+    return null;
+  }
+
+  static int? extractTmdbIdFromShow(LocalShow show) {
+    final payload = decodeObjectMap(show.rawJson);
+    return asIntValue(payload['tmdbId']) ??
+        asIntValue(extractTmdbData(payload)?['id']);
+  }
+
+  static int? estimateEpisodesRemaining(
+    Map<String, Object?>? tmdbData,
+    int currentSeason,
+    int currentEpisode,
+  ) {
+    return watchProgress(
+      tmdbData,
+      currentSeason: currentSeason,
+      currentEpisode: currentEpisode,
+    )?.unwatched;
+  }
+
+  static ({int aired, int watched, int unwatched})? watchProgress(
+    Map<String, Object?>? tmdbData, {
+    required int currentSeason,
+    required int currentEpisode,
+  }) {
+    if (tmdbData == null) {
+      return null;
+    }
+
+    final seasonsValue = tmdbData['seasons'];
+    if (seasonsValue is! List<dynamic>) {
+      return null;
+    }
+
+    final now = DateTime.now();
+    var aired = 0;
+    var watched = 0;
+
+    for (final season in seasonsValue.whereType<Map>()) {
+      final seasonMap = season.cast<String, Object?>();
+      final seasonNumber =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']);
+      if (seasonNumber == null) {
+        continue;
+      }
+
+      final airedCount = _airedEpisodeCount(seasonMap, now: now);
+      if (airedCount == 0) continue;
+
+      aired += airedCount;
+      if (seasonNumber < currentSeason) {
+        watched += airedCount;
+      } else if (seasonNumber == currentSeason) {
+        watched += currentEpisode.clamp(0, airedCount);
+      }
+    }
+
+    final unwatched = (aired - watched).clamp(0, aired);
+    return (aired: aired, watched: watched, unwatched: unwatched);
+  }
+
+  /// Whether TMDB data shows an aired episode. The web's
+  /// `hasAiredSeasonData` explains why a show without TMDB data is not
+  /// caught up.
+  static bool hasAiredSeasonData(Map<String, Object?>? tmdbData) {
+    if (tmdbData == null) return false;
+    final seasonsValue = tmdbData['seasons'];
+    if (seasonsValue is! List<dynamic>) return false;
+
+    final now = DateTime.now();
+    return seasonsValue.whereType<Map>().any((season) {
+      final seasonMap = season.cast<String, Object?>();
+      final seasonNumber =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']) ??
+          0;
+      if (seasonNumber <= 0) return false;
+      return _airedEpisodeCount(seasonMap, now: now) > 0;
+    });
+  }
+
+  static bool hasAvailableContent(Map<String, Object?> payload) {
+    final tmdbData = extractTmdbData(payload);
+    final progress = watchProgress(
+      tmdbData,
+      currentSeason: asIntValue(payload['currentSeason']) ?? 1,
+      currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
+    );
+    final unwatched = progress?.unwatched ?? 0;
+    if (unwatched == 0 && hasAiredSeasonData(tmdbData)) return false;
+    return true;
+  }
+
+  static bool isCaughtUp(Map<String, Object?> payload) {
+    if (asStringValue(payload['status']) == 'caught-up') return true;
+    final tmdbData = extractTmdbData(payload);
+    final progress = watchProgress(
+      tmdbData,
+      currentSeason: asIntValue(payload['currentSeason']) ?? 1,
+      currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
+    );
+    return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
+  }
+
+  /// Whether every episode that has aired has been watched, which is what
+  /// archiving calls completed. The web's `isFullyWatched` explains the
+  /// rule; the show-parity fixture holds both to it.
+  static bool isFullyWatched(Map<String, Object?> payload) {
+    final tmdbData = extractTmdbData(payload);
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic> && seasonsValue.isNotEmpty) {
+      final progress = watchProgress(
+        tmdbData,
+        currentSeason: asIntValue(payload['currentSeason']) ?? 1,
+        currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
+      );
+      return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
+    }
+
+    final totalSeasons = asIntValue(payload['totalSeasons']);
+    if (totalSeasons == null || totalSeasons == 0) return false;
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    return currentSeason >= totalSeasons;
+  }
+
+  /// Whether an archived show is listed and badged as Completed rather than
+  /// Archived (finished early). Mirrors the web `isCompletedArchive`:
+  /// Archive writes `completed` when every aired episode was watched, and a
+  /// `caught-up` show had also watched everything aired (older data archived
+  /// shows that way, and turning their source back on relies on it), so it
+  /// counts too. Any other status was stopped partway. Decided from the
+  /// stored status, not from episodes, so it does not change as new ones
+  /// air.
+  static bool isCompletedArchive(String status) =>
+      status == 'completed' || status == 'caught-up';
+
+  /// The status Add Show's search badge names for a show already in the
+  /// library: an archived show reads completed or archived by
+  /// [isCompletedArchive], the rule that picks its archive group, so search
+  /// agrees with the Library. The web's `getTrackedStatus`.
+  static String trackedStatus({
+    required String status,
+    required bool isArchived,
+  }) {
+    if (!isArchived) return status;
+    return isCompletedArchive(status) ? 'completed' : 'archived';
+  }
+
+  /// The Library card's status badge: `new`, `completed`, `archived`,
+  /// `caught-up`, or otherwise the stored status. Mirrors the web
+  /// `getLibraryBadgeStatus`: an archived show reads completed or archived
+  /// by [isCompletedArchive], the rule that picks its archive group, so the
+  /// badge always agrees with the group; never caught up, because caught up
+  /// means waiting on new episodes. [hasNewContent] comes from the caller
+  /// since suspended shows only count content that arrived after the
+  /// suspension.
+  static String libraryBadgeStatus(
+    Map<String, Object?> payload, {
+    required bool isArchived,
+    required String status,
+    required bool hasNewContent,
+  }) {
+    if (hasNewContent) return 'new';
+    if (isArchived) {
+      return isCompletedArchive(status) ? 'completed' : 'archived';
+    }
+    if (isCaughtUp(payload)) return 'caught-up';
+    return status;
+  }
+
+  static bool hasNewContent(Map<String, Object?> payload, {int? since}) {
+    final tmdbData = extractTmdbData(payload);
+    final latest = latestAiredEpisode(tmdbData);
+    if (latest == null) return false;
+
+    if (asBoolValue(payload['isArchived']) == true &&
+        asStringValue(payload['status']) == 'archived') {
+      return false;
+    }
+
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
+    final isAhead =
+        latest.season > currentSeason ||
+        (latest.season == currentSeason && latest.episode > currentEpisode);
+    if (!isAhead) return false;
+
+    final lastAcknowledged = asStringValue(payload['lastAcknowledgedEpisode']);
+    if (lastAcknowledged == 'S${latest.season}E${latest.episode}') {
+      return false;
+    }
+
+    final unwatched = estimateEpisodesRemaining(
+      tmdbData,
+      currentSeason,
+      currentEpisode,
+    );
+    if (unwatched != null && unwatched > 1) return false;
+
+    if (since != null) {
+      // lastAiredDate is a calendar date, read as local midnight.
+      final lastAiredAt = DateTime.tryParse(
+        asStringValue(payload['lastAiredDate']) ?? '',
+      );
+      if (lastAiredAt != null && lastAiredAt.millisecondsSinceEpoch <= since) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  /// What is new past the show's position, as the web's
+  /// `getNewReleaseBadge`: a new season, or how many new episodes in the
+  /// current one. Null when nothing has aired past it.
+  static NewReleaseBadge? newReleaseBadge(Map<String, Object?> payload) {
+    final latest = latestAiredEpisode(extractTmdbData(payload));
+    if (latest == null) return null;
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
+    if (latest.season > currentSeason) {
+      return (type: 'season', season: latest.season, count: null);
+    }
+    if (latest.episode > currentEpisode) {
+      return (
+        type: 'episode',
+        season: null,
+        count: latest.episode - currentEpisode,
+      );
+    }
+    return null;
+  }
+
+  static ({int seasonNumber, String? airDate, String status})? upcomingSeason(
+    Map<String, Object?> payload,
+  ) {
+    final tmdbData = extractTmdbData(payload);
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is! List<dynamic>) return null;
+
+    final tmdbStatus = asStringValue(tmdbData?['status']);
+    if (tmdbStatus == 'Ended' || tmdbStatus == 'Canceled') return null;
+
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final now = DateTime.now();
+    for (final season in seasonsValue.whereType<Map>()) {
+      final seasonMap = season.cast<String, Object?>();
+      final seasonNumber =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']);
+      if (seasonNumber == null || seasonNumber < currentSeason) continue;
+
+      final episodeCount =
+          asIntValue(seasonMap['episode_count']) ??
+          asIntValue(seasonMap['episodeCount']) ??
+          0;
+      final airDate =
+          asStringValue(seasonMap['air_date']) ??
+          asStringValue(seasonMap['airDate']);
+      if (episodeCount == 0) {
+        return (
+          seasonNumber: seasonNumber,
+          airDate: airDate,
+          status: 'announced',
+        );
+      }
+      final parsedAirDate = airDate == null ? null : DateTime.tryParse(airDate);
+      if (parsedAirDate != null && parsedAirDate.isAfter(now)) {
+        return (
+          seasonNumber: seasonNumber,
+          airDate: airDate,
+          status: 'scheduled',
+        );
+      }
+    }
+    return null;
+  }
+
+  static ({int season, int episode})? latestAiredEpisode(
+    Map<String, Object?>? tmdbData,
+  ) {
+    if (tmdbData == null) return null;
+    final seasonsValue = tmdbData['seasons'];
+    if (seasonsValue is! List<dynamic>) return null;
+
+    final now = DateTime.now();
+    final airedSeasons =
+        seasonsValue
+            .whereType<Map>()
+            .map((season) => season.cast<String, Object?>())
+            .where((season) {
+              final seasonNumber =
+                  asIntValue(season['season_number']) ??
+                  asIntValue(season['seasonNumber']);
+              if (seasonNumber == null) return false;
+              return _airedEpisodeCount(season, now: now) > 0;
+            })
+            .toList()
+          ..sort((a, b) {
+            final aSeason =
+                asIntValue(a['season_number']) ??
+                asIntValue(a['seasonNumber']) ??
+                0;
+            final bSeason =
+                asIntValue(b['season_number']) ??
+                asIntValue(b['seasonNumber']) ??
+                0;
+            if (aSeason != bSeason) return aSeason.compareTo(bSeason);
+            return _airedEpisodeCount(
+              a,
+              now: now,
+            ).compareTo(_airedEpisodeCount(b, now: now));
+          });
+
+    if (airedSeasons.isEmpty) return null;
+    final latest = airedSeasons.last;
+    return (
+      season:
+          asIntValue(latest['season_number']) ??
+          asIntValue(latest['seasonNumber']) ??
+          0,
+      episode: _airedEpisodeCount(latest, now: now),
+    );
+  }
+
+  static String? nextEpisodeLabel(Map<String, Object?> payload) {
+    final next = nextWatchableEpisode(payload);
+    if (next == null) return null;
+    final tmdbData = extractTmdbData(payload);
+    return '${seasonLabel(tmdbData, next.season)} E${next.episode}';
+  }
+
+  static ({int season, int episode})? nextWatchableEpisode(
+    Map<String, Object?> payload,
+  ) {
+    final tmdbData = extractTmdbData(payload);
+    var nextSeason = asIntValue(payload['currentSeason']) ?? 1;
+    var nextEpisode = (asIntValue(payload['currentEpisode']) ?? 0) + 1;
+
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final currentSeasonData = _seasonByNumber(seasonsValue, nextSeason);
+      final episodeCount = _hasEpisodeDates(currentSeasonData)
+          ? _airedEpisodeCount(currentSeasonData)
+          : asIntValue(currentSeasonData?['episode_count']) ??
+                asIntValue(currentSeasonData?['episodeCount']) ??
+                0;
+      if (currentSeasonData != null &&
+          episodeCount > 0 &&
+          nextEpisode > episodeCount) {
+        final nextSeasonData = _seasonByNumber(seasonsValue, nextSeason + 1);
+        final nextSeasonEpisodeCount = _hasEpisodeDates(nextSeasonData)
+            ? _airedEpisodeCount(nextSeasonData)
+            : asIntValue(nextSeasonData?['episode_count']) ??
+                  asIntValue(nextSeasonData?['episodeCount']) ??
+                  0;
+        if (nextSeasonData != null && nextSeasonEpisodeCount > 0) {
+          nextSeason += 1;
+          nextEpisode = 1;
+        } else {
+          return null;
+        }
+      } else if (currentSeasonData != null && episodeCount == 0) {
+        nextEpisode = 1;
+      }
+
+      final nextSeasonData = _seasonByNumber(seasonsValue, nextSeason);
+      if (_hasEpisodeDates(nextSeasonData)) {
+        final episode = _episodeByNumber(nextSeasonData, nextEpisode);
+        if (episode == null ||
+            !_hasAiredByDate(
+              asStringValue(episode['air_date']) ??
+                  asStringValue(episode['airDate']),
+            )) {
+          return null;
+        }
+      }
+    }
+
+    return (season: nextSeason, episode: nextEpisode);
+  }
+
+  static String lastWatchedEpisodeLabel(Map<String, Object?> payload) {
+    final tmdbData = extractTmdbData(payload);
+    final season = asIntValue(payload['currentSeason']) ?? 1;
+    final episode = asIntValue(payload['currentEpisode']) ?? 0;
+    final label = seasonLabel(tmdbData, season);
+    if (episode <= 0) return '$label Not started';
+    return '$label E$episode';
+  }
+
+  static String seasonLabel(
+    Map<String, Object?>? tmdbData,
+    int seasonNumber, {
+    bool long = false,
+  }) {
+    final seasonsValue = tmdbData?['seasons'];
+    if (seasonsValue is List<dynamic>) {
+      final season = _seasonByNumber(seasonsValue, seasonNumber);
+      final name = asStringValue(season?['name']);
+      if (name != null &&
+          !RegExp(r'^Season \d+$', caseSensitive: false).hasMatch(name)) {
+        return name;
+      }
+    }
+    return long ? 'Season $seasonNumber' : 'S$seasonNumber';
+  }
+
+  static Map<String, Object?> watchedProgressUpdates(
+    Map<String, Object?> payload, {
+    required int watchedAt,
+  }) {
+    final tmdbData = extractTmdbData(payload);
+    final next = nextWatchableEpisode(payload);
+    final latest = latestAiredEpisode(tmdbData);
+    final nextSeason =
+        next?.season ?? asIntValue(payload['currentSeason']) ?? 1;
+    final nextEpisode =
+        next?.episode ?? asIntValue(payload['currentEpisode']) ?? 0;
+    final caughtUpAfterThis =
+        next == null ||
+        (latest != null &&
+            (next.season > latest.season ||
+                (next.season == latest.season &&
+                    next.episode >= latest.episode)));
+
+    return {
+      'currentSeason': nextSeason,
+      'currentEpisode': nextEpisode,
+      'status': caughtUpAfterThis ? 'caught-up' : 'watching',
+      'isArchived': false,
+      'lastWatchedAt': watchedAt,
+    };
+  }
+
+  /// Epoch milliseconds Watch Now sorts by: last watched, else created,
+  /// else the row's updatedAt.
+  static int sortTimestamp(Map<String, Object?> payload, int updatedAt) {
+    return asIntValue(payload['lastWatchedAt']) ??
+        asIntValue(payload['createdAt']) ??
+        updatedAt;
+  }
+
+  static Map<String, Object?>? _seasonByNumber(
+    List<dynamic> seasons,
+    int seasonNumber,
+  ) {
+    for (final season in seasons.whereType<Map>()) {
+      final seasonMap = season.cast<String, Object?>();
+      final candidate =
+          asIntValue(seasonMap['season_number']) ??
+          asIntValue(seasonMap['seasonNumber']);
+      if (candidate == seasonNumber) return seasonMap;
+    }
+    return null;
+  }
+
+  static Map<String, Object?>? _episodeByNumber(
+    Map<String, Object?>? season,
+    int episodeNumber,
+  ) {
+    final episodes = season?['episodes'];
+    if (episodes is! List<dynamic>) return null;
+    for (final episode in episodes.whereType<Map>()) {
+      final episodeMap = episode.cast<String, Object?>();
+      final candidate =
+          asIntValue(episodeMap['episode_number']) ??
+          asIntValue(episodeMap['episodeNumber']);
+      if (candidate == episodeNumber) return episodeMap;
+    }
+    return null;
+  }
+
+  static bool _hasEpisodeDates(Map<String, Object?>? season) {
+    final episodes = season?['episodes'];
+    return episodes is List<dynamic> && episodes.isNotEmpty;
+  }
+
+  static int _airedEpisodeCount(Map<String, Object?>? season, {DateTime? now}) {
+    if (season == null) return 0;
+    final episodes = season['episodes'];
+    if (episodes is List<dynamic> && episodes.isNotEmpty) {
+      return episodes.whereType<Map>().where((episode) {
+        final episodeMap = episode.cast<String, Object?>();
+        final airDate =
+            asStringValue(episodeMap['air_date']) ??
+            asStringValue(episodeMap['airDate']);
+        return _hasAiredByDate(airDate, now: now);
+      }).length;
+    }
+
+    final airDate =
+        asStringValue(season['air_date']) ?? asStringValue(season['airDate']);
+    if (airDate == null || _hasAiredByDate(airDate, now: now)) {
+      return asIntValue(season['episode_count']) ??
+          asIntValue(season['episodeCount']) ??
+          0;
+    }
+    return 0;
+  }
+
+  static bool _hasAiredByDate(String? airDate, {DateTime? now}) {
+    if (airDate == null || airDate.isEmpty) return false;
+    final parts = airDate.split('-').map(int.tryParse).toList();
+    if (parts.length < 3 ||
+        parts[0] == null ||
+        parts[1] == null ||
+        parts[2] == null) {
+      return false;
+    }
+    final localAirDate = DateTime(parts[0]!, parts[1]!, parts[2]!);
+    return !localAirDate.isAfter(now ?? DateTime.now());
+  }
+
+  /// Show fields a sync update can change, as the server's sync applier
+  /// accepts them (`normalizeShowUpdatePayload` in
+  /// `server/services/syncApplier.ts`).
+  static const syncedShowFields = [
+    'title',
+    'service',
+    'tmdbId',
+    'status',
+    'posterUrl',
+    'nextEpisodeReleaseDate',
+    'lastAiredDate',
+    'totalSeasons',
+    'totalEpisodes',
+    'tmdbData',
+    'isArchived',
+    'lastAcknowledgedEpisode',
+    'rating',
+    'comments',
+    'lastWatchedAt',
+  ];
+
+  /// The sync update for a show edit from [before] to [after], both whole
+  /// show payloads, or null when nothing the server keeps changed.
+  ///
+  /// It carries only the fields that changed, because the server applies
+  /// every field it is sent: a whole row would write this device's copy of
+  /// fields it did not touch over newer changes from elsewhere (an offline
+  /// rating would wind progress back). Season and episode are one position,
+  /// so a change to either sends both, with the progress version the edit
+  /// started from.
+  static Map<String, Object?>? showUpdateOperation({
+    required Map<String, Object?> before,
+    required Map<String, Object?> after,
+  }) {
+    final changes = <String, Object?>{
+      for (final field in syncedShowFields)
+        if (!_sameShowValue(field, before[field], after[field]))
+          field: after[field],
+    };
+    if (changesProgress(before: before, after: after)) {
+      changes['currentSeason'] = asIntValue(after['currentSeason']) ?? 1;
+      changes['currentEpisode'] = asIntValue(after['currentEpisode']) ?? 0;
+      changes['baseVersions'] = {
+        'progress': asIntValue(before['progressVersion']) ?? 1,
+      };
+    }
+    if (changes.isEmpty) return null;
+    return {
+      'id': after['id'],
+      'profileId': after['profileId'],
+      'updatedAt': after['updatedAt'],
+      ...changes,
+    };
+  }
+
+  /// Whether the watch position differs between two show payloads.
+  static bool changesProgress({
+    required Map<String, Object?> before,
+    required Map<String, Object?> after,
+  }) =>
+      (asIntValue(before['currentSeason']) ?? 1) !=
+          (asIntValue(after['currentSeason']) ?? 1) ||
+      (asIntValue(before['currentEpisode']) ?? 0) !=
+          (asIntValue(after['currentEpisode']) ?? 0);
+
+  // Server rows and device edits spell some values differently: archive as
+  // 0/1 or a bool, TMDB data as JSON text or a map, a rating as 4 or 4.0.
+  static bool _sameShowValue(String field, Object? a, Object? b) {
+    if (field == 'isArchived') {
+      return (asBoolValue(a) ?? false) == (asBoolValue(b) ?? false);
+    }
+    if (field == 'tmdbData') return _jsonText(a) == _jsonText(b);
+    if (a is num && b is num) return a == b;
+    if (a is Map || a is List || b is Map || b is List) {
+      return jsonEncode(a) == jsonEncode(b);
+    }
+    return a == b;
+  }
+
+  static String? _jsonText(Object? value) {
+    if (value is String) {
+      try {
+        return jsonEncode(jsonDecode(value));
+      } on FormatException {
+        return value;
+      }
+    }
+    return value == null ? null : jsonEncode(value);
+  }
+
+  static Map<String, Object?> buildShowPayload({
+    required String id,
+    required String profileId,
+    required String title,
+    required String? service,
+    required String status,
+    required bool isArchived,
+    required int updatedAt,
+    required Map<String, Object?> existingPayload,
+    TmdbShowBundle? tmdbBundle,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
+  }) {
+    final payload = <String, Object?>{...existingPayload};
+    final tmdbData = tmdbBundle?.rawDetails ?? extractTmdbData(payload);
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
+
+    payload['id'] = id;
+    payload['profileId'] = profileId;
+    payload['title'] = title;
+    payload['service'] = service;
+    payload['status'] = status;
+    payload['isArchived'] = isArchived;
+    payload['updatedAt'] = updatedAt;
+    payload['currentSeason'] = currentSeason;
+    payload['currentEpisode'] = currentEpisode;
+
+    if (tmdbBundle != null) {
+      payload['tmdbId'] = tmdbBundle.tmdbId;
+      payload['posterUrl'] = tmdbBundle.posterUrl;
+      payload['tmdbData'] = tmdbBundle.rawDetails;
+      payload['totalSeasons'] = asIntValue(
+        tmdbBundle.rawDetails['number_of_seasons'],
+      );
+      payload['totalEpisodes'] = asIntValue(
+        tmdbBundle.rawDetails['number_of_episodes'],
+      );
+      payload['nextEpisodeReleaseDate'] = asStringValue(
+        (tmdbBundle.rawDetails['next_episode_to_air'] as Map?)?['air_date'],
+      );
+      payload['lastAiredDate'] = asStringValue(
+        (tmdbBundle.rawDetails['last_episode_to_air'] as Map?)?['air_date'],
+      );
+    }
+
+    payload.addAll(payloadUpdates);
+
+    final remaining = estimateEpisodesRemaining(
+      tmdbData,
+      asIntValue(payload['currentSeason']) ?? currentSeason,
+      asIntValue(payload['currentEpisode']) ?? currentEpisode,
+    );
+    if (remaining != null) {
+      payload['episodesRemaining'] = remaining;
+    }
+
+    return payload;
+  }
+}

@@ -1,0 +1,674 @@
+import assert from "node:assert/strict";
+import express from "express";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-backup-import-"));
+process.env.DB_NAME = path.join(tempDir, "test.db");
+
+const { db } = await import("../db");
+const dataIORoutes = (await import("../routes/dataIO")).default;
+const profilesRoutes = (await import("../routes/profiles")).default;
+const showsRoutes = (await import("../routes/shows")).default;
+const { computeIntegrityHash } = await import("../routes/dataIO");
+const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
+
+test.after(() => {
+  db.close();
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test.beforeEach(() => {
+  db.exec(
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations;",
+  );
+});
+
+test("an exported backup imports when sent as the web app sends it", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup,
+      strategy: "additive",
+      recommenderName: "Imported Data",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    assert.equal((await response.json()).success, true);
+  });
+});
+
+test("a full server backup round-trips through replace", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const shareSecret = () =>
+      (
+        db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as {
+          shareSecret: string;
+        }
+      ).shareSecret;
+    const secretBefore = shareSecret();
+    const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
+      headers: { "x-profile-id": profileId },
+    });
+    const backup = await exportResponse.json();
+    assert.equal(backup.type, "mytv-backup-full");
+    assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as
+      { title: string } | undefined;
+    assert.equal(show?.title, "Severance");
+    // Friends hold this secret, so a restore must keep it.
+    assert.equal(shareSecret(), secretBefore);
+  });
+});
+
+test("a backup modified after export is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.shows[0].title = "Edited By Hand";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /integrity check failed/i);
+  });
+});
+
+test("the integrity hash does not depend on field order", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    const reordered = reverseKeys(backup);
+    assert.notEqual(JSON.stringify(reordered), JSON.stringify(backup));
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: reordered,
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+  });
+});
+
+test("a backup without an integrity hash is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    delete backup.integrityHash;
+    backup.shows[0].title = "Edited By Hand";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /missing its integrity hash/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+test("a request without the backup wrapper is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+
+    const response = await importBackup(baseUrl, profileId, { ...backup, strategy: "additive" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /backup/i);
+  });
+});
+
+test("a backup without a format version is refused as too old", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    // Backups from before format versioning carried only schemaVersion.
+    const backup = {
+      type: "mytv-backup-all",
+      schemaVersion: 21,
+      shows: [{ id: "old-show", title: "Below Deck", tmdbId: 50042, status: "watching" }],
+    };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /older version of MyTV/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+test("a backup from a newer format is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = BACKUP_FORMAT_VERSION + 1;
+    backup.shows[0].title = "From The Future";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /newer version of MyTV/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+// Format 1 still carried handled household sends, which would come back as
+// waiting ones.
+test("a backup from before the oldest restorable format is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = 1;
+    backup.shows[0].title = "From The Past";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /older version of MyTV/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+test("a backup whose format version is not a number is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const backup = await exportBackup(baseUrl, profileId);
+    backup.backupFormat = "1";
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "replace" });
+
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /format isn't recognized/);
+    assertLibraryUnchanged(profileId);
+  });
+});
+
+function assertLibraryUnchanged(profileId: string) {
+  const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
+  assert.deepEqual(shows, [{ title: "Severance" }]);
+}
+
+async function createProfile(baseUrl: string, name: string): Promise<string> {
+  const response = await fetch(`${baseUrl}/api/profiles`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+  assert.equal(response.status, 200);
+  return (await response.json()).id;
+}
+
+async function createProfileWithShow(baseUrl: string): Promise<string> {
+  const profileResponse = await fetch(`${baseUrl}/api/profiles`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ name: "Backup Tester" }),
+  });
+  assert.equal(profileResponse.status, 200);
+  const profile = await profileResponse.json();
+
+  const showResponse = await fetch(`${baseUrl}/api/shows`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-profile-id": profile.id },
+    body: JSON.stringify({ title: "Severance", service: "Apple TV", status: "watching" }),
+  });
+  assert.equal(showResponse.status, 200);
+  return profile.id;
+}
+
+async function exportBackup(baseUrl: string, profileId: string) {
+  const response = await fetch(`${baseUrl}/api/export?type=all`, {
+    headers: { "x-profile-id": profileId },
+  });
+  assert.equal(response.status, 200);
+  const backup = await response.json();
+  assert.equal(typeof backup.integrityHash, "string");
+  assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
+  assert.equal(backup.shows.length, 1);
+  return backup;
+}
+
+function importBackup(baseUrl: string, profileId: string, body: unknown) {
+  return fetch(`${baseUrl}/api/import`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-profile-id": profileId },
+    body: JSON.stringify(body),
+  });
+}
+
+function reverseKeys(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(reverseKeys);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.keys(value as Record<string, unknown>)
+        .reverse()
+        .map((key) => [key, reverseKeys((value as Record<string, unknown>)[key])]),
+    );
+  }
+  return value;
+}
+
+async function withApp(run: (baseUrl: string) => Promise<void>) {
+  const app = express();
+  app.use(express.json({ limit: "50mb" }));
+  [profilesRoutes, showsRoutes, dataIORoutes].forEach((route) => app.use(route));
+
+  const server = await new Promise<import("node:http").Server>((resolve) => {
+    const listener = app.listen(0, "127.0.0.1", () => resolve(listener));
+  });
+  const address = server.address();
+  if (!address || typeof address === "string")
+    throw new Error("Expected in-process server address");
+
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+}
+
+// A device builds its backups itself (clients/flutter/lib/src/backup/
+// backup_export.dart). The shared fixture holds the file it must produce;
+// these tests hold the server to accepting it, and the fixture to the
+// server's current tables.
+const deviceBackup = JSON.parse(
+  fs.readFileSync(new URL("../../test/fixtures/backup-export.json", import.meta.url), "utf8"),
+) as { expected: { profile: Record<string, any>; showsOnly: Record<string, any> } };
+
+test("a device backup imports into a profile", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Device Restore");
+    const backup = deviceBackup.expected.profile;
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const shows = db
+      .prepare(
+        "SELECT title, tmdbData, isArchived, rating FROM shows WHERE profileId = ? ORDER BY title",
+      )
+      .all(profileId) as Array<{
+      title: string;
+      tmdbData: string | null;
+      isArchived: number;
+      rating: number | null;
+    }>;
+    assert.deepEqual(
+      shows.map((show) => show.title),
+      backup.shows.map((show: { title: string }) => show.title).sort(),
+    );
+    const severance = shows.find((show) => show.title === "Severance");
+    assert.equal(JSON.parse(severance!.tmdbData!).name, "Severance");
+    assert.equal(shows.find((show) => show.title !== "Severance")!.isArchived, 1);
+    const recommendation = db
+      .prepare("SELECT title, tmdbData FROM recommendations WHERE profileId = ?")
+      .get(profileId) as { title: string; tmdbData: string | null };
+    assert.equal(recommendation.title, "The Bear");
+    assert.equal(JSON.parse(recommendation.tmdbData!).name, "The Bear");
+    const contact = db
+      .prepare("SELECT name, secret FROM contacts WHERE profileId = ?")
+      .get(profileId) as {
+      name: string;
+      secret: string;
+    };
+    assert.deepEqual(contact, { name: "Sid", secret: "SIDSECRT" });
+  });
+});
+
+test("a device shows-only backup imports", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Device Shows");
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: deviceBackup.expected.showsOnly,
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const count = db
+      .prepare("SELECT COUNT(*) AS n FROM shows WHERE profileId = ?")
+      .get(profileId) as { n: number };
+    assert.equal(count.n, 2);
+  });
+});
+
+test("a device backup has the server's current format and columns", () => {
+  const backup = deviceBackup.expected.profile;
+  assert.equal(backup.backupFormat, BACKUP_FORMAT_VERSION);
+  // The server exports rows with SELECT *, so a column added to one of
+  // these tables must reach the device export too.
+  const columns = (table: string) =>
+    (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>)
+      .map((c) => c.name)
+      .sort();
+  const keys = (row: Record<string, unknown>) => Object.keys(row).sort();
+  assert.deepEqual(keys(backup.shows[0]), columns("shows"));
+  assert.deepEqual(keys(backup.sources[0]), columns("sources"));
+  assert.deepEqual(keys(backup.recommendations[0]), columns("recommendations"));
+  assert.deepEqual(keys(backup.contacts[0]), columns("contacts"));
+  assert.deepEqual(keys(backup.profile), columns("profiles"));
+});
+
+// Backup sources linked "Same as" (alias) and "Provided by" a Netflix
+// source. The ids are the backup server's; the target has none of them.
+function linkedSources(profileId: string) {
+  const row = (id: string, name: string, links: Record<string, string> = {}) => ({
+    id,
+    userId: "local",
+    profileId,
+    name,
+    type: id === "src-netflix" ? "service" : "network",
+    isActive: 1,
+    networkName: null,
+    aliasForSourceId: null,
+    providedBySourceId: null,
+    suspendedAt: null,
+    detailsVersion: 1,
+    availabilityVersion: 1,
+    relationshipVersion: 1,
+    updatedAt: 1000,
+    ...links,
+  });
+  return [
+    row("src-netflix", "Netflix"),
+    row("src-nflx", "NFLX", { aliasForSourceId: "src-netflix" }),
+    row("src-originals", "Netflix Originals", { providedBySourceId: "src-netflix" }),
+    row("src-orphan", "Orphan", { providedBySourceId: "src-gone" }),
+  ];
+}
+
+function profileBackup(profileId: string) {
+  const payload = {
+    type: "mytv-backup-all",
+    backupFormat: BACKUP_FORMAT_VERSION,
+    exportedAt: 1000,
+    profileId,
+    shows: [],
+    sources: linkedSources("backup-profile"),
+    recommendations: [],
+    contacts: [],
+  };
+  return { ...payload, integrityHash: computeIntegrityHash(payload) };
+}
+
+// A fresh server shares one household source list; these tests read
+// and seed the profile's own list.
+function usePerProfileSources() {
+  db.prepare(
+    "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES ('local', 'householdSources', 'false', 0)",
+  ).run();
+}
+
+function sourceLinks(profileId: string) {
+  const rows = db
+    .prepare(
+      "SELECT id, name, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?",
+    )
+    .all(profileId) as Array<{
+    id: string;
+    name: string;
+    aliasForSourceId: string | null;
+    providedBySourceId: string | null;
+  }>;
+  const byName = new Map(rows.map((row) => [row.name, row]));
+  return { byName, idOf: (name: string) => byName.get(name)?.id };
+}
+
+test("a profile import keeps source links pointing at the restored sources", async () => {
+  await withApp(async (baseUrl) => {
+    usePerProfileSources();
+    const profileId = await createProfile(baseUrl, "Links Replace");
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: profileBackup(profileId),
+      strategy: "replace",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const { byName, idOf } = sourceLinks(profileId);
+    assert.notEqual(idOf("Netflix"), "src-netflix");
+    assert.equal(byName.get("NFLX")!.aliasForSourceId, idOf("Netflix"));
+    assert.equal(byName.get("Netflix Originals")!.providedBySourceId, idOf("Netflix"));
+    assert.equal(byName.get("Orphan")!.providedBySourceId, null);
+  });
+});
+
+test("a profile merge links restored sources to a same-named source already here", async () => {
+  await withApp(async (baseUrl) => {
+    usePerProfileSources();
+    const profileId = await createProfile(baseUrl, "Links Merge");
+    db.prepare(
+      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
+    ).run(profileId);
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: profileBackup(profileId),
+      strategy: "additive",
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const { byName } = sourceLinks(profileId);
+    assert.equal(byName.size, 4);
+    assert.equal(byName.get("NFLX")!.aliasForSourceId, "target-netflix");
+    assert.equal(byName.get("Netflix Originals")!.providedBySourceId, "target-netflix");
+  });
+});
+
+test("a full-backup merge links restored sources to a same-named source already here", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Links Full Merge");
+    db.prepare(
+      "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES ('target-netflix', 'local', ?, 'Netflix', 'service', 1)",
+    ).run(profileId);
+    const payload = {
+      type: "mytv-backup-full",
+      backupFormat: BACKUP_FORMAT_VERSION,
+      exportedAt: 1000,
+      profiles: [],
+      sources: linkedSources(profileId),
+    };
+    const backup = { ...payload, integrityHash: computeIntegrityHash(payload) };
+
+    const response = await importBackup(baseUrl, profileId, { backup, strategy: "additive" });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const { byName } = sourceLinks(profileId);
+    assert.equal(byName.get("Netflix")!.id, "target-netflix");
+    assert.equal(byName.get("NFLX")!.id, "src-nflx");
+    assert.equal(byName.get("NFLX")!.aliasForSourceId, "target-netflix");
+    assert.equal(byName.get("Netflix Originals")!.providedBySourceId, "target-netflix");
+    assert.equal(byName.get("Orphan")!.providedBySourceId, null);
+  });
+});
+
+// The merge rules, shared with Flutter's device restore
+// (clients/flutter/test/backup_import_test.dart).
+const mergeFixture = JSON.parse(
+  fs.readFileSync(new URL("../../test/fixtures/backup-merge.json", import.meta.url), "utf8"),
+) as {
+  target: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
+  backup: Record<string, unknown>;
+  expected: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
+  expectedReplace: Record<
+    "shows" | "sources" | "recommendations" | "contacts",
+    Array<Record<string, unknown>>
+  >;
+};
+
+function insertRow(table: string, row: Record<string, unknown>) {
+  const columns = Object.keys(row);
+  db.prepare(
+    `INSERT INTO ${table} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`,
+  ).run(...columns.map((column) => row[column] as never));
+}
+
+const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  String(a[key]).toLowerCase().localeCompare(String(b[key]).toLowerCase());
+
+// Runs the shared fixture: its target data in a fresh profile, then its
+// backup imported with [strategy]. Returns the rows in the fixture's
+// expected shape.
+async function importMergeFixture(baseUrl: string, strategy: "additive" | "replace") {
+  usePerProfileSources();
+  const profileId = await createProfile(baseUrl, `Merge Fixture ${strategy}`);
+  db.prepare("DELETE FROM contacts").run();
+  for (const table of ["shows", "sources", "recommendations", "contacts"] as const) {
+    for (const row of mergeFixture.target[table]) insertRow(table, { ...row, profileId });
+  }
+
+  const response = await importBackup(baseUrl, profileId, {
+    backup: mergeFixture.backup,
+    strategy,
+  });
+  assert.equal(response.status, 200, await response.clone().text());
+
+  const shows = db
+    .prepare(
+      "SELECT title, tmdbId, currentSeason, currentEpisode, status, isArchived, rating, comments, updatedAt FROM shows WHERE profileId = ?",
+    )
+    .all(profileId) as Array<Record<string, unknown>>;
+  const sources = db
+    .prepare(
+      "SELECT id, name, type, isActive, suspendedAt, aliasForSourceId, providedBySourceId FROM sources WHERE profileId = ?",
+    )
+    .all(profileId) as Array<Record<string, any>>;
+  const nameOf = (id: string | null) =>
+    id ? (sources.find((s) => s.id === id)?.name ?? `missing ${id}`) : null;
+  const recommendations = db
+    .prepare("SELECT title, tmdbId, recommender, notes FROM recommendations WHERE profileId = ?")
+    .all(profileId) as Array<Record<string, unknown>>;
+  const contacts = db
+    .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
+    .all(profileId) as Array<Record<string, unknown>>;
+  return {
+    shows: shows.sort(byLowerCase("title")),
+    sources: sources
+      .map((s) => ({
+        name: s.name,
+        type: s.type,
+        isActive: s.isActive,
+        suspendedAt: s.suspendedAt,
+        sameAs: nameOf(s.aliasForSourceId),
+        providedBy: nameOf(s.providedBySourceId),
+      }))
+      .sort(byLowerCase("name")),
+    recommendations: recommendations.sort(byLowerCase("title")),
+    contacts: contacts.sort(byLowerCase("name")),
+  };
+}
+
+test("a profile merge follows the shared merge fixture", async () => {
+  await withApp(async (baseUrl) => {
+    assert.deepEqual(await importMergeFixture(baseUrl, "additive"), mergeFixture.expected);
+  });
+});
+
+test("a profile Replace follows the shared merge fixture", async () => {
+  await withApp(async (baseUrl) => {
+    assert.deepEqual(await importMergeFixture(baseUrl, "replace"), mergeFixture.expectedReplace);
+  });
+});
+
+// Import as Recommendations, shared with Flutter's device import
+// (clients/flutter/test/backup_import_test.dart).
+const recommendationsFixture = JSON.parse(
+  fs.readFileSync(
+    new URL("../../test/fixtures/backup-recommendations.json", import.meta.url),
+    "utf8",
+  ),
+) as {
+  recommenderName: string;
+  target: Record<"shows" | "recommendations", Array<Record<string, unknown>>>;
+  backup: Record<string, unknown>;
+  expected: { recommendations: Array<Record<string, unknown>> };
+};
+
+test("importing as recommendations follows the shared fixture", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfile(baseUrl, "Recommendations Fixture");
+    for (const table of ["shows", "recommendations"] as const) {
+      for (const row of recommendationsFixture.target[table])
+        insertRow(table, { ...row, profileId });
+    }
+
+    const response = await importBackup(baseUrl, profileId, {
+      backup: recommendationsFixture.backup,
+      strategy: "recommendations",
+      recommenderName: recommendationsFixture.recommenderName,
+    });
+
+    assert.equal(response.status, 200, await response.clone().text());
+    const recommendations = db
+      .prepare(
+        "SELECT title, tmdbId, recommender, notes, service, posterUrl FROM recommendations WHERE profileId = ?",
+      )
+      .all(profileId) as Array<Record<string, unknown>>;
+    assert.deepEqual(
+      recommendations.sort(byLowerCase("title")),
+      recommendationsFixture.expected.recommendations,
+    );
+    const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
+    assert.deepEqual(shows, [{ title: "Severance" }]);
+  });
+});
+
+test("a profile import keeps this server's install id", async () => {
+  await withApp(async (baseUrl) => {
+    const { getInstanceId } = await import("../instance");
+    const before = getInstanceId();
+    const profileId = await createProfile(baseUrl, "Other Install");
+    const { integrityHash: _, ...payload } = profileBackup(profileId);
+    const foreign = { ...payload, instanceId: "another-install" };
+    const backup = { ...foreign, integrityHash: computeIntegrityHash(foreign) };
+
+    for (const strategy of ["replace", "additive", "recommendations"]) {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 200, await response.clone().text());
+    }
+
+    assert.equal(getInstanceId(), before);
+  });
+});
+
+test("a full Replace from another system makes this server a new system", async () => {
+  await withApp(async (baseUrl) => {
+    const { getInstanceId } = await import("../instance");
+    const profileId = await createProfileWithShow(baseUrl);
+    const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
+      headers: { "x-profile-id": profileId },
+    });
+    const { integrityHash: _, ...exported } = await exportResponse.json();
+    const fromElsewhere = { ...exported, instanceId: "another-install" };
+    const elsewhere = { ...fromElsewhere, integrityHash: computeIntegrityHash(fromElsewhere) };
+    const fromHere = { ...exported, integrityHash: computeIntegrityHash(exported) };
+    const importFull = async (backup: unknown, strategy: string) => {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 200, await response.clone().text());
+      return (await response.json()).instanceChanged;
+    };
+
+    const original = getInstanceId();
+    assert.equal(await importFull(fromHere, "replace"), false);
+    assert.equal(getInstanceId(), original);
+    assert.equal(await importFull(elsewhere, "additive"), false);
+    assert.equal(getInstanceId(), original);
+
+    assert.equal(await importFull(elsewhere, "replace"), true);
+    const renewed = getInstanceId();
+    assert.notEqual(renewed, original);
+    assert.notEqual(renewed, "another-install");
+  });
+});

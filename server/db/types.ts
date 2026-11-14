@@ -1,5 +1,5 @@
 /*
- * SPDX-License-Identifier: MIT
+ * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
@@ -24,7 +24,11 @@ export interface ProfileRow {
   accountId: string;
   name: string;
   avatar: string | null;
-  createdAt: string;
+  originKind: "server" | "device";
+  originDeviceId: string | null;
+  originDeviceName: string | null;
+  createdAt: number;
+  shareSecret: string | null;
 }
 
 export interface ShowRow {
@@ -36,6 +40,7 @@ export interface ShowRow {
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
+  progressVersion: number;
   status: string;
   posterUrl: string | null;
   nextEpisodeReleaseDate: string | null;
@@ -47,9 +52,9 @@ export interface ShowRow {
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
   comments: string | null;
-  lastWatchedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
+  lastWatchedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface SourceRow {
@@ -57,13 +62,16 @@ export interface SourceRow {
   userId: string;
   profileId: string;
   name: string;
-  type: 'streaming' | 'ota';
+  type: "streaming" | "ota";
   isActive: 0 | 1;
   networkName: string | null;
   aliasForSourceId: string | null;
   providedBySourceId: string | null;
-  suspendedAt: string | null;
-  updatedAt: string;
+  suspendedAt: number | null;
+  detailsVersion: number;
+  availabilityVersion: number;
+  relationshipVersion: number;
+  updatedAt: number;
 }
 
 export interface RecommendationRow {
@@ -76,7 +84,10 @@ export interface RecommendationRow {
   service: string | null;
   tmdbId: number | null;
   posterUrl: string | null;
-  createdAt: string;
+  // JSON text of TMDB's `/tv/:id` response; see services/recommendationDetails.ts.
+  tmdbData: string | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ContactRow {
@@ -90,15 +101,7 @@ export interface ContactRow {
   name: string;
   friendProfileId: string | null;
   secret: string | null;
-  updatedAt: string;
-}
-
-export interface NetworkPreferenceRow {
-  userId: string;
-  profileId: string;
-  networkName: string;
-  serviceName: string;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 // account_settings is a generic account-scoped key/value store.
@@ -110,7 +113,7 @@ export interface AccountSettingRow {
   accountId: string;
   key: string;
   value: string | null;
-  updatedAt: string;
+  updatedAt: number;
 }
 
 // instance is a server-wide singleton (the `singleton = 1` check
@@ -120,7 +123,35 @@ export interface AccountSettingRow {
 export interface InstanceRow {
   singleton: 1;
   instanceId: string;
-  createdAt: string;
+  createdAt: number;
+}
+
+export interface SyncOperationRow {
+  sequence: number;
+  operationId: string;
+  accountId: string;
+  profileId: string;
+  deviceId: string;
+  entityType: string;
+  entityId: string | null;
+  action: string;
+  payload: string | null;
+  createdAt: number;
+  receivedAt: number;
+  appliedAt: number | null;
+  requestMethod: string | null;
+  requestUrl: string | null;
+}
+
+export interface SyncDeviceRow {
+  deviceId: string;
+  accountId: string;
+  profileId: string;
+  name: string | null;
+  lastPulledSequence: number;
+  createdAt: number;
+  updatedAt: number;
+  lastSeenAt: number;
 }
 
 export interface PendingRecommendationRow {
@@ -129,8 +160,7 @@ export interface PendingRecommendationRow {
   recipientProfileId: string;
   // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
   recommendationIds: string;
-  sentAt: string;
-  status: 'pending' | 'accepted' | 'declined';
+  sentAt: number;
 }
 
 // Joined projection used by GET /api/share/inbox.
@@ -144,16 +174,24 @@ export interface ReceivedRecommendationRow {
   profileId: string;
   tmdbId: number | null;
   contactId: string;
-  receivedAt: string;
+  receivedAt: number;
+  /** The sender's profile id, from the share code. Null on rows whose
+   * contact was gone when schema 22 filled this in. */
+  friendProfileId: string | null;
+  title: string | null;
 }
 
+/** "I sent this friend this show": one row per show per tagged friend per
+ * send. Keyed by the friend's profile id and the show's TMDB id and title,
+ * which outlive the contact row and the library show. */
 export interface SentRecommendationRow {
-  // Stores show IDs despite the column name — the column predates
-  // the dual usage. See server/routes/share.ts where rows are
-  // inserted.
-  recommendationId: string;
-  contactId: string;
-  sentAt: string;
+  id: string;
+  userId: string;
+  profileId: string;
+  friendProfileId: string;
+  tmdbId: number | null;
+  title: string;
+  sentAt: number;
 }
 
 export interface ShowRecommenderRow {

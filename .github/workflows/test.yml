@@ -1,0 +1,73 @@
+name: Tests
+
+# Runs on every branch push and pull request. The release workflow also calls
+# this through workflow_call so a release is never packaged from failing code.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Server and web
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install Dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Server tests
+        run: npm test
+
+  flutter:
+    name: Flutter client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/flutter
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies
+        run: flutter pub get
+
+      - name: Check formatting
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      - name: Analyze
+        run: flutter analyze
+
+      # Includes the shared parity fixture at the repository root.
+      - name: Flutter tests
+        run: flutter test
+
+      # Web-only code is chosen at compile time, so analysis alone does not
+      # prove the browser build still compiles.
+      - name: Web build
+        run: flutter build web --no-web-resources-cdn

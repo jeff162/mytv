@@ -1,0 +1,395 @@
+# Architecture Decision Log
+
+This is a concise record of durable product and architecture decisions. It is
+not a chronological transcript or a replacement for detailed design documents.
+Add an entry only when a future maintainer would otherwise reasonably reopen a
+settled question.
+
+## ADR-001: Flutter is the primary installed-client path
+
+**Status:** Accepted
+
+Flutter is the installed client on every platform: native builds for Android,
+Windows, Linux and, where it can be installed, iOS; and its web build,
+installed from the household server, where it cannot (iPhone, ADR-020). The
+React web application and Electron server wrapper remain supported, but
+Flutter is the long-term installed application path because it can own local
+SQLite storage and exercise one local-first model across desktop, mobile and
+browser.
+
+## ADR-002: Flutter ports core behavior from the web application
+
+**Status:** Accepted
+
+The web/server application is the behavioral reference for show management.
+Flutter may use different storage, transport, and platform controls, but it
+must not invent separate rules for watch progress, release availability,
+archive state, sorting, or familiar workflows. The parity matrix is the
+mechanism for making this testable rather than relying on a broad claim of
+similarity.
+
+## ADR-003: Profile IDs are identity; names and origin are metadata
+
+**Status:** Accepted
+
+Profiles are one shared conceptual pool. A profile can exist on one device,
+many devices, the server, or all of them. Stable profile IDs identify people;
+names can duplicate. Device-origin metadata is retained to disambiguate a
+chooser, not to establish a separate category of profile. Future profile merge
+or recovery must operate on IDs and links, never on name uniqueness.
+
+## ADR-004: A household server is optional but canonical for connected conflicts
+
+**Status:** Accepted
+
+Flutter must work offline with local SQLite as its immediate runtime source of
+truth. When a profile is connected to a household server and concurrent changes
+cannot safely both apply, the server's canonical snapshot resolves the conflict.
+The client refreshes from it rather than replaying known-stale local operations.
+
+## ADR-005: Snapshot and operation log have separate responsibilities
+
+**Status:** Accepted
+
+The server snapshot onboards new clients and recovers stale ones. The operation
+log is only an incremental catch-up stream for existing replicas. Retention may
+discard old operations after active devices acknowledge them; new clients must
+not depend on retained history to reconstruct a profile.
+
+## ADR-006: Sync uses domain-specific conflict rules
+
+**Status:** Accepted
+
+One universal timestamp or row version cannot express MyTV's intent. Show
+progress uses a server-owned concern version and can accept a stale forward
+advance; sources version details, availability, and relationships separately;
+deletes use tombstones. Generic timestamp comparison remains a compatibility
+fallback, not the complete conflict model.
+
+## ADR-007: Household sources require device-local opt-in
+
+**Status:** Accepted
+
+The server's household-source setting advertises a shared source scope. Each
+native installation separately chooses whether to participate. Connecting a
+device to a server does not imply consent to merge or replace its sources.
+
+## ADR-008: Discovery names are not durable server identity
+
+**Status:** Accepted
+
+`MYTV_SERVER_NAME` is a human-friendly display label and `MDNS_NAME` is a
+network route. The server instance ID is the durable identity. A client may use
+Bonjour/mDNS discovery to repair a saved route only after verifying the instance
+ID, and must not silently move to another household server based on a familiar
+name or IP address.
+
+## ADR-009: Opportunistic sync, not a permanent socket
+
+**Status:** Accepted
+
+Local mutations queue durable operations and request a short debounced sync.
+App resume, tab switches while offline and scheduled tasks use the same path;
+after an offline failure, requests wait out a fixed retry gap, while manual
+sync ignores it. This provides prompt household-LAN
+sync without a permanent connection or location/network permissions. Cellular
+policy and network-change triggers remain future additions to this mechanism.
+
+## ADR-010: Tests are derived from user behavior
+
+**Status:** Accepted
+
+Tests should first express a feature or conflict scenario and then test the
+smallest appropriate layer. In particular, Flutter parity tests should be
+derived from web behavior rather than from an existing Flutter implementation.
+The sync scenario catalog supplements focused unit and route tests with
+end-to-end expectations.
+
+## ADR-011: Devices join without enrollment
+
+**Status:** Accepted, revisit for internet-facing deployment
+
+Any device that can reach the household server can create a profile on it and
+sync. The network is the trust boundary (ADR-013).
+
+This replaces an optional shared password (`MYTV_DEVICE_JOIN_PASSWORD`) that a
+device had to send to create a profile or sync for the first time. It kept
+nothing out: every other route, including all of the web app's, was open to
+the same network, so anyone refused could use the web app instead. An approval
+step was considered and loses the same way, since anyone on the network could
+approve themselves. Making either mean something needs a login, which ADR-013
+rejects. The server refuses to start with the old setting, because an operator
+who set it expects new devices to be kept out.
+
+## ADR-012: Source availability is preferred over premature feature breadth
+
+**Status:** Accepted
+
+The project is source-available under PolyForm Noncommercial 1.0.0. The root
+`LICENSE` and README are authoritative. A packaged App Store or Google Play
+release remains possible, but is not assumed by current implementation plans.
+
+## ADR-013: No login mode; MyTV is household-only
+
+**Status:** Accepted, revisit if hosting for people outside one household
+
+The optional Firebase-authenticated mode (`AUTHORIZATION_REQUIRED=true`) was
+removed. Every request belongs to the single `local` account and the household
+network is the trust boundary.
+
+The mode did not provide the isolation it advertised: the web client checked
+its own Firebase login and sent the Google user id in a header, but the server
+never verified a token, so any client could claim any account. The Flutter
+client, the primary installed path (ADR-001), never supported it, and no
+deployment used it. Making it real would have meant server-side token
+verification tied to Google, for a use case the product does not have.
+
+The `accountId` column and the `local` value remain so the schema and backup
+format keep their shape. The server refuses to start with
+`AUTHORIZATION_REQUIRED=true`, because an operator who set it expects
+per-user protection that no longer exists. If MyTV is ever hosted for
+independent users, design server-verified authentication from scratch rather
+than restoring this mode.
+
+## ADR-014: Timestamps are integer epoch milliseconds
+
+**Status:** Accepted
+
+Every instant MyTV stores or sends is an integer of UTC epoch milliseconds.
+Calendar dates (air dates, `lastAiredDate`) stay `YYYY-MM-DD` text.
+
+Timestamps used to be text in two shapes: SQLite `CURRENT_TIMESTAMP`, which is
+UTC with no zone marker, and ISO-8601 from JS and Flutter. JS and Dart read the
+zone-less shape as local time, so last-write-wins checks saw every
+server-edited row as hours in the future and the server rejected device edits
+as stale. Comparing the two shapes as strings was wrong as well.
+
+Strict ISO text in a single format would also have fixed it, but only if every
+writer and every incoming sync or backup timestamp were normalized to exactly
+that format. Even the ISO values differed in precision (Flutter writes
+microseconds, JS milliseconds). An integer has one representation, so there is
+nothing to normalize, and comparing and sorting are plain numeric. The cost
+that usually argues for text, readability when looking at the raw database, is
+of no value here.
+
+
+## ADR-015: Backups have their own format version
+
+**Status:** Accepted
+
+Every backup carries `backupFormat`, a version of the backup document itself,
+separate from the database schema version. Import refuses backups without it,
+backups below the oldest supported format, and backups from a newer format.
+An older supported format is brought up to date by a small upgrade step on the
+JSON for each format bump.
+
+The schema version was the wrong thing to key on. A backup is a document that
+import reads field by field, and most migrations (new columns) leave its shape
+alone, so most schema bumps mean nothing to it. Each client's database also has
+its own schema numbering, so a server schema number means nothing to Flutter,
+while a format number can mean the same thing to every client.
+
+The plan this replaces would have restored older backups by rebuilding a
+scratch database at the backup's schema, inserting the rows, and running the
+migrations. That needs a copy of every old schema, which no longer exists
+(`buildBaseSchema` builds only the latest), and it would have sent current
+backups through the same detour. The cost of format steps is that a change that
+breaks the backup shape is written twice, once as a migration and once as a
+step. Such changes are rare, and the step is usually the simpler of the two.
+
+Backups from before format versioning are not restored at all; supporting them
+was not worth keeping the old converters. Newer backups are refused because
+older code could silently drop or misread fields it doesn't know.
+
+
+## ADR-016: A server restore reaches devices through generations, not replayed changes
+
+**Status:** Accepted
+
+A restore or wipe on the server (Replace import, Delete All My Data) raises a
+generation number for each scope it replaced: the profile, or the household
+source list. A device that synced against a different generation has its
+queued changes for that scope refused, and asks its user whether to reload from
+the server or keep its own copy apart. A device that missed changes the server
+has since purged (ADR-021) is asked the same when it has unsynced changes.
+
+Logging every deleted and restored row as a sync operation was the
+alternative. It has to cover every table, both source scopes and every restore
+route, with nothing to catch the one left out; it sends each device a delete
+and a create for every row, because a profile import gives restored rows new
+ids; and it still lets stale offline edits through, since a create of a new row
+or a progress edit to a row a full restore kept has no tombstone to stop it. A
+reload is one fetch of the snapshot devices already read on every sync.
+
+A generation, rather than a reset marker in the sync log, because the log is
+purged once active devices acknowledge it, and because the number also tells a
+returning device whether the server's data was replaced or the device was only
+away. The household list has its own generation so that one person's restore
+asks other people's devices only about the shared sources, and their show edits
+keep syncing.
+
+Asking rather than reloading automatically, because the device's copy may be
+the only good one left when the wrong backup was restored on the server.
+
+
+## ADR-017: A full restore from another system makes a new system
+
+**Status:** Accepted
+
+A full backup's Replace from a different MyTV install gives the server a new
+install id. A full Replace from the same install, a full Merge, and every
+profile import keep the server's id. A backup's id is never copied.
+
+The server used to take the backup's id, so that later backups looked like
+they came from the original. That left two systems able to hold one id, and a
+device could not tell the restored server from the one it had synced with: its
+sync positions and generations, kept per server id, would carry over to data
+they did not describe. After the restore the server holds another system's
+data, so a new id is the true statement. Devices that knew the old id treat
+the new one as a different server and ask before switching, and the switch
+asks about each profile whose copy here came from the old one. A profile used
+here that the new server does not have becomes device-only rather than being
+hidden, because the old server it belonged to may no longer exist.
+
+Keeping the server's own id was the other option. Every profile's generation
+would change, so devices would still ask, but the restored server would claim
+an identity whose history it no longer has.
+
+
+## ADR-018: A show's service is suggested from the profile's sources
+
+**Status:** Accepted
+
+When a show is added, its service is suggested by matching the show's TMDB
+data against the profile's own sources (`suggestServices` in
+`src/lib/sourceGraph.ts`, mirrored in Flutter's `SourceHelper`). TMDB's
+current providers and the show's networks are candidates; a candidate matches
+a source by name, or an OTA source by its network name, and aliases of one
+service count once. A service is picked for the user only when exactly one
+source matches. With several, the picker lists them and the user chooses; with
+none, TMDB's top provider is shown as a hint and nothing is picked. A TMDB
+refresh never changes a show's service.
+
+This replaces network preferences, which remembered the service picked for a
+TV network and suggested it for the next show from that network. They were
+added before sources could be mapped (aliases, carried channels, OTA network
+names), and the mapping now says the same thing with the user's own
+structure: a remembered pick could disagree with it, and lived only on the
+server, so Flutter would have needed it synced. The table is dropped and
+backups no longer carry it.
+
+Picking TMDB's top provider was the rule before. It ignored the profile's
+sources, so it suggested services the user did not have, and saving added
+TMDB's spelling as a new source, which is how one service came to have
+several sources ("Disney Plus" and "Disney+").
+
+
+## ADR-019: Archiving records Completed when everything aired has been watched
+
+**Status:** Accepted
+
+Archiving a show records `completed` when every episode that has aired has
+been watched, and `archived` (Finished Early) otherwise. A returning series
+counts: a show archived with nothing left to watch is still told about its
+next season, because only Finished Early shows never surface new episodes.
+Announced seasons with no aired episodes do not count against it. An archived
+show's badge reads the stored status, so it always matches the group it is
+listed under. An archived `caught-up` show (older data) counts as Completed
+for both, since it too had watched everything aired.
+
+The web's archive button and its card badge used to decide differently: the
+button compared the position against TMDB's season count, and the badge said
+a returning series was never completed. A show could sit under Completed with
+an Archived badge, and a show at the start of an announced, unaired season
+counted as completed. "Show is over" was the other rule considered: completed
+only when TMDB says the show has ended. It treats archiving a returning series
+as losing interest, but whether the user had watched everything is the better
+signal of that, and Caught Up should not be the only way to keep alerts on a
+show taken off the active list.
+
+## ADR-020: On iPhone the installed client is Flutter's web build
+
+**Status:** Accepted. Refines ADR-001.
+
+A native app can be installed on an iPhone only through Apple's paid developer
+program, or by re-signing it from a Mac every week, which is too much to ask of
+a household. So on iPhone the installed client is Flutter's web build, served
+by the household server and added to the Home Screen from Safari. It is the
+same app as the native builds: it keeps its own SQLite database in the
+browser's storage, works with no connection, and syncs with the server the
+same way.
+
+The alternative was the React web app as the installed PWA, with a database in
+the browser. That meant porting Flutter's local rules, sync and share-code
+handling to TypeScript, leaving two implementations of the same rules to keep
+in step, and until then the web app's replay of saved requests, which cannot
+see conflicts or results the server works out. The web build gets all of that
+from the code Flutter already has.
+
+What is accepted with it:
+
+- **It draws its own screen.** Flutter renders to a canvas rather than using
+  the browser's controls, so scrolling and text input feel less native than
+  Safari's, and each screen is slow the first time it opens.
+- **It needs the household server's HTTPS address.** Browsers run the service
+  worker that lets an installed app open offline only on a secure page, so a
+  household serves it over HTTPS (see `docs/backlog/https-setup.md`). It must
+  be served from the same address as the server's `/api`, which sends no
+  cross-origin headers.
+- **The browser sets the limits.** It cannot look for servers on the network
+  (it does not need to: the address it was loaded from is its server), read
+  the device's name, or save files except through the share sheet or a
+  download. iOS keeps a Home Screen app's storage apart from Safari's, so
+  installing it makes a new device. Whether iOS keeps that storage through
+  weeks of disuse is still to be confirmed.
+
+The React app stays the browser UI and the behavioral reference (ADR-002).
+Household features need the server in every client.
+
+## ADR-021: A device's cursor, not its absence, decides whether it can catch up
+
+**Status:** Accepted
+
+The server purges a profile's sync log up to the oldest cursor among its
+devices and records how far it purged. A device whose cursor is older than
+that point missed changes that are gone: its pull is answered with a snapshot
+refresh, and its push, which carries its cursor, is refused whole. With
+unsynced changes it asks its user to reload or keep its copy (ADR-016).
+
+The rule it replaces judged a device by how long ago it was last seen
+(`MYTV_SYNC_DEVICE_ACTIVE_DAYS`). That window still decides how long an absent
+device holds back the purge, and when the server forgets it. But absence only
+approximates what matters: a device away a long time loses nothing if the log
+still holds what it missed, and the server could not forget a device's record,
+because a returning device without a record looked new and its stale queue
+went through. With the cursor on every push, a forgotten device needs no
+special case: it stopped holding the purge back when it was forgotten, so its
+cursor is older than the purge point.
+
+The purge point is stored rather than read from the log, because purging
+usually empties the log, and an empty log hid every gap.
+
+## ADR-022: A collision no rule settles is held for the user, not discarded
+
+**Status:** Accepted
+
+A device syncs by pulling the changes after its cursor, comparing its queued
+changes with the server's rows, and only then sending them. Where its change
+meets a change from elsewhere, a rule settles it if one gives the obvious
+answer: the farther watch position wins, and for fields without a version the
+newest edit of each field wins. Otherwise (a source's details, availability or
+links changed in both places; an edit on one side against a delete on the
+other) the change is held on the device, with the other version, until the
+user picks one. Everything else keeps syncing meanwhile.
+
+Pushing first and letting the server refuse stale changes was the alternative,
+and what came before. The refused change was dropped into a report the user
+rarely opened, so a rename or an edit to a show deleted elsewhere vanished
+without the user ever seeing both versions. No rule can pick between two names
+or between keeping and deleting a show; only the user knows.
+
+The server still refuses the same collisions, without discarding them, and the
+device compares again. A device's comparison can be stale (another device can
+push between its pull and its push), and an older app does not compare at
+all, so the data stays right only if the server keeps the final check. The
+device's comparison is there so the user sees the collision.
