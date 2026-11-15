@@ -668,6 +668,7 @@ class LocalSyncService {
       'service': 'service',
     },
     'contact': {'name': 'name'},
+    'profile': {'name': 'name', 'initials': 'initials', 'color': 'color'},
   };
 
   static String _joinLabels(List<String> labels) {
@@ -1028,6 +1029,9 @@ class LocalSyncService {
     if (entityType == 'sent' && action == 'create') {
       return _applySent({...payload, 'id': entityId});
     }
+    // A profile's name and picture are read from the server's profile list,
+    // which the load after every sync fetches, so a pulled 'profile' edit
+    // needs nothing here.
 
     return false;
   }

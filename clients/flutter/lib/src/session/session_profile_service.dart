@@ -31,27 +31,41 @@ class SessionProfileService {
     await bootstrapServiceProvider().setActiveProfileId(profileId);
   }
 
-  /// Creates the profile on the connected server, or on this device when
-  /// there is none. [session] may say a server is connected after it has
-  /// gone away, so a server that cannot be reached also means this device;
-  /// the caller says so, and the user can add the profile to the server
-  /// later. A server that answers with a refusal is an error, not a
-  /// fallback.
+  /// Creates a profile on the connected server, or on this device when
+  /// [private] or when there is no connection. [session] may say a server
+  /// is connected after it has gone away, so a server that cannot be
+  /// reached ([serverUnreachable]) also means this device. A profile made
+  /// on this device without [private] waits to join the server and joins
+  /// on the next sync that reaches it. A server that answers with a
+  /// refusal is an error, not a fallback.
   Future<({AppProfile profile, bool serverUnreachable})> createProfile(
     SessionBootstrapResult session, {
     required String name,
+    String? initials,
+    String? color,
+    bool private = false,
   }) async {
     final bootstrapService = bootstrapServiceProvider();
+    Future<AppProfile> createLocal() => bootstrapService.createLocalProfile(
+      name: name,
+      initials: initials,
+      color: color,
+      private: private,
+    );
     AppProfile newProfile;
     var serverUnreachable = false;
-    if (session.instanceId.isEmpty) {
-      newProfile = await bootstrapService.createLocalProfile(name: name);
+    if (private || session.instanceId.isEmpty) {
+      newProfile = await createLocal();
     } else {
       try {
-        newProfile = await bootstrapService.createServerProfile(name: name);
+        newProfile = await bootstrapService.createServerProfile(
+          name: name,
+          initials: initials,
+          color: color,
+        );
       } on Object catch (error) {
         if (!TaskErrorPolicy.isLikelyOfflineError(error)) rethrow;
-        newProfile = await bootstrapService.createLocalProfile(name: name);
+        newProfile = await createLocal();
         serverUnreachable = true;
       }
     }
@@ -66,13 +80,35 @@ class SessionProfileService {
     return newProfile;
   }
 
-  Future<void> renameLocalProfile(
+  Future<AppProfile?> updateLocalProfile(
     AppProfile profile, {
     required String name,
-  }) async {
-    await bootstrapServiceProvider().renameLocalProfile(
+    required String? initials,
+    required String color,
+    required bool private,
+  }) {
+    return bootstrapServiceProvider().updateLocalProfile(
       profileId: profile.id,
       name: name,
+      initials: initials,
+      color: color,
+      private: private,
+    );
+  }
+
+  /// Saves a server profile's name and picture here and queues them for
+  /// its next sync; see [SessionBootstrapService.saveServerProfileEdit].
+  Future<AppProfile> saveServerProfileEdit(
+    AppProfile profile, {
+    required String name,
+    required String? initials,
+    required String color,
+  }) {
+    return bootstrapServiceProvider().saveServerProfileEdit(
+      profile: profile,
+      name: name,
+      initials: initials,
+      color: color,
     );
   }
 

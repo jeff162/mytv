@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -88,5 +89,101 @@ void main() {
       throwsA(isA<SessionBootstrapException>()),
     );
     expect(await database.getSetting('session.localProfilesJson'), isNull);
+  });
+
+  test(
+    'a private profile is created on this device without asking the server',
+    () async {
+      var requests = 0;
+      final service = serviceAnswering((request) async {
+        requests++;
+        return http.Response('{}', 500);
+      });
+
+      final result = await service.createProfile(
+        staleSession,
+        name: 'Jo',
+        initials: 'JX',
+        color: '00695c',
+        private: true,
+      );
+
+      expect(requests, 0);
+      expect(result.serverUnreachable, isFalse);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(
+          database,
+          result.profile.id,
+        ),
+        isTrue,
+      );
+      expect([result.profile.initials, result.profile.color], ['JX', '00695c']);
+    },
+  );
+
+  test(
+    'editing a server profile saves it here and queues only what changed',
+    () async {
+      var requests = 0;
+      final service = serviceAnswering((request) async {
+        requests++;
+        return http.Response('{}', 500);
+      });
+      const sid = AppProfile(
+        id: 'sid',
+        name: 'Sid',
+        initials: 'SX',
+        color: '00695c',
+      );
+      await database.setSetting(
+        key: 'session.serverProfilesJson',
+        value: jsonEncode([sid.toJson()]),
+      );
+
+      await service.saveServerProfileEdit(
+        sid,
+        name: 'Sidney',
+        initials: 'SX',
+        color: 'ef6c00',
+      );
+
+      // Works offline: nothing is asked of the server.
+      expect(requests, 0);
+      final cached =
+          (jsonDecode(
+                    (await database.getSetting('session.serverProfilesJson'))!,
+                  )
+                  as List)
+              .cast<Map<String, Object?>>();
+      expect(
+        [cached.single['name'], cached.single['color']],
+        ['Sidney', 'ef6c00'],
+      );
+      final queued = await database.getQueuedOperations(profileId: 'sid');
+      expect(queued.single.entityType, 'profile');
+      expect(queued.single.entityId, 'sid');
+      expect(queued.single.action, 'update');
+      final payload = jsonDecode(queued.single.payloadJson!) as Map;
+      // The unchanged initials stay out, so they cannot undo a change made
+      // to them elsewhere.
+      expect(payload.keys.toSet(), {'id', 'name', 'color', 'updatedAt'});
+      expect([payload['name'], payload['color']], ['Sidney', 'ef6c00']);
+    },
+  );
+
+  test('an edit that changes nothing queues nothing', () async {
+    final service = serviceAnswering(
+      (request) async => http.Response('{}', 500),
+    );
+    const sid = AppProfile(id: 'sid', name: 'Sid', color: '00695c');
+
+    await service.saveServerProfileEdit(
+      sid,
+      name: 'Sid',
+      initials: null,
+      color: '00695c',
+    );
+
+    expect(await database.getQueuedOperations(profileId: 'sid'), isEmpty);
   });
 }

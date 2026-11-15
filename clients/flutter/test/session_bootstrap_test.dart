@@ -80,6 +80,55 @@ void main() {
       expect(session.activeProfileId, isNull);
     });
 
+    test('a profile edit not yet sent stays over the server\'s list', () async {
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-1',
+          profileId: 'profile-1',
+          entityType: 'profile',
+          entityId: 'profile-1',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 'profile-1',
+            'color': 'ef6c00',
+            'updatedAt': 1000,
+          }),
+          createdAt: 1000,
+        ),
+      );
+      final service = SessionBootstrapService(
+        database: database,
+        authState: AuthState.localUnauthenticated,
+        httpClient: MockClient((request) async {
+          switch (request.url.path) {
+            case '/api/config':
+              return http.Response(
+                '{"hasTmdb":false,"instanceId":"server-1","serverName":"Den"}',
+                200,
+              );
+            case '/api/profiles':
+              return http.Response(
+                '[{"id":"profile-1","name":"Jamie","color":"283593","originKind":"server"}]',
+                200,
+              );
+            case '/api/account-settings':
+              return http.Response(
+                '{"householdSources":false,"enableAI":true,"showRecommendations":true}',
+                200,
+              );
+          }
+          return http.Response('not found', 404);
+        }),
+      );
+
+      final session = await service.bootstrap();
+
+      final profile = session.profiles.single;
+      expect(profile.color, 'ef6c00');
+      // Fields the edit did not touch come from the server.
+      expect(profile.name, 'Jamie');
+    });
+
     test('server bootstrap preserves active local profile in profile list', () async {
       await database.setSetting(
         key: 'session.localProfilesJson',

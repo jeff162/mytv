@@ -183,6 +183,17 @@ class SyncClient {
     return added;
   }
 
+  /// The install id the server answers with (`/api/config`), which says
+  /// which server this address reaches.
+  Future<String> fetchInstanceId() async {
+    final response = await _httpClient.get(
+      _uri('/api/config'),
+      headers: await _headers(),
+    );
+    final instanceId = _expectSuccess(response)['instanceId'];
+    return instanceId is String ? instanceId : '';
+  }
+
   /// The profile's current sync generations.
   Future<SyncGenerations> fetchGenerations() async {
     final response = await _httpClient.get(

@@ -3,28 +3,13 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../theme/mytv_theme.dart';
+import 'profile_avatar.dart';
 import 'session_models.dart';
 
 enum ProfileAddChoiceType { createNew, connectExisting }
 
-enum ProfileEditActionType { save, delete, addToServer }
-
 enum ProfileChooserActionType { select, add, edit }
-
-class ProfileEditAction {
-  const ProfileEditAction.save(this.name) : type = ProfileEditActionType.save;
-
-  const ProfileEditAction.delete()
-    : type = ProfileEditActionType.delete,
-      name = null;
-
-  const ProfileEditAction.addToServer()
-    : type = ProfileEditActionType.addToServer,
-      name = null;
-
-  final ProfileEditActionType type;
-  final String? name;
-}
 
 class ProfileChooserAction {
   const ProfileChooserAction.select(this.profile)
@@ -53,11 +38,15 @@ class ProfileAddChoice {
   final AppProfile? profile;
 }
 
+/// The chooser marks a profile that is not on the server: "Private", or
+/// "Waiting to join" for one that joins the next time the server is
+/// reached. A household profile has no mark.
 Future<ProfileChooserAction?> showProfileChooserDialog({
   required BuildContext context,
   required List<AppProfile> profiles,
   required String? activeProfileId,
-  required bool Function(AppProfile profile) canEditProfile,
+  Set<String> deviceOnlyProfileIds = const <String>{},
+  Set<String> waitingToJoinProfileIds = const <String>{},
 }) {
   final uniqueProfiles = _uniqueProfilesById(profiles);
   final duplicateNames = _duplicateProfileNames(uniqueProfiles);
@@ -79,8 +68,12 @@ Future<ProfileChooserAction?> showProfileChooserDialog({
                 _ProfileChoiceCard(
                   profile: profile,
                   label: _profileLabel(profile, duplicateNames),
+                  status: waitingToJoinProfileIds.contains(profile.id)
+                      ? 'Waiting to join'
+                      : deviceOnlyProfileIds.contains(profile.id)
+                      ? 'Private'
+                      : null,
                   selected: profile.id == activeProfileId,
-                  canEdit: canEditProfile(profile),
                   onSelect: () => Navigator.of(
                     context,
                   ).pop(ProfileChooserAction.select(profile)),
@@ -100,29 +93,20 @@ Future<ProfileChooserAction?> showProfileChooserDialog({
   );
 }
 
-Future<String?> showCreateLocalProfileDialog({required BuildContext context}) {
-  return _showLocalProfileNameDialog(
-    context: context,
-    title: 'Create Profile',
-    actionLabel: 'Create',
-    initialName: '',
-  ).then((action) => action?.name);
-}
-
 class _ProfileChoiceCard extends StatelessWidget {
   const _ProfileChoiceCard({
     required this.profile,
     required this.label,
+    required this.status,
     required this.selected,
-    required this.canEdit,
     required this.onSelect,
     required this.onEdit,
   });
 
   final AppProfile profile;
   final String label;
+  final String? status;
   final bool selected;
-  final bool canEdit;
   final VoidCallback onSelect;
   final VoidCallback onEdit;
 
@@ -148,13 +132,7 @@ class _ProfileChoiceCard extends StatelessWidget {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                CircleAvatar(
-                  radius: 28,
-                  child: Text(
-                    _profileInitials(profile.name),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                ),
+                ProfileAvatar(profile: profile, size: 56),
                 const SizedBox(height: 12),
                 Text(
                   label,
@@ -162,20 +140,31 @@ class _ProfileChoiceCard extends StatelessWidget {
                   textAlign: TextAlign.center,
                   style: const TextStyle(fontWeight: FontWeight.bold),
                 ),
+                if (status case final status?)
+                  Text(
+                    status,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: MyTvPalette.of(context).textTertiary,
+                    ),
+                  ),
               ],
             ),
           ),
         ),
-        if (canEdit)
-          Positioned(
-            right: -4,
-            top: -4,
-            child: IconButton.filledTonal(
-              onPressed: onEdit,
-              icon: const Icon(Icons.edit_outlined, size: 16),
-              tooltip: 'Edit profile',
-            ),
+        // Every profile can be edited, as on the web; the editor works out
+        // what the profile allows.
+        Positioned(
+          right: -4,
+          top: -4,
+          child: IconButton.filledTonal(
+            onPressed: onEdit,
+            icon: const Icon(Icons.edit_outlined, size: 16),
+            tooltip: 'Edit profile',
           ),
+        ),
       ],
     );
   }
@@ -207,23 +196,6 @@ class _AddProfileCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// [serverName] is the connected server, if any; with one, the dialog
-/// offers to add this device-only profile to it.
-Future<ProfileEditAction?> showRenameLocalProfileDialog({
-  required BuildContext context,
-  required String currentName,
-  String? serverName,
-}) {
-  return _showLocalProfileNameDialog(
-    context: context,
-    title: 'Rename Local Profile',
-    actionLabel: 'Save',
-    initialName: currentName,
-    allowDelete: true,
-    addToServerName: serverName,
-  );
 }
 
 Future<ProfileAddChoice?> showServerProfileAddDialog({
@@ -323,72 +295,6 @@ Future<bool> confirmDeleteLocalProfileDialog({
   return confirmed == true;
 }
 
-Future<ProfileEditAction?> _showLocalProfileNameDialog({
-  required BuildContext context,
-  required String title,
-  required String actionLabel,
-  required String initialName,
-  bool allowDelete = false,
-  String? addToServerName,
-}) async {
-  final nameController = TextEditingController(text: initialName);
-
-  final action = await showDialog<ProfileEditAction>(
-    context: context,
-    builder: (context) {
-      return AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: nameController,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'Profile name',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final name = nameController.text.trim();
-              if (name.isEmpty) {
-                return;
-              }
-
-              Navigator.of(context).pop(ProfileEditAction.save(name));
-            },
-            child: Text(actionLabel),
-          ),
-          if (addToServerName != null)
-            TextButton.icon(
-              onPressed: () => Navigator.of(
-                context,
-              ).pop(const ProfileEditAction.addToServer()),
-              icon: const Icon(Icons.cloud_upload_outlined),
-              label: Text('Add to $addToServerName'),
-            ),
-          if (allowDelete)
-            TextButton.icon(
-              onPressed: () =>
-                  Navigator.of(context).pop(const ProfileEditAction.delete()),
-              icon: const Icon(Icons.delete_outline),
-              label: const Text('Delete Profile'),
-            ),
-        ],
-      );
-    },
-  );
-
-  Future<void>.delayed(const Duration(milliseconds: 300), () {
-    nameController.dispose();
-  });
-
-  return action;
-}
-
 List<AppProfile> _uniqueProfilesById(List<AppProfile> profiles) {
   final seen = <String>{};
   return [
@@ -432,16 +338,4 @@ String? _profileOriginLabel(AppProfile profile) {
   final deviceName = profile.originDeviceName?.trim();
   if (deviceName == null || deviceName.isEmpty) return 'Device profile';
   return deviceName;
-}
-
-String _profileInitials(String name) {
-  final parts = name
-      .trim()
-      .split(RegExp(r'\s+'))
-      .where((part) => part.isNotEmpty)
-      .toList();
-  if (parts.isEmpty) return '?';
-  final first = parts.first[0];
-  final second = parts.length > 1 ? parts.last[0] : '';
-  return (first + second).toUpperCase();
 }

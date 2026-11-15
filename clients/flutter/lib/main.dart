@@ -16,6 +16,7 @@ import 'src/contacts/friend_network_sheet.dart';
 import 'src/contacts/contact_mutation_service.dart';
 import 'src/backup/backup_export.dart';
 import 'src/backup/backup_import.dart';
+import 'src/device/browser.dart';
 import 'src/device/device_identity_service.dart';
 import 'src/device/native_share.dart';
 import 'src/discovery/server_discovery_service.dart';
@@ -58,11 +59,14 @@ import 'src/sources/source_reactivation.dart';
 import 'src/sources/sources_page.dart';
 import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_dialogs.dart';
+import 'src/settings/storage_risk_page.dart';
 import 'src/settings/device_settings_service.dart';
 import 'src/settings/local_configuration_page.dart';
 import 'src/settings/manage_data_page.dart';
 import 'src/settings/settings_tab.dart';
 import 'src/session/local_profile_dialogs.dart';
+import 'src/session/profile_avatar.dart';
+import 'src/session/profile_editor_dialog.dart';
 import 'src/session/profile_setup_content.dart';
 import 'src/session/profile_share_secret_store.dart';
 import 'src/session/session_bootstrap.dart';
@@ -175,6 +179,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _isResettingDevice = false;
   bool _isDeletingData = false;
   bool _isSyncing = false;
+  // Whether the browser promised to keep the web build's storage; always
+  // true natively, and null until the browser answers.
+  bool? _storageKept;
   bool _refreshingShowData = false;
   bool _exporting = false;
   bool _importing = false;
@@ -243,6 +250,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onChangesRefused: (detail) {
         if (mounted) _showMessage(detail);
       },
+      onProfileJoinedServer: (profile, serverName) {
+        _showMessage('${profile.name} joined $serverName.');
+        _refreshSnapshot();
+      },
+      onProfileJoinRefused: (profile, serverName, reason) {
+        _showMessage(
+          "Couldn't add ${profile.name} to $serverName: $reason. It's kept "
+          'on this device as private; turn off Private in its editor to try '
+          'again.',
+        );
+        _refreshSnapshot();
+      },
       serverConnectionService: _serverConnectionService,
     );
     _opportunisticSyncService = OpportunisticSyncService(
@@ -298,6 +317,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       reload: reloadToServedBuild,
     )..addListener(_onWebBuildUpdateChanged);
     unawaited(_webBuildUpdate.check());
+    unawaited(_requestPersistentStorage());
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
   }
@@ -528,7 +548,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
     _showMessage(
       "${profile.name} isn't on $serverName, so it's kept on this device "
-      'only. You can add it again from its edit dialog.',
+      'only. You can add it again by turning off Private in its editor.',
     );
   }
 
@@ -2125,12 +2145,26 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       });
     }
 
+    var unreachable = false;
     try {
       await _syncOrchestrator.bootstrapActiveProfileFromServer();
     } on Object catch (error) {
-      if (mounted) {
+      // An unreachable server is normal for the installed app: the profile
+      // is switched and shows its data from this device, and the next sync
+      // catches up, so only the screen goes offline, as for any other sync.
+      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
+      if (mounted && !unreachable) {
+        final session = _lastSnapshot?.session;
+        final name = session == null
+            ? 'this profile'
+            : _sessionProfileService
+                      .activeProfileFor(session, profileId)
+                      ?.name ??
+                  'this profile';
+        final reason = error is SyncClientException ? error.message : '$error';
         _showMessage(
-          'Profile selected, but server data could not be loaded: $error',
+          "Couldn't sync $name with ${session?.serverName ?? 'the server'}: "
+          '$reason',
         );
       }
     } finally {
@@ -2140,6 +2174,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             _activeProfileId = profileId;
             _isSyncing = false;
           },
+          offline: unreachable,
         );
       }
     }
@@ -2183,40 +2218,134 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
+  /// What the profile editor's Private switch offers for [profile], or for
+  /// a new profile when it is null.
+  ProfileSyncSetting _profileSyncSetting(
+    SessionBootstrapResult session,
+    AppProfile? profile,
+  ) {
+    final serverName = _serverLabel(session);
+    if (profile != null && !session.deviceOnlyProfileIds.contains(profile.id)) {
+      return OnServerSync(serverName: serverName);
+    }
+    final hasServer =
+        _lastSnapshot?.config.serverBaseUrl.trim().isNotEmpty ?? false;
+    if (!hasServer) return const NoServerSync();
+    return ChoosableSync(
+      serverName: serverName,
+      private: profile?.private ?? false,
+      connected: session.instanceId.isNotEmpty,
+    );
+  }
+
+  /// The server's name for messages. Offline the session has none, so this
+  /// says what it is.
+  String _serverLabel(SessionBootstrapResult session) =>
+      session.instanceId.isNotEmpty
+      ? session.serverName
+      : 'your household server';
+
   Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
     if (!mounted) return;
-    final name = await showCreateLocalProfileDialog(context: context);
+    await showProfileEditorDialog(
+      context: context,
+      sync: _profileSyncSetting(session, null),
+      onSave: (edit) async {
+        await _saveDeviceName();
+        final AppProfile profile;
+        final bool serverUnreachable;
+        try {
+          (:profile, :serverUnreachable) = await _sessionProfileService
+              .createProfile(
+                session,
+                name: edit.name,
+                initials: edit.initials,
+                color: edit.color,
+                private: edit.private,
+              );
+        } on Object catch (error) {
+          return 'Could not create the profile: $error';
+        }
 
-    if (name == null) return;
-    await _saveDeviceName();
-    final AppProfile profile;
-    final bool serverUnreachable;
-    try {
-      (:profile, :serverUnreachable) = await _sessionProfileService
-          .createProfile(session, name: name);
-    } on Object catch (error) {
-      if (mounted) {
-        _showMessage('Could not create profile: $error');
-      }
+        _refreshSnapshot(
+          updateState: () {
+            _activeProfileId = profile.id;
+          },
+          offline: serverUnreachable,
+        );
+        final serverName = _serverLabel(session);
+        final waiting =
+            !edit.private && (serverUnreachable || session.instanceId.isEmpty);
+        _showMessage(
+          edit.private
+              ? '${profile.name} was created on this device.'
+              : waiting
+              ? '${profile.name} was created on this device and joins '
+                    '$serverName the next time this device reaches it.'
+              : '${profile.name} was created on ${session.serverName}.',
+        );
+        if (waiting) _requestOpportunisticSync();
+        return null;
+      },
+    );
+  }
+
+  /// The editor for an existing profile. A profile only on this device is
+  /// saved here, and with Private off it waits to join the server; a
+  /// profile on the server is saved here too and its change synced.
+  Future<void> _showEditProfileDialog(
+    SessionBootstrapResult session,
+    AppProfile profile,
+  ) async {
+    final deviceOnly = session.deviceOnlyProfileIds.contains(profile.id);
+    AppProfile? join;
+    var synced = false;
+    final outcome = await showProfileEditorDialog(
+      context: context,
+      profile: profile,
+      sync: _profileSyncSetting(session, profile),
+      allowDelete: deviceOnly,
+      onSave: (edit) async {
+        if (deviceOnly) {
+          final saved = await _sessionProfileService.updateLocalProfile(
+            profile,
+            name: edit.name,
+            initials: edit.initials,
+            color: edit.color,
+            private: edit.private,
+          );
+          if (saved == null) {
+            return '${profile.name} is no longer on this device.';
+          }
+          if (!edit.private) join = saved;
+          return null;
+        }
+        await _sessionProfileService.saveServerProfileEdit(
+          profile,
+          name: edit.name,
+          initials: edit.initials,
+          color: edit.color,
+        );
+        synced = true;
+        return null;
+      },
+    );
+    if (!mounted || outcome == null) return;
+    if (outcome == ProfileEditorOutcome.deleteRequested) {
+      await _confirmDeleteLocalProfile(session, profileOverride: profile);
       return;
     }
-
-    _refreshSnapshot(
-      updateState: () {
-        _activeProfileId = profile.id;
-      },
-      offline: serverUnreachable,
-    );
-    final serverName = session.serverName;
-    _showMessage(
-      session.instanceId.isEmpty
-          ? 'Local profile created.'
-          : serverUnreachable
-          ? "Couldn't reach $serverName, so ${profile.name} was created on "
-                'this device only. You can add it to $serverName later from '
-                'its edit dialog.'
-          : 'Local profile created and linked to this server.',
-    );
+    // A profile already waiting, edited offline, joins on a later sync as
+    // before; trying now would only end in "couldn't reach".
+    if (join case final joining?
+        when profile.private || session.instanceId.isNotEmpty) {
+      await _joinServerNow(session, joining);
+      return;
+    }
+    _refreshSnapshot();
+    // Sent with the profile's next sync, like any edit; an edit to another
+    // profile waits until that profile is next used here.
+    if (synced) _requestOpportunisticSync();
   }
 
   Future<void> _saveDeviceName() async {
@@ -2230,8 +2359,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       context: context,
       profiles: session.profiles,
       activeProfileId: _activeProfileId ?? session.activeProfileId,
-      canEditProfile: (profile) =>
-          session.deviceOnlyProfileIds.contains(profile.id),
+      deviceOnlyProfileIds: session.deviceOnlyProfileIds,
+      waitingToJoinProfileIds: session.waitingToJoinProfileIds,
     );
     if (action == null) return;
 
@@ -2247,86 +2376,54 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       case ProfileChooserActionType.edit:
         final profile = action.profile;
         if (profile == null) return;
-        await _showRenameLocalProfileDialog(session, profileOverride: profile);
+        await _showEditProfileDialog(session, profile);
         break;
     }
   }
 
-  Future<void> _showRenameLocalProfileDialog(
-    SessionBootstrapResult session, {
-    AppProfile? profileOverride,
-  }) async {
-    final activeProfile =
-        profileOverride ??
-        _sessionProfileService.activeProfileFor(session, _activeProfileId);
-    if (activeProfile == null) {
-      return;
-    }
-
-    final action = await showRenameLocalProfileDialog(
-      context: context,
-      currentName: activeProfile.name,
-      serverName: session.instanceId.isEmpty ? null : session.serverName,
-    );
-
-    if (action == null) return;
-    if (action.type == ProfileEditActionType.delete) {
-      await _confirmDeleteLocalProfile(session, profileOverride: activeProfile);
-      return;
-    }
-    if (action.type == ProfileEditActionType.addToServer) {
-      await _addProfileToServer(session, activeProfile);
-      return;
-    }
-    final name = action.name;
-    if (name == null) return;
-    await _sessionProfileService.renameLocalProfile(activeProfile, name: name);
-
-    _refreshSnapshot();
-    _showMessage('Local profile renamed.');
-  }
-
-  /// Puts a device-only profile on the connected server with everything it
-  /// changed while it was only here, then makes it the active profile and
-  /// syncs it, so it picks up anything the server adds (such as household
-  /// sources).
-  Future<void> _addProfileToServer(
+  /// Runs the sync that joins [profile], saved with Private off, so the
+  /// user hears at once whether it got there. The join and its messages
+  /// are [SyncOrchestrator.joinWaitingProfiles]'s; this adds the message
+  /// for a server that cannot be reached, then makes the profile active
+  /// once it has joined and syncs it.
+  Future<void> _joinServerNow(
     SessionBootstrapResult session,
     AppProfile profile,
   ) async {
-    if (_isSyncing) return;
+    if (_isSyncing) {
+      // The sync under way may have started before the save; one after it
+      // makes sure.
+      _requestOpportunisticSync();
+      return;
+    }
     setState(() {
       _isSyncing = true;
     });
-    var unreachable = false;
     try {
-      await _syncOrchestrator.addProfileToServer(profile);
-      if (_activeProfileId != profile.id) {
-        await _sessionProfileService.setActiveProfileId(profile.id);
-        _activeProfileId = profile.id;
-      }
-      _showMessage('${profile.name} is now on ${session.serverName}.');
-      try {
-        await _syncOrchestrator.synchronizeNow();
-      } on Object {
-        // The profile is on the server; the next sync catches up.
-      }
+      await _synchronizeNow();
     } on Object catch (error) {
-      unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
       _showMessage(
-        unreachable
-            ? "Couldn't reach ${session.serverName}, so ${profile.name} is "
-                  "still on this device only. Try again when it's back."
-            : "Couldn't add ${profile.name} to ${session.serverName}: $error",
-      );
-    } finally {
-      _refreshSnapshot(
-        updateState: () {
-          _isSyncing = false;
-        },
-        offline: unreachable,
+        TaskErrorPolicy.isLikelyOfflineError(error)
+            ? "Couldn't reach ${_serverLabel(session)}, so ${profile.name} "
+                  "joins it when it's back."
+            : 'Sync failed: $error',
       );
     }
+    final joined = !await SessionBootstrapService.isDeviceOnlyProfile(
+      LocalDatabase.instance,
+      profile.id,
+    );
+    if (!mounted) return;
+    if (joined && _activeProfileId != profile.id) {
+      await _sessionProfileService.setActiveProfileId(profile.id);
+      _activeProfileId = profile.id;
+      _requestOpportunisticSync();
+    }
+    _refreshSnapshot(
+      updateState: () {
+        _isSyncing = false;
+      },
+    );
   }
 
   Future<void> _confirmDeleteLocalProfile(
@@ -2365,13 +2462,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     });
     try {
       final activeProfileId = _activeProfileId;
+      // A profile waiting to join syncs, which joins it.
       if (activeProfileId != null &&
           await SessionBootstrapService.isDeviceOnlyProfile(
             LocalDatabase.instance,
             activeProfileId,
-          )) {
+          ) &&
+          !(await SessionBootstrapService.waitingToJoinProfiles(
+            LocalDatabase.instance,
+          )).any((profile) => profile.id == activeProfileId)) {
         _showMessage(
-          'This profile is only on this device. Add it to the server to sync it.',
+          'This profile is private, so it stays on this device. Turn off '
+          'Private in its editor to sync it.',
         );
         return;
       }
@@ -2570,18 +2672,31 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// The page header's profile circle, which opens the profile chooser.
-  /// The profile circle on every page header. A green dot marks a device
-  /// connected to its server and syncing this profile; being offline is
-  /// normal for the installed app, so it shows nothing.
+  /// A green dot marks a connected server, and where it sits says whether
+  /// this profile syncs with it: at the bottom when only the device is
+  /// connected (the profile is only on this device, or this device kept
+  /// its own copy after a reset), at the top when the profile syncs too.
+  /// Position rather than a second color carries the difference, so it
+  /// reads without telling colors apart. Being offline is normal for the
+  /// installed app, so it shows nothing.
   Widget _buildProfileChooser(HomeSnapshot data) {
     final session = data.session;
-    final label = _activeProfileName(session) ?? 'Profile';
-    final connected = session.instanceId.isNotEmpty && !data.keptOnDevice;
+    final profile =
+        _sessionProfileService.activeProfileFor(
+          session,
+          _activeProfileId ?? session.activeProfileId,
+        ) ??
+        const AppProfile(id: '', name: 'Profile');
+    final connected = session.instanceId.isNotEmpty;
+    final profileSyncs = connected && _unsyncedReason(data) == null;
     final palette = MyTvPalette.of(context);
 
     return Tooltip(
-      message: connected
-          ? 'Switch profile (connected to ${session.serverName})'
+      message: profileSyncs
+          ? 'Switch profile (syncing with ${session.serverName})'
+          : connected
+          ? "Switch profile (connected to ${session.serverName}; this "
+                "profile isn't syncing)"
           : 'Switch profile',
       child: InkWell(
         customBorder: const CircleBorder(),
@@ -2589,24 +2704,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         child: Stack(
           clipBehavior: Clip.none,
           children: [
-            CircleAvatar(
-              radius: 16,
-              backgroundColor: palette.surfaceMuted,
-              foregroundColor: palette.textSecondary,
-              child: Text(
-                _profileInitials(label),
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 13,
-                ),
-              ),
-            ),
+            ProfileAvatar(profile: profile, size: 32),
             if (connected)
               Positioned(
                 right: -1,
-                bottom: -1,
+                top: profileSyncs ? -1 : null,
+                bottom: profileSyncs ? null : -1,
                 child: Container(
-                  key: const ValueKey('server-connected-dot'),
+                  key: ValueKey(
+                    profileSyncs
+                        ? 'profile-syncing-dot'
+                        : 'server-connected-dot',
+                  ),
                   width: 10,
                   height: 10,
                   decoration: BoxDecoration(
@@ -2626,18 +2735,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     return _sessionProfileService
         .activeProfileFor(session, _activeProfileId ?? session.activeProfileId)
         ?.name;
-  }
-
-  String _profileInitials(String name) {
-    final parts = name
-        .trim()
-        .split(RegExp(r'\s+'))
-        .where((part) => part.isNotEmpty)
-        .toList();
-    if (parts.isEmpty) return '?';
-    final first = parts.first[0];
-    final second = parts.length > 1 ? parts.last[0] : '';
-    return (first + second).toUpperCase();
   }
 
   Future<void> _startWatchingNewRelease(LocalShow show) async {
@@ -2836,6 +2933,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         : !connected
         ? 'You need to be connected to the household server to share with '
               'household profiles.'
+        : session.waitingToJoinProfileIds.contains(activeProfileId)
+        ? "This profile hasn't joined ${session.serverName} yet. You can "
+              'share with household profiles once it has.'
         : deviceOnlyIds.contains(activeProfileId)
         ? 'This profile is only on this device. Add it to '
               '${session.serverName} to share with household profiles.'
@@ -3225,6 +3325,46 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onOpenLink: _openLink,
       webBuildUpdate: _webBuildUpdate,
       onReloadToNewBuild: () => unawaited(_reloadToNewBuild()),
+      onOpenStorageRisk: _storageRiskOpener(data),
+    );
+  }
+
+  Future<void> _requestPersistentStorage() async {
+    final kept = await requestPersistentStorage();
+    if (mounted) setState(() => _storageKept = kept);
+  }
+
+  /// Why the active profile has no copy on a server, or null when it syncs.
+  /// Reachability does not count: a profile that syncs while offline still
+  /// has the server's copy of everything synced so far.
+  UnsyncedReason? _unsyncedReason(HomeSnapshot data) {
+    final session = data.session;
+    if (data.config.serverBaseUrl.trim().isEmpty) {
+      return UnsyncedReason.noServer;
+    }
+    if (session.waitingToJoinProfileIds.contains(session.activeProfileId)) {
+      return UnsyncedReason.waitingToJoin;
+    }
+    if (session.deviceOnlyProfileIds.contains(session.activeProfileId)) {
+      return UnsyncedReason.privateProfile;
+    }
+    if (data.keptOnDevice) return UnsyncedReason.keptOnDevice;
+    return null;
+  }
+
+  /// Only a device whose storage the browser may clear and whose profile
+  /// has no server copy gets the note, since either one alone loses
+  /// nothing.
+  VoidCallback? _storageRiskOpener(HomeSnapshot data) {
+    final opened = _unsyncedReason(data);
+    if (_storageKept != false || opened == null) return null;
+    return () => _pushLivePage(
+      (data) => StorageRiskPage(
+        profileName: _activeProfileName(data.session) ?? 'This profile',
+        // Should the profile start syncing while the page is open, the
+        // page keeps its text until closed rather than going blank.
+        reason: _unsyncedReason(data) ?? opened,
+      ),
     );
   }
 

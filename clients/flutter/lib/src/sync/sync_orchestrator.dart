@@ -27,6 +27,8 @@ class SyncOrchestrator {
     this.onProfileRemovedFromServer,
     this.onResetPending,
     this.onChangesRefused,
+    this.onProfileJoinedServer,
+    this.onProfileJoinRefused,
     ServerConnectionService? serverConnectionService,
     this._httpClient,
   }) : serverConnectionService =
@@ -56,6 +58,15 @@ class SyncOrchestrator {
   /// [LocalSyncService.onChangesRefused]).
   final void Function(String detail)? onChangesRefused;
 
+  /// Called for each profile [joinWaitingProfiles] put on the server.
+  final void Function(AppProfile profile, String serverName)?
+  onProfileJoinedServer;
+
+  /// Called when the server refused a waiting profile, after it has been
+  /// made private, with the server's reason.
+  final void Function(AppProfile profile, String serverName, String reason)?
+  onProfileJoinRefused;
+
   /// How many times a sync pulls, compares and sends again after the
   /// server refuses changes that collide with ones made while it synced.
   /// Each pass holds what it finds for the user, so a second is normally
@@ -71,8 +82,56 @@ class SyncOrchestrator {
     contacts: 0,
   );
 
+  /// Joins any profile waiting to join first, so one that is active then
+  /// syncs in the same run and takes what the server adds (such as
+  /// household sources).
   Future<void> synchronizeNow() async {
+    await joinWaitingProfiles();
     await bootstrapActiveProfileFromServer();
+  }
+
+  /// Puts each profile waiting to join (on this device alone and not
+  /// private; see [AppProfile.private]) on the server, active or not,
+  /// because the add sends everything queued for it in one request.
+  /// - It runs only against the server this device last synced with: an
+  ///   address that now reaches another server waits for the user to agree
+  ///   to switch, and a profile sent there would be published somewhere
+  ///   the user never chose.
+  /// - A server that cannot be reached leaves the profiles waiting, and the
+  ///   error goes to the caller like any sync's, so the retry gap applies.
+  /// - A refusal (a 4xx answer) would only repeat, so the profile is made
+  ///   private and the user told; turning Private off tries again. Any
+  ///   other failure leaves it waiting for the next sync.
+  Future<void> joinWaitingProfiles() async {
+    final waiting = await SessionBootstrapService.waitingToJoinProfiles(
+      database,
+    );
+    if (waiting.isEmpty) return;
+    final config = await serverConnectionService.stableConfig();
+    if (config.serverBaseUrl.trim().isEmpty) return;
+    final expected = await serverConnectionService.expectedInstanceId();
+    if (expected != null && expected.isNotEmpty) {
+      final reached = await (await _buildSyncClient()).fetchInstanceId();
+      if (reached != expected) return;
+    }
+    final serverName =
+        await database.getSetting(ServerConnectionService.serverNameKey) ??
+        'your household server';
+    for (final profile in waiting) {
+      try {
+        await addProfileToServer(profile);
+      } on SyncClientException catch (error) {
+        if (error.statusCode < 400 || error.statusCode >= 500) rethrow;
+        await SessionBootstrapService.setProfilePrivate(
+          database,
+          profile.id,
+          private: true,
+        );
+        onProfileJoinRefused?.call(profile, serverName, error.message);
+        continue;
+      }
+      onProfileJoinedServer?.call(profile, serverName);
+    }
   }
 
   Future<ProfileSnapshotSeedResult> bootstrapActiveProfileFromServer() async {
@@ -409,9 +468,9 @@ class SyncOrchestrator {
 
   /// Adds a profile made on this device to the server in one step: the
   /// profile, everything queued for it and this device's record arrive
-  /// together, or nothing does and the profile stays device-only for the
-  /// user to try again. Afterwards it counts as a server profile here.
-  /// It does not make the profile active.
+  /// together, or nothing does and the profile stays device-only.
+  /// Afterwards it counts as a server profile here. It does not make the
+  /// profile active.
   Future<void> addProfileToServer(AppProfile profile) async {
     final syncClient = await _buildSyncClient(profileId: profile.id);
     final shared = await _sharesHouseholdSources();

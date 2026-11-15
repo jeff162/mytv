@@ -19,17 +19,24 @@ import 'support/test_database.dart';
 
 // Joining a server profile and adding a device's profile to the server
 // each finish whole or leave nothing behind (docs/sync-scenarios.md,
-// scenarios 2 and 3).
+// scenarios 2 and 3). A profile waiting to join is added on the next sync
+// that reaches the server it was made for, and a private one never is.
 
 /// The server, as far as joining and adding can see it.
 class _FakeServer {
   bool failSnapshot = false;
   bool failAdd = false;
+
+  /// The status a refused add answers with.
+  int? refuseAdd;
+  bool offline = false;
+  String instanceId = 'server-1';
   final requests = <http.Request>[];
   final addBodies = <Map<String, Object?>>[];
   final acknowledged = <int>[];
 
   late final client = MockClient((request) async {
+    if (offline) throw http.ClientException('Connection refused');
     requests.add(request);
     http.Response json(Object body, [int status = 200]) =>
         http.Response(jsonEncode(body), status);
@@ -79,8 +86,13 @@ class _FakeServer {
           'cursor': 42,
           'generations': {'profile': 3, 'householdSources': 0},
         });
+      case 'GET /api/config':
+        return json({'instanceId': instanceId, 'serverName': 'Den'});
       case 'POST /api/sync/profiles':
         if (failAdd) return json({'error': 'boom'}, 500);
+        if (refuseAdd case final status?) {
+          return json({'error': 'Profile name is required.'}, status);
+        }
         final body = (jsonDecode(request.body) as Map).cast<String, Object?>();
         addBodies.add(body);
         final operations = body['operations'] as List;
@@ -114,6 +126,8 @@ void main() {
 
   late LocalDatabase database;
   late _FakeServer server;
+  final joined = <String>[];
+  final refused = <(String, String)>[];
 
   setUpAll(() async {
     database = await initializeTestDatabase();
@@ -131,7 +145,13 @@ void main() {
       key: ServerConnectionService.serverInstanceIdKey,
       value: 'server-1',
     );
+    await database.setSetting(
+      key: ServerConnectionService.serverNameKey,
+      value: 'Den',
+    );
     server = _FakeServer();
+    joined.clear();
+    refused.clear();
   });
 
   // The active profile is someone else's: joining and adding work on a
@@ -141,6 +161,10 @@ void main() {
     authService: AuthService(database: database),
     deviceIdProvider: () async => 'device-1',
     profileIdProvider: () async => 'someone-else',
+    onProfileJoinedServer: (profile, serverName) =>
+        joined.add('${profile.id}@$serverName'),
+    onProfileJoinRefused: (profile, serverName, reason) =>
+        refused.add((profile.id, reason)),
     httpClient: server.client,
   );
 
@@ -252,6 +276,8 @@ void main() {
     const jo = AppProfile(
       id: 'jo',
       name: 'Jo',
+      initials: 'JX',
+      color: '00695c',
       originKind: 'device',
       originDeviceId: 'device-1',
       originDeviceName: "Jo's phone",
@@ -285,6 +311,8 @@ void main() {
       expect(body['profile'], {
         'id': 'jo',
         'name': 'Jo',
+        'initials': 'JX',
+        'color': '00695c',
         'originKind': 'device',
         'originDeviceId': 'device-1',
         'originDeviceName': "Jo's phone",
@@ -322,6 +350,140 @@ void main() {
       );
       expect((await database.getCounts(profileId: 'jo')).queuedOperations, 3);
       expect(await database.getSetting('sync.lastCursor.server-1.jo'), isNull);
+    });
+  });
+
+  group('a profile waiting to join', () {
+    const jo = AppProfile(id: 'jo', name: 'Jo', originKind: 'device');
+    const pat = AppProfile(
+      id: 'pat',
+      name: 'Pat',
+      originKind: 'device',
+      private: true,
+    );
+
+    Future<Set<String>> waitingIds() async => {
+      for (final profile in await SessionBootstrapService.waitingToJoinProfiles(
+        database,
+      ))
+        profile.id,
+    };
+
+    setUp(() async {
+      await saveProfiles(local: [jo.toJson(), pat.toJson()]);
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'op-jo',
+          profileId: 'jo',
+          entityType: 'show',
+          entityId: 'show-jo',
+          action: 'create',
+          payloadJson: jsonEncode({'id': 'show-jo', 'title': 'Dark'}),
+          createdAt: 1000,
+        ),
+      );
+    });
+
+    test('joins on the next sync, though not active; a private one stays '
+        'on the device', () async {
+      await orchestrator().joinWaitingProfiles();
+
+      expect(
+        [for (final body in server.addBodies) (body['profile'] as Map)['id']],
+        ['jo'],
+      );
+      expect(joined, ['jo@Den']);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'jo'),
+        isFalse,
+      );
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'pat'),
+        isTrue,
+      );
+      expect(await waitingIds(), isEmpty);
+    });
+
+    test('refused, becomes private with its data kept', () async {
+      server.refuseAdd = 400;
+
+      await orchestrator().joinWaitingProfiles();
+
+      expect(refused, [('jo', 'Profile name is required.')]);
+      expect(await waitingIds(), isEmpty);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'jo'),
+        isTrue,
+      );
+      expect((await database.getCounts(profileId: 'jo')).queuedOperations, 1);
+
+      server.addBodies.clear();
+      await orchestrator().joinWaitingProfiles();
+      expect(server.addBodies, isEmpty);
+    });
+
+    test('keeps waiting when the server fails or cannot be reached', () async {
+      server.failAdd = true;
+      await expectLater(
+        orchestrator().joinWaitingProfiles(),
+        throwsA(anything),
+      );
+      expect(await waitingIds(), {'jo'});
+
+      server
+        ..failAdd = false
+        ..offline = true;
+      await expectLater(
+        orchestrator().joinWaitingProfiles(),
+        throwsA(isA<http.ClientException>()),
+      );
+      expect(await waitingIds(), {'jo'});
+      expect(refused, isEmpty);
+    });
+
+    test('is not sent to a different server at the same address', () async {
+      server.instanceId = 'server-2';
+
+      await orchestrator().joinWaitingProfiles();
+
+      expect(server.addBodies, isEmpty);
+      expect(await waitingIds(), {'jo'});
+    });
+
+    test(
+      'an entry saved before profiles had Private reads as private',
+      () async {
+        await saveProfiles(
+          local: [
+            {'id': 'jo', 'name': 'Jo', 'originKind': 'device'},
+          ],
+        );
+
+        await orchestrator().joinWaitingProfiles();
+
+        expect(server.requests, isEmpty);
+        expect(await waitingIds(), isEmpty);
+      },
+    );
+
+    test('a profile the server lost is kept private, not sent back', () async {
+      await saveProfiles(
+        serverSide: [
+          {'id': 'sid', 'name': 'Sid', 'originKind': 'server'},
+        ],
+      );
+
+      final kept = await SessionBootstrapService.keepOnDeviceOnly(
+        database,
+        'sid',
+      );
+
+      expect(kept?.private, isTrue);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'sid'),
+        isTrue,
+      );
+      expect(await waitingIds(), isEmpty);
     });
   });
 }

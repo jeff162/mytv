@@ -34,7 +34,8 @@ void main() {
       profile: AppProfile(
         id: profile['id'] as String,
         name: profile['name'] as String,
-        avatar: profile['avatar'] as String?,
+        initials: profile['initials'] as String?,
+        color: profile['color'] as String?,
         originKind: profile['originKind'] as String,
       ),
       shareSecret: device['shareSecret'] as String?,

@@ -5,27 +5,58 @@ class AppProfile {
   const AppProfile({
     required this.id,
     required this.name,
-    this.avatar,
+    this.initials,
+    this.color,
     this.originKind = 'server',
     this.originDeviceId,
     this.originDeviceName,
+    this.private = false,
   });
 
   final String id;
   final String name;
-  final String? avatar;
+
+  /// The picture's fields (`profile_avatar.dart`): initials the user chose,
+  /// or null to take them from the name, and six hex digits of color, or
+  /// null for the default.
+  final String? initials;
+  final String? color;
   final String originKind;
   final String? originDeviceId;
   final String? originDeviceName;
+
+  /// Kept on this device with nothing sent to a server, by the user's
+  /// choice in the profile editor, or because the server lost it and this
+  /// device kept it rather than publish it again on its own. A profile on
+  /// this device alone that is not private is waiting to join the server,
+  /// and joins on the next sync that reaches it
+  /// ([SyncOrchestrator.joinWaitingProfiles]). A profile on the server is
+  /// never private.
+  final bool private;
 
   factory AppProfile.fromJson(Map<String, Object?> json) {
     return AppProfile(
       id: json['id'] as String,
       name: (json['name'] as String?) ?? 'Unnamed',
-      avatar: json['avatar'] as String?,
+      initials: json['initials'] as String?,
+      color: json['color'] as String?,
       originKind: (json['originKind'] as String?) ?? 'server',
       originDeviceId: json['originDeviceId'] as String?,
       originDeviceName: json['originDeviceName'] as String?,
+      private: json['private'] == true,
+    );
+  }
+
+  AppProfile withPrivate(bool private) {
+    return AppProfile(
+      id: id,
+      name: name,
+      initials: initials,
+      color: color,
+      originKind: originKind,
+      originDeviceId: originDeviceId,
+      originDeviceName: originDeviceName,
+      private: private,
     );
   }
 
@@ -33,10 +64,12 @@ class AppProfile {
     return {
       'id': id,
       'name': name,
-      'avatar': avatar,
+      'initials': initials,
+      'color': color,
       'originKind': originKind,
       'originDeviceId': originDeviceId,
       'originDeviceName': originDeviceName,
+      'private': private,
     };
   }
 }
@@ -100,6 +133,7 @@ class SessionBootstrapResult {
     this.canProvideTmdbKey = false,
     this.accountSettings = AccountSettingsSnapshot.defaults,
     this.deviceOnlyProfileIds = const <String>{},
+    this.waitingToJoinProfileIds = const <String>{},
     this.profilesRemovedFromServer = const <AppProfile>[],
     this.serverIdentityChange,
   });
@@ -116,6 +150,11 @@ class SessionBootstrapResult {
   /// Profiles that exist only on this device: not on the connected server
   /// (or the last one reached). They are not synced until added to it.
   final Set<String> deviceOnlyProfileIds;
+
+  /// The device-only profiles that are not private, so join the server on
+  /// the next sync that reaches it. The rest of [deviceOnlyProfileIds] are
+  /// private.
+  final Set<String> waitingToJoinProfileIds;
 
   /// Profiles this load found missing from the server and kept on this
   /// device instead, so the user can be told once.

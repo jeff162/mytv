@@ -5,15 +5,18 @@ import 'dart:convert';
 import 'dart:async';
 
 import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
 
 import '../auth/auth_models.dart';
 import '../config/client_config.dart';
 import '../device/device_identity_service.dart';
 import '../discovery/server_discovery_service.dart';
 import '../local/local_database.dart';
+import '../local/local_models.dart';
 import '../server/server_connection_service.dart';
 import '../sync/profile_upload_queue.dart';
 import '../sync/sync_reset_store.dart';
+import 'profile_avatar.dart';
 import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
@@ -37,6 +40,7 @@ class SessionBootstrapService {
   final ServerDiscoveryService discoveryService;
   final ServerConnectionService serverConnectionService;
   final http.Client _httpClient;
+  static const _uuid = Uuid();
   static const String _localProfilesKey = 'session.localProfilesJson';
   static const String _serverProfilesKey = 'session.serverProfilesJson';
   static const String serverAccountSettingsKey =
@@ -187,8 +191,9 @@ class SessionBootstrapService {
       value: jsonEncode(accountSettings.toJson()),
     );
 
-    final serverProfiles = profilesJson.map(AppProfile.fromJson).toList()
-      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    final serverProfiles = (await _withPendingProfileEdits(
+      profilesJson.map(AppProfile.fromJson).toList(),
+    ))..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
     // On a switch too: the old server may be gone (restored from another
     // system's backup), and a profile hidden with it would leave its data
     // here with no way to reach it.
@@ -214,6 +219,10 @@ class SessionBootstrapService {
     );
     final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
     final deviceOnlyProfileIds = _deviceOnlyIds(localProfiles, serverProfiles);
+    final waitingToJoinProfileIds = _waitingToJoinIds(
+      localProfiles,
+      serverProfiles,
+    );
 
     var activeProfileId = await database.getSetting('session.activeProfileId');
     if (activeProfileId == null ||
@@ -245,6 +254,7 @@ class SessionBootstrapService {
       activeProfileId: activeProfileId,
       accountSettings: accountSettings,
       deviceOnlyProfileIds: deviceOnlyProfileIds,
+      waitingToJoinProfileIds: waitingToJoinProfileIds,
       profilesRemovedFromServer: removedFromServer,
     );
   }
@@ -342,6 +352,7 @@ class SessionBootstrapService {
       profiles: profiles,
       activeProfileId: activeProfileId,
       deviceOnlyProfileIds: _deviceOnlyIds(localProfiles, serverProfiles),
+      waitingToJoinProfileIds: _waitingToJoinIds(localProfiles, serverProfiles),
       serverIdentityChange: serverIdentityChange,
     );
   }
@@ -361,17 +372,25 @@ class SessionBootstrapService {
           .whereType<Map<String, dynamic>>()
           .map((row) {
             final json = row.cast<String, Object?>();
-            final profile = AppProfile.fromJson(json);
+            // An entry saved before profiles said whether they were private
+            // reads as private: nobody chose to put it on a server, so it
+            // is not sent to one on its own.
+            final profile = AppProfile.fromJson({
+              ...json,
+              if (!json.containsKey('private')) 'private': true,
+            });
             if (json.containsKey('originKind')) {
               return profile;
             }
             return AppProfile(
               id: profile.id,
               name: profile.name,
-              avatar: profile.avatar,
+              initials: profile.initials,
+              color: profile.color,
               originKind: 'device',
               originDeviceId: profile.originDeviceId,
               originDeviceName: profile.originDeviceName ?? 'This device',
+              private: profile.private,
             );
           })
           .where((profile) => profile.id.isNotEmpty && profile.name.isNotEmpty)
@@ -417,6 +436,45 @@ class SessionBootstrapService {
     return _deviceOnlyIds(localProfiles, serverProfiles).contains(profileId);
   }
 
+  /// The profiles waiting to join the server: on this device alone and not
+  /// private.
+  static Future<List<AppProfile>> waitingToJoinProfiles(
+    LocalDatabase database,
+  ) async {
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final waiting = _waitingToJoinIds(localProfiles, serverProfiles);
+    return [
+      for (final profile in localProfiles)
+        if (waiting.contains(profile.id)) profile,
+    ];
+  }
+
+  /// Sets whether a device-only profile is private. Returns the profile as
+  /// saved, or null when it is not on this device alone.
+  static Future<AppProfile?> setProfilePrivate(
+    LocalDatabase database,
+    String profileId, {
+    required bool private,
+  }) async {
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final index = localProfiles.indexWhere((p) => p.id == profileId);
+    if (index < 0) return null;
+    final updated = localProfiles[index].withPrivate(private);
+    localProfiles[index] = updated;
+    await database.setSetting(
+      key: _localProfilesKey,
+      value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
+    );
+    return updated;
+  }
+
   /// Makes a profile the server no longer has device-only again, keeping
   /// its data, so it stops syncing and can be added to a server later. Its
   /// data is queued again (see [requeueProfileForUpload]) so adding it back
@@ -440,9 +498,11 @@ class SessionBootstrapService {
     if (profile == null) return null;
 
     serverProfiles.removeWhere((candidate) => candidate.id == profileId);
-    if (localProfiles.every((candidate) => candidate.id != profileId)) {
-      localProfiles.add(profile);
-    }
+    // Private, so it is not published again on its own: the server may
+    // have lost it because someone deleted it there on purpose.
+    localProfiles
+      ..removeWhere((candidate) => candidate.id == profileId)
+      ..add(profile.withPrivate(true));
     await database.setSetting(
       key: _serverProfilesKey,
       value: jsonEncode(serverProfiles.map((p) => p.toJson()).toList()),
@@ -452,7 +512,7 @@ class SessionBootstrapService {
       value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
     );
     await requeueProfileForUpload(database, profileId);
-    return profile;
+    return profile.withPrivate(true);
   }
 
   static Set<String> _deviceOnlyIds(
@@ -463,6 +523,17 @@ class SessionBootstrapService {
     return {
       for (final profile in localProfiles)
         if (!serverIds.contains(profile.id)) profile.id,
+    };
+  }
+
+  static Set<String> _waitingToJoinIds(
+    List<AppProfile> localProfiles,
+    List<AppProfile> serverProfiles,
+  ) {
+    final deviceOnly = _deviceOnlyIds(localProfiles, serverProfiles);
+    return {
+      for (final profile in localProfiles)
+        if (deviceOnly.contains(profile.id) && !profile.private) profile.id,
     };
   }
 
@@ -479,6 +550,8 @@ class SessionBootstrapService {
     return {
       'id': profile.id,
       'name': profile.name,
+      'initials': ?profile.initials,
+      'color': ?profile.color,
       'originKind': 'device',
       'originDeviceId':
           profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
@@ -527,7 +600,11 @@ class SessionBootstrapService {
     await database.setSetting(key: 'session.activeProfileId', value: profileId);
   }
 
-  Future<AppProfile> createServerProfile({required String name}) async {
+  Future<AppProfile> createServerProfile({
+    required String name,
+    String? initials,
+    String? color,
+  }) async {
     final clientConfig = await serverConnectionService.requestConfig();
     final accountId = await _resolveAccountId();
     final deviceId = await database.getSetting(_deviceIdKey);
@@ -537,6 +614,8 @@ class SessionBootstrapService {
       accountId: accountId,
       body: {
         'name': name,
+        'initials': initials,
+        'color': color ?? randomProfileColor(),
         'originKind': 'device',
         'originDeviceId': deviceId,
         'originDeviceName': await _originDeviceName(),
@@ -545,14 +624,22 @@ class SessionBootstrapService {
     return AppProfile.fromJson(profileJson);
   }
 
-  Future<AppProfile> createLocalProfile({required String name}) async {
+  Future<AppProfile> createLocalProfile({
+    required String name,
+    String? initials,
+    String? color,
+    bool private = true,
+  }) async {
     final profiles = await _loadLocalProfilesForEditing();
     final profile = AppProfile(
       id: 'local-${DateTime.now().microsecondsSinceEpoch}',
       name: name,
+      initials: initials,
+      color: color ?? randomProfileColor(),
       originKind: 'device',
       originDeviceId: await database.getSetting(_deviceIdKey),
       originDeviceName: await _originDeviceName(),
+      private: private,
     );
     profiles.add(profile);
     await _saveLocalProfiles(profiles);
@@ -562,25 +649,119 @@ class SessionBootstrapService {
     return profile;
   }
 
-  Future<void> renameLocalProfile({
+  /// Saves a device-only profile's name, picture and whether it is
+  /// private. Returns the saved profile, or null when it is no longer on
+  /// this device.
+  Future<AppProfile?> updateLocalProfile({
     required String profileId,
     required String name,
+    required String? initials,
+    required String color,
+    required bool private,
   }) async {
     final profiles = await _loadLocalProfilesForEditing();
     final index = profiles.indexWhere((profile) => profile.id == profileId);
     if (index < 0) {
-      return;
+      return null;
     }
 
-    profiles[index] = AppProfile(
+    final updated = AppProfile(
       id: profiles[index].id,
       name: name,
-      avatar: profiles[index].avatar,
+      initials: initials,
+      color: color,
       originKind: profiles[index].originKind,
       originDeviceId: profiles[index].originDeviceId,
       originDeviceName: profiles[index].originDeviceName,
+      private: private,
     );
+    profiles[index] = updated;
     await _saveLocalProfiles(profiles);
+    return updated;
+  }
+
+  /// Saves a server profile's name and picture on this device and queues
+  /// the change for the profile's next sync, like any other edit, so it
+  /// works offline. Only the fields that changed are sent, because the
+  /// server keeps the newest edit of each field: sending an unchanged one
+  /// would undo a change made to it elsewhere in the meantime. Until the
+  /// change is sent, [_withPendingProfileEdits] keeps it over the server's
+  /// list.
+  Future<AppProfile> saveServerProfileEdit({
+    required AppProfile profile,
+    required String name,
+    required String? initials,
+    required String color,
+  }) async {
+    final changes = <String, Object?>{
+      if (name != profile.name) 'name': name,
+      if (initials != profile.initials) 'initials': initials,
+      if (color != profile.color) 'color': color,
+    };
+    final updated = AppProfile(
+      id: profile.id,
+      name: name,
+      initials: initials,
+      color: color,
+      originKind: profile.originKind,
+      originDeviceId: profile.originDeviceId,
+      originDeviceName: profile.originDeviceName,
+    );
+    if (changes.isEmpty) return updated;
+
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    await database.setSetting(
+      key: _serverProfilesKey,
+      value: jsonEncode([
+        for (final cached in serverProfiles)
+          (cached.id == profile.id ? updated : cached).toJson(),
+      ]),
+    );
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: profile.id,
+        entityType: 'profile',
+        entityId: profile.id,
+        action: 'update',
+        payloadJson: jsonEncode({
+          'id': profile.id,
+          ...changes,
+          'updatedAt': DateTime.now().millisecondsSinceEpoch,
+        }),
+        createdAt: DateTime.now().millisecondsSinceEpoch,
+      ),
+    );
+    return updated;
+  }
+
+  /// [serverProfiles] with this device's unsent profile edits applied, so
+  /// a load from the server does not show an edit made here as undone
+  /// until it is sent, as a pulled change waits for a queued one.
+  Future<List<AppProfile>> _withPendingProfileEdits(
+    List<AppProfile> serverProfiles,
+  ) async {
+    final result = <AppProfile>[];
+    for (final profile in serverProfiles) {
+      var current = profile.toJson();
+      for (final item in await database.getQueuedOperations(
+        profileId: profile.id,
+        limit: null,
+        entityTypes: const {'profile'},
+      )) {
+        final payload = jsonDecode(item.payloadJson ?? '{}');
+        if (payload is! Map<String, dynamic>) continue;
+        current = {
+          ...current,
+          for (final field in const ['name', 'initials', 'color'])
+            if (payload.containsKey(field)) field: payload[field],
+        };
+      }
+      result.add(AppProfile.fromJson(current));
+    }
+    return result;
   }
 
   Future<bool> deleteLocalProfile(String profileId) async {
