@@ -21,7 +21,8 @@ Electron AppImage and deb can stay for people who want a desktop app on Linux.
   needs 64-bit Raspberry Pi OS.
 - The React build and the Flutter web build.
 - A systemd unit, so the server starts at boot and restarts after a crash, replacing PM2.
-- Its licenses ([third-party-notices.md](third-party-notices.md)), including Node's own `LICENSE`.
+- Its licenses, as the Electron packages carry them
+  ([architecture.md](../architecture.md#desktop-app-electron)), plus Node's own `LICENSE`.
 
 Built for x64 and arm64 in the release workflow (GitHub has arm64 Linux runners), as a `.deb` and a
 plain tarball for other distributions.

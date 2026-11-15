@@ -25,7 +25,7 @@ design discussion before any of it is built.
   - Windows asks the user to allow Caddy through the firewall the first time it listens.
   - Electron chooses the public name (`.home.arpa` or `.local`, below) when it writes the config.
   - Caddy's license and those of the Go modules compiled into it are owed with the package
-    ([third-party-notices.md](third-party-notices.md)).
+    ([architecture.md](../architecture.md#desktop-app-electron)).
 
 ## Questions to settle
 

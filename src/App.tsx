@@ -448,6 +448,18 @@ function Settings({
                 <div className="mt-5 space-y-1 text-xs text-zinc-500 dark:text-zinc-400">
                   <p>© 2026 Jeffrey Orlin</p>
                   <p>Licensed under PolyForm Noncommercial 1.0.0</p>
+                  {import.meta.env.PROD && (
+                    <p>
+                      <a
+                        href={__APP_NOTICES_URL__}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="underline hover:text-indigo-500"
+                      >
+                        Third-party licenses
+                      </a>
+                    </p>
+                  )}
                 </div>
                 <p className="mt-4 text-[10px] text-zinc-400 dark:text-zinc-500 leading-relaxed px-2">
                   This product uses the{" "}

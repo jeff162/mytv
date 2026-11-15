@@ -7,6 +7,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import electron from "vite-plugin-electron/simple";
 import { createRequire } from "module";
 import { describeBuild } from "./scripts/build-stamp.js";
+import { NOTICES_FILE, createNotices } from "./scripts/thirdPartyNotices.js";
 
 const require = createRequire(import.meta.url);
 const pkg = require("./package.json");
@@ -21,15 +22,28 @@ export default defineConfig(({ mode }) => {
   if (mdns) {
     hosts.push(`${mdns}.local`);
   }
+  // The licenses of the packages each bundle carries, which minification would otherwise strip.
+  // The app and its service worker are separate builds into the same folder, so they share one
+  // file; scripts/packageNotices.js folds both files into the Electron package's notices.
+  const webNotices = createNotices({ title: "Third-party software in the MyTV web app." });
+  const mainNotices = createNotices({
+    title: "Third-party software in the MyTV desktop app's main process.",
+  });
   return {
     plugins: [
       react(),
       tailwindcss(),
+      webNotices(),
       electron({
         main: {
           entry: "electron/main.ts",
           vite: {
+            plugins: [mainNotices()],
             build: {
+              // vite-plugin-electron leaves the folder in place so a preload build can share it.
+              // There is no preload build, and without this every build's hashed chunks pile up
+              // and are all packed, since package.json packs dist-electron/**/*.
+              emptyOutDir: true,
               rolldownOptions: {
                 // Externalize all dependencies so native modules like better-sqlite3 work
                 // We exclude 'electron' because it is handled by the plugin,
@@ -51,6 +65,9 @@ export default defineConfig(({ mode }) => {
         filename: "sw.ts",
         registerType: "autoUpdate",
         manifestFilename: "manifest.json",
+        injectManifest: {
+          plugins: [webNotices()],
+        },
         devOptions: {
           enabled: false,
           type: "module",
@@ -67,6 +84,7 @@ export default defineConfig(({ mode }) => {
       __APP_REPO_URL__: JSON.stringify(pkg.homepage || ""),
       // Read once when Vite starts, so `npm run dev` shows the commit it was started on.
       __APP_BUILD__: JSON.stringify(describeBuild()),
+      __APP_NOTICES_URL__: JSON.stringify(`/${NOTICES_FILE}`),
     },
     resolve: {
       alias: {

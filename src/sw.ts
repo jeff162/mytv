@@ -21,10 +21,13 @@ precacheAndRoute(self.__WB_MANIFEST);
 // therefore fell through to the network and returned a blank page.
 // `createHandlerBoundToURL('/index.html')` reuses the precache
 // entry for index.html as the response for any navigation request,
-// except `/api/*` (handled by the routes below).
+// except `/api/*` (handled by the routes below) and a file opened
+// directly, such as the third-party licenses linked from About. The
+// app has no routes with an extension, so a path ending in one is a
+// file the server holds, and answering it with the app would hide it.
 registerRoute(
   new NavigationRoute(createHandlerBoundToURL("/index.html"), {
-    denylist: [/^\/api\//, /^\/cache\//],
+    denylist: [/^\/api\//, /^\/cache\//, /^[^?]*\.[^/?]+(\?|$)/],
   }),
 );
 
