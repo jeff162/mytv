@@ -12,6 +12,14 @@ class AuthState {
   final bool isAuthenticated;
   final String? token;
 
+  /// The headers that identify this account on every request to the
+  /// server.
+  Map<String, String> get requestHeaders => {
+    'x-account-id': accountId,
+    if (isAuthenticated && token != null && token!.isNotEmpty)
+      'authorization': 'Bearer $token',
+  };
+
   AuthState copyWith({
     String? accountId,
     bool? isAuthenticated,

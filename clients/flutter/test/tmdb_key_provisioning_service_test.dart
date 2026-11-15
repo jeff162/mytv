@@ -19,6 +19,13 @@ void main() {
     late SecureSettingsService secureSettings;
     late ServerConnectionService serverConnectionService;
 
+    ServerConnectionService connectionWith(
+      Future<http.Response> Function(http.Request request) server,
+    ) => ServerConnectionService(
+      database: database,
+      httpClient: MockClient(server),
+    );
+
     setUpAll(() async {
       database = await initializeTestDatabase();
     });
@@ -39,8 +46,7 @@ void main() {
       final service = TmdbKeyProvisioningService(
         authState: AuthState.localUnauthenticated,
         secureSettings: secureSettings,
-        serverConnectionService: serverConnectionService,
-        httpClient: MockClient((request) async {
+        serverConnectionService: connectionWith((request) async {
           expect(request.url.path, '/api/tmdb/client-key');
           expect(request.headers['x-account-id'], 'local');
           return http.Response('{"tmdbApiKey":"server-key"}', 200);
@@ -61,8 +67,7 @@ void main() {
         final service = TmdbKeyProvisioningService(
           authState: AuthState.localUnauthenticated,
           secureSettings: secureSettings,
-          serverConnectionService: serverConnectionService,
-          httpClient: MockClient((request) async {
+          serverConnectionService: connectionWith((request) async {
             requested = true;
             return http.Response('{"tmdbApiKey":"server-key"}', 200);
           }),
@@ -80,8 +85,7 @@ void main() {
       final service = TmdbKeyProvisioningService(
         authState: AuthState.localUnauthenticated,
         secureSettings: secureSettings,
-        serverConnectionService: serverConnectionService,
-        httpClient: MockClient((request) async {
+        serverConnectionService: connectionWith((request) async {
           return http.Response(
             '{"error":"TMDB key provisioning is disabled"}',
             403,

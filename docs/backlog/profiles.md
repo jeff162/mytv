@@ -6,8 +6,8 @@ use case behind most of it: someone who wants to run on their own device. There 
 because that is where updates come from and how shows are shared with people in the house, but their
 profile stays private on the device.
 
-Settling the server, then the plan, are next in the
-[work order](../flutter-parity.md#remaining-work). Guest connections are not scheduled.
+The plan is next in the [work order](../flutter-parity.md#remaining-work). Guest connections are not
+scheduled.
 
 ## Where things stand
 
@@ -39,40 +39,16 @@ Settling the server, then the plan, are next in the
    already has. The server's "already has this" check (`recipientHasShow`) sees nothing of a private
    profile's lists, so the import's own skip is what catches those.
 
-## Settling the server before use
+## Settling the server
 
-A device should settle the server it has reached before anything else talks to it, and show it as
-connected only then. Today "connected" means only that the saved address answered.
+Every request to the server takes its address from one gate, which settles the server first: whether
+this is the server the device knows or a different one, the switch question
+([architecture](../architecture.md#cross-system-backup-warnings)). Two more questions belong in the same
+opening negotiation when they are built:
 
-**Why.** The checks exist, but nothing waits for them. Loading the session (`_bootstrapFromServer`)
-reads `/api/config` and refuses a different install id until the user agrees to switch, yet every other
-path builds its own client from the saved address and calls the server whenever it likes:
-
-- sync (`SyncOrchestrator._buildSyncClient`), including the automatic join of a profile waiting to
-  join, which checks the install id itself as a stopgap;
-- `main.dart`'s `_buildSyncClient` and `_withSyncClient`: the household inbox, household sends and
-  their "already has it" check, and the full backup download;
-- `SessionBootstrapService.createServerProfile`;
-- `TmdbKeyProvisioningService`.
-
-The suspected case, not yet reproduced: the saved address starts reaching a different server (one
-restored from another system's backup), and the device stays offline and asks whether to switch. A sync
-requested before the user answers goes to the new server, which does not have the profile and answers
-"profile not found". The device then treats the profile as deleted on the server and makes it private
-on the device, deciding the question before the user has. Other paths may reach a wrong or unsettled
-server in other ways; a gate closes them all at once instead of one check per path.
-
-**The shape.** One owner of the connection runs an opening negotiation and hands out server clients only
-once it completes. Until then nothing reaches the server and the app shows it as not connected. The
-negotiation settles:
-
-- whether this is the server the device knows, or a different one (the switch question);
 - whether this device is home or a guest ([Guest connections](#guest-connections));
 - whether the server's state looks right, for example restored from an older or newer backup. Today the
   sync generations catch that per profile, inside a sync; some of it may belong here.
-
-The join's own install id check goes once the join takes its client from the gate. Start with a test
-that reproduces the suspected case above.
 
 ## Guest connections
 
@@ -80,7 +56,7 @@ Connecting to someone else's server for a visit: both sides know it is a guest, 
 you its profiles, you do not sync your profile to it, and your home server stays your server. Today
 connecting to a different server asks to switch, and profiles the new server does not list become
 private on the device, so a guest connection skips all of that. Whether a connection is a guest is
-settled in the opening negotiation ([Settling the server](#settling-the-server-before-use)). What it allows:
+settled in the opening negotiation ([Settling the server](#settling-the-server)). What it allows:
 
 - **Household sends** between your profile and the host's, accepted on the device as for private
   profiles. The guest is registered by identity the same way, marked so the host's household can see it

@@ -6,6 +6,8 @@ import 'dart:io';
 
 import 'package:http/http.dart' as http;
 
+import '../server/server_connection_service.dart';
+
 class TaskErrorPolicy {
   const TaskErrorPolicy._();
 
@@ -24,6 +26,9 @@ class TaskErrorPolicy {
     if (error is SocketException || error is TimeoutException) {
       return true;
     }
+    // A different server at the address: this device is not connected to
+    // its own until the user agrees to switch, so it is handled as offline.
+    if (error is ServerIdentityMismatchException) return true;
 
     if (error is http.ClientException) {
       final message = error.message.toLowerCase();

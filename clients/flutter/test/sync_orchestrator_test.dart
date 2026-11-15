@@ -8,6 +8,7 @@ import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/server/server_connection_service.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
@@ -140,4 +141,139 @@ void main() {
     await orchestrator.synchronizeNow();
     expect(requests, requestsBefore);
   });
+
+  test('a different server at the address gets nothing before the user agrees '
+      'to switch', () async {
+    // The address now reaches a server restored from another system's
+    // backup, which does not have Fiona. Before the user answers the
+    // switch question, a sync must not reach it: its "profile not found"
+    // would make her private here, deciding the question for them.
+    await saveProfiles(local: [], server: ['fiona']);
+    await database.setSetting(
+      key: ServerConnectionService.serverInstanceIdKey,
+      value: 'home',
+    );
+    final sent = <String>[];
+    final changes = <String>[];
+    final client = MockClient((request) async {
+      sent.add(request.url.path);
+      if (request.url.path == '/api/config') {
+        return http.Response(
+          jsonEncode({'instanceId': 'restored', 'serverName': 'Den'}),
+          200,
+        );
+      }
+      return http.Response(
+        jsonEncode({
+          'error': "This profile isn't on this server.",
+          'profileNotFound': true,
+        }),
+        404,
+      );
+    });
+    final orchestrator = SyncOrchestrator(
+      database: database,
+      authService: AuthService(database: database),
+      deviceIdProvider: () async => 'device-1',
+      profileIdProvider: () async => 'fiona',
+      serverConnectionService: ServerConnectionService(
+        database: database,
+        httpClient: client,
+        onServerChanged: (change) => changes.add(change.instanceId),
+      ),
+      httpClient: client,
+    );
+
+    await expectLater(
+      orchestrator.synchronizeNow(),
+      throwsA(isA<ServerIdentityMismatchException>()),
+    );
+
+    expect(sent, ['/api/config']);
+    expect(changes, ['restored']);
+    expect(
+      await SessionBootstrapService.isDeviceOnlyProfile(database, 'fiona'),
+      isFalse,
+    );
+  });
+
+  test(
+    'a server replaced while this device is connected refuses its requests',
+    () async {
+      // A full Replace from another system's backup changes the server's id
+      // without a restart, so the device's settled connection still points
+      // at it. The server refuses the request as meant for another server,
+      // before the sync can reach "profile not found".
+      await saveProfiles(local: [], server: ['fiona']);
+      await database.setSetting(
+        key: ServerConnectionService.serverInstanceIdKey,
+        value: 'home',
+      );
+      var serverId = 'home';
+      final sent = <(String, String?)>[];
+      final changes = <String>[];
+      final client = MockClient((request) async {
+        final meantFor =
+            request.headers[ServerConnectionService.instanceIdHeader];
+        sent.add((request.url.path, meantFor));
+        if (request.url.path == '/api/config') {
+          return http.Response(
+            jsonEncode({'instanceId': serverId, 'serverName': 'Den'}),
+            200,
+          );
+        }
+        if (meantFor != null && meantFor != serverId) {
+          return http.Response(
+            jsonEncode({'serverChanged': true, 'serverName': 'Den'}),
+            409,
+            headers: {ServerConnectionService.instanceIdHeader: serverId},
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': "This profile isn't on this server.",
+            'profileNotFound': true,
+          }),
+          404,
+        );
+      });
+      final connection = ServerConnectionService(
+        database: database,
+        httpClient: client,
+        onServerChanged: (change) => changes.add(change.instanceId),
+      );
+      final orchestrator = SyncOrchestrator(
+        database: database,
+        authService: AuthService(database: database),
+        deviceIdProvider: () async => 'device-1',
+        profileIdProvider: () async => 'fiona',
+        serverConnectionService: connection,
+        httpClient: client,
+      );
+      // Settled with the server this device knows.
+      await connection.settledClient();
+      serverId = 'restored';
+      sent.clear();
+
+      await expectLater(
+        orchestrator.synchronizeNow(),
+        throwsA(isA<ServerIdentityMismatchException>()),
+      );
+
+      expect(sent, [('/api/sync/generations', 'home')]);
+      expect(changes, ['restored']);
+      expect(
+        await SessionBootstrapService.isDeviceOnlyProfile(database, 'fiona'),
+        isFalse,
+      );
+      // The refusal dropped the settled connection: the next request
+      // negotiates again and finds the other server.
+      sent.clear();
+      await expectLater(
+        connection.settledClient(),
+        throwsA(isA<ServerIdentityMismatchException>()),
+      );
+      expect(sent.map((request) => request.$1), ['/api/config']);
+    },
+  );
 }

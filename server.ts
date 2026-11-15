@@ -29,6 +29,7 @@ import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + 
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
 import { startFlutterWebServer } from "./server/flutterWeb";
+import { refuseOtherServer } from "./server/instance";
 
 import configRoutes from "./server/routes/config";
 import profilesRoutes from "./server/routes/profiles";
@@ -88,6 +89,7 @@ async function startServer() {
     req.body ??= {};
     next();
   });
+  api.use(refuseOtherServer);
   api.use("/cache", express.static(CACHE_DIR));
 
   // Order matters for the auth middleware: routes that don't

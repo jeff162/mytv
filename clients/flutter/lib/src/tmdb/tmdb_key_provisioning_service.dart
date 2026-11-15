@@ -3,8 +3,6 @@
 
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
-
 import '../auth/auth_models.dart';
 import '../security/secure_settings_service.dart';
 import '../server/server_connection_service.dart';
@@ -21,13 +19,11 @@ class TmdbKeyProvisioningService {
     required this.authState,
     required this.secureSettings,
     required this.serverConnectionService,
-    http.Client? httpClient,
-  }) : _httpClient = httpClient ?? http.Client();
+  });
 
   final AuthState authState;
   final SecureSettingsService secureSettings;
   final ServerConnectionService serverConnectionService;
-  final http.Client _httpClient;
 
   Future<TmdbKeyProvisioningResult> provisionIfEmpty() async {
     if (await secureSettings.readTmdbApiKey() != null) {
@@ -38,15 +34,11 @@ class TmdbKeyProvisioningService {
 
   Future<TmdbKeyProvisioningResult> fetchAndStore() async {
     try {
-      final config = await serverConnectionService.requestConfig();
-      if (config.serverBaseUrl.isEmpty) {
-        return TmdbKeyProvisioningResult.unavailable;
-      }
-
-      final response = await _httpClient
+      final server = await serverConnectionService.settledClient();
+      final response = await server.httpClient
           .get(
-            _uri(config.serverBaseUrl, '/api/tmdb/client-key'),
-            headers: _headers(),
+            server.uri('/api/tmdb/client-key'),
+            headers: authState.requestHeaders,
           )
           .timeout(const Duration(seconds: 5));
 
@@ -72,22 +64,5 @@ class TmdbKeyProvisioningService {
     } on Object {
       return TmdbKeyProvisioningResult.failed;
     }
-  }
-
-  Map<String, String> _headers() {
-    final headers = <String, String>{'x-account-id': authState.accountId};
-    if (authState.isAuthenticated &&
-        authState.token != null &&
-        authState.token!.isNotEmpty) {
-      headers['authorization'] = 'Bearer ${authState.token}';
-    }
-    return headers;
-  }
-
-  Uri _uri(String baseUrl, String path) {
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
-    return Uri.parse('$normalizedBase$path');
   }
 }

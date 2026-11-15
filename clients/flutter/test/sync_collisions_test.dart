@@ -752,6 +752,8 @@ class _FakeServer {
   late final client = MockClient((request) async {
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
     switch (request.url.path) {
+      case '/api/config':
+        return json({'instanceId': 'server-1', 'serverName': 'Den'});
       case '/api/sync/generations':
         return json({
           'success': true,

@@ -230,6 +230,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _serverConnectionService = ServerConnectionService(
       database: LocalDatabase.instance,
       discoveryService: _serverDiscoveryService,
+      authState: () => _authService.currentState,
+      onServerChanged: _offerServerSwitch,
     );
     _deviceSettingsService = DeviceSettingsService(
       database: LocalDatabase.instance,
@@ -325,6 +327,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      // The device may be on another network now, or the server replaced
+      // while the app was away, so settle it again. Reloading online does
+      // that whatever the active profile is: a private one's sync never
+      // reaches the server, which left the connected dot as it was.
+      _serverConnectionService.forget();
+      if (_homeSnapshotService != null) _refreshSnapshot();
       _evaluateScheduledTasks();
       _requestOpportunisticSync();
       // A Home Screen app is mostly resumed rather than started, so a new
@@ -367,7 +375,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final data = await _loadSnapshot();
     _noteServerReachability(data);
     _announceProfilesKeptOnDevice(data);
-    _offerServerSwitch(data);
+    _offerServerSwitch(data.session.serverIdentityChange);
     unawaited(_refreshHouseholdInbox(data));
     return data;
   }
@@ -634,8 +642,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// do not ask again. The next start asks again.
   String? _declinedServerIdentity;
 
-  void _offerServerSwitch(HomeSnapshot data) {
-    final change = data.session.serverIdentityChange;
+  /// Asks whether to switch to [change], the server now at the saved
+  /// address, found by loading the session or by a request that the
+  /// connection refused to send there.
+  void _offerServerSwitch(ServerIdentityChange? change) {
     if (change == null || change.instanceId == _declinedServerIdentity) {
       return;
     }
@@ -834,7 +844,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _webBuildUpdate.dispose();
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
-    _bootstrapService?.dispose();
     _serverUrlController.dispose();
     _deviceNameController.dispose();
     _tmdbApiKeyController.dispose();
@@ -875,7 +884,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       final data = await load();
       _noteServerReachability(data);
       _announceProfilesKeptOnDevice(data);
-      _offerServerSwitch(data);
+      _offerServerSwitch(data.session.serverIdentityChange);
       // The inbox follows the reload's online state, so it goes offline and
       // back with the banner.
       final access = _householdInboxAccess(data);
@@ -3045,14 +3054,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     List<String> recipientIds,
   ) async {
     final client = await _buildSyncClient();
-    try {
-      return await client.checkHouseholdRecipients(
-        showIds: [for (final show in shows) show.id],
-        recipientProfileIds: recipientIds,
-      );
-    } finally {
-      client.dispose();
-    }
+    return client.checkHouseholdRecipients(
+      showIds: [for (final show in shows) show.id],
+      recipientProfileIds: recipientIds,
+    );
   }
 
   /// Builds the share code on this device with the profile's share secret,
@@ -3098,13 +3103,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     List<String> recipientIds, {
     required Map<String, String> labels,
   }) async {
-    SyncClient? client;
     final HouseholdSendResult result;
     try {
       // The server reads the shows from its own copy, so send local
       // changes first.
       await _synchronizeNow();
-      client = await _buildSyncClient();
+      final client = await _buildSyncClient();
       result = await client.sendLocalRecommendations(
         showIds: [for (final show in shows) show.id],
         recipientProfileIds: recipientIds,
@@ -3117,8 +3121,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       throw const ShareSheetError(
         "Can't reach the MyTV server. Share again when you're connected.",
       );
-    } finally {
-      client?.dispose();
     }
     String label(String id) => labels[id] ?? 'Someone';
     final message = householdSendMessage([
@@ -3192,6 +3194,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// contacting the server, so the banner and the inbox switch to offline
   /// together; the next sync that gets through switches them back.
   void _markServerUnreachable() {
+    _serverConnectionService.forget();
     if (_homeSnapshotService == null) return;
     // Already shown as offline: nothing to switch.
     if (_lastSnapshot?.session.instanceId.isEmpty ?? false) return;
@@ -3247,24 +3250,17 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (data != null) unawaited(_refreshHouseholdInbox(data));
   }
 
-  /// Runs [action] with a client for the household server, closing it
-  /// afterwards.
+  /// Runs [action] with a client for the household server.
   Future<T> _withSyncClient<T>(
     Future<T> Function(SyncClient client) action,
-  ) async {
-    final client = await _buildSyncClient();
-    try {
-      return await action(client);
-    } finally {
-      client.dispose();
-    }
-  }
+  ) async => action(await _buildSyncClient());
 
+  /// A client for the settled server only (see
+  /// [ServerConnectionService.settledClient]).
   Future<SyncClient> _buildSyncClient() async {
-    final config = await _serverConnectionService.requestConfig();
     final deviceId = await _deviceIdFuture;
     return SyncClient(
-      baseUrl: config.serverBaseUrl,
+      server: await _serverConnectionService.settledClient(),
       deviceId: deviceId,
       authTokenProvider: () async => _authService.currentState.token,
       accountIdProvider: () async => _authService.currentState.accountId,

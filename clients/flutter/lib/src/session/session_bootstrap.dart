@@ -20,6 +20,9 @@ import 'profile_avatar.dart';
 import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
+export '../server/server_connection_service.dart'
+    show SessionBootstrapException, ServerIdentityMismatchException;
+
 class SessionBootstrapService {
   SessionBootstrapService({
     required this.database,
@@ -32,14 +35,14 @@ class SessionBootstrapService {
            ServerConnectionService(
              database: database,
              discoveryService: discoveryService,
-           ),
-       _httpClient = httpClient ?? http.Client();
+             authState: () => authState,
+             httpClient: httpClient,
+           );
 
   final LocalDatabase database;
   final AuthState authState;
   final ServerDiscoveryService discoveryService;
   final ServerConnectionService serverConnectionService;
-  final http.Client _httpClient;
   static const _uuid = Uuid();
   static const String _localProfilesKey = 'session.localProfilesJson';
   static const String _serverProfilesKey = 'session.serverProfilesJson';
@@ -141,28 +144,22 @@ class SessionBootstrapService {
     required String accountId,
     bool allowServerIdentityChange = false,
   }) async {
-    final configJson = await _getJson(
-      clientConfig: clientConfig,
-      path: '/api/config',
-      accountId: accountId,
-    );
-    // Checked before anything is stored, so reaching a different server
-    // does not overwrite this one's cached profiles and settings.
-    final instanceId = (configJson['instanceId'] as String?) ?? '';
-    final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
+    // The negotiation refuses a different server before anything is
+    // stored, so reaching one does not overwrite this one's cached
+    // profiles and settings.
     final expectedInstanceId = await serverConnectionService
         .expectedInstanceId();
-    if (expectedInstanceId != null &&
-        expectedInstanceId.isNotEmpty &&
-        instanceId.isNotEmpty &&
-        instanceId != expectedInstanceId &&
-        !allowServerIdentityChange) {
-      throw ServerIdentityMismatchException(
-        expectedInstanceId: expectedInstanceId,
-        actualInstanceId: instanceId,
-        serverName: serverName,
-      );
-    }
+    final negotiation = await serverConnectionService.negotiate(
+      clientConfig.serverBaseUrl,
+      allowIdentityChange: allowServerIdentityChange,
+    );
+    final configJson = negotiation.config;
+    // For the server just negotiated with, which may be one the user is
+    // switching to; a refusal reaches [bootstrap] as a mismatch, which asks
+    // the switch question itself.
+    final server = negotiation.client;
+    final instanceId = (configJson['instanceId'] as String?) ?? '';
+    final serverName = _stringOrDefault(configJson['serverName'], 'MyTV');
     final sameServerAsCached =
         instanceId.isNotEmpty && instanceId == expectedInstanceId;
     // Allowed past the check above: the user chose to switch away from the
@@ -174,12 +171,12 @@ class SessionBootstrapService {
         instanceId != expectedInstanceId;
 
     final profilesJson = await _getJsonList(
-      clientConfig: clientConfig,
+      server: server,
       path: '/api/profiles',
       accountId: accountId,
     );
     final accountSettingsJson = await _getJson(
-      clientConfig: clientConfig,
+      server: server,
       path: '/api/account-settings',
       accountId: accountId,
     );
@@ -605,11 +602,11 @@ class SessionBootstrapService {
     String? initials,
     String? color,
   }) async {
-    final clientConfig = await serverConnectionService.requestConfig();
+    final server = await serverConnectionService.settledClient();
     final accountId = await _resolveAccountId();
     final deviceId = await database.getSetting(_deviceIdKey);
     final profileJson = await _postJson(
-      clientConfig: clientConfig,
+      server: server,
       path: '/api/profiles',
       accountId: accountId,
       body: {
@@ -804,13 +801,13 @@ class SessionBootstrapService {
   }
 
   Future<Map<String, Object?>> _getJson({
-    required ClientAppConfig clientConfig,
+    required ServerClient server,
     required String path,
     required String accountId,
   }) async {
     final headers = _headers(accountId);
-    final response = await _httpClient
-        .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
+    final response = await server.httpClient
+        .get(server.uri(path), headers: headers)
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -825,19 +822,15 @@ class SessionBootstrapService {
   }
 
   Future<Map<String, Object?>> _postJson({
-    required ClientAppConfig clientConfig,
+    required ServerClient server,
     required String path,
     required String accountId,
     required Map<String, Object?> body,
   }) async {
     final headers = _headers(accountId);
     headers['content-type'] = 'application/json';
-    final response = await _httpClient
-        .post(
-          _uri(clientConfig.serverBaseUrl, path),
-          headers: headers,
-          body: jsonEncode(body),
-        )
+    final response = await server.httpClient
+        .post(server.uri(path), headers: headers, body: jsonEncode(body))
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -852,13 +845,13 @@ class SessionBootstrapService {
   }
 
   Future<List<Map<String, Object?>>> _getJsonList({
-    required ClientAppConfig clientConfig,
+    required ServerClient server,
     required String path,
     required String accountId,
   }) async {
     final headers = _headers(accountId);
-    final response = await _httpClient
-        .get(_uri(clientConfig.serverBaseUrl, path), headers: headers)
+    final response = await server.httpClient
+        .get(server.uri(path), headers: headers)
         .timeout(_requestTimeout);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw SessionBootstrapException(
@@ -875,15 +868,10 @@ class SessionBootstrapService {
         .toList();
   }
 
-  Map<String, String> _headers(String accountId) {
-    final headers = <String, String>{'x-account-id': accountId};
-    if (authState.isAuthenticated &&
-        authState.token != null &&
-        authState.token!.isNotEmpty) {
-      headers['authorization'] = 'Bearer ${authState.token}';
-    }
-    return headers;
-  }
+  Map<String, String> _headers(String accountId) => {
+    ...authState.requestHeaders,
+    'x-account-id': accountId,
+  };
 
   Future<String> _originDeviceName() async {
     return DeviceIdentityService(database: database).getOrCreateDeviceName();
@@ -894,38 +882,4 @@ class SessionBootstrapService {
     final trimmed = value.trim();
     return trimmed.isEmpty ? fallback : trimmed;
   }
-
-  Uri _uri(String baseUrl, String path) {
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
-    return Uri.parse('$normalizedBase$path');
-  }
-
-  void dispose() {
-    _httpClient.close();
-  }
-}
-
-class SessionBootstrapException implements Exception {
-  SessionBootstrapException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => 'SessionBootstrapException: $message';
-}
-
-class ServerIdentityMismatchException extends SessionBootstrapException {
-  ServerIdentityMismatchException({
-    required this.expectedInstanceId,
-    required this.actualInstanceId,
-    required this.serverName,
-  }) : super(
-         'Expected server $expectedInstanceId but reached $actualInstanceId ($serverName).',
-       );
-
-  final String expectedInstanceId;
-  final String actualInstanceId;
-  final String serverName;
 }

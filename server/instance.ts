@@ -19,6 +19,7 @@
 // never copied, so two systems never share one.
 
 import crypto from "crypto";
+import type { NextFunction, Request, Response } from "express";
 import { db } from "./db";
 import type { InstanceRow } from "./db/types";
 
@@ -58,4 +59,29 @@ export function getServerName(): string {
 
 export function getMdnsName(): string {
   return process.env.MDNS_NAME || "mytv";
+}
+
+// The install id a device expects to reach, sent on every request from a
+// settled connection, and the one this server has on a refusal.
+export const INSTANCE_ID_HEADER = "x-mytv-instance-id";
+
+// Refuses a request meant for a different server, before any route runs.
+// A device checks which server it reached when it connects, but a full
+// Replace from another system's backup changes this server's id while
+// devices stay connected, and the next request would otherwise land on
+// what is now a different system (a sync's "profile not found" makes the
+// profile private on the device). A request without the header, such as
+// the web app's, is served: the web app is served by this server, so it
+// cannot be talking to the wrong one.
+export function refuseOtherServer(req: Request, res: Response, next: NextFunction) {
+  const expected = req.get(INSTANCE_ID_HEADER);
+  const actual = getInstanceId();
+  if (!expected || expected === actual) return next();
+  res.setHeader(INSTANCE_ID_HEADER, actual);
+  return res.status(409).json({
+    error: "This is not the MyTV server this device knows.",
+    serverChanged: true,
+    instanceId: actual,
+    serverName: getServerName(),
+  });
 }

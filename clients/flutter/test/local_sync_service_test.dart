@@ -224,7 +224,7 @@ void main() {
           database: database,
           cursor: 7,
           profileId: profileId,
-          syncClient: SyncClient(
+          syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
             authTokenProvider: () async => null,
@@ -329,7 +329,7 @@ void main() {
         database: database,
         cursor: 0,
         profileId: profileId,
-        syncClient: SyncClient(
+        syncClient: SyncClient.forTesting(
           baseUrl: 'http://localhost:3000',
           deviceId: 'test-device',
           authTokenProvider: () async => null,
@@ -510,7 +510,7 @@ void main() {
           database: database,
           cursor: 0,
           profileId: profileId,
-          syncClient: SyncClient(
+          syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
             authTokenProvider: () async => null,
@@ -646,7 +646,7 @@ void main() {
           database: database,
           cursor: 0,
           profileId: profileId,
-          syncClient: SyncClient(
+          syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
             authTokenProvider: () async => null,
@@ -796,7 +796,7 @@ void main() {
           cursor: 0,
           profileId: profileId,
           syncSources: false,
-          syncClient: SyncClient(
+          syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
             authTokenProvider: () async => null,
@@ -980,7 +980,7 @@ void main() {
           database: database,
           cursor: 0,
           profileId: profileId,
-          syncClient: SyncClient(
+          syncClient: SyncClient.forTesting(
             baseUrl: 'http://localhost:3000',
             deviceId: 'test-device',
             authTokenProvider: () async => null,
@@ -1067,7 +1067,7 @@ void main() {
         database: database,
         cursor: 0,
         profileId: profileId,
-        syncClient: SyncClient(
+        syncClient: SyncClient.forTesting(
           baseUrl: 'http://localhost:3000',
           deviceId: 'test-device',
           authTokenProvider: () async => null,
@@ -1618,7 +1618,7 @@ SyncClient _buildSyncClient({
   required String profileId,
   required Map<String, Object?> responseBody,
 }) {
-  return SyncClient(
+  return SyncClient.forTesting(
     baseUrl: 'http://localhost:3000',
     deviceId: 'test-device',
     authTokenProvider: () async => null,
@@ -1641,7 +1641,7 @@ SyncClient _snapshotSyncClient({
   List<Map<String, Object?>> received = const [],
   List<Map<String, Object?>> sent = const [],
 }) {
-  return SyncClient(
+  return SyncClient.forTesting(
     baseUrl: 'http://localhost:3000',
     deviceId: 'test-device',
     authTokenProvider: () async => null,

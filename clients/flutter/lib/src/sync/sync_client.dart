@@ -3,26 +3,48 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
+import '../server/server_connection_service.dart';
 import 'sync_types.dart';
 
 class SyncClient {
+  /// [server] comes from `ServerConnectionService.settledClient`.
   SyncClient({
-    required this.baseUrl,
+    required this._server,
     required this.deviceId,
     required this.authTokenProvider,
     required this.accountIdProvider,
     required this.profileIdProvider,
-    http.Client? httpClient,
-  }) : _httpClient = httpClient ?? http.Client();
+  });
 
-  final String baseUrl;
+  /// A client for a test's fake server at [baseUrl].
+  @visibleForTesting
+  SyncClient.forTesting({
+    required String baseUrl,
+    required http.Client httpClient,
+    required String deviceId,
+    required Future<String?> Function() authTokenProvider,
+    required Future<String> Function() accountIdProvider,
+    required Future<String?> Function() profileIdProvider,
+  }) : this(
+         // A test-only constructor building on another.
+         // ignore: invalid_use_of_visible_for_testing_member
+         server: ServerClient.forTesting(baseUrl, httpClient),
+         deviceId: deviceId,
+         authTokenProvider: authTokenProvider,
+         accountIdProvider: accountIdProvider,
+         profileIdProvider: profileIdProvider,
+       );
+
+  final ServerClient _server;
   final String deviceId;
   final Future<String?> Function() authTokenProvider;
   final Future<String> Function() accountIdProvider;
   final Future<String?> Function() profileIdProvider;
-  final http.Client _httpClient;
+
+  http.Client get _httpClient => _server.httpClient;
 
   Future<Map<String, String>> _headers() async {
     final headers = <String, String>{'Content-Type': 'application/json'};
@@ -39,10 +61,7 @@ class SyncClient {
   }
 
   Uri _uri(String path, [Map<String, String>? query]) {
-    final normalizedBase = baseUrl.endsWith('/')
-        ? baseUrl.substring(0, baseUrl.length - 1)
-        : baseUrl;
-    return Uri.parse('$normalizedBase$path').replace(queryParameters: query);
+    return _server.uri(path).replace(queryParameters: query);
   }
 
   Future<void> registerDevice({required String name}) async {
@@ -181,17 +200,6 @@ class SyncClient {
       );
     }
     return added;
-  }
-
-  /// The install id the server answers with (`/api/config`), which says
-  /// which server this address reaches.
-  Future<String> fetchInstanceId() async {
-    final response = await _httpClient.get(
-      _uri('/api/config'),
-      headers: await _headers(),
-    );
-    final instanceId = _expectSuccess(response)['instanceId'];
-    return instanceId is String ? instanceId : '';
   }
 
   /// The profile's current sync generations.
@@ -435,10 +443,6 @@ class SyncClient {
           : 'Expected JSON from $endpoint but received an invalid response.';
       throw SyncClientException(detail, response.statusCode);
     }
-  }
-
-  void dispose() {
-    _httpClient.close();
   }
 }
 

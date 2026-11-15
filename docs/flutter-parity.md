@@ -22,18 +22,14 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Settle the server before use](backlog/profiles.md#settling-the-server-before-use): one opening
-   negotiation before anything else talks to the server. First, a test for the suspected case of a sync
-   reaching a different server before the user agrees to switch.
-2. [Profiles](backlog/profiles.md#plan): household sends for private profiles. After item 1, because
-   it adds more ways to reach the server.
-3. [Third-party notices](backlog/third-party-notices.md) in the packaged builds.
-4. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
+1. [Profiles](backlog/profiles.md#plan): household sends for private profiles.
+2. [Third-party notices](backlog/third-party-notices.md) in the packaged builds.
+3. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
    list, with the Watch Now and Library card actions aligned
    ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
-5. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 4.
-6. [Movies](backlog/movies.md), which adds the page filter's Type group.
-7. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+4. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 3.
+5. [Movies](backlog/movies.md), which adds the page filter's Type group.
+6. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 

@@ -9,7 +9,7 @@ import 'package:mytv_flutter/src/sync/sync_client.dart';
 
 void main() {
   SyncClient buildClient(http.Response Function(http.Request) handler) {
-    return SyncClient(
+    return SyncClient.forTesting(
       baseUrl: 'http://localhost:3000',
       deviceId: 'test-device',
       authTokenProvider: () async => null,

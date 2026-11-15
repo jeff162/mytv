@@ -294,7 +294,10 @@ open the Flutter app.
 
 **Expected:** Server B now has a new install id and announces it over mDNS.
 The device stays offline and asks whether to switch to the server now at its
-address. Staying offline asks again on the next start. Switching connects, and
+address. While it asks, an edit or a tab switch sends nothing to the new
+server and the profile stays a household profile. A device left open during
+the Replace asks the same way at its next request, which the server refuses.
+Staying offline asks again on the next start. Switching connects, and
 the profile's first sync asks whether to reload it from the server or keep
 this device's copy. A profile the device used that server A's backup lacks
 stays on the device as a private profile, with its data. A full Merge, or a Replace from server B's own backup,

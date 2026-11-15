@@ -74,6 +74,8 @@ class _FakeServer {
     requests.add('${request.method} ${request.url.path}');
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
     switch (request.url.path) {
+      case '/api/config':
+        return json({'instanceId': 'server-1', 'serverName': 'Den'});
       case '/api/sync/generations':
         return json({'success': true, 'generations': _generations});
       case '/api/sync/push':
@@ -312,7 +314,7 @@ void main() {
 
       expect(prompts.single.kind, SyncResetKind.profileRestored);
       expect(prompts.single.unsyncedChanges, 1);
-      expect(server.requests, ['GET /api/sync/generations']);
+      expect(server.requests, ['GET /api/config', 'GET /api/sync/generations']);
       expect(await localShowIds(), ['offline-edit']);
       expect(await queued(), 1);
     });
@@ -548,7 +550,7 @@ void main() {
         profileId: _profileId,
         syncSources: false,
         batchSize: 2,
-        syncClient: SyncClient(
+        syncClient: SyncClient.forTesting(
           baseUrl: 'http://mytv.local:3000',
           deviceId: 'device-1',
           authTokenProvider: () async => null,

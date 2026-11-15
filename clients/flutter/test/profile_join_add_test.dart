@@ -37,10 +37,14 @@ class _FakeServer {
 
   late final client = MockClient((request) async {
     if (offline) throw http.ClientException('Connection refused');
-    requests.add(request);
     http.Response json(Object body, [int status = 200]) =>
         http.Response(jsonEncode(body), status);
     final route = '${request.method} ${request.url.path}';
+    // The connection's negotiation, not work on a profile.
+    if (route == 'GET /api/config') {
+      return json({'instanceId': instanceId, 'serverName': 'Den'});
+    }
+    requests.add(request);
     switch (route) {
       case 'GET /api/sync/snapshot':
         if (failSnapshot) return json({'error': 'boom'}, 500);
@@ -86,8 +90,6 @@ class _FakeServer {
           'cursor': 42,
           'generations': {'profile': 3, 'householdSources': 0},
         });
-      case 'GET /api/config':
-        return json({'instanceId': instanceId, 'serverName': 'Den'});
       case 'POST /api/sync/profiles':
         if (failAdd) return json({'error': 'boom'}, 500);
         if (refuseAdd case final status?) {
@@ -444,7 +446,10 @@ void main() {
     test('is not sent to a different server at the same address', () async {
       server.instanceId = 'server-2';
 
-      await orchestrator().joinWaitingProfiles();
+      await expectLater(
+        orchestrator().joinWaitingProfiles(),
+        throwsA(isA<ServerIdentityMismatchException>()),
+      );
 
       expect(server.addBodies, isEmpty);
       expect(await waitingIds(), {'jo'});

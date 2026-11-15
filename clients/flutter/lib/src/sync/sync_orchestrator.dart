@@ -30,19 +30,21 @@ class SyncOrchestrator {
     this.onProfileJoinedServer,
     this.onProfileJoinRefused,
     ServerConnectionService? serverConnectionService,
-    this._httpClient,
+    // For tests: the default connection sends through it.
+    http.Client? httpClient,
   }) : serverConnectionService =
            serverConnectionService ??
-           ServerConnectionService(database: database);
+           ServerConnectionService(
+             database: database,
+             authState: () => authService.currentState,
+             httpClient: httpClient,
+           );
 
   final LocalDatabase database;
   final AuthService authService;
   final Future<String> Function() deviceIdProvider;
   final Future<String?> Function() profileIdProvider;
   final ServerConnectionService serverConnectionService;
-
-  /// For tests; each sync client otherwise makes its own.
-  final http.Client? _httpClient;
 
   /// Called when the server turns out not to have the active profile, after
   /// it has been made device-only again (see [_keepOnDeviceOnly]).
@@ -93,12 +95,10 @@ class SyncOrchestrator {
   /// Puts each profile waiting to join (on this device alone and not
   /// private; see [AppProfile.private]) on the server, active or not,
   /// because the add sends everything queued for it in one request.
-  /// - It runs only against the server this device last synced with: an
-  ///   address that now reaches another server waits for the user to agree
-  ///   to switch, and a profile sent there would be published somewhere
-  ///   the user never chose.
-  /// - A server that cannot be reached leaves the profiles waiting, and the
-  ///   error goes to the caller like any sync's, so the retry gap applies.
+  /// - A server that cannot be reached, or is not the one this device
+  ///   knows (see [ServerConnectionService.settledClient]), leaves the
+  ///   profiles waiting, and the error goes to the caller like any sync's,
+  ///   so the retry gap applies.
   /// - A refusal (a 4xx answer) would only repeat, so the profile is made
   ///   private and the user told; turning Private off tries again. Any
   ///   other failure leaves it waiting for the next sync.
@@ -109,11 +109,6 @@ class SyncOrchestrator {
     if (waiting.isEmpty) return;
     final config = await serverConnectionService.stableConfig();
     if (config.serverBaseUrl.trim().isEmpty) return;
-    final expected = await serverConnectionService.expectedInstanceId();
-    if (expected != null && expected.isNotEmpty) {
-      final reached = await (await _buildSyncClient()).fetchInstanceId();
-      if (reached != expected) return;
-    }
     final serverName =
         await database.getSetting(ServerConnectionService.serverNameKey) ??
         'your household server';
@@ -637,19 +632,19 @@ class SyncOrchestrator {
   }
 
   /// A client acting as the active profile, or as [profileId] for work on
-  /// a profile that is not active yet (joining or adding it).
+  /// a profile that is not active yet (joining or adding it), for the
+  /// settled server only (see [ServerConnectionService.settledClient]).
   Future<SyncClient> _buildSyncClient({String? profileId}) async {
-    final config = await serverConnectionService.requestConfig();
+    final server = await serverConnectionService.settledClient();
     final deviceId = await deviceIdProvider();
     return SyncClient(
-      baseUrl: config.serverBaseUrl,
+      server: server,
       deviceId: deviceId,
       authTokenProvider: () async => authService.currentState.token,
       accountIdProvider: () async => authService.currentState.accountId,
       profileIdProvider: profileId == null
           ? profileIdProvider
           : () async => profileId,
-      httpClient: _httpClient,
     );
   }
 }
