@@ -1,0 +1,56 @@
+#!/bin/sh
+# The slower checks, before commits leave this machine: typecheck, server
+# tests and Flutter tests, run only for the parts the pushed commits touch.
+# CI runs everything again. `git push --no-verify` skips the hook.
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+zero=0000000000000000000000000000000000000000
+changed=""
+all=false
+
+# Git passes one line per ref being pushed.
+while read -r local_ref local_sha remote_ref remote_sha; do
+  # A deleted ref sends nothing.
+  [ "$local_sha" = "$zero" ] && continue
+  if [ "$remote_sha" = "$zero" ] || ! git cat-file -e "$remote_sha" 2>/dev/null; then
+    # A new branch, or a remote commit this clone lacks: no base to compare
+    # with, so check everything.
+    all=true
+  else
+    changed="$changed
+$(git diff --name-only "$remote_sha...$local_sha")"
+  fi
+done
+
+# Shared fixtures in test/fixtures are read by both test suites.
+server=false
+flutter=false
+if [ "$all" = true ]; then
+  server=true
+  flutter=true
+else
+  if printf '%s\n' "$changed" | grep -v -e '^$' -e '^clients/' -e '\.md$' >/dev/null; then
+    server=true
+  fi
+  if printf '%s\n' "$changed" | grep -e '^clients/flutter/' -e '^test/fixtures/' >/dev/null; then
+    flutter=true
+  fi
+fi
+
+if [ "$server" = true ]; then
+  echo "pre-push: typecheck and server tests..."
+  npm run --silent lint || exit 1
+  npm test --silent || exit 1
+fi
+
+if [ "$flutter" = true ]; then
+  if command -v flutter >/dev/null 2>&1; then
+    echo "pre-push: Flutter tests..."
+    (cd clients/flutter && flutter test --no-pub) || exit 1
+  else
+    echo "pre-push: Flutter is not installed, so Flutter tests are skipped."
+  fi
+fi
+
+exit 0

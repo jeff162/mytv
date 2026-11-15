@@ -1,0 +1,72 @@
+#!/bin/sh
+# Fast checks on the files being committed, the ones CI fails on most:
+# formatting, Markdown style and Flutter analysis. Typecheck and tests take
+# longer and run before a push (.githooks/pre-push), then in CI.
+#
+# - Each check runs only when its kind of file is staged.
+# - Files are read from the working tree, so a file staged in part is checked
+#   as it stands on disk.
+# - A tool that is not installed is skipped with a note rather than blocking
+#   the commit; CI still runs it.
+# - `git commit --no-verify` skips the hook.
+
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# Pathspecs such as '*.md' go to git unexpanded, and git matches them in
+# every directory.
+set -f
+
+status=0
+bin=node_modules/.bin
+
+# True when files matching the pathspecs are staged (added, copied, modified
+# or renamed; deletions have nothing to check).
+staged() {
+  ! git diff --cached --quiet --diff-filter=ACMR -- "$@"
+}
+
+# Runs a command on the staged files matching the pathspecs.
+on_staged() {
+  pathspecs=$1
+  shift
+  # shellcheck disable=SC2086
+  git diff --cached --name-only -z --diff-filter=ACMR -- $pathspecs | xargs -0 "$@"
+}
+
+fail() {
+  echo "pre-commit: $1"
+  status=1
+}
+
+if [ -x "$bin/prettier" ]; then
+  # Prettier skips what .prettierignore lists (the Flutter client, Markdown)
+  # and file types it does not know.
+  if staged .; then
+    on_staged . "$bin/prettier" --check --ignore-unknown --log-level warn ||
+      fail "formatting is off; run npm run format."
+  fi
+else
+  echo "pre-commit: node_modules is missing, so Prettier and markdownlint are skipped (run npm install)."
+fi
+
+if [ -x "$bin/markdownlint-cli2" ] && staged '*.md'; then
+  on_staged '*.md' "$bin/markdownlint-cli2" --no-globs ||
+    fail "Markdown issues above; npm run lint:md -- --fix fixes most."
+fi
+
+dart_specs='clients/flutter/lib/*.dart clients/flutter/test/*.dart'
+# shellcheck disable=SC2086
+if staged $dart_specs; then
+  if command -v flutter >/dev/null 2>&1; then
+    on_staged "$dart_specs" dart format --output=none --set-exit-if-changed ||
+      fail "Dart formatting is off; run dart format lib test in clients/flutter."
+    # Analysis looks at the whole project, since a change in one file can
+    # break another.
+    (cd clients/flutter && flutter analyze --no-pub) ||
+      fail "flutter analyze found issues."
+  else
+    echo "pre-commit: Flutter is not installed, so Dart checks are skipped."
+  fi
+fi
+
+exit $status

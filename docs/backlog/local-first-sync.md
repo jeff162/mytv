@@ -92,7 +92,7 @@ frontend, but it should not be required for the installed app to open or manage 
    small local rejected-operation report before refreshing from pull/snapshot data. Collisions no rule settles are held for the user
    instead (ADR-022; `architecture.md`, "Pull, compare, then push").
 
-   5. Client work.
+5. Client work.
 
    5a. ~~Temporary web transition harness~~ **Removed:** `src/lib/localLibrarySync.ts` (gated by
    `mytv_local_first_library=1`) let the React client exercise `/api/sync/*` before Flutter could. Flutter

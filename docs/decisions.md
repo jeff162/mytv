@@ -172,7 +172,6 @@ nothing to normalize, and comparing and sorting are plain numeric. The cost
 that usually argues for text, readability when looking at the raw database, is
 of no value here.
 
-
 ## ADR-015: Backups have their own format version
 
 **Status:** Accepted
@@ -200,7 +199,6 @@ step. Such changes are rare, and the step is usually the simpler of the two.
 Backups from before format versioning are not restored at all; supporting them
 was not worth keeping the old converters. Newer backups are refused because
 older code could silently drop or misread fields it doesn't know.
-
 
 ## ADR-016: A server restore reaches devices through generations, not replayed changes
 
@@ -231,7 +229,6 @@ keep syncing.
 Asking rather than reloading automatically, because the device's copy may be
 the only good one left when the wrong backup was restored on the server.
 
-
 ## ADR-017: A full restore from another system makes a new system
 
 **Status:** Accepted
@@ -254,7 +251,6 @@ hidden, because the old server it belonged to may no longer exist.
 Keeping the server's own id was the other option. Every profile's generation
 would change, so devices would still ask, but the restored server would claim
 an identity whose history it no longer has.
-
 
 ## ADR-018: A show's service is suggested from the profile's sources
 
@@ -282,7 +278,6 @@ Picking TMDB's top provider was the rule before. It ignored the profile's
 sources, so it suggested services the user did not have, and saving added
 TMDB's spelling as a new source, which is how one service came to have
 several sources ("Disney Plus" and "Disney+").
-
 
 ## ADR-019: Archiving records Completed when everything aired has been watched
 

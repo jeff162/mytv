@@ -186,13 +186,32 @@ Server tests use Node's built-in test runner and temporary SQLite databases:
 npm test
 ```
 
-`npm test` first rebuilds `better-sqlite3` for Node if it was last built for
-Electron, then runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
+`npm test` runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
 Flutter suite from the repository root.
 
+Markdown is checked with markdownlint (`.markdownlint-cli2.jsonc`):
+
+```bash
+npm run lint:md
+npm run lint:md -- --fix   # fixes most findings
+```
+
 The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every
-push and pull request: Prettier formatting, typecheck and server tests, plus
-Flutter formatting, analysis, and tests. The release workflow runs them before packaging.
+push and pull request: Prettier formatting, Markdown, typecheck and server
+tests, plus Flutter formatting, analysis, and tests. The release workflow runs
+them before packaging.
+
+Git hooks in `.githooks/` run the same checks earlier, so a failure shows up
+before CI. `npm install` turns them on (`scripts/install-hooks.js` sets
+`core.hooksPath`), unless the clone already has its own hooks.
+
+- **pre-commit**, a few seconds: Prettier, markdownlint, `dart format` and
+  `flutter analyze`, each only when its kind of file is staged.
+- **pre-push**, about a minute: typecheck and server tests when the pushed
+  commits touch anything outside `clients/` and the docs, and Flutter tests
+  when they touch `clients/flutter/` or the shared `test/fixtures/`.
+
+`--no-verify` on `git commit` or `git push` skips them.
 
 Static TypeScript checking is available through:
 
