@@ -26,7 +26,10 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 
-export const DEFAULT_FLUTTER_WEB_PORT = 3001;
+// The household port layout: 3000 is the web app over HTTP (PORT), and
+// Caddy gives the web app HTTPS on 3001 and this build HTTPS on 3002. That
+// leaves 3003 for this plain-HTTP port, which only Caddy connects to.
+export const DEFAULT_FLUTTER_WEB_PORT = 3003;
 
 // Where the build is: MYTV_FLUTTER_WEB_DIR when set (a server that unpacked
 // the release tarball somewhere else), the packaged Electron app's resources,

@@ -22,8 +22,8 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. Serve the [Flutter web build](backlog/flutter-web.md) from the household server, and confirm it on
-   devices.
+1. Confirm the [Flutter web build](backlog/flutter-web.md#confirm-on-devices) on devices. The
+   household server serves it; what is left needs time on real phones.
 2. [Third-party notices](backlog/third-party-notices.md) in the packaged builds.
 3. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
    list, with the Watch Now and Library card actions aligned
