@@ -16,7 +16,8 @@
     "profile": {
       "id": "profile-1",
       "name": "Jamie",
-      "avatar": null,
+      "initials": null,
+      "color": "2e7d32",
       "originKind": "server",
       "originDeviceId": null,
       "originDeviceName": null
@@ -261,7 +262,8 @@
         "id": "profile-1",
         "accountId": "local",
         "name": "Jamie",
-        "avatar": null,
+        "initials": null,
+        "color": "2e7d32",
         "originKind": "server",
         "originDeviceId": null,
         "originDeviceName": null,
@@ -273,7 +275,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "21bb1dc29bc75e3cd8ac61e0224805e9467a085d9b45cddb94c2ce50f9cc9997"
+      "integrityHash": "db236ca7838d25cd462e209bfaacd970c3841b0c2542b470165cd1051e129327"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",

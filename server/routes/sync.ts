@@ -13,7 +13,7 @@ import {
   getSyncGenerations,
   type SyncGenerations,
 } from "../services/syncGenerations";
-import { insertProfile } from "../services/profileCreation";
+import { insertProfile, PUBLIC_PROFILE_COLUMNS } from "../services/profileCreation";
 import { pruneFieldEdits } from "../services/fieldEdits";
 import {
   listContacts,
@@ -307,9 +307,7 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
   if (!outcome.ok) return res.status(400).json({ error: outcome.error });
 
   const profile = db
-    .prepare(
-      "SELECT id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt FROM profiles WHERE id = ?",
-    )
+    .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`)
     .get(profileId);
   return res.json({
     success: true,
@@ -568,6 +566,7 @@ function isRejectedSyncOperation(reason: string | undefined): boolean {
     typeof reason === "string" &&
     (reason.startsWith("stale ") ||
       reason.startsWith("invalid source relationship:") ||
+      reason.startsWith("invalid profile ") ||
       reason === "duplicate source name")
   );
 }

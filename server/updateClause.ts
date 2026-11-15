@@ -65,6 +65,9 @@ export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
 
 export const CONTACT_UPDATABLE_COLUMNS = new Set<string>(["name", "friendProfileId", "secret"]);
 
+// A profile's own fields a device may sync (server/services/syncApplier.ts).
+export const PROFILE_UPDATABLE_COLUMNS = new Set<string>(["name", "initials", "color"]);
+
 const SQL_EXPRESSION = Symbol("sqlExpression");
 
 export interface SqlExpression {

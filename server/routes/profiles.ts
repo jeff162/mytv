@@ -8,18 +8,17 @@ import crypto from "crypto";
 import { compactDatabase, db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
+import { recordFieldEdits } from "../services/fieldEdits";
+import { buildUpdateClause, PROFILE_UPDATABLE_COLUMNS } from "../updateClause";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 import { deleteProfileRows } from "../services/profileDeletion";
-import { getInitials, initialsAvatarProxy, insertProfile } from "../services/profileCreation";
+import {
+  insertProfile,
+  PUBLIC_PROFILE_COLUMNS,
+  readPictureFields,
+} from "../services/profileCreation";
 
 const router = Router();
-
-// Profile fields any client may see. The profile list feeds the
-// profile picker, so the share secret is left out and served only to
-// its own profile by `/api/profiles/:id/share-secret`. Columns are
-// named, not `*`, so a new column stays private until added here.
-const PUBLIC_PROFILE_COLUMNS =
-  "id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt";
 
 router.get("/api/profiles", (req, res) => {
   const accountId = req.headers["x-account-id"] || "local";
@@ -37,50 +36,35 @@ router.post("/api/profiles", (req, res) => {
 });
 
 router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
-  const { name, avatar, initials } = req.body;
+  const body = (req.body ?? {}) as Record<string, unknown>;
   const { id } = req.params;
 
-  // Only verify account owner:
-  const profile = db
-    .prepare("SELECT accountId, name, avatar FROM profiles WHERE id = ?")
-    .get(id) as Pick<ProfileRow, "accountId" | "name" | "avatar"> | undefined;
+  const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
+    Pick<ProfileRow, "accountId"> | undefined;
   if (!profile || profile.accountId !== req.accountId) {
     return res.status(403).json({ error: "Forbidden" });
   }
 
-  const updates: any[] = [];
-  const fields: string[] = [];
+  const picture = readPictureFields(body);
+  if (!picture.ok) return res.status(400).json({ error: picture.error });
 
-  if (name) {
-    fields.push("name = ?");
-    updates.push(name.trim());
-  }
-
-  let newAvatarProxy: string | null = null;
-  if (avatar) {
-    newAvatarProxy = avatar.includes("/api/image-proxy")
-      ? avatar
-      : `/api/image-proxy?url=${encodeURIComponent(avatar)}`;
-    fields.push("avatar = ?");
-    updates.push(newAvatarProxy);
-  } else if (initials || (name && name !== profile.name)) {
-    // If initials provided OR name changed without specific initials, update the avatar
-    const finalInitials = initials || (name ? getInitials(name) : "");
-    if (finalInitials) {
-      newAvatarProxy = initialsAvatarProxy(finalInitials);
-      fields.push("avatar = ?");
-      updates.push(newAvatarProxy);
+  const changes: Record<string, unknown> = {};
+  if (body.name !== undefined) {
+    if (typeof body.name !== "string" || !body.name.trim()) {
+      return res.status(400).json({ error: "Profile name is required." });
     }
+    changes.name = body.name.trim();
   }
+  if (picture.initials !== undefined) changes.initials = picture.initials;
+  if (picture.color !== undefined) changes.color = picture.color;
 
-  if (fields.length === 0) return res.status(400).json({ error: "No fields to update" });
+  const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, changes);
+  if (!built) return res.status(400).json({ error: "No fields to update" });
 
-  const stmt = db.prepare(`UPDATE profiles SET ${fields.join(", ")} WHERE id = ?`);
-  stmt.run(...updates, id);
-
-  if (newAvatarProxy && profile.avatar && profile.avatar !== newAvatarProxy) {
-    cleanupCachedImage(profile.avatar);
-  }
+  db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+  // Devices edit these fields offline and sync them, newest edit winning
+  // field by field (services/syncApplier.ts), so this edit counts as one.
+  recordFieldEdits(id, "profile", id, Object.keys(changes), Date.now());
 
   const updated = db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id);
   res.json(updated);
@@ -105,8 +89,8 @@ router.get("/api/profiles/:id/share-secret", authMiddleware, (req: AuthedRequest
 
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
-  const profile = db.prepare("SELECT accountId, avatar FROM profiles WHERE id = ?").get(id) as
-    Pick<ProfileRow, "accountId" | "avatar"> | undefined;
+  const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
+    Pick<ProfileRow, "accountId"> | undefined;
   if (!profile || profile.accountId !== req.accountId) {
     return res.status(403).json({ error: "Forbidden" });
   }
@@ -118,11 +102,9 @@ router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => 
   const recs = db
     .prepare("SELECT posterUrl FROM recommendations WHERE profileId = ?")
     .all(id) as Pick<RecommendationRow, "posterUrl">[];
-  const imagesToClean = [
-    profile.avatar,
-    ...shows.map((s) => s.posterUrl),
-    ...recs.map((r) => r.posterUrl),
-  ].filter(Boolean);
+  const imagesToClean = [...shows.map((s) => s.posterUrl), ...recs.map((r) => r.posterUrl)].filter(
+    Boolean,
+  );
 
   deleteProfileRows(id);
   compactDatabase();

@@ -65,6 +65,7 @@ import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../ins
 import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { recordFieldEdits } from "../services/fieldEdits";
+import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 
 // The fields a Merge copies from a backup's newer copy of a show, recorded
 // as edited at the backup row's time so newest edit wins still holds for
@@ -709,9 +710,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
       if (profile && profile.id === req.profileId) {
         // A backup without a secret leaves the profile's own in place.
-        db.prepare("UPDATE profiles SET name = ?, avatar = ?, shareSecret = ? WHERE id = ?").run(
+        const picture = backupPicture(profile);
+        db.prepare(
+          "UPDATE profiles SET name = ?, initials = ?, color = COALESCE(?, color), shareSecret = ? WHERE id = ?",
+        ).run(
           profile.name,
-          profile.avatar,
+          picture.initials,
+          picture.color,
           backupShareSecret(profile) ?? getProfileShareSecret(req.profileId),
           req.profileId,
         );
@@ -865,14 +870,15 @@ function importFullBackup(
       for (const p of profiles) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
           p.accountId || "local",
           p.name,
-          p.avatar || null,
+          backupPicture(p).initials,
+          backupPicture(p).color,
           p.originKind === "device" ? "device" : "server",
           p.originDeviceId || null,
           p.originDeviceName || null,
@@ -939,14 +945,15 @@ function importFullBackup(
       if (!existingProfileIds.has(p.id)) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, avatar, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
           p.accountId || "local",
           p.name,
-          p.avatar || null,
+          backupPicture(p).initials,
+          backupPicture(p).color,
           p.originKind === "device" ? "device" : "server",
           p.originDeviceId || null,
           p.originDeviceName || null,
@@ -955,7 +962,7 @@ function importFullBackup(
         );
       }
       // existing profile rows are not modified — target wins on
-      // profile metadata (name/avatar/etc.).
+      // profile metadata (name, picture, etc.).
     }
 
     for (const show of shows) {
@@ -1231,6 +1238,20 @@ function withRecommender(list: string | null, name: string): string {
 
 // A profile's share secret from a backup, or null for backups from
 // before schema 21, which carry none.
+// A backup's picture fields, by the server's rules; one that breaks them
+// (an edited file) is dropped, leaving the default, rather than refusing
+// the whole restore over a picture.
+function backupPicture(profile: { initials?: unknown; color?: unknown }): {
+  initials: string | null;
+  color: string | null;
+} {
+  return {
+    initials:
+      typeof profile.initials === "string" ? (normalizeInitials(profile.initials) ?? null) : null,
+    color: typeof profile.color === "string" ? (normalizeColor(profile.color) ?? null) : null,
+  };
+}
+
 function backupShareSecret(profile: { shareSecret?: unknown }): string | null {
   return typeof profile.shareSecret === "string" && profile.shareSecret.trim()
     ? profile.shareSecret.trim()

@@ -7,6 +7,7 @@ import { useState } from "react";
 import { useAuth } from "../lib/AuthContext";
 import Portal from "./Portal";
 import LocalProfileManager from "./LocalProfileManager";
+import ProfileAvatar from "./ProfileAvatar";
 import { motion, AnimatePresence } from "motion/react";
 import { X, User as UserIcon } from "lucide-react";
 
@@ -18,14 +19,11 @@ export default function ProfileButton() {
     <>
       <button
         onClick={() => setIsOpen(true)}
+        aria-label={activeProfile ? `Switch profile (${activeProfile.name})` : "Choose a profile"}
         className={`w-8 h-8 shrink-0 rounded-full overflow-hidden shadow-sm transition-transform bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center text-zinc-400 active:scale-95 cursor-pointer`}
       >
-        {activeProfile?.avatar ? (
-          <img
-            src={activeProfile.avatar}
-            alt={activeProfile.name}
-            className="w-full h-full object-cover"
-          />
+        {activeProfile ? (
+          <ProfileAvatar profile={activeProfile} className="w-full h-full text-xs" />
         ) : (
           <UserIcon size={16} />
         )}

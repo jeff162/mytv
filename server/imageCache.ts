@@ -5,14 +5,14 @@
 
 // Local image cache used by the `/api/image-proxy` route.
 //
-// TMDB / DiceBear avatars are fetched once and stored under
+// TMDB posters are fetched once and stored under
 // `<repo>/cache/<md5(url)>.<ext>`. Anything that points at an
 // `/api/image-proxy?url=...` URL is treated as a reference into
 // that cache; deleting the referencing row should free the file.
 // This module owns:
 //   - the cache directory (created on first import)
 //   - `cleanupCachedImage(url)` — drop a file if no row still
-//     references it (called after row delete / avatar swap)
+//     references it (called after a row is deleted)
 //   - `runCacheSweep()` — periodic GC for orphans
 
 import path from "path";
@@ -42,10 +42,6 @@ export function cleanupCachedImage(imageUrl?: string | null) {
 
       if (!fs.existsSync(filePath)) return;
 
-      const profileCnt = db
-        .prepare("SELECT COUNT(*) as count FROM profiles WHERE avatar = ?")
-        .get(imageUrl) as CountRow | undefined;
-      if (profileCnt && profileCnt.count > 0) return;
       const showCnt = db
         .prepare("SELECT COUNT(*) as count FROM shows WHERE posterUrl = ?")
         .get(imageUrl) as CountRow | undefined;
@@ -64,7 +60,7 @@ export function cleanupCachedImage(imageUrl?: string | null) {
 
 // Periodic sweep for orphaned cache files. Walks every file in
 // CACHE_DIR and deletes anything whose md5 hash isn't referenced
-// by a current row in profiles / shows / recommendations.
+// by a current row in shows / recommendations.
 export function runCacheSweep() {
   try {
     if (!fs.existsSync(CACHE_DIR)) return;
@@ -88,7 +84,6 @@ export function runCacheSweep() {
 
     const shows: any[] = db.prepare("SELECT posterUrl FROM shows").all();
     const recs: any[] = db.prepare("SELECT posterUrl FROM recommendations").all();
-    const profiles: any[] = db.prepare("SELECT avatar FROM profiles").all();
 
     shows.forEach((s) => {
       const f = extractFileName(s.posterUrl);
@@ -96,10 +91,6 @@ export function runCacheSweep() {
     });
     recs.forEach((r) => {
       const f = extractFileName(r.posterUrl);
-      if (f) validFileNames.add(f);
-    });
-    profiles.forEach((p) => {
-      const f = extractFileName(p.avatar);
       if (f) validFileNames.add(f);
     });
 

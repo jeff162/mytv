@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 29;
+export const LATEST_SCHEMA_VERSION = 30;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -110,7 +110,8 @@ export function buildBaseSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       accountId TEXT DEFAULT 'local',
       name TEXT NOT NULL,
-      avatar TEXT,
+      initials TEXT,
+      color TEXT,
       originKind TEXT NOT NULL DEFAULT 'server',
       originDeviceId TEXT,
       originDeviceName TEXT,
@@ -1278,6 +1279,64 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         );
         CREATE INDEX IF NOT EXISTS idx_sent_recommendations_profile ON sent_recommendations (profileId, friendProfileId);
       `);
+    },
+    30: (db) => {
+      // A profile's picture becomes two fields, its initials and color,
+      // drawn by the clients (src/lib/profileAvatar.ts), replacing a
+      // DiceBear image URL behind the image proxy. Both are read out of
+      // the URL: `seed` was the initials or the whole name, and initials
+      // that match the name's own are left null so a rename updates them.
+      // The rules here are frozen copies, not imports, so later changes to
+      // the live ones cannot change what this migration did. The cached
+      // images go with the next cache sweep, which no longer counts them.
+      console.log("[DB] Migration v30: Replacing profile avatar URLs with initials and color");
+      addColumnIfMissing(db, "profiles", "initials", "TEXT");
+      addColumnIfMissing(db, "profiles", "color", "TEXT");
+      const columns = db.prepare("PRAGMA table_info(profiles)").all() as Array<{ name: string }>;
+      if (!columns.some((column) => column.name === "avatar")) return;
+
+      const fromName = (name: string) => {
+        const words = name.trim().split(/\s+/).filter(Boolean);
+        if (words.length === 0) return "?";
+        const first = Array.from(words[0])[0];
+        const last = words.length > 1 ? Array.from(words[words.length - 1])[0] : "";
+        return (first + last).toUpperCase();
+      };
+      const pictureFrom = (avatar: string | null, name: string) => {
+        let seed: string | null = null;
+        let color: string | null = null;
+        try {
+          const proxied = avatar?.includes("/api/image-proxy")
+            ? new URLSearchParams(avatar.split("?")[1]).get("url")
+            : avatar;
+          if (proxied) {
+            const params = new URL(proxied).searchParams;
+            seed = params.get("seed");
+            color = params.get("backgroundColor");
+          }
+        } catch {
+          // Not a URL: the profile keeps the default picture.
+        }
+        const typed = seed?.trim().toUpperCase() ?? "";
+        const initials =
+          typed && Array.from(typed).length <= 2 && typed !== fromName(name) ? typed : null;
+        return {
+          initials,
+          color: color && /^[0-9a-f]{6}$/i.test(color) ? color.toLowerCase() : "283593",
+        };
+      };
+
+      const update = db.prepare("UPDATE profiles SET initials = ?, color = ? WHERE id = ?");
+      const rows = db.prepare("SELECT id, name, avatar FROM profiles").all() as Array<{
+        id: string;
+        name: string;
+        avatar: string | null;
+      }>;
+      for (const row of rows) {
+        const picture = pictureFrom(row.avatar, row.name);
+        update.run(picture.initials, picture.color, row.id);
+      }
+      db.exec("ALTER TABLE profiles DROP COLUMN avatar");
     },
   };
 

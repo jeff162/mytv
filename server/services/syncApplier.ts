@@ -8,6 +8,7 @@ import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
+import { readPictureFields } from "./profileCreation";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   clearFieldEdits,
@@ -19,6 +20,7 @@ import {
 import {
   buildUpdateClause,
   CONTACT_UPDATABLE_COLUMNS,
+  PROFILE_UPDATABLE_COLUMNS,
   RECOMMENDATION_UPDATABLE_COLUMNS,
   SHOW_UPDATABLE_COLUMNS,
   SOURCE_UPDATABLE_COLUMNS,
@@ -69,6 +71,8 @@ export function applySyncOperation(
       return applyReceivedOperation(operation, context);
     case "sent":
       return applySentOperation(operation, context);
+    case "profile":
+      return applyProfileOperation(operation, context);
     default:
       return { status: "skipped", reason: `unsupported entityType ${operation.entityType}` };
   }
@@ -620,6 +624,47 @@ function applyContactOperation(
   }
 
   return { status: "skipped", reason: `unsupported contact action ${operation.action}` };
+}
+
+// A profile's name and picture, edited on a device and synced like any
+// other edit, so a device can change them offline. Only an update exists:
+// a profile is created by the profile routes or by a device adding its own
+// (`POST /api/sync/profiles`), and deleted by the profile routes. A device
+// edits only the profile it syncs, so the operation's entity is that
+// profile. Newest edit wins field by field, as for a friend's name, and
+// the web's edit route records its times too (routes/profiles.ts).
+function applyProfileOperation(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  const payload = objectPayload(operation.payload);
+  const id = stableEntityId(operation, payload);
+  if (id !== context.profileId) return { status: "skipped", reason: "profile mismatch" };
+  if (operation.action !== "update" || !payload) {
+    return { status: "skipped", reason: `unsupported profile action ${operation.action}` };
+  }
+  const updates: Record<string, unknown> = {};
+  if (Object.hasOwn(payload, "name")) {
+    if (typeof payload.name !== "string" || !payload.name.trim()) {
+      return { status: "skipped", reason: "invalid profile name" };
+    }
+    updates.name = payload.name.trim();
+  }
+  const picture = readPictureFields(payload);
+  if (!picture.ok) return { status: "skipped", reason: "invalid profile picture" };
+  if (picture.initials !== undefined) updates.initials = picture.initials;
+  if (picture.color !== undefined) updates.color = picture.color;
+  if (Object.keys(updates).length === 0) {
+    return { status: "skipped", reason: "no supported profile updates" };
+  }
+
+  const incomingUpdatedAt = incomingTimestamp(payload, operation.createdAt, "updatedAt");
+  const kept = newerFields(updates, fieldEditTimes(id, "profile", id), incomingUpdatedAt);
+  const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, kept);
+  if (!built) return { status: "skipped", reason: "stale profile update" };
+  db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+  recordFieldEdits(id, "profile", id, Object.keys(kept), incomingUpdatedAt);
+  return { status: "applied", lostFields: lostFields(updates, kept) };
 }
 
 function stableEntityId(

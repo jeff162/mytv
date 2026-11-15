@@ -16,6 +16,7 @@ const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
 const { decryptBundle, encryptBundle, parseEnvelope } = await import("../services/share");
+const { PROFILE_COLORS } = await import("../../src/lib/profileAvatar");
 
 test.after(() => {
   db.close();
@@ -96,6 +97,65 @@ test("web show updates are recorded for device sync pulls", async () => {
         [created.id, "update"],
       ],
     );
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a profile's picture is its initials and color, checked by the server", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes]);
+  const send = (method: string, url: string, body: unknown) =>
+    fetch(`${baseUrl}${url}`, {
+      method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  try {
+    // Left out, the initials come from the name and the color is one of
+    // the palette's.
+    const plain = (await (await send("POST", "/api/profiles", { name: "Ann Lee" })).json()) as {
+      id: string;
+      initials: string | null;
+      color: string;
+    };
+    assert.equal(plain.initials, null);
+    assert.ok(PROFILE_COLORS.some((color) => color.hex === plain.color));
+
+    const chosen = await send("POST", "/api/profiles", {
+      name: "Bob",
+      initials: " bz ",
+      color: "#00695C",
+    });
+    assert.equal(chosen.status, 200);
+    const created = (await chosen.json()) as { id: string; initials: string; color: string };
+    assert.deepEqual([created.initials, created.color], ["BZ", "00695c"]);
+
+    assert.equal((await send("POST", "/api/profiles", { name: "C", initials: "abc" })).status, 400);
+    assert.equal((await send("POST", "/api/profiles", { name: "C", color: "teal" })).status, 400);
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM profiles WHERE name = 'C'").get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
+
+    // A rename leaves chosen initials alone; null hands them back to the name.
+    const renamed = await send("PATCH", `/api/profiles/${created.id}`, { name: "Robert" });
+    assert.equal(((await renamed.json()) as { initials: string }).initials, "BZ");
+    const cleared = await send("PATCH", `/api/profiles/${created.id}`, { initials: null });
+    assert.equal(((await cleared.json()) as { initials: string | null }).initials, null);
+
+    const refused = await send("PATCH", `/api/profiles/${created.id}`, {
+      name: "Rob",
+      color: "nope",
+    });
+    assert.equal(refused.status, 400);
+    const row = db.prepare("SELECT name, color FROM profiles WHERE id = ?").get(created.id);
+    assert.deepEqual(row, { name: "Robert", color: "00695c" });
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -409,6 +469,79 @@ test("a web edit records its fields, so an older device edit to them loses", asy
     // The device is told which of its fields lost, so it can tell its user.
     const pushBody = (await push.json()) as { partial: unknown };
     assert.deepEqual(pushBody.partial, [{ operationId: "op-old-rating", fields: ["rating"] }]);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("a device syncs its profile's name and picture, newest edit winning per field", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, syncRoutes]);
+  const push = (operations: unknown[]) =>
+    fetch(`${baseUrl}/api/sync/push`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ deviceId: "phone-1", operations }),
+    });
+  const profileEdit = (operationId: string, payload: Record<string, unknown>, at: number) => ({
+    operationId,
+    deviceId: "phone-1",
+    profileId: "primary-user",
+    entityType: "profile",
+    entityId: "primary-user",
+    action: "update",
+    payload: { id: "primary-user", ...payload, updatedAt: at },
+    createdAt: at,
+  });
+  const row = () =>
+    db.prepare("SELECT name, initials, color FROM profiles WHERE id = 'primary-user'").get();
+  try {
+    // The web renames now; a device's color change from before is sent after.
+    const patched = await fetch(`${baseUrl}/api/profiles/primary-user`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json", "x-profile-id": "primary-user" },
+      body: JSON.stringify({ name: "Web Name" }),
+    });
+    assert.equal(patched.status, 200);
+    const before = Date.now() - 60_000;
+    const first = await push([
+      profileEdit("op-color", { name: "Old Name", color: "#EF6C00", initials: "pq" }, before),
+    ]);
+    assert.equal(first.status, 200);
+    // The older name lost to the web's; the fields nobody else touched took.
+    assert.deepEqual(row(), { name: "Web Name", initials: "PQ", color: "ef6c00" });
+    assert.deepEqual(((await first.json()) as { partial: unknown }).partial, [
+      { operationId: "op-color", fields: ["name"] },
+    ]);
+
+    // A change the server would refuse as an edit is refused as a sync too,
+    // and not kept for other devices to pull.
+    const refused = await push([profileEdit("op-bad", { color: "teal" }, Date.now())]);
+    const refusedBody = (await refused.json()) as { errors: Array<{ operationId: string }> };
+    assert.deepEqual(
+      refusedBody.errors.map((error) => error.operationId),
+      ["op-bad"],
+    );
+    assert.equal(
+      (
+        db
+          .prepare("SELECT COUNT(*) AS count FROM sync_operations WHERE operationId = 'op-bad'")
+          .get() as { count: number }
+      ).count,
+      0,
+    );
+    assert.deepEqual(row(), { name: "Web Name", initials: "PQ", color: "ef6c00" });
+
+    // A device edits only the profile it syncs.
+    await push([
+      { ...profileEdit("op-other", { name: "Hijack" }, Date.now()), entityId: "someone-else" },
+    ]);
+    assert.equal(
+      (db.prepare("SELECT name FROM profiles WHERE id = 'primary-user'").get() as { name: string })
+        .name,
+      "Web Name",
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

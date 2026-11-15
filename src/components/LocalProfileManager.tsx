@@ -9,23 +9,9 @@ import { useToast } from "../lib/ToastContext";
 import { Plus, User, Trash2, Edit3, Check } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { profileDisplayLabel } from "../lib/profileLabels";
-
-const AVATAR_COLORS = [
-  { name: "Pink", hex: "ad1457" },
-  { name: "Purple", hex: "6a1b9a" },
-  { name: "Indigo", hex: "283593" },
-  { name: "Blue", hex: "0277bd" },
-  { name: "Teal", hex: "00695c" },
-  { name: "Green", hex: "2e7d32" },
-  { name: "Orange", hex: "ef6c00" },
-  { name: "Slate", hex: "37474f" },
-];
-
-// Generates a DiceBear SVG avatar URL using initials. By omitting the 'chars' parameter,
-// we rely on DiceBear's default or the specifically passed seed (which we constrain to 2 chars in UI)
-const getInitialAvatar = (seed: string, colorHex: string) => {
-  return `https://api.dicebear.com/7.x/initials/svg?seed=${encodeURIComponent(seed)}&backgroundColor=${colorHex}`;
-};
+import { DEFAULT_PROFILE_COLOR, normalizeInitials, PROFILE_COLORS } from "../lib/profileAvatar";
+import type { Profile } from "../lib/types";
+import ProfileAvatar from "./ProfileAvatar";
 
 export default function LocalProfileManager({
   hideAddProfile,
@@ -37,20 +23,22 @@ export default function LocalProfileManager({
   const { profiles, switchProfile, createProfile, deleteProfile, updateProfile } = useAuth();
   const toast = useToast();
   const [isAdding, setIsAdding] = useState(profiles.length === 0);
-  const [editingProfile, setEditingProfile] = useState<any>(null);
+  const [editingProfile, setEditingProfile] = useState<Profile | null>(null);
   const [newName, setNewName] = useState("");
   const [newInitials, setNewInitials] = useState("");
-  const [newColor, setNewColor] = useState(AVATAR_COLORS[2].hex);
+  const [newColor, setNewColor] = useState<string>(DEFAULT_PROFILE_COLOR);
   const [editName, setEditName] = useState("");
   const [editInitials, setEditInitials] = useState("");
-  const [editColor, setEditColor] = useState(AVATAR_COLORS[2].hex);
+  const [editColor, setEditColor] = useState<string>(DEFAULT_PROFILE_COLOR);
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newName.trim()) return;
-    const seed = newInitials.trim() || newName.trim();
-    const initialAvatar = getInitialAvatar(seed, newColor);
-    await createProfile(newName.trim(), initialAvatar);
+    await createProfile({
+      name: newName.trim(),
+      initials: normalizeInitials(newInitials) ?? null,
+      color: newColor,
+    });
     setIsAdding(false);
     setNewName("");
     setNewInitials("");
@@ -60,10 +48,10 @@ export default function LocalProfileManager({
     e.preventDefault();
     if (!editingProfile || !editName.trim()) return;
 
-    const seed = editInitials.trim() || editName.trim();
     await updateProfile(editingProfile.id, {
       name: editName.trim(),
-      avatar: getInitialAvatar(seed, editColor),
+      initials: normalizeInitials(editInitials) ?? null,
+      color: editColor,
     });
 
     setEditingProfile(null);
@@ -81,41 +69,11 @@ export default function LocalProfileManager({
     }
   };
 
-  const startEditing = (profile: any) => {
+  const startEditing = (profile: Profile) => {
     setEditingProfile(profile);
     setEditName(profile.name);
-    let currentColor = AVATAR_COLORS[2].hex;
-    let currentInitials = "";
-    try {
-      const decodedAvatar = decodeURIComponent(profile.avatar || "");
-      if (decodedAvatar.includes("backgroundColor=")) {
-        const match = decodedAvatar.match(/backgroundColor=([a-fA-F0-9]+)/);
-        if (match) {
-          currentColor = match[1];
-        }
-      }
-      if (decodedAvatar.includes("seed=")) {
-        const match = decodedAvatar.match(/seed=([^&]+)/);
-        if (match) {
-          const seedStr = match[1];
-          if (seedStr === profile.name || seedStr.length > 2) {
-            // Calculate the initials just like DiceBear does
-            currentInitials = seedStr
-              .trim()
-              .split(/[\s_-]+/)
-              .filter(Boolean)
-              .map((w: string) => w[0])
-              .join("")
-              .substring(0, 2)
-              .toUpperCase();
-          } else {
-            currentInitials = seedStr.toUpperCase();
-          }
-        }
-      }
-    } catch (e) {}
-    setEditColor(currentColor);
-    setEditInitials(currentInitials);
+    setEditColor(profile.color || DEFAULT_PROFILE_COLOR);
+    setEditInitials(profile.initials ?? "");
   };
 
   return (
@@ -136,13 +94,7 @@ export default function LocalProfileManager({
               }}
               className="w-full aspect-square bg-white dark:bg-zinc-900 border-2 border-zinc-100 dark:border-zinc-800 rounded-3xl p-4 flex flex-col items-center justify-center gap-3 shadow-sm hover:border-indigo-500 transition-all"
             >
-              <div className="w-16 h-16 rounded-2xl overflow-hidden bg-zinc-100 dark:bg-zinc-800">
-                <img
-                  src={profile.avatar ?? undefined}
-                  alt={profile.name}
-                  className="w-full h-full object-cover"
-                />
-              </div>
+              <ProfileAvatar profile={profile} className="w-16 h-16 rounded-2xl text-2xl" />
               <span className="font-bold text-sm text-zinc-700 dark:text-zinc-200 truncate w-full text-center">
                 {profileDisplayLabel(profile, profiles)}
               </span>
@@ -185,6 +137,16 @@ export default function LocalProfileManager({
               <h3 className="font-bold text-lg mb-4">
                 {isAdding ? "New Profile" : "Edit Profile"}
               </h3>
+              {/* What the picture will look like, including the name's own
+                  initials while the Initials box is empty. */}
+              <ProfileAvatar
+                profile={{
+                  name: (isAdding ? newName : editName) || " ",
+                  initials: normalizeInitials(isAdding ? newInitials : editInitials) ?? null,
+                  color: isAdding ? newColor : editColor,
+                }}
+                className="w-16 h-16 rounded-2xl text-2xl mx-auto mb-4"
+              />
               <form onSubmit={isAdding ? handleAdd : handleUpdate} className="space-y-4">
                 <div className="flex gap-2">
                   <div className="flex-1">
@@ -208,7 +170,7 @@ export default function LocalProfileManager({
                     <input
                       placeholder="Max 2"
                       maxLength={2}
-                      title="Custom avatar letters (e.g. JB)"
+                      title="Up to 2 letters for the picture; leave empty to use the name's initials"
                       className="w-full px-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl outline-none focus:border-indigo-500 font-bold uppercase text-center placeholder:normal-case"
                       value={isAdding ? newInitials : editInitials}
                       onChange={(e) =>
@@ -221,7 +183,7 @@ export default function LocalProfileManager({
                 </div>
 
                 <div className="flex flex-wrap justify-center gap-3 py-2">
-                  {AVATAR_COLORS.map((color) => {
+                  {PROFILE_COLORS.map((color) => {
                     const selected = isAdding ? newColor === color.hex : editColor === color.hex;
                     return (
                       <button

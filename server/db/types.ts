@@ -23,7 +23,9 @@ export interface ProfileRow {
   id: string;
   accountId: string;
   name: string;
-  avatar: string | null;
+  // The profile picture's fields (src/lib/profileAvatar.ts).
+  initials: string | null;
+  color: string | null;
   originKind: "server" | "device";
   originDeviceId: string | null;
   originDeviceName: string | null;

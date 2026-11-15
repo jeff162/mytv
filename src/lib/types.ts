@@ -38,7 +38,9 @@ export interface Profile {
   id: ProfileId;
   accountId: AccountId;
   name: string;
-  avatar: string | null;
+  // The picture's fields (src/lib/profileAvatar.ts).
+  initials: string | null;
+  color: string | null;
   originKind?: "server" | "device";
   originDeviceId?: string | null;
   originDeviceName?: string | null;
@@ -48,7 +50,8 @@ export interface Profile {
 export interface ProfileInput {
   id?: ProfileId;
   name: string;
-  avatar?: string;
+  initials?: string | null;
+  color?: string;
   originKind?: "server" | "device";
   originDeviceId?: string | null;
   originDeviceName?: string | null;
@@ -56,8 +59,9 @@ export interface ProfileInput {
 
 export interface ProfileUpdate {
   name?: string;
-  avatar?: string;
-  initials?: string;
+  // Null takes the initials from the name again.
+  initials?: string | null;
+  color?: string;
 }
 
 // --- Show ---

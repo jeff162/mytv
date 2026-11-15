@@ -4,7 +4,8 @@
  */
 
 // Newest edit wins, field by field, for the user-edited fields of shows,
-// recommendations and friends that no version decides. Devices send only
+// recommendations, friends and a profile's own name and picture that no
+// version decides. Devices send only
 // the fields an edit changed, with the edit's time; an incoming field is
 // applied only if its edit is at least as new as that field's last edit.
 // Judging the whole row by its latest change instead let a Watched click on
@@ -22,7 +23,9 @@
 
 import { db } from "../db";
 
-export type FieldEditEntity = "show" | "recommendation" | "contact";
+// A profile's own fields are recorded under the profile, with the profile's
+// id as the entity.
+export type FieldEditEntity = "show" | "recommendation" | "contact" | "profile";
 
 export function fieldEditTimes(
   profileId: string,
@@ -116,6 +119,7 @@ export function pruneFieldEdits(profileId: string): void {
         OR (entityType = 'recommendation'
             AND entityId IN (SELECT id FROM recommendations WHERE profileId = ?))
         OR (entityType = 'contact' AND entityId IN (SELECT id FROM contacts WHERE profileId = ?))
+        OR (entityType = 'profile' AND entityId = profileId)
       )
   `,
   ).run(profileId, profileId, profileId, profileId);

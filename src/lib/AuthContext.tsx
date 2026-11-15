@@ -16,7 +16,7 @@
 /// <reference types="vite/client" />
 import React, { createContext, useContext, useEffect, useState } from "react";
 import { api } from "./api";
-import type { AppConfig, Profile } from "./types";
+import type { AppConfig, Profile, ProfileInput, ProfileUpdate } from "./types";
 
 interface AuthContextType {
   activeProfile: Profile | null;
@@ -24,11 +24,8 @@ interface AuthContextType {
   profiles: Profile[];
   serverConfig: AppConfig | null;
   switchProfile: (profile: Profile | null) => void;
-  updateProfile: (
-    id: string,
-    updates: { name?: string; avatar?: string; initials?: string },
-  ) => Promise<void>;
-  createProfile: (name: string, avatar?: string) => Promise<void>;
+  updateProfile: (id: string, updates: ProfileUpdate) => Promise<void>;
+  createProfile: (input: ProfileInput) => Promise<void>;
   deleteProfile: (id: string) => Promise<void>;
 }
 
@@ -90,10 +87,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));
   };
 
-  const updateProfile = async (
-    id: string,
-    updates: { name?: string; avatar?: string; initials?: string },
-  ) => {
+  const updateProfile = async (id: string, updates: ProfileUpdate) => {
     try {
       const updated = await api.updateProfile(id, updates);
       await fetchProfiles();
@@ -101,7 +95,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setActiveProfile({
           ...activeProfile,
           name: updated.name ?? activeProfile.name,
-          avatar: updated.avatar ?? activeProfile.avatar,
+          // A queued offline save returns no profile, so keep what is shown.
+          initials: "initials" in updated ? updated.initials : activeProfile.initials,
+          color: updated.color ?? activeProfile.color,
         });
       }
     } catch (e) {
@@ -109,9 +105,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const createProfile = async (name: string, avatar?: string) => {
+  const createProfile = async (input: ProfileInput) => {
     try {
-      const newProfile = await api.createProfile({ name, avatar });
+      const newProfile = await api.createProfile(input);
       await fetchProfiles();
       // If the request was queued offline, fetchWithAuth returns
       // `{ success: true, offline: true, id: 'offline-...' }` rather
