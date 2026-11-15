@@ -26,3 +26,22 @@ String? browserDeviceName() {
 /// none, so its users get Copy alone, as on Linux.
 bool get browserHasShareSheet =>
     (web.window.navigator as JSObject).has('share');
+
+/// Asks the browser to keep this site's storage, which holds the database,
+/// until the user removes it, rather than clearing it when the device runs
+/// low on space. Returns whether the browser will keep it.
+///
+/// Browsers decide by their own rules: Safari grants it to a Home Screen
+/// app, Chrome to an installed or much-used site, and Firefox asks the
+/// user. Asking again once granted changes nothing, so this checks first.
+Future<bool> requestPersistentStorage() async {
+  // `navigator.storage` exists only on a secure page.
+  if (!(web.window.navigator as JSObject).has('storage')) return false;
+  try {
+    final storage = web.window.navigator.storage;
+    if ((await storage.persisted().toDart).toDart) return true;
+    return (await storage.persist().toDart).toDart;
+  } catch (_) {
+    return false;
+  }
+}

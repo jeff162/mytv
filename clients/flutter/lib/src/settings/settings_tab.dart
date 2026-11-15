@@ -30,6 +30,7 @@ class SettingsTab extends StatelessWidget {
     required this.onOpenLink,
     required this.webBuildUpdate,
     required this.onReloadToNewBuild,
+    this.onOpenStorageRisk,
     this.profileButton,
   });
 
@@ -67,6 +68,10 @@ class SettingsTab extends StatelessWidget {
   /// with the home screen.
   final WebBuildUpdate webBuildUpdate;
   final VoidCallback onReloadToNewBuild;
+
+  /// Opens the page explaining that this device's data could be lost (see
+  /// `StorageRiskPage`). Null when it is safe, which hides the note.
+  final VoidCallback? onOpenStorageRisk;
   final Widget? profileButton;
 
   @override
@@ -91,6 +96,10 @@ class SettingsTab extends StatelessWidget {
             busy: showRefreshSpinner,
           ),
         ),
+        if (onOpenStorageRisk case final onOpenStorageRisk?) ...[
+          _StorageRiskNote(onTap: onOpenStorageRisk),
+          const SizedBox(height: 32),
+        ],
         const _SectionTitle('App Settings'),
         _SettingsGroup(
           children: [
@@ -742,6 +751,71 @@ class _SectionTitle extends StatelessWidget {
           fontWeight: FontWeight.w700,
           letterSpacing: 1.2,
           color: MyTvPalette.of(context).textTertiary,
+        ),
+      ),
+    );
+  }
+}
+
+/// The amber note at the top of Settings when this device's data has no
+/// copy anywhere else. It only links to the explanation, because what can
+/// be done about it takes more than a line to say.
+class _StorageRiskNote extends StatelessWidget {
+  const _StorageRiskNote({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final tint = palette.warning;
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(16),
+      side: BorderSide(color: tint.border ?? palette.borderStrong),
+    );
+    return Material(
+      color: tint.background,
+      shape: shape,
+      child: InkWell(
+        onTap: onTap,
+        customBorder: shape,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 20,
+                color: tint.foreground,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Your data is only on this device',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textStrong,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'The browser can clear it without asking. Learn more',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(Icons.chevron_right, size: 20, color: palette.textTertiary),
+            ],
+          ),
         ),
       ),
     );
