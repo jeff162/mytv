@@ -207,7 +207,7 @@ MyTV is designed as a **Progressive Web App (PWA)**.
 - `/src/App.tsx` - Main React entry point and routing.
 - `/src/components/` - UI components (WatchNow, ShowList, RecList, etc.).
 - `/src/lib/api.ts` - Client-side wrapper for interacting with the backend API.
-- `/cache/` - Local directory for caching posters and avatars (created on first run).
+- `/cache/` - Local directory for caching posters (created on first run).
 - `mytv.db` - The SQLite database file (created on first run).
 
 ## License

@@ -248,7 +248,7 @@ they did not describe. After the restore the server holds another system's
 data, so a new id is the true statement. Devices that knew the old id treat
 the new one as a different server and ask before switching, and the switch
 asks about each profile whose copy here came from the old one. A profile used
-here that the new server does not have becomes device-only rather than being
+here that the new server does not have becomes private on the device rather than being
 hidden, because the old server it belonged to may no longer exist.
 
 Keeping the server's own id was the other option. Every profile's generation
@@ -340,8 +340,11 @@ What is accepted with it:
   (it does not need to: the address it was loaded from is its server), read
   the device's name, or save files except through the share sheet or a
   download. iOS keeps a Home Screen app's storage apart from Safari's, so
-  installing it makes a new device. Whether iOS keeps that storage through
-  weeks of disuse is still to be confirmed.
+  installing it makes a new device. The browser may clear that storage when
+  the device runs low on space unless it grants persistent storage, which the
+  app asks for. A profile that syncs loses nothing it cannot load again, so
+  the app warns only on a device whose storage the browser may clear and whose
+  profile has no copy on the server.
 
 The React app stays the browser UI and the behavioral reference (ADR-002).
 Household features need the server in every client.

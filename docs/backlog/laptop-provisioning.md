@@ -46,3 +46,13 @@ design discussion before any of it is built.
   that is easier to lose than a dedicated server, so its backups matter more.
 - **Preloading shows.** The household may enter shows in the browser on the laptop before setting up
   devices, since that is easier there. A separate discussion.
+- **A phone that never syncs.** Some phones may want to run on their own and use the server only to
+  install the app, perhaps after the profile was set up in a browser (shows, sources) so the phone
+  starts with that data. The phone keeps no copy elsewhere, and on iPhone the browser may clear its
+  storage when space runs low unless it grants persistent storage, which it does not have to; then the
+  phone's data is lost with nothing to restore it from but a backup export. So it is not really a
+  viable way to run on iPhone, and that should shape the design. A [private profile](profiles.md) is
+  this case made deliberate: possibly a first-run question about how the
+  device will be used, so a phone that will not sync is told the risk up front rather than through
+  the Settings note (`StorageRiskPage`) after the fact. How the initial data reaches the phone, and
+  whether that makes it a synced device for a moment, is part of the same discussion.

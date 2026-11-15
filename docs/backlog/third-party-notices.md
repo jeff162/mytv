@@ -5,8 +5,8 @@ every copy. The Electron packages and the Flutter web tarball are copies, so eac
 text of the third-party code inside it, and MyTV's own `LICENSE`. Only what is shipped counts: a dev
 dependency never reaches a user and needs no notice.
 
-Next in the [work order](../flutter-parity.md#remaining-work), because it is a gap in packages that are
-already released.
+In the [work order](../flutter-parity.md#remaining-work) after profiles, because it is a gap in
+packages that are already released.
 
 ## What each build carries today
 

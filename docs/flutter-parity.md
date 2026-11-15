@@ -22,19 +22,23 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. Confirm the [Flutter web build](backlog/flutter-web.md#confirm-on-devices) on devices. The
-   household server serves it; what is left needs time on real phones.
-2. [Third-party notices](backlog/third-party-notices.md) in the packaged builds.
-3. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
+1. [Settle the server before use](backlog/profiles.md#settling-the-server-before-use): one opening
+   negotiation before anything else talks to the server. First, a test for the suspected case of a sync
+   reaching a different server before the user agrees to switch.
+2. [Profiles](backlog/profiles.md#plan): household sends for private profiles. After item 1, because
+   it adds more ways to reach the server.
+3. [Third-party notices](backlog/third-party-notices.md) in the packaged builds.
+4. Reviews and recommenders: the 3-point rating, "Suggest to others", notes and the synced recommender
    list, with the Watch Now and Library card actions aligned
    ([sharing-design.md](backlog/sharing-design.md#reviews-and-recommenders)).
-4. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 3.
-5. [Movies](backlog/movies.md), which adds the page filter's Type group.
-6. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+5. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs. Needs item 4.
+6. [Movies](backlog/movies.md), which adds the page filter's Type group.
+7. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 
-Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle).
+Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
+and [guest connections](backlog/profiles.md#guest-connections).
 
 ## Status Legend
 
@@ -91,12 +95,21 @@ Primary Flutter surfaces:
 | --- | --- | --- | --- |
 | Dark mode | Follows the device's light/dark setting. Each element sets its own Tailwind `dark:` colors. | intentional | Flutter also follows the device setting, but in dark mode it looks native to the device rather than like the web's dark mode: Apple's dark system colors on iPhone and Mac, Material's dark scheme elsewhere. Light mode stays matched to the web. Colors come from `MyTvPalette` roles (`lib/src/theme/mytv_palette.dart`), so a widget built from them is right in both. Windows uses the Material look for now ([backlog](backlog/misc.md#windows-dark-palette)). |
 
+## Profiles
+
+| Area | Server behavior | Flutter status | Notes |
+| --- | --- | --- | --- |
+| Profile picture | Initials on the profile's color, drawn from its `initials` and `color` fields; empty initials take the name's. | matched | `ProfileAvatar` in `profile_avatar.dart`, held to the web's `profileAvatar.ts` by `test/fixtures/profile-avatar.json`. |
+| Profile chooser | A tile per profile with its picture and name, an edit button on every tile, and Add Profile. | matched | `showProfileChooserDialog`. Flutter adds the device name to a profile made on a device, to tell same-named profiles apart, and marks a profile that is private or waiting to join the server. |
+| Profile editor | One dialog for New and Edit Profile: Name, Initials (up to 2), eight colors, a live preview, and Delete when editing. | intentional | `profile_editor_dialog.dart`. Intentional difference: Flutter adds the Private switch, because only an installed app can keep a profile off the server; a profile on the server shows it off and fixed ([backlog](backlog/profiles.md)). Saving a profile on the server works offline: the change is synced like any edit, newest edit winning per field. |
+| Delete profile | Delete Profile in the editor removes any profile and its data from the server, after a confirm. | deferred | Flutter offers it only for a profile on this device alone. Deleting a server profile from a device would leave this device a device-only copy, by the rule that keeps a profile's data when it disappears from the server ([backlog](backlog/profiles.md#where-things-stand)). |
+
 ## Watch Now Page
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
 | Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Every page uses it, so the app bar holds only the server banner. |
-| Server/offline banner | A dark "Offline Mode" bar above every page, shown only while the server cannot be reached. Tapping it checks the server again straight away. | intentional | Offline is the installed app's normal state (it works without a server), so Flutter shows no offline bar. Instead a green dot on the profile button marks a connected server that is syncing this profile. A bar appears only when this profile's copy was kept on the device after a reset and is not syncing; tapping it offers the reload. |
+| Server/offline banner | A dark "Offline Mode" bar above every page, shown only while the server cannot be reached. Tapping it checks the server again straight away. | intentional | Offline is the installed app's normal state (it works without a server), so Flutter shows no offline bar. Instead a green dot on the profile button marks a connected server: at the top of the circle when this profile syncs with it, at the bottom when only the device is connected (the profile is only on this device, or this device kept its own copy after a reset). A bar appears only when this profile's copy was kept on the device after a reset and is not syncing; tapping it offers the reload. |
 | New Releases section | Every show that is not active and watching, with something new by `hasNewContent` (a suspended show counts only what aired after the suspension), in the order the shows load (most recently changed first). | matched | Both clients decide the sections through a shared-rule helper (`src/lib/watchNowSections.ts`, `lib/src/shows/watch_now_sections.dart`) held to the shared fixture's cases, including future-dated episodes, announced seasons, early archives and suspended sources. |
 | Available Now section | Watching shows that are not archived or suspended and have an aired episode left, most recently watched (else added) first. A show with no TMDB data is listed, because nothing says it has run out. | matched | Same helper, held to the fixture's cases and `availableNowOrder`. Flutter falls back to the row's last change for a show added on the device that has not synced its creation time yet. |
 | Empty states | Uses server copy and placement for no available shows / no new releases. | matched | Available Now empty copy and its centered italic treatment match the server. When there are no new releases, the section is hidden, as on the web. |

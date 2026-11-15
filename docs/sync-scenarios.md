@@ -51,23 +51,30 @@ discovered IP address.
 
 ### 3. Device-created profile becomes server-visible
 
-**Setup:** Create a profile and data while Flutter is disconnected.
+**Setup:** Create two profiles and data while Flutter cannot reach the
+household server: one with **Private** off, one with it on.
 
-**Action:** Connect to a household server. Then open the profile's edit dialog
-and choose **Add to [server name]**.
+**Action:** Let the server answer (any sync: a change, a tab switch, the app
+coming back). Then open the private profile's editor, turn off **Private** and
+save.
 
-**Expected:** Before the action, the profile stays on the device: Flutter does
-not sync it, and the server refuses sync for a profile it does not have, so
-none of its data reaches the server. After the action, the same stable profile
-ID is on the server with device-origin metadata and the profile's share secret,
-with everything queued while it was device-only, all in one step. The web and
-other devices then see the profile and its data, never the profile without it.
-If the add fails, the profile stays on the device only, with its data, and the
-user is told to try again. A profile deleted on the server while this device
-kept it turns device-only, keeping its data, and is added back the same way,
-with its current shows, recommendations and friends. Its name may
-duplicate another profile name; the chooser disambiguates the device-created
-profile by client name without treating the name as identity.
+**Expected:** Until it is reached, the profile with Private off waits to join:
+the chooser marks it "Waiting to join", and it is not synced. On the first sync
+that reaches the server it last synced with, it is added by itself, active or
+not, and the user is told. The private profile stays on the device: Flutter
+does not sync it, and the server refuses sync for a profile it does not have,
+so none of its data reaches the server, until Private is turned off. Either
+way, the same stable profile ID is on the server with device-origin metadata
+and the profile's share secret, with everything queued while it was on the
+device alone, all in one step. The web and other devices then see the profile
+and its data, never the profile without it. If the server cannot be reached,
+the profile keeps waiting; if it refuses the add, the profile becomes private,
+with its data, and the user is told why. A profile deleted on the server while
+this device kept it becomes private, keeping its data, so it is not published
+again on its own, and is added back the same way, with its current shows,
+recommendations and friends. Its name may duplicate another profile name; the
+chooser disambiguates the device-created profile by client name without
+treating the name as identity.
 
 ### 4. Ordinary watched update on reachable Wi-Fi
 
@@ -290,7 +297,7 @@ The device stays offline and asks whether to switch to the server now at its
 address. Staying offline asks again on the next start. Switching connects, and
 the profile's first sync asks whether to reload it from the server or keep
 this device's copy. A profile the device used that server A's backup lacks
-stays on the device as device-only, with its data. A full Merge, or a Replace from server B's own backup,
+stays on the device as a private profile, with its data. A full Merge, or a Replace from server B's own backup,
 keeps B's id and asks nothing at connect.
 
 ## Useful diagnostics when a scenario fails

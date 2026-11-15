@@ -126,8 +126,8 @@ per-request use of the server key.
 - **Web client:** React 19, Vite, Tailwind CSS, Motion, and Lucide icons.
 - **Desktop server option:** Electron packages the server and web UI for a
   standalone desktop deployment.
-- **Data:** `mytv.db` is the server's SQLite database; poster and avatar assets
-  are cached locally.
+- **Data:** `mytv.db` is the server's SQLite database; posters are cached
+  locally.
 - **Network discovery:** `server/mdns.ts` publishes the household service and
   `server/routes/config.ts` exposes connection metadata to clients.
 
