@@ -48,12 +48,12 @@ class StorageRiskPage extends StatelessWidget {
         'Set up a household server and connect this device to it in Local '
             'Configuration.',
       UnsyncedReason.privateProfile =>
-        '$profileName is private, so it is only on this device. To add it '
-            'to the server, tap the profile circle at the top of a page, edit '
-            '$profileName, turn off Private, and save.',
+        '$profileName is device-only, so its data is not on the server. To '
+            'change this, tap the profile circle at the top of a page, edit '
+            '$profileName, turn off Device only, and save.',
       UnsyncedReason.waitingToJoin =>
         '$profileName will be copied to the server the next time this '
-            'device reaches it. Until then its data is only here.',
+            "device reaches it. Until then its data isn't on the server.",
       UnsyncedReason.keptOnDevice =>
         'This device stopped syncing $profileName after the server copy was '
             'reset. Use the bar at the top of the page to load it from the '

@@ -11,13 +11,16 @@ Nothing here is scheduled; what is left is the open questions at the end.
 ## Where things stand
 
 - **The profile editor is shared by Create and Edit** in both clients, with a live preview of the
-  picture. Flutter's adds the **Private** switch. A profile is either a household profile, on the server
+  picture. Flutter's adds the **Device only** switch. A profile is either a household profile, on the server
   and synced, or private, kept on the device with its data never sent (only its identity is
   registered, for household sends; see below); "Public" was rejected as the
-  opposite word, because a household profile is visible only to the household. A household profile
+  opposite word, because a household profile is visible only to the household. The code and API call
+  it private, but the UI says "Device only": "Private" suggests hidden from the household, which it is
+  not once it can take household sends, and "Local" is jargon that the code already uses for every
+  profile a device holds. What sets it apart is that it lives on one device, so the label says that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
-  ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Private
+  ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Device only
   off and cannot be changed: making it private reaches the household's other devices, each of which
   would be left with its own copy, so it is really "remove from server" and needs its own design, left
   out until there is a need. Its name and picture are synced like any other edit, so they can be
@@ -56,6 +59,6 @@ opening negotiation when they are built:
   such as a TV, would take that step for each person. Since profiles not picked hold nothing on the
   device, listing them all may not matter much; worth looking at before it is built.
 - **First run.** A device's first start could ask whether this device's profile will be a household
-  profile or private, which is the same choice as the editor's Private switch, with the storage risk
+  profile or private, which is the same choice as the editor's Device only switch, with the storage risk
   said up front for a private profile on an iPhone
   ([laptop-provisioning.md](laptop-provisioning.md#questions-to-settle)).

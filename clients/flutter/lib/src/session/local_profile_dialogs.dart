@@ -38,7 +38,7 @@ class ProfileAddChoice {
   final AppProfile? profile;
 }
 
-/// The chooser marks a profile that is not on the server: "Private", or
+/// The chooser marks a profile that is not on the server: "Device only", or
 /// "Waiting to join" for one that joins the next time the server is
 /// reached. A household profile has no mark.
 Future<ProfileChooserAction?> showProfileChooserDialog({
@@ -71,7 +71,7 @@ Future<ProfileChooserAction?> showProfileChooserDialog({
                   status: waitingToJoinProfileIds.contains(profile.id)
                       ? 'Waiting to join'
                       : deviceOnlyProfileIds.contains(profile.id)
-                      ? 'Private'
+                      ? 'Device only'
                       : null,
                   selected: profile.id == activeProfileId,
                   onSelect: () => Navigator.of(

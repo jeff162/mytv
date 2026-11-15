@@ -162,7 +162,7 @@ export default function LocalProfileManager({
       {privateProfiles.length > 0 && (
         <div className="mb-8">
           <h3 className="text-xs font-bold uppercase tracking-widest text-zinc-400 mb-1">
-            Private on devices
+            Device-only profiles
           </h3>
           <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
             Their shows stay on their own device, but the household can send to them.

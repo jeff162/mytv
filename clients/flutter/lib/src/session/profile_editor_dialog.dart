@@ -9,7 +9,7 @@ import '../theme/web_widgets.dart';
 import 'profile_avatar.dart';
 import 'session_models.dart';
 
-/// What the editor's Private switch can do for the profile being edited.
+/// What the editor's Device only switch can do for the profile being edited.
 sealed class ProfileSyncSetting {
   const ProfileSyncSetting();
 }
@@ -20,8 +20,8 @@ class NoServerSync extends ProfileSyncSetting {
   const NoServerSync();
 }
 
-/// The user chooses: a new profile, or one only on this device. Private
-/// off puts it on the server, at once when [connected], otherwise the
+/// The user chooses: a new profile, or one only on this device. Device
+/// only off puts it on the server, at once when [connected], otherwise the
 /// next time this device reaches the server; until then it waits to join.
 class ChoosableSync extends ProfileSyncSetting {
   const ChoosableSync({
@@ -65,7 +65,7 @@ enum ProfileEditorOutcome { saved, deleteRequested }
 
 /// The profile editor, one dialog for Create and Edit, ported from the
 /// web's (`LocalProfileManager.tsx`): name, initials and color with a live
-/// preview of the picture, the Private switch, and Delete when [onDelete]
+/// preview of the picture, the Device only switch, and Delete when [onDelete]
 /// is offered.
 ///
 /// [onSave] does the work and resolves to null when it is done, which
@@ -393,7 +393,7 @@ class _ColorSwatch extends StatelessWidget {
   }
 }
 
-/// The Private switch and the line under it saying what the choice means.
+/// The Device only switch and the line under it saying what the choice means.
 class _PrivateRow extends StatelessWidget {
   const _PrivateRow({
     required this.sync,
@@ -435,7 +435,7 @@ class _PrivateRow extends StatelessWidget {
         true,
       ),
       OnServerSync(:final serverName) => (
-        "On $serverName. A profile on the server can't be made private yet.",
+        "On $serverName. A profile on the server can't be made device-only yet.",
         false,
       ),
     };
@@ -453,7 +453,7 @@ class _PrivateRow extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Private',
+                      'Device only',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
