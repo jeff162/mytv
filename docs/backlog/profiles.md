@@ -1,13 +1,12 @@
-# Profiles: Editor, Private Profiles and Guest Connections
+# Profiles: Editor and Private Profiles
 
-How a profile looks, whether it syncs, how a device settles which server it is talking to, and what it
-can do on a server that is not its home. The
+How a profile looks, whether it syncs, and how a device settles which server it is talking to. The
 use case behind most of it: someone who wants to run on their own device. There is a household server,
 because that is where updates come from and how shows are shared with people in the house, but their
-profile stays private on the device.
+profile stays private on the device. Visiting another household's server is a separate project,
+[guest-connections.md](guest-connections.md).
 
-The plan is next in the [work order](../flutter-parity.md#remaining-work). Guest connections are not
-scheduled.
+The plan is next in the [work order](../flutter-parity.md#remaining-work).
 
 ## Where things stand
 
@@ -46,33 +45,9 @@ this is the server the device knows or a different one, the switch question
 ([architecture](../architecture.md#cross-system-backup-warnings)). Two more questions belong in the same
 opening negotiation when they are built:
 
-- whether this device is home or a guest ([Guest connections](#guest-connections));
+- whether this device is home or a guest ([guest-connections.md](guest-connections.md#joining-as-a-guest));
 - whether the server's state looks right, for example restored from an older or newer backup. Today the
   sync generations catch that per profile, inside a sync; some of it may belong here.
-
-## Guest connections
-
-Connecting to someone else's server for a visit: both sides know it is a guest, the host does not offer
-you its profiles, you do not sync your profile to it, and your home server stays your server. Today
-connecting to a different server asks to switch, and profiles the new server does not list become
-private on the device, so a guest connection skips all of that. Whether a connection is a guest is
-settled in the opening negotiation ([Settling the server](#settling-the-server)). What it allows:
-
-- **Household sends** between your profile and the host's, accepted on the device as for private
-  profiles. The guest is registered by identity the same way, marked so the host's household can see it
-  is a visitor, perhaps with the device's name as a decoration.
-- **The host's household sources**, only if the device has household sources turned on. A device using
-  household sources keeps the server's copy of the list, so this needs no bookkeeping: while visiting it
-  takes the host's list, and back home it discards it and loads the home server's list again, which
-  household sources already does after a reset of the shared list. Three rules make that safe: a guest
-  connection never pushes source changes; taking the host's list discards any source edits stored on
-  the device that were not yet sent home; and source edits made while visiting are discarded rather
-  than sent home.
-- **Discarded on the way home.** The registration on the host, and anything taken from it, are
-  temporary.
-
-The iPhone web build cannot do this, because it can only talk to the server it was installed from;
-friend share codes, which work offline between any two devices, remain the way to exchange shows there.
 
 ## Questions to settle
 
@@ -80,8 +55,6 @@ friend share codes, which work offline between any two devices, remain the way t
   the profile that made them, and the server refuses sync for a profile it does not know. A registered
   private profile is known but holds no data. Decide whether it may sync the household source list
   (shared by definition, so not private data) and how the server limits it to that.
-- **How a device records that it is a guest**, and how the host lets one in: an invitation, a setting on
-  the host, or a choice on the device that the host accepts.
 - **First run.** A device's first start could ask whether this device's profile will be a household
   profile or private, which is the same choice as the editor's Private switch, with the storage risk
   said up front for a private profile on an iPhone

@@ -77,6 +77,15 @@ confirmation step. Skipped during the May 2026 household-toggle rework because "
 the design discussion; revisit if a real use case surfaces — e.g. a user curates the household list for a
 while, then wants to keep that list as everyone's per-profile baseline before turning household mode off.
 
+### Source sets per location
+
+Someone who lives in two places, such as a child with two homes, has different services at each. A
+profile could keep several named source sets and pick which one is active, with the active set a
+profile property, and the sets could sync to the server like other sources. How this works with
+household sources, which replace the profile's list with the server's, is open. Deferred because no
+one needs it yet; it came up while ruling out a profile with two home servers
+([guest-connections.md](guest-connections.md#one-home-guest-everywhere-else)).
+
 ## Flutter parity and polish
 
 ### Windows dark palette
