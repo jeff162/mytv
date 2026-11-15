@@ -13,7 +13,7 @@ const dataIORoutes = (await import("../routes/dataIO")).default;
 const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
 const { computeIntegrityHash } = await import("../routes/dataIO");
-const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
+const { BACKUP_FORMAT_VERSION, upgradeBackupFormat } = await import("../backupFormat");
 
 test.after(() => {
   db.close();
@@ -174,6 +174,51 @@ test("a backup from before the oldest restorable format is refused", async () =>
     assert.match((await response.json()).error, /older version of MyTV/);
     assertLibraryUnchanged(profileId);
   });
+});
+
+// Format 3: a household send carries its shows rather than naming the
+// sender's show ids, as migration 31 converts the database.
+test("a format 2 backup's household sends carry the shows their ids named", () => {
+  const result = upgradeBackupFormat({
+    type: "mytv-backup-full",
+    backupFormat: 2,
+    shows: [
+      { id: "s1", profileId: "alice", title: "Severance", service: "Apple TV+", tmdbId: 95396 },
+      { id: "s2", profileId: "alice", title: "Silo", service: null, tmdbId: null },
+      { id: "s3", profileId: "bob", title: "Dark", service: "Netflix", tmdbId: 70523 },
+    ],
+    pendingRecommendations: [
+      {
+        id: "p1",
+        senderProfileId: "alice",
+        recipientProfileId: "bob",
+        // s3 is Bob's, and "gone" was deleted, so neither is sent.
+        recommendationIds: JSON.stringify(["s2", "gone", "s3", "s1"]),
+        sentAt: 1,
+      },
+      {
+        id: "p2",
+        senderProfileId: "alice",
+        recipientProfileId: "bob",
+        recommendationIds: JSON.stringify(["gone"]),
+        sentAt: 2,
+      },
+    ],
+  });
+  assert.ok(result.ok);
+  assert.equal(result.backup.backupFormat, BACKUP_FORMAT_VERSION);
+  assert.deepEqual(result.backup.pendingRecommendations, [
+    {
+      id: "p1",
+      senderProfileId: "alice",
+      recipientProfileId: "bob",
+      shows: JSON.stringify([
+        { title: "Silo", service: null, tmdbId: null, posterUrl: null },
+        { title: "Severance", service: "Apple TV+", tmdbId: 95396, posterUrl: null },
+      ]),
+      sentAt: 1,
+    },
+  ]);
 });
 
 test("a backup whose format version is not a number is refused", async () => {

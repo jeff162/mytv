@@ -177,6 +177,7 @@ void main() {
       ),
       allowDelete: true,
     );
+    await tester.ensureVisible(find.text('Delete Profile'));
     await tester.tap(find.text('Delete Profile'));
     await tester.pumpAndSettle();
 

@@ -26,7 +26,9 @@ import type {
   RecommendationInput,
   SearchResult,
   ShareBundleResponse,
+  HouseholdRecipient,
   HouseholdSendResult,
+  OfferedShow,
   SentRecommendation,
   ShareImportResponse,
   Show,
@@ -300,6 +302,11 @@ async function fetchWithAuth(
 // immediately on entry and cleared in `finally`.
 let isProcessingQueue = false;
 
+// The fields a household send carries, without the rest of the show row.
+function offeredShow({ id, title, service, tmdbId, posterUrl }: OfferedShow): OfferedShow {
+  return { id, title, service, tmdbId, posterUrl };
+}
+
 export const api = {
   async processSyncQueue() {
     if (isProcessingQueue) return;
@@ -459,14 +466,14 @@ export const api = {
   // Refused rather than queued offline: a queued send would report success
   // now and could fail on replay with nobody told.
   async sendLocalRecommendations(
-    showIds: string[],
+    shows: OfferedShow[],
     recipientProfileIds: string[],
   ): Promise<HouseholdSendResult> {
     return fetchWithAuth(
       "/api/share/send-local",
       {
         method: "POST",
-        body: JSON.stringify({ showIds, recipientProfileIds }),
+        body: JSON.stringify({ shows: shows.map(offeredShow), recipientProfileIds }),
       },
       { onlineOnly: true },
     );
@@ -475,15 +482,29 @@ export const api = {
   // Which of the shows each household recipient already has, by show id,
   // as a send would leave them out.
   async checkHouseholdRecipients(
-    showIds: string[],
+    shows: OfferedShow[],
     recipientProfileIds: string[],
   ): Promise<{ recipients: Array<{ profileId: string; has: string[] }> }> {
     return fetchWithAuth(
       "/api/share/household-check",
       {
         method: "POST",
-        body: JSON.stringify({ showIds, recipientProfileIds }),
+        body: JSON.stringify({ shows: shows.map(offeredShow), recipientProfileIds }),
       },
+      { onlineOnly: true },
+    );
+  },
+
+  // Everyone the active profile can send to, private profiles included.
+  async getHouseholdRecipients(): Promise<HouseholdRecipient[]> {
+    return fetchWithAuth(`/api/share/recipients?t=${Date.now()}`, {}, { onlineOnly: true });
+  },
+
+  // Removes a private profile's registration, for a device that is gone.
+  async removePrivateProfile(id: string): Promise<ApiSuccess> {
+    return fetchWithAuth(
+      `/api/share/private-profiles/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
       { onlineOnly: true },
     );
   },

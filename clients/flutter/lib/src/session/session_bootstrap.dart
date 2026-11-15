@@ -451,6 +451,24 @@ class SessionBootstrapService {
     ];
   }
 
+  /// The private profiles on this device: on it alone, by the user's
+  /// choice or because this device kept one the server lost.
+  static Future<List<AppProfile>> privateProfiles(
+    LocalDatabase database,
+  ) async {
+    final localProfiles = _parseLocalProfiles(
+      await database.getSetting(_localProfilesKey),
+    );
+    final serverProfiles = _parseProfiles(
+      await database.getSetting(_serverProfilesKey),
+    );
+    final deviceOnly = _deviceOnlyIds(localProfiles, serverProfiles);
+    return [
+      for (final profile in localProfiles)
+        if (profile.private && deviceOnly.contains(profile.id)) profile,
+    ];
+  }
+
   /// Sets whether a device-only profile is private. Returns the profile as
   /// saved, or null when it is not on this device alone.
   static Future<AppProfile?> setProfilePrivate(

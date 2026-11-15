@@ -3,31 +3,110 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Sending shows to other household profiles (`POST /api/share/send-local`
-// and its check, `POST /api/share/household-check`). A recipient who
-// already has a show is left out of its send, and the sender sees which
-// shows those are before sending; see _Avoiding repeat sends_ in
-// docs/architecture.md.
+// Sending shows to other members of the household (`POST
+// /api/share/send-local` and its check, `POST /api/share/household-check`).
+// A member is a household profile or a private profile registered by
+// identity only, which sends and receives but holds no data here. A send
+// carries its shows, as a share code does, because a private sender's
+// shows are not on the server. A recipient who already has a show is left
+// out of its send, and the sender sees which shows those are before
+// sending; see _Avoiding repeat sends_ in docs/architecture.md.
 
 import { db } from "../db";
-import type { PendingRecommendationRow, ShowRow } from "../db/types";
+import type { PendingRecommendationRow, PrivateProfileRow, ProfileRow } from "../db/types";
 import { isSameShow } from "../../src/lib/sentRecord";
 import { findExistingMatch } from "./shareImport";
 
-export type SenderShow = Pick<ShowRow, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
+/** A show as a send carries it. */
+export interface SentShow {
+  title: string;
+  service: string | null;
+  tmdbId: number | null;
+  posterUrl: string | null;
+}
 
 /**
- * The shows a household send names, in the order sent, as they are on the
- * sender's profile now. Shows the sender has deleted since are left out.
+ * A show a sender offers, with the sender's own id for it, which only
+ * names the show in the check's answer.
  */
-export function senderShows(pending: PendingRecommendationRow): SenderShow[] {
-  const showIds: string[] = JSON.parse(pending.recommendationIds);
-  const findShow = db.prepare(
-    "SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id = ? AND profileId = ?",
-  );
-  return showIds
-    .map((showId) => findShow.get(showId, pending.senderProfileId) as SenderShow | undefined)
-    .filter((show): show is SenderShow => show != null);
+export interface OfferedShow extends SentShow {
+  id: string;
+}
+
+/**
+ * Reads the shows a send or check names. Returns null when the value is
+ * not a list of shows each with an id and a title.
+ */
+export function readOfferedShows(value: unknown): OfferedShow[] | null {
+  if (!Array.isArray(value)) return null;
+  const shows: OfferedShow[] = [];
+  for (const item of value) {
+    if (item == null || typeof item !== "object") return null;
+    const { id, title, service, tmdbId, posterUrl } = item as Record<string, unknown>;
+    if (typeof id !== "string" || !id || typeof title !== "string" || !title.trim()) return null;
+    shows.push({
+      id,
+      title: title.trim(),
+      service: typeof service === "string" && service ? service : null,
+      tmdbId: typeof tmdbId === "number" && Number.isInteger(tmdbId) ? tmdbId : null,
+      posterUrl: typeof posterUrl === "string" && posterUrl ? posterUrl : null,
+    });
+  }
+  return shows;
+}
+
+/** The shows a household send carries, in the order sent. */
+export function sentShows(pending: Pick<PendingRecommendationRow, "shows">): SentShow[] {
+  const parsed: unknown = JSON.parse(pending.shows);
+  return Array.isArray(parsed) ? (parsed as SentShow[]) : [];
+}
+
+export interface HouseholdMember {
+  id: string;
+  name: string;
+  /** Registered by identity only; its data stays on its device. */
+  private: boolean;
+}
+
+/** The household profile or registered private profile with this id. */
+export function findHouseholdMember(
+  accountId: string,
+  profileId: string,
+): HouseholdMember | undefined {
+  const profile = db
+    .prepare("SELECT id, name FROM profiles WHERE id = ? AND accountId = ?")
+    .get(profileId, accountId) as Pick<ProfileRow, "id" | "name"> | undefined;
+  if (profile) return { ...profile, private: false };
+  const registered = db
+    .prepare("SELECT id, name FROM private_profiles WHERE id = ? AND accountId = ?")
+    .get(profileId, accountId) as Pick<PrivateProfileRow, "id" | "name"> | undefined;
+  return registered ? { ...registered, private: true } : undefined;
+}
+
+/**
+ * Everyone in the household a profile can send to: household profiles and
+ * registered private profiles, other than `profileId`. The rows have the
+ * profile list's shape, a private profile showing as made on its device,
+ * so the clients label both alike.
+ */
+export function listRecipients(accountId: string, profileId: string | undefined) {
+  type Row = Pick<ProfileRow, "id" | "name" | "initials" | "color" | "originKind"> & {
+    originDeviceName: string | null;
+    private: 0 | 1;
+  };
+  const rows = db
+    .prepare(
+      `
+      SELECT id, name, initials, color, originKind, originDeviceName, 0 AS private
+      FROM profiles WHERE accountId = ? AND id != ?
+      UNION ALL
+      SELECT id, name, initials, color, 'device' AS originKind, originDeviceName, 1 AS private
+      FROM private_profiles WHERE accountId = ? AND id != ?
+      ORDER BY name COLLATE NOCASE ASC
+    `,
+    )
+    .all(accountId, profileId ?? "", accountId, profileId ?? "") as Row[];
+  return rows.map((row) => ({ ...row, private: row.private === 1 }));
 }
 
 /**
@@ -35,45 +114,35 @@ export function senderShows(pending: PendingRecommendationRow): SenderShow[] {
  * (archived included) or recommendations, as accept skips it for
  * (`findExistingMatch`), or in a send still waiting in their inbox. The
  * sender's marks and the send's filtering both use this, so what is marked
- * is what is left out.
+ * is what is left out. A private profile's lists are not here, so for one
+ * only its waiting sends count, and its device's import skips the rest.
  */
 export function recipientHasShow(
   recipientProfileId: string,
-  show: Pick<SenderShow, "title" | "tmdbId">,
+  show: Pick<SentShow, "title" | "tmdbId">,
 ): boolean {
   if (findExistingMatch(recipientProfileId, show)) return true;
   const waiting = db
-    .prepare("SELECT * FROM pending_recommendations WHERE recipientProfileId = ?")
-    .all(recipientProfileId) as PendingRecommendationRow[];
-  return waiting.some((pending) => senderShows(pending).some((sent) => isSameShow(sent, show)));
+    .prepare("SELECT shows FROM pending_recommendations WHERE recipientProfileId = ?")
+    .all(recipientProfileId) as Pick<PendingRecommendationRow, "shows">[];
+  return waiting.some((pending) => sentShows(pending).some((sent) => isSameShow(sent, show)));
 }
 
 export interface HouseholdSendPlan {
   recipients: Array<{
     profileId: string;
-    /** The sender's shows the recipient already has, by show id. */
+    /** The offered shows the recipient already has, by the sender's id. */
     has: string[];
     /** The shows a send would carry to them. */
-    send: string[];
+    send: SentShow[];
   }>;
 }
 
-/**
- * For each recipient, which of the sender's shows they already have and
- * which a send would carry. Show ids that are not the sender's are ignored.
- */
+/** For each recipient, which offered shows they already have and which a send would carry. */
 export function planHouseholdSend(
-  senderProfileId: string,
-  showIds: string[],
+  shows: OfferedShow[],
   recipientProfileIds: string[],
 ): HouseholdSendPlan {
-  const findShow = db.prepare("SELECT id, title, tmdbId FROM shows WHERE id = ? AND profileId = ?");
-  const shows = showIds
-    .map(
-      (id) =>
-        findShow.get(id, senderProfileId) as Pick<ShowRow, "id" | "title" | "tmdbId"> | undefined,
-    )
-    .filter((show): show is Pick<ShowRow, "id" | "title" | "tmdbId"> => show != null);
   return {
     recipients: recipientProfileIds.map((profileId) => {
       const has = new Set(
@@ -82,7 +151,9 @@ export function planHouseholdSend(
       return {
         profileId,
         has: [...has],
-        send: shows.map((show) => show.id).filter((id) => !has.has(id)),
+        send: shows
+          .filter((show) => !has.has(show.id))
+          .map(({ title, service, tmdbId, posterUrl }) => ({ title, service, tmdbId, posterUrl })),
       };
     }),
   };

@@ -22,7 +22,10 @@
 // one is a waiting send, so a format 1 backup would bring back sends
 // already accepted or declined. Format 1 is refused rather than upgraded,
 // because nothing before the first release needs restoring.
-export const BACKUP_FORMAT_VERSION = 2;
+// 3: household sends carry their shows (`shows`) instead of the sender's
+// show ids (`recommendationIds`). Upgraded from the backup's own shows.
+// Only a full backup has sends, so a profile backup is unchanged.
+export const BACKUP_FORMAT_VERSION = 3;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -30,8 +33,37 @@ const OLDEST_RESTORABLE_BACKUP_FORMAT = 2;
 
 type Backup = Record<string, unknown>;
 
-// Step N turns a format N-1 backup into format N. None exist yet.
-const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {};
+// Step N turns a format N-1 backup into format N.
+const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
+  // A send keeps the shows its ids name among the backup's shows, as
+  // migration 31 does for the database, and one left with none is dropped.
+  3: (backup) => {
+    if (!Array.isArray(backup.pendingRecommendations)) return backup;
+    const shows = Array.isArray(backup.shows) ? (backup.shows as Backup[]) : [];
+    const pendingRecommendations = (backup.pendingRecommendations as Backup[])
+      .map(({ recommendationIds, ...pending }) => {
+        const ids: unknown =
+          typeof recommendationIds === "string" ? JSON.parse(recommendationIds) : [];
+        const sent = (Array.isArray(ids) ? ids : []).flatMap((id) => {
+          const show = shows.find(
+            (row) => row.id === id && row.profileId === pending.senderProfileId,
+          );
+          if (!show) return [];
+          return [
+            {
+              title: show.title,
+              service: show.service ?? null,
+              tmdbId: show.tmdbId ?? null,
+              posterUrl: show.posterUrl ?? null,
+            },
+          ];
+        });
+        return { ...pending, shows: JSON.stringify(sent) };
+      })
+      .filter((pending) => pending.shows !== "[]");
+    return { ...backup, pendingRecommendations };
+  },
+};
 
 export type BackupFormatResult = { ok: true; backup: Backup } | { ok: false; error: string };
 

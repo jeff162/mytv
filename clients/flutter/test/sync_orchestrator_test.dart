@@ -63,7 +63,8 @@ void main() {
   test('a device-only profile is not synced', () async {
     await saveProfiles(local: ['local-1'], server: ['server-1']);
 
-    // Completes without touching the network, which would fail.
+    // Completes without syncing, which would fail. Registering the private
+    // profile by identity is refused here too, and only logged.
     await orchestratorFor('local-1').synchronizeNow();
     final seeded = await orchestratorFor(
       'local-1',
@@ -100,7 +101,7 @@ void main() {
         }),
       ),
     );
-    var requests = 0;
+    final requests = <String>[];
     AppProfile? removed;
     final orchestrator = SyncOrchestrator(
       database: database,
@@ -109,7 +110,7 @@ void main() {
       profileIdProvider: () async => 'fiona',
       onProfileRemovedFromServer: (profile) => removed = profile,
       httpClient: MockClient((request) async {
-        requests++;
+        requests.add('${request.method} ${request.url.path}');
         return http.Response(
           jsonEncode({
             'error': "This profile isn't on this server.",
@@ -136,10 +137,13 @@ void main() {
     expect(payload['currentEpisode'], 3);
     expect(payload.containsKey('baseVersions'), isFalse);
 
-    // It stops trying the server.
-    final requestsBefore = requests;
+    // It stops syncing with the server. As a private profile it is only
+    // registered there by identity, so the household can send to it.
+    requests.clear();
     await orchestrator.synchronizeNow();
-    expect(requests, requestsBefore);
+    expect(requests.where((request) => !request.endsWith('/api/config')), [
+      'PUT /api/share/private-profiles/fiona',
+    ]);
   });
 
   test('a different server at the address gets nothing before the user agrees '

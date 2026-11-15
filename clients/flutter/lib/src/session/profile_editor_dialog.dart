@@ -424,8 +424,8 @@ class _PrivateRow extends StatelessWidget {
       NoServerSync() => ('', false),
       ChoosableSync(:final serverName, :final connected) => (
         private
-            ? 'Kept on this device only. Nothing in it is sent to '
-                  '$serverName.'
+            ? 'Kept on this device only. $serverName gets just its name and '
+                  'picture, so people in the household can send it shows.'
             : connected
             ? 'Synced with $serverName, so other devices in the household '
                   'can use it.'

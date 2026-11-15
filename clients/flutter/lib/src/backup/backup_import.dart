@@ -98,7 +98,7 @@ Future<ImportFile> readImportFile(String text) async {
       'This backup was made by a newer version of MyTV. Update MyTV to restore it.',
     );
   }
-  if (format < backupFormatVersion) {
+  if (format < oldestRestorableBackupFormat) {
     return const RefusedImportFile(_olderVersionMessage);
   }
 

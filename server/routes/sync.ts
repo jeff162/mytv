@@ -289,6 +289,10 @@ router.post("/api/sync/profiles", authMiddleware, (req: AuthedRequest, res) => {
         const created = insertProfile(accountId, profileBody as Record<string, unknown>);
         if (!created.ok) return created;
       }
+      // A private profile turned household stops being registered by
+      // identity; sends waiting to or from it stay, now a household
+      // profile's.
+      db.prepare("DELETE FROM private_profiles WHERE id = ?").run(profileId);
       ensureDevice(accountId, profileId, deviceId, asString(req.body?.deviceName));
       const result = applyOperations(accountId, profileId, operations, resetRequired);
       const cursor = getLatestSequence(accountId, profileId);

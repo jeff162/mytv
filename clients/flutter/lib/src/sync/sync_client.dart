@@ -6,7 +6,9 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
+import '../recommendations/share_bundle.dart';
 import '../server/server_connection_service.dart';
+import '../session/session_models.dart';
 import 'sync_types.dart';
 
 class SyncClient {
@@ -306,35 +308,36 @@ class SyncClient {
         .toList();
   }
 
-  /// Sends shows to household profiles. The server leaves out what each
+  /// Sends shows to household members. The send carries [shows] as they
+  /// are, keyed by this device's show id. The server leaves out what each
   /// recipient already has; the result says who got a send and who was
   /// skipped.
   Future<HouseholdSendResult> sendLocalRecommendations({
-    required List<String> showIds,
+    required Map<String, ShareBundleShow> shows,
     required List<String> recipientProfileIds,
   }) async {
     final response = await _httpClient.post(
       _uri('/api/share/send-local'),
       headers: await _headers(),
       body: jsonEncode({
-        'showIds': showIds,
+        'shows': _offeredShows(shows),
         'recipientProfileIds': recipientProfileIds,
       }),
     );
     return HouseholdSendResult.fromJson(_expectSuccess(response));
   }
 
-  /// Which of [showIds] each recipient already has, by show id, as the
+  /// Which of [shows] each recipient already has, by show id, as the
   /// server would leave them out of a send.
   Future<Map<String, List<String>>> checkHouseholdRecipients({
-    required List<String> showIds,
+    required Map<String, ShareBundleShow> shows,
     required List<String> recipientProfileIds,
   }) async {
     final response = await _httpClient.post(
       _uri('/api/share/household-check'),
       headers: await _headers(),
       body: jsonEncode({
-        'showIds': showIds,
+        'shows': _offeredShows(shows),
         'recipientProfileIds': recipientProfileIds,
       }),
     );
@@ -347,6 +350,48 @@ class SyncClient {
               if (id is String) id,
           ],
     };
+  }
+
+  static List<Map<String, Object?>> _offeredShows(
+    Map<String, ShareBundleShow> shows,
+  ) => [
+    for (final MapEntry(key: id, value: show) in shows.entries)
+      {'id': id, ...show.toJson()},
+  ];
+
+  /// Everyone the active profile can send to: household profiles and
+  /// private profiles registered from devices, in the profile list's shape
+  /// with `private` added.
+  Future<List<Map<String, Object?>>> fetchHouseholdRecipients() async {
+    return _fetchJsonList('/api/share/recipients');
+  }
+
+  /// Registers a private profile on the server by identity only (name,
+  /// picture and device name), so the household can send to it and it can
+  /// send, or updates that. Repeating it is safe.
+  Future<void> registerPrivateProfile(AppProfile profile) async {
+    final response = await _httpClient.put(
+      _uri('/api/share/private-profiles/${Uri.encodeComponent(profile.id)}'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'name': profile.name,
+        'initials': profile.initials,
+        'color': ?profile.color,
+        'originDeviceName': profile.originDeviceName,
+      }),
+    );
+    _expectSuccess(response);
+  }
+
+  /// Removes a private profile's registration and the sends waiting to or
+  /// from it. One already gone counts as removed.
+  Future<void> unregisterPrivateProfile(String profileId) async {
+    final response = await _httpClient.delete(
+      _uri('/api/share/private-profiles/${Uri.encodeComponent(profileId)}'),
+      headers: await _headers(),
+    );
+    if (response.statusCode == 404) return;
+    _expectSuccess(response);
   }
 
   /// Household sends waiting for the active profile, newest first.
@@ -369,6 +414,18 @@ class SyncClient {
       imported: payload['importedCount'] as int? ?? 0,
       skipped: payload['skippedCount'] as int? ?? 0,
     );
+  }
+
+  /// Tells the server a private profile imported a household send on this
+  /// device, so the send goes. A send already gone (the answer to an
+  /// earlier report was lost) counts as done.
+  Future<void> reportHouseholdSendReceived(String id) async {
+    final response = await _httpClient.post(
+      _uri('/api/share/inbox/${Uri.encodeComponent(id)}/received'),
+      headers: await _headers(),
+    );
+    if (response.statusCode == 404) return;
+    _expectSuccess(response);
   }
 
   Future<void> declineHouseholdInboxItem(String id) async {

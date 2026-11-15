@@ -11,6 +11,7 @@ process.env.DB_NAME = path.join(tempDir, "test.db");
 const { db } = await import("../db");
 const shareRoutes = (await import("../routes/share")).default;
 const syncRoutes = (await import("../routes/sync")).default;
+const profilesRoutes = (await import("../routes/profiles")).default;
 
 test.after(() => {
   db.close();
@@ -19,7 +20,7 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations;",
+    "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM sync_devices;",
   );
   db.exec(`
     INSERT INTO profiles (id, name, shareSecret) VALUES
@@ -34,25 +35,64 @@ test.beforeEach(() => {
   `);
 });
 
-async function post(baseUrl: string, path: string, profileId: string, body: unknown) {
+async function post(baseUrl: string, path: string, profileId: string, body?: unknown) {
   return fetch(`${baseUrl}${path}`, {
     method: "POST",
+    headers: { "content-type": "application/json", "x-profile-id": profileId },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+}
+
+/** The shows a client offers in a send: its own rows, by id. */
+function offered(showIds: string[]) {
+  return showIds.map((id) =>
+    db.prepare("SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id = ?").get(id),
+  );
+}
+
+/** Sends the same shape a device offers for a private profile's shows. */
+function deviceShow(id: string, title: string, tmdbId: number | null) {
+  return { id, title, service: "Netflix", tmdbId, posterUrl: null };
+}
+
+async function register(baseUrl: string, profileId: string, body: Record<string, unknown>) {
+  return fetch(`${baseUrl}/api/share/private-profiles/${profileId}`, {
+    method: "PUT",
     headers: { "content-type": "application/json", "x-profile-id": profileId },
     body: JSON.stringify(body),
   });
 }
+
+async function inboxOf(baseUrl: string, profileId: string) {
+  const response = await fetch(`${baseUrl}/api/share/inbox`, {
+    headers: { "x-profile-id": profileId },
+  });
+  return (await response.json()) as Array<{
+    id: string;
+    senderProfileId: string;
+    senderName: string;
+    shows: Array<{
+      title: string;
+      service: string | null;
+      tmdbId: number | null;
+      existing: string | null;
+    }>;
+  }>;
+}
+
+const count = (sql: string) => (db.prepare(sql).get() as { count: number }).count;
 
 test("a household send leaves out what each recipient already has and says who got nothing", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     // Carol already has Silo waiting in her inbox from an earlier send.
     db.prepare(
-      "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds) VALUES ('earlier', 'alice', 'carol', ?)",
-    ).run(JSON.stringify(["silo"]));
+      "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows) VALUES ('earlier', 'alice', 'carol', ?)",
+    ).run(JSON.stringify([{ title: "Silo", service: null, tmdbId: 125988, posterUrl: null }]));
 
-    const showIds = ["severance", "silo", "slow-horses"];
+    const shows = offered(["severance", "silo", "slow-horses"]);
     const check = await post(baseUrl, "/api/share/household-check", "alice", {
-      showIds,
+      shows,
       recipientProfileIds: ["bob", "carol", "alice", "nobody"],
     });
     assert.equal(check.status, 200);
@@ -66,7 +106,7 @@ test("a household send leaves out what each recipient already has and says who g
     });
 
     const send = await post(baseUrl, "/api/share/send-local", "alice", {
-      showIds,
+      shows,
       recipientProfileIds: ["bob", "carol"],
     });
     assert.equal(send.status, 200);
@@ -79,28 +119,23 @@ test("a household send leaves out what each recipient already has and says who g
       skipped: [],
     });
 
-    const inbox = await fetch(`${baseUrl}/api/share/inbox`, {
-      headers: { "x-profile-id": "bob" },
-    });
-    const items = (await inbox.json()) as Array<{ shows: Array<{ id: string }> }>;
+    const items = await inboxOf(baseUrl, "bob");
     assert.deepEqual(
-      items.map((item) => item.shows.map((show) => show.id)),
-      [["silo", "slow-horses"]],
+      items.map((item) => item.shows.map((show) => show.title)),
+      [["Silo", "Slow Horses"]],
     );
     // Carol's send carried only Severance, so she was not skipped.
     assert.deepEqual(
-      db
-        .prepare(
-          "SELECT recommendationIds FROM pending_recommendations WHERE recipientProfileId = 'carol' AND id != 'earlier'",
-        )
-        .all(),
-      [{ recommendationIds: JSON.stringify(["severance"]) }],
+      (await inboxOf(baseUrl, "carol"))
+        .filter((item) => item.id !== "earlier")
+        .map((item) => item.shows.map((show) => show.title)),
+      [["Severance"]],
     );
 
     // Everyone already has everything: nothing is sent, and the result
     // says so.
     const again = await post(baseUrl, "/api/share/send-local", "alice", {
-      showIds: ["severance"],
+      shows: offered(["severance"]),
       recipientProfileIds: ["bob", "carol"],
     });
     assert.deepEqual(await again.json(), { success: true, sent: [], skipped: ["bob", "carol"] });
@@ -164,6 +199,212 @@ test("copying a code records each show to each tagged friend and logs it for dev
     });
     const { sent: snapshotSent } = (await snapshot.json()) as { sent: unknown[] };
     assert.equal(snapshotSent.length, 4);
+  } finally {
+    server.close();
+  }
+});
+
+test("a private profile is registered by identity and listed only as a recipient", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, shareRoutes, syncRoutes]);
+  try {
+    const registered = await register(baseUrl, "dana", {
+      name: " Dana ",
+      color: "2E7D32",
+      originDeviceName: "Dana's iPhone",
+    });
+    assert.equal(registered.status, 200);
+    // Registering again (each time the device connects) updates it.
+    assert.equal((await register(baseUrl, "dana", { name: "Dana B" })).status, 200);
+    assert.equal(count("SELECT COUNT(*) AS count FROM private_profiles"), 1);
+
+    // The profile list is for picking a profile, so it stays out of it.
+    const profiles = (await (await fetch(`${baseUrl}/api/profiles`)).json()) as Array<{
+      id: string;
+    }>;
+    assert.deepEqual(
+      profiles.map((profile) => profile.id),
+      ["alice", "bob", "carol"],
+    );
+    const recipients = (await (
+      await fetch(`${baseUrl}/api/share/recipients`, { headers: { "x-profile-id": "alice" } })
+    ).json()) as Array<{ id: string; name: string; private: boolean; originKind: string }>;
+    assert.deepEqual(
+      recipients.map(({ id, name, private: isPrivate, originKind }) => [
+        id,
+        name,
+        isPrivate,
+        originKind,
+      ]),
+      [
+        ["bob", "Bob", false, "server"],
+        ["carol", "Carol", false, "server"],
+        ["dana", "Dana B", true, "device"],
+      ],
+    );
+
+    // A household profile's id is not private, and its data is still
+    // refused by sync like any profile the server does not have.
+    assert.equal((await register(baseUrl, "bob", { name: "Bob" })).status, 409);
+    const pull = await fetch(`${baseUrl}/api/sync/pull`, { headers: { "x-profile-id": "dana" } });
+    assert.equal(pull.status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test("a private profile sends to the household, and the household accepts on the server", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    // Not registered yet: the server does not know the sender.
+    const unknown = await post(baseUrl, "/api/share/send-local", "dana", {
+      shows: [deviceShow("d1", "Dark", 70523)],
+      recipientProfileIds: ["bob"],
+    });
+    assert.equal(unknown.status, 400);
+
+    await register(baseUrl, "dana", { name: "Dana" });
+    const check = await post(baseUrl, "/api/share/household-check", "dana", {
+      shows: [deviceShow("d1", "Dark", 70523), deviceShow("d2", "Severance", 95396)],
+      recipientProfileIds: ["bob"],
+    });
+    assert.deepEqual(await check.json(), { recipients: [{ profileId: "bob", has: ["d2"] }] });
+    const send = await post(baseUrl, "/api/share/send-local", "dana", {
+      shows: [deviceShow("d1", "Dark", 70523), deviceShow("d2", "Severance", 95396)],
+      recipientProfileIds: ["bob"],
+    });
+    assert.deepEqual(await send.json(), {
+      success: true,
+      sent: [{ profileId: "bob", showCount: 1 }],
+      skipped: [],
+    });
+
+    const [item] = await inboxOf(baseUrl, "bob");
+    assert.equal(item.senderName, "Dana");
+    const accept = await post(baseUrl, `/api/share/inbox/${item.id}/accept`, "bob");
+    assert.equal(accept.status, 200);
+    assert.deepEqual(
+      db
+        .prepare("SELECT title, recommender, service FROM recommendations WHERE profileId = 'bob'")
+        .all(),
+      [{ title: "Dark", recommender: "Dana", service: "Netflix" }],
+    );
+  } finally {
+    server.close();
+  }
+});
+
+test("a send to a private profile is accepted on its device, then reported received", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    await register(baseUrl, "dana", { name: "Dana" });
+    const send = await post(baseUrl, "/api/share/send-local", "alice", {
+      shows: offered(["severance", "silo"]),
+      recipientProfileIds: ["dana"],
+    });
+    assert.equal(send.status, 200);
+
+    // The device imports from what the inbox carries, so it has the whole
+    // show; the server knows nothing of a private profile's lists.
+    const [item] = await inboxOf(baseUrl, "dana");
+    assert.equal(item.senderProfileId, "alice");
+    assert.deepEqual(item.shows, [
+      { title: "Severance", service: null, tmdbId: 95396, posterUrl: null, existing: null },
+      { title: "Silo", service: null, tmdbId: 125988, posterUrl: null, existing: null },
+    ]);
+
+    // A waiting send is all the server can see a private profile has.
+    const again = await post(baseUrl, "/api/share/household-check", "alice", {
+      shows: offered(["severance", "slow-horses"]),
+      recipientProfileIds: ["dana"],
+    });
+    assert.deepEqual(await again.json(), {
+      recipients: [{ profileId: "dana", has: ["severance"] }],
+    });
+
+    // Accepting on the server would store its data here, so it is refused.
+    assert.equal((await post(baseUrl, `/api/share/inbox/${item.id}/accept`, "dana")).status, 409);
+    assert.equal(
+      count("SELECT COUNT(*) AS count FROM recommendations WHERE profileId = 'dana'"),
+      0,
+    );
+    // Only a private profile reports a send received.
+    assert.equal(
+      (await post(baseUrl, `/api/share/inbox/${item.id}/received`, "alice")).status,
+      400,
+    );
+
+    const received = await post(baseUrl, `/api/share/inbox/${item.id}/received`, "dana");
+    assert.equal(received.status, 200);
+    assert.deepEqual(await inboxOf(baseUrl, "dana"), []);
+    // Repeating it after a lost response finds it gone.
+    assert.equal((await post(baseUrl, `/api/share/inbox/${item.id}/received`, "dana")).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test("removing a private profile's registration removes the sends waiting to and from it", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    await register(baseUrl, "dana", { name: "Dana" });
+    await post(baseUrl, "/api/share/send-local", "alice", {
+      shows: offered(["severance"]),
+      recipientProfileIds: ["dana"],
+    });
+    await post(baseUrl, "/api/share/send-local", "dana", {
+      shows: [deviceShow("d1", "Dark", 70523)],
+      recipientProfileIds: ["bob"],
+    });
+    await post(baseUrl, "/api/share/send-local", "alice", {
+      shows: offered(["silo"]),
+      recipientProfileIds: ["bob"],
+    });
+
+    const remove = () =>
+      fetch(`${baseUrl}/api/share/private-profiles/dana`, {
+        method: "DELETE",
+        headers: { "x-profile-id": "alice" },
+      });
+    assert.equal((await remove()).status, 200);
+    assert.equal(count("SELECT COUNT(*) AS count FROM private_profiles"), 0);
+    assert.deepEqual(
+      db.prepare("SELECT senderProfileId, recipientProfileId FROM pending_recommendations").all(),
+      [{ senderProfileId: "alice", recipientProfileId: "bob" }],
+    );
+    assert.equal((await remove()).status, 404);
+  } finally {
+    server.close();
+  }
+});
+
+test("a private profile that joins the household keeps its waiting sends", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes, syncRoutes]);
+  try {
+    await register(baseUrl, "dana", { name: "Dana" });
+    await post(baseUrl, "/api/share/send-local", "alice", {
+      shows: offered(["severance"]),
+      recipientProfileIds: ["dana"],
+    });
+
+    const join = await fetch(`${baseUrl}/api/sync/profiles`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": "dana" },
+      body: JSON.stringify({
+        deviceId: "dana-phone",
+        profile: { id: "dana", name: "Dana", originKind: "device" },
+        operations: [],
+      }),
+    });
+    assert.equal(join.status, 200, await join.clone().text());
+    assert.equal(count("SELECT COUNT(*) AS count FROM private_profiles"), 0);
+
+    // Now a household profile, it accepts on the server.
+    const [item] = await inboxOf(baseUrl, "dana");
+    assert.equal((await post(baseUrl, `/api/share/inbox/${item.id}/accept`, "dana")).status, 200);
+    assert.equal(
+      count("SELECT COUNT(*) AS count FROM recommendations WHERE profileId = 'dana'"),
+      1,
+    );
   } finally {
     server.close();
   }

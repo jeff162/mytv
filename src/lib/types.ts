@@ -410,6 +410,17 @@ export interface SentRecommendation {
 
 // What a household send did: who got a send and how many shows it
 // carried, and who was skipped because they already had every show.
+// Someone a household send can go to (`GET /api/share/recipients`): a
+// household profile, or a private profile registered from its device,
+// which holds no data on the server.
+export interface HouseholdRecipient extends Profile {
+  private: boolean;
+}
+
+// A show offered in a household send. The send carries it as it is now;
+// `id` only names it in the check's answer.
+export type OfferedShow = Pick<Show, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
+
 export interface HouseholdSendResult {
   success: true;
   sent: Array<{ profileId: ProfileId; showCount: number }>;

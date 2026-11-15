@@ -16,7 +16,7 @@ import { getDisplaySourceName } from "../lib/sourceGraph";
 import { profileDisplayLabel } from "../lib/profileLabels";
 import { alreadyHasLabel, householdSendMessage } from "../lib/householdShare";
 import { countSentToFriend, sentSummary, type SentRecord } from "../lib/sentRecord";
-import type { ShareBundle } from "../lib/types";
+import type { HouseholdRecipient, ShareBundle } from "../lib/types";
 
 export const ShareModal = ({
   isOpen,
@@ -41,7 +41,7 @@ export const ShareModal = ({
   // Kept apart, so going back and forth between the steps keeps both.
   const [selectedProfiles, setSelectedProfiles] = useState<string[]>([]);
   const [taggedFriends, setTaggedFriends] = useState<string[]>([]);
-  const [localProfiles, setLocalProfiles] = useState<any[]>([]);
+  const [localProfiles, setLocalProfiles] = useState<HouseholdRecipient[]>([]);
   const [recommendations, setRecommendations] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [shareMode, setShareMode] = useState<"external" | "local">("external");
@@ -69,11 +69,11 @@ export const ShareModal = ({
       setSendRecorded(false);
       setShareMode("external");
       // Contacts come from RecsContext (already loaded at app boot).
-      // We only need to fetch profiles here for the "share with another
-      // local profile on this server" flow.
+      // Household recipients include private profiles registered from
+      // devices, which the profile list leaves out.
       api
-        .getProfiles()
-        .then((profiles) => setLocalProfiles(profiles.filter((p) => p.id !== activeProfile?.id)))
+        .getHouseholdRecipients()
+        .then(setLocalProfiles)
         .catch(() => setLocalProfiles([]));
     }
   }, [isOpen, initialShowIds, activeProfile?.id]);
@@ -96,7 +96,6 @@ export const ShareModal = ({
   // server leaves those out of the send, so the marks say what will happen.
   // Every listed show is checked, not only the picked ones, so the marks
   // are there whichever order the user picks in.
-  const listedShowIds = useMemo(() => availableShows.map((s) => s.id), [availableShows]);
   useEffect(() => {
     if (!isOpen || shareMode !== "local" || selectedProfiles.length === 0) {
       setAlreadyHas({});
@@ -104,7 +103,7 @@ export const ShareModal = ({
     }
     let current = true;
     api
-      .checkHouseholdRecipients(listedShowIds, selectedProfiles)
+      .checkHouseholdRecipients(availableShows, selectedProfiles)
       .then(({ recipients }) => {
         if (!current) return;
         const byShow: Record<string, string[]> = {};
@@ -120,7 +119,7 @@ export const ShareModal = ({
     return () => {
       current = false;
     };
-  }, [isOpen, shareMode, selectedProfiles, listedShowIds]);
+  }, [isOpen, shareMode, selectedProfiles, availableShows]);
 
   const profileLabel = (profileId: string) => {
     const profile = localProfiles.find((p) => p.id === profileId);
@@ -192,7 +191,7 @@ export const ShareModal = ({
       if (selectedProfiles.length === 0) return;
       setLoading(true);
       try {
-        const result = await api.sendLocalRecommendations(selectedShows, selectedProfiles);
+        const result = await api.sendLocalRecommendations(pickedShows, selectedProfiles);
         const message = householdSendMessage(
           result.sent.map((recipient) => profileLabel(recipient.profileId)),
           result.skipped.map(profileLabel),

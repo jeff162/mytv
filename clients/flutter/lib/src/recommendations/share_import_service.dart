@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
+import 'household_inbox.dart';
 import 'recommendation_mutation_service.dart';
 import 'share_bundle.dart';
 
@@ -43,9 +44,9 @@ class IncomingShowContext {
              title: recommendation.title.toLowerCase(),
            ),
        ],
-       _libraryTmdbIds = {
+       _library = {
          for (final show in shows)
-           ?ShowPayloadHelper.extractTmdbIdFromShow(show),
+           ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.isArchived,
        },
        _received = [
          for (final row in received)
@@ -53,7 +54,9 @@ class IncomingShowContext {
        ];
 
   final List<({int? tmdbId, String title})> _recommendations;
-  final Set<int> _libraryTmdbIds;
+
+  /// Whether each library show, by TMDB id, is archived.
+  final Map<int, bool> _library;
   final List<({int? tmdbId, String? title})> _received;
 
   IncomingShowKind classify(ShareBundleShow show) {
@@ -62,8 +65,7 @@ class IncomingShowContext {
     final isRecommendation = _recommendations.any(
       (row) => (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
     );
-    if (isRecommendation ||
-        (tmdbId != null && _libraryTmdbIds.contains(tmdbId))) {
+    if (isRecommendation || (tmdbId != null && _library.containsKey(tmdbId))) {
       return IncomingShowKind.duplicate;
     }
     final receivedBefore = _received.any(
@@ -72,6 +74,23 @@ class IncomingShowContext {
     return receivedBefore
         ? IncomingShowKind.receivedBefore
         : IncomingShowKind.fresh;
+  }
+
+  /// What the profile already has that makes [show] a duplicate, for the
+  /// household inbox's marks: a library show (by TMDB id) first, then a
+  /// recommendation, as the server's `findExistingMatch` checks.
+  ExistingShow? existing(ShareBundleShow show) {
+    final tmdbId = show.tmdbId;
+    if (tmdbId != null) {
+      if (_library[tmdbId] case final archived?) {
+        return archived ? ExistingShow.archived : ExistingShow.watching;
+      }
+    }
+    final title = show.title.toLowerCase();
+    final isRecommendation = _recommendations.any(
+      (row) => (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
+    );
+    return isRecommendation ? ExistingShow.recommendation : null;
   }
 
   /// Counts a show the import just added, so a later copy of it in the same
@@ -181,12 +200,62 @@ class ShareImportService {
   /// Imports what [preview] described, checking each show again against
   /// the current rows. Returns how many recommendations were added.
   Future<int> import(ShareImportPreview preview) async {
+    return _importShows(
+      profileId: await _profileId(),
+      senderId: preview.envelope.senderId,
+      contactId: preview.contact.id,
+      recommender: preview.contact.name,
+      shows: preview.bundle.shows,
+    );
+  }
+
+  /// Marks each show in [item] with what the active profile already has,
+  /// for a private profile, whose lists the server does not see.
+  Future<HouseholdInboxItem> markExisting(HouseholdInboxItem item) async {
     final profileId = await _profileId();
-    final senderId = preview.envelope.senderId;
+    final context = await _context(profileId, item.senderProfileId);
+    return item.withShows([
+      for (final show in item.shows)
+        show.withExisting(context.existing(show.bundleShow)),
+    ]);
+  }
+
+  /// Accepts a household send on the device, for a private profile, by the
+  /// rules the server's accept uses: the sender plays the friend's part,
+  /// and the recommender is the friend's name when the sender is a friend
+  /// and the sender's profile name otherwise. Everything is queued, as for
+  /// a share code. Accepting the same send again adds nothing, because what
+  /// the first accept added is now a duplicate.
+  Future<HouseholdAcceptResult> importHouseholdSend(
+    HouseholdInboxItem item,
+  ) async {
+    final profileId = await _profileId();
+    final contact = (await database.getContacts(profileId: profileId))
+        .where((contact) => contact.friendProfileId == item.senderProfileId)
+        .firstOrNull;
+    final shows = [for (final show in item.shows) show.bundleShow];
+    final imported = await _importShows(
+      profileId: profileId,
+      senderId: item.senderProfileId,
+      // The column is required; empty means no contact, as on the server.
+      contactId: contact?.id ?? '',
+      recommender: contact?.name ?? item.senderName,
+      shows: shows,
+    );
+    return (imported: imported, skipped: shows.length - imported);
+  }
+
+  Future<int> _importShows({
+    required String profileId,
+    required String senderId,
+    required String contactId,
+    required String recommender,
+    required List<ShareBundleShow> shows,
+  }) async {
     final context = await _context(profileId, senderId);
     var imported = 0;
 
-    for (final show in preview.bundle.shows) {
+    for (final show in shows) {
       // Classify before recording this receipt, so the show does not match
       // its own row.
       final kind = context.classify(show);
@@ -194,7 +263,7 @@ class ShareImportService {
         LocalReceivedRecommendation(
           id: _uuid.v4(),
           profileId: profileId,
-          contactId: preview.contact.id,
+          contactId: contactId,
           friendProfileId: senderId,
           receivedAt: DateTime.now().millisecondsSinceEpoch,
           tmdbId: show.tmdbId,
@@ -206,7 +275,7 @@ class ShareImportService {
       // Share codes carry no notes.
       await recommendations.createRecommendation(
         title: show.title,
-        recommender: preview.contact.name,
+        recommender: recommender,
         service: show.service,
         notes: null,
         tmdbId: show.tmdbId,

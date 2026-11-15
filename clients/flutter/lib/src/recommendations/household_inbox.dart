@@ -6,9 +6,12 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import 'share_bundle.dart';
+
 /// What the profile already has that makes a show in a household send a
 /// duplicate, which the accept skips. The server decides, with the same
-/// rule the accept uses.
+/// rule the accept uses, except for a private profile, whose lists only
+/// its device has ([IncomingShowContext.existing]).
 enum ExistingShow {
   watching('Already Watching'),
   archived('Already Watched'),
@@ -28,11 +31,51 @@ enum ExistingShow {
   };
 }
 
-typedef HouseholdInboxShow = ({
-  String title,
-  String? posterUrl,
-  ExistingShow? existing,
-});
+/// A show in a household send, as the sender sent it.
+@immutable
+class HouseholdInboxShow {
+  const HouseholdInboxShow({
+    required this.title,
+    this.service,
+    this.tmdbId,
+    this.posterUrl,
+    this.existing,
+  });
+
+  final String title;
+  final String? service;
+  final int? tmdbId;
+  final String? posterUrl;
+  final ExistingShow? existing;
+
+  /// The show as a share code would carry it, for importing on the device.
+  ShareBundleShow get bundleShow => ShareBundleShow(
+    title: title,
+    service: service,
+    tmdbId: tmdbId,
+    posterUrl: posterUrl,
+  );
+
+  HouseholdInboxShow withExisting(ExistingShow? existing) => HouseholdInboxShow(
+    title: title,
+    service: service,
+    tmdbId: tmdbId,
+    posterUrl: posterUrl,
+    existing: existing,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      other is HouseholdInboxShow &&
+      other.title == title &&
+      other.service == service &&
+      other.tmdbId == tmdbId &&
+      other.posterUrl == posterUrl &&
+      other.existing == existing;
+
+  @override
+  int get hashCode => Object.hash(title, service, tmdbId, posterUrl, existing);
+}
 
 /// What accepting a household send did.
 typedef HouseholdAcceptResult = ({int imported, int skipped});
@@ -68,6 +111,7 @@ String householdActionError(
 class HouseholdInboxItem {
   const HouseholdInboxItem({
     required this.id,
+    this.senderProfileId = '',
     required this.senderName,
     required this.sentAt,
     required this.shows,
@@ -81,13 +125,16 @@ class HouseholdInboxItem {
     final shows = json['shows'];
     return HouseholdInboxItem(
       id: id,
+      senderProfileId: json['senderProfileId'] as String? ?? '',
       senderName: json['senderName'] as String? ?? '',
       sentAt: (json['sentAt'] as num?)?.toInt() ?? 0,
       shows: [
         if (shows is List)
           for (final show in shows.whereType<Map<String, dynamic>>())
-            (
+            HouseholdInboxShow(
               title: show['title'] as String? ?? '',
+              service: show['service'] as String?,
+              tmdbId: (show['tmdbId'] as num?)?.toInt(),
               posterUrl: show['posterUrl'] as String?,
               existing: ExistingShow.fromJson(show['existing']),
             ),
@@ -96,24 +143,39 @@ class HouseholdInboxItem {
   }
 
   final String id;
+
+  /// The sender's profile id, which a private profile's import records the
+  /// shows as received from, as the server's accept does.
+  final String senderProfileId;
   final String senderName;
 
   /// Epoch milliseconds, from the server's clock.
   final int sentAt;
 
-  /// The shows as they are on the sender's profile now. One the sender has
-  /// deleted since is left out.
+  /// The shows as the sender sent them.
   final List<HouseholdInboxShow> shows;
+
+  HouseholdInboxItem withShows(List<HouseholdInboxShow> shows) =>
+      HouseholdInboxItem(
+        id: id,
+        senderProfileId: senderProfileId,
+        senderName: senderName,
+        sentAt: sentAt,
+        shows: shows,
+      );
 
   /// The shape [fromJson] reads, for the copy kept for offline use.
   Map<String, Object?> toJson() => {
     'id': id,
+    'senderProfileId': senderProfileId,
     'senderName': senderName,
     'sentAt': sentAt,
     'shows': [
       for (final show in shows)
         {
           'title': show.title,
+          'service': show.service,
+          'tmdbId': show.tmdbId,
           'posterUrl': show.posterUrl,
           'existing': show.existing?.jsonValue,
         },
@@ -123,7 +185,8 @@ class HouseholdInboxItem {
 
 /// Whether the household inbox can be loaded and acted on.
 enum HouseholdInboxAccess {
-  /// No server, or a profile only on this device: there is no inbox.
+  /// No server, a profile waiting to join it, or a copy kept after a reset,
+  /// which does not sync: there is no inbox.
   none,
 
   /// Connected to the server.
@@ -146,8 +209,9 @@ class HouseholdInboxUnreachable implements Exception {
 
 /// The household inbox, which lives on the server: accepting and declining
 /// happen there, so only while connected. What an accept creates comes
-/// back through sync. Without a server, or for a profile only on this
-/// device, it is always empty.
+/// back through sync, except for a private profile, whose [accept] imports
+/// on the device and then tells the server. See [HouseholdInboxAccess.none]
+/// for when there is no inbox.
 ///
 /// It keeps the last list loaded for each profile, so while the server is
 /// unreachable it can still show the sends waiting, to act on once
@@ -167,7 +231,7 @@ class HouseholdInbox extends ChangeNotifier {
   });
 
   final Future<List<Map<String, Object?>>> Function() fetch;
-  final Future<HouseholdAcceptResult> Function(String id) accept;
+  final Future<HouseholdAcceptResult> Function(HouseholdInboxItem item) accept;
   final Future<void> Function(String id) decline;
   final Future<String?> Function(String key) readSetting;
   final Future<void> Function(String key, String value) writeSetting;
@@ -277,7 +341,7 @@ class HouseholdInbox extends ChangeNotifier {
   Future<HouseholdAcceptResult?> acceptItem(HouseholdInboxItem item) async {
     if (!_inFlight.add(item.id)) return null;
     try {
-      final result = await _onServer(() => accept(item.id));
+      final result = await _onServer(() => accept(item));
       _remove(item);
       return result;
     } finally {

@@ -160,9 +160,22 @@ export interface PendingRecommendationRow {
   id: string;
   senderProfileId: string;
   recipientProfileId: string;
-  // JSON-encoded array of show IDs. Parse with JSON.parse → string[].
-  recommendationIds: string;
+  // JSON-encoded array of the shows sent, as they were when sent
+  // (`SentShow` in server/services/householdShare.ts).
+  shows: string;
   sentAt: number;
+}
+
+// A private profile registered by identity only, so household profiles
+// can send to it and it can send (server/services/householdShare.ts).
+export interface PrivateProfileRow {
+  id: string;
+  accountId: string;
+  name: string;
+  initials: string | null;
+  color: string | null;
+  originDeviceName: string | null;
+  registeredAt: number;
 }
 
 // Joined projection used by GET /api/share/inbox.

@@ -27,6 +27,9 @@ const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"
   show_recommenders: "linked",
   recommendation_recommenders: "linked",
   account_settings: "not per profile",
+  // A private profile is not on the server; its registration has its own
+  // removal (services/privateProfiles.ts).
+  private_profiles: "not per profile",
   instance: "not per profile",
   // Generations only go up, so a deleted profile's is kept.
   sync_generations: "kept",
@@ -88,7 +91,7 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
   assert.deepEqual(unclassified, [], "classify each new table in TABLES_WITHOUT_OWNER");
   // A household send between the two profiles counts as the deleted one's.
   db.prepare(
-    "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds) VALUES ('to-gone', 'kept', 'gone', '[]')",
+    "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows) VALUES ('to-gone', 'kept', 'gone', '[]')",
   ).run();
 
   const app = express();

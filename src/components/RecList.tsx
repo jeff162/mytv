@@ -255,9 +255,11 @@ function PendingShowList({
       : shows.slice(0, PENDING_SHOWS_PREVIEW);
   return (
     <div className="space-y-1.5 mb-3">
-      {shown.map((show) => (
+      {shown.map((show, index) => (
         <div
-          key={show.id}
+          // A send carries copies of the shows, which have no ids, and the
+          // list never reorders.
+          key={index}
           className={cn(
             "flex items-center gap-2 bg-zinc-50 dark:bg-zinc-800 rounded-lg px-2 py-1 min-w-0",
             show.existing && "opacity-60",

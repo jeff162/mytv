@@ -28,9 +28,9 @@ void main() {
       if (serverDown) throw const SocketException('Connection refused');
       return serverRows;
     },
-    accept: (id) async {
+    accept: (item) async {
       if (serverDown) throw const SocketException('Connection refused');
-      accepted.add(id);
+      accepted.add(item.id);
       return acceptGate?.future ?? (imported: 1, skipped: 0);
     },
     decline: (id) => decline(id),

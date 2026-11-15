@@ -13,7 +13,12 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 2;
+const backupFormatVersion = 3;
+
+/// The oldest format a device restores. Format 3 changed only household
+/// sends, which a full backup alone carries and which a device does not
+/// restore, so a format 2 profile backup reads as format 3.
+const oldestRestorableBackupFormat = 2;
 
 /// What a device can back up: the active profile's view of its data, in the
 /// server's `mytv-backup-all` / `mytv-backup-shows` format. A server-wide

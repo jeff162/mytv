@@ -464,6 +464,22 @@ void main() {
         await refusal({...backup}..remove('backupFormat')),
         contains('older version'),
       );
+      Future<Map<String, Object?>> withFormat(int format) async {
+        final payload = {...backup, 'backupFormat': format}
+          ..remove('integrityHash');
+        return {
+          ...payload,
+          'integrityHash': await backupIntegrityHash(payload),
+        };
+      }
+
+      expect(
+        await refusal(await withFormat(oldestRestorableBackupFormat - 1)),
+        contains('older version'),
+      );
+      // Format 3 changed only full backups, so a format 2 profile backup
+      // still restores.
+      expect(await refusal(await withFormat(2)), isNull);
     });
 
     test('sends a full server backup to the web app', () async {

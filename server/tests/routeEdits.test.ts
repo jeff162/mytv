@@ -1599,12 +1599,17 @@ test("household inbox accept follows the share import rules", async () => {
       method: "POST",
       headers: asProfile("alice"),
       body: JSON.stringify({
-        showIds: ["a-severance", "a-bear", "a-shogun", "a-andor"],
+        shows: db
+          .prepare(
+            "SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE profileId = 'alice' ORDER BY rowid",
+          )
+          .all(),
         recipientProfileIds: ["bob", "carol"],
       }),
     });
     assert.equal(sendResponse.status, 200);
-    // Alice deletes Andor before anyone accepts.
+    // Alice deletes Andor before anyone accepts. The send carries its own
+    // copy, as a share code does, so Andor still arrives.
     db.prepare("DELETE FROM shows WHERE id = 'a-andor'").run();
     // Bob adds two of the shows himself after the send. A send leaves out
     // what the recipient already has, so only later additions reach accept.
@@ -1638,6 +1643,7 @@ test("household inbox accept follows the share import rules", async () => {
         ["Severance", null],
         ["The Bear", "watching"],
         ["Shogun", "recommendation"],
+        ["Andor", null],
       ],
     );
 
@@ -1664,13 +1670,14 @@ test("household inbox accept follows the share import rules", async () => {
 
     const bobAccept = await accept("bob", bobItem.id);
     assert.equal(bobAccept.status, 200);
-    assert.deepEqual(await bobAccept.json(), { success: true, importedCount: 1, skippedCount: 2 });
+    assert.deepEqual(await bobAccept.json(), { success: true, importedCount: 2, skippedCount: 2 });
     const bobRecs = db
       .prepare(
         "SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title",
       )
       .all();
     assert.deepEqual(bobRecs, [
+      { title: "Andor", recommender: "Alice" },
       { title: "Severance", recommender: "Alice" },
       { title: "Shogun", recommender: null },
     ]);
@@ -1680,6 +1687,7 @@ test("household inbox accept follows the share import rules", async () => {
       )
       .all();
     assert.deepEqual(bobReceived, [
+      { title: "Andor", friendProfileId: "alice" },
       { title: "Severance", friendProfileId: "alice" },
       { title: "Shogun", friendProfileId: "alice" },
       { title: "The Bear", friendProfileId: "alice" },
@@ -1690,8 +1698,8 @@ test("household inbox accept follows the share import rules", async () => {
       )
       .all();
     assert.deepEqual(logged, [
-      { entityType: "received", count: 3 },
-      { entityType: "recommendation", count: 1 },
+      { entityType: "received", count: 4 },
+      { entityType: "recommendation", count: 2 },
     ]);
     assert.equal((await inboxOf("bob")).length, 0);
     assert.equal((await accept("bob", bobItem.id)).status, 404);

@@ -6,13 +6,14 @@ because that is where updates come from and how shows are shared with people in 
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
 
-The plan is next in the [work order](../flutter-parity.md#remaining-work).
+Nothing here is scheduled; what is left is the open questions at the end.
 
 ## Where things stand
 
 - **The profile editor is shared by Create and Edit** in both clients, with a live preview of the
   picture. Flutter's adds the **Private** switch. A profile is either a household profile, on the server
-  and synced, or private, kept on the device with its data never sent; "Public" was rejected as the
+  and synced, or private, kept on the device with its data never sent (only its identity is
+  registered, for household sends; see below); "Public" was rejected as the
   opposite word, because a household profile is visible only to the household. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
@@ -21,22 +22,15 @@ The plan is next in the [work order](../flutter-parity.md#remaining-work).
   would be left with its own copy, so it is really "remove from server" and needs its own design, left
   out until there is a need. Its name and picture are synced like any other edit, so they can be
   changed offline. A device's copy kept after a reset stays a recovery state with its own banner.
+- **Private profiles take part in household sends.** Each is registered on the server by identity
+  (name, picture and the device's name), so the household can send to it and it can send, and it
+  accepts a send on its device with the share-code rules
+  ([architecture](../architecture.md#sharing--import-bundles)). The web lists the registrations under
+  the profile picker, so one whose device is gone can be removed.
 - **Flutter deletes only a profile that is on this device alone.** The web deletes any profile. Deleting
   a server profile from a device needs its own design: when a profile disappears from the server, the
   devices that used it keep their data as a device-only copy rather than lose it, so this device would
   be left holding one too.
-
-## Plan
-
-1. **Household sends for private profiles.** A private profile is registered on the household server by
-   identity only: id, name, initials and color, perhaps the device's name, and a private flag, with no
-   shows, recommendations or friends. Other profiles can then pick it as a recipient, and it can send.
-   The difference is accepting: a household profile's accept runs on the server, and what it creates
-   reaches the device through sync, which a private profile does not have. Its device instead downloads
-   the send, imports it with the share-code rules (`ShareImportService`), and then tells the server to
-   delete the send; repeating it after a lost response is safe, because the import skips shows it
-   already has. The server's "already has this" check (`recipientHasShow`) sees nothing of a private
-   profile's lists, so the import's own skip is what catches those.
 
 ## Settling the server
 
@@ -52,9 +46,15 @@ opening negotiation when they are built:
 ## Questions to settle
 
 - **Household sources and private profiles.** Household source changes are logged on the server under
-  the profile that made them, and the server refuses sync for a profile it does not know. A registered
-  private profile is known but holds no data. Decide whether it may sync the household source list
+  the profile that made them, and the server refuses sync for a profile it does not have. A private
+  profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
   (shared by definition, so not private data) and how the server limits it to that.
+- **Which server profiles a device lists.** Today a device's profile chooser lists every profile on the
+  server, though only a profile someone picks has its data on the device, and only the active one
+  syncs. A device usually belongs to one person, so it could list only its own profiles, with adding a
+  household profile to the device an explicit step that lists what the server has; a shared device,
+  such as a TV, would take that step for each person. Since profiles not picked hold nothing on the
+  device, listing them all may not matter much; worth looking at before it is built.
 - **First run.** A device's first start could ask whether this device's profile will be a household
   profile or private, which is the same choice as the editor's Private switch, with the storage risk
   said up front for a private profile on an iPhone

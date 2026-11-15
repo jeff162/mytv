@@ -15,7 +15,14 @@ import {
 } from "../services/share";
 import { getProfileShareSecret } from "../shareSecret";
 import { listReceived, listSent } from "../services/profileSnapshot";
-import { planHouseholdSend, senderShows } from "../services/householdShare";
+import {
+  findHouseholdMember,
+  listRecipients,
+  planHouseholdSend,
+  readOfferedShows,
+  sentShows,
+} from "../services/householdShare";
+import { registerPrivateProfile, unregisterPrivateProfile } from "../services/privateProfiles";
 import { recordSentShares } from "../services/sentRecord";
 import {
   classifyIncomingShow,
@@ -94,31 +101,63 @@ function ownShows(profileId: string, showIds: string[]): OwnShow[] {
   return showIds.map((id) => byId.get(id)).filter((row): row is OwnShow => row != null);
 }
 
-/** The other household profiles among `recipientProfileIds`. */
-function householdRecipients(req: AuthedRequest, recipientProfileIds: string[]): string[] {
-  const placeholders = recipientProfileIds.map(() => "?").join(",");
-  const rows = db
-    .prepare(`SELECT id FROM profiles WHERE id IN (${placeholders}) AND accountId = ?`)
-    .all(...recipientProfileIds, req.accountId) as Pick<ProfileRow, "id">[];
-  return rows.map((row) => row.id).filter((id) => id !== req.profileId);
+/**
+ * The other household members (household profiles and registered private
+ * profiles) among `recipientProfileIds`, in that order.
+ */
+function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[]): string[] {
+  return recipientProfileIds.filter(
+    (id): id is string =>
+      typeof id === "string" &&
+      id !== req.profileId &&
+      findHouseholdMember(req.accountId!, id) != null,
+  );
 }
 
 /**
- * Which of the sender's shows each recipient already has, for the marks
+ * Everyone the active profile can send to: the household's profiles and
+ * the private profiles registered from devices, each marked `private`.
+ */
+router.get("/api/share/recipients", authMiddleware, (req: AuthedRequest, res) => {
+  res.json(listRecipients(req.accountId!, req.profileId));
+});
+
+/**
+ * Registers a private profile by identity (name, picture, device name) so
+ * the household can send to it and it can send, or updates that. Its
+ * device calls this whenever it connects, so repeating it is safe.
+ */
+router.put("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+  const result = registerPrivateProfile(req.accountId!, req.params.id, req.body ?? {});
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  res.json(result.profile);
+});
+
+/**
+ * Removes a private profile's registration and the sends waiting to or
+ * from it: from its device when the profile is deleted there, or from the
+ * web for a device that is gone.
+ */
+router.delete("/api/share/private-profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
+  if (!unregisterPrivateProfile(req.accountId!, req.params.id)) {
+    return res.status(404).json({ error: "No private profile is registered with this id." });
+  }
+  res.json({ success: true });
+});
+
+/**
+ * Which of the offered shows each recipient already has, for the marks
  * in the Household tab's show list. The same rule decides what a send
  * leaves out, so the marks say what will happen.
  */
 router.post("/api/share/household-check", authMiddleware, (req: AuthedRequest, res) => {
-  const { showIds, recipientProfileIds } = req.body;
+  const { recipientProfileIds } = req.body;
+  const shows = readOfferedShows(req.body.shows);
   try {
-    if (!Array.isArray(showIds) || !Array.isArray(recipientProfileIds)) {
+    if (!shows || !Array.isArray(recipientProfileIds)) {
       return res.status(400).json({ error: "Shows and recipients are required" });
     }
-    const plan = planHouseholdSend(
-      req.profileId!,
-      showIds,
-      householdRecipients(req, recipientProfileIds),
-    );
+    const plan = planHouseholdSend(shows, householdRecipients(req, recipientProfileIds));
     res.json({
       recipients: plan.recipients.map(({ profileId, has }) => ({ profileId, has })),
     });
@@ -128,15 +167,18 @@ router.post("/api/share/household-check", authMiddleware, (req: AuthedRequest, r
 });
 
 /**
- * Sends shows to other household profiles. A recipient gets only the
- * shows they do not already have, and one left with nothing gets no send
- * and is reported as skipped, so the result says who got something.
+ * Sends shows to other household members. The send carries the shows as
+ * they are now, as a share code does, since a private sender's shows are
+ * not on the server. A recipient gets only the shows they do not already
+ * have, and one left with nothing gets no send and is reported as
+ * skipped, so the result says who got something.
  */
 router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) => {
-  const { showIds, recipientProfileIds } = req.body;
+  const { recipientProfileIds } = req.body;
+  const shows = readOfferedShows(req.body.shows);
 
   try {
-    if (!showIds || !Array.isArray(showIds) || showIds.length === 0) {
+    if (!shows || shows.length === 0) {
       return res.status(400).json({ error: "No shows specified" });
     }
     if (
@@ -147,8 +189,8 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
       return res.status(400).json({ error: "No recipients specified" });
     }
 
-    if (ownShows(req.profileId!, showIds).length !== showIds.length) {
-      return res.status(400).json({ error: "Some shows not found or not owned by you" });
+    if (!findHouseholdMember(req.accountId!, req.profileId!)) {
+      return res.status(400).json({ error: "This profile isn't known to this server." });
     }
     const recipients = householdRecipients(req, recipientProfileIds);
     if (recipients.length !== recipientProfileIds.filter((id) => id !== req.profileId).length) {
@@ -156,11 +198,11 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
     }
 
     const insert = db.prepare(`
-      INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds)
+      INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows)
       VALUES (?, ?, ?, ?)
     `);
     const outcome = db.transaction(() => {
-      const plan = planHouseholdSend(req.profileId!, showIds, recipients);
+      const plan = planHouseholdSend(shows, recipients);
       const sent: Array<{ profileId: string; showCount: number }> = [];
       const skipped: string[] = [];
       for (const recipient of plan.recipients) {
@@ -186,15 +228,17 @@ router.post("/api/share/send-local", authMiddleware, (req: AuthedRequest, res) =
 });
 
 const notPendingError = "This recommendation was already handled or no longer exists.";
+const privateRecipientError = "A private profile accepts household sends on its device.";
 
 router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
   try {
     const pending = db
       .prepare(
         `
-      SELECT pr.*, p.name as senderName
+      SELECT pr.*, COALESCE(p.name, pp.name, 'Someone') as senderName
       FROM pending_recommendations pr
-      JOIN profiles p ON pr.senderProfileId = p.id
+      LEFT JOIN profiles p ON pr.senderProfileId = p.id
+      LEFT JOIN private_profiles pp ON pr.senderProfileId = pp.id
       WHERE pr.recipientProfileId = ?
       ORDER BY pr.sentAt DESC
     `,
@@ -202,15 +246,13 @@ router.get("/api/share/inbox", authMiddleware, (req: AuthedRequest, res) => {
       .all(req.profileId) as PendingRecommendationWithSenderRow[];
 
     // Each show says what the profile already has that the accept would
-    // skip it for, so the user sees that before accepting.
+    // skip it for, so the user sees that before accepting. A private
+    // profile's lists are on its device, which marks them itself.
     const enriched = pending.map((item) => ({
       ...item,
-      shows: senderShows(item).map(({ id, title, posterUrl, service, tmdbId }) => ({
-        id,
-        title,
-        posterUrl,
-        service,
-        existing: findExistingMatch(req.profileId!, { title, tmdbId }),
+      shows: sentShows(item).map((show) => ({
+        ...show,
+        existing: findExistingMatch(req.profileId!, show),
       })),
     }));
 
@@ -235,15 +277,18 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
       if (!pending) {
         return { status: 404, body: { error: notPendingError } };
       }
-      const sender = db
-        .prepare("SELECT name FROM profiles WHERE id = ?")
-        .get(pending.senderProfileId) as Pick<ProfileRow, "name"> | undefined;
+      // Its lists are on its device, which imports the send itself and
+      // then reports it received.
+      if (findHouseholdMember(req.accountId!, profileId)?.private) {
+        return { status: 409, body: { error: privateRecipientError } };
+      }
+      const sender = findHouseholdMember(req.accountId!, pending.senderProfileId);
       if (!sender) {
         return { status: 400, body: { error: "Sender profile not found" } };
       }
       db.prepare("DELETE FROM pending_recommendations WHERE id = ?").run(id);
 
-      const shows = senderShows(pending);
+      const shows = sentShows(pending);
 
       // A sender who is also a friend is credited under the friend's name,
       // as a share code from them would be.
@@ -267,6 +312,26 @@ router.post("/api/share/inbox/:id/accept", authMiddleware, (req: AuthedRequest, 
     })();
 
     res.status(outcome.status).json(outcome.body);
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
+  }
+});
+
+// A private profile's device has imported the send (with the share-code
+// rules, as accept does), so the send goes. Repeating it after a lost
+// response finds it gone, which the device treats as done.
+router.post("/api/share/inbox/:id/received", authMiddleware, (req: AuthedRequest, res) => {
+  try {
+    if (!findHouseholdMember(req.accountId!, req.profileId!)?.private) {
+      return res.status(400).json({ error: "Only a private profile reports a send received." });
+    }
+    const result = db
+      .prepare("DELETE FROM pending_recommendations WHERE id = ? AND recipientProfileId = ?")
+      .run(req.params.id, req.profileId);
+    if (result.changes === 0) {
+      return res.status(404).json({ error: notPendingError });
+    }
+    res.json({ success: true });
   } catch (e) {
     res.status(500).json({ error: e instanceof Error ? e.message : String(e) });
   }

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/household_inbox.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
@@ -148,5 +149,115 @@ void main() {
       await service.check(await code(secret: 'OTHERKEY')),
       isA<SecretMismatch>(),
     );
+  });
+
+  // A private profile accepts a household send on the device, by the rules
+  // of the server's accept (the "household inbox accept follows the share
+  // import rules" route test).
+  group('household send to a private profile', () {
+    HouseholdInboxItem send({
+      String senderProfileId = 'alice-profile',
+    }) => HouseholdInboxItem(
+      id: 'send-1',
+      senderProfileId: senderProfileId,
+      senderName: 'Alice Smith',
+      sentAt: 1782864000000,
+      shows: const [
+        HouseholdInboxShow(
+          title: 'Severance',
+          service: 'Apple TV+',
+          tmdbId: 95396,
+        ),
+        HouseholdInboxShow(title: 'The Bear', service: 'Hulu', tmdbId: 136315),
+        HouseholdInboxShow(title: 'shogun', service: 'Hulu'),
+        HouseholdInboxShow(title: 'Andor', service: 'Disney+', tmdbId: 83867),
+      ],
+    );
+
+    Future<(ShareImportService, String)> seedLists() async {
+      final (service, profileId) = await seed();
+      await database.upsertShow(
+        LocalShow(
+          id: 'show-bear-$profileId',
+          profileId: profileId,
+          title: 'The Bear',
+          status: 'watching',
+          updatedAt: 1,
+          isArchived: true,
+          rawJson: jsonEncode({'tmdbId': 136315}),
+        ),
+      );
+      await database.upsertRecommendation(
+        LocalRecommendation(
+          id: 'rec-shogun-$profileId',
+          profileId: profileId,
+          title: 'Shogun',
+          updatedAt: 1,
+          rawJson: jsonEncode({'tmdbId': 126308}),
+        ),
+      );
+      return (service, profileId);
+    }
+
+    test('the device marks what the profile already has', () async {
+      final (service, _) = await seedLists();
+      final marked = await service.markExisting(send());
+      expect(marked.shows.map((show) => show.existing), [
+        null,
+        ExistingShow.archived,
+        ExistingShow.recommendation,
+        null,
+      ]);
+    });
+
+    test('accepting imports the new shows, credited to the friend', () async {
+      final (service, profileId) = await seedLists();
+      expect(await service.importHouseholdSend(send()), (
+        imported: 2,
+        skipped: 2,
+      ));
+
+      final added = [
+        for (final recommendation in await database.getRecommendations(
+          profileId: profileId,
+        ))
+          if (recommendation.id != 'rec-shogun-$profileId')
+            (recommendation.title, recommendation.recommender),
+      ];
+      // The sender is a friend, so the friend's name is the recommender.
+      expect(added.toSet(), {('Severance', 'Alice'), ('Andor', 'Alice')});
+      final received = await database.getReceivedRecommendations(
+        profileId: profileId,
+        friendProfileId: 'alice-profile',
+      );
+      expect(received, hasLength(4));
+      expect(received.map((row) => row.contactId).toSet(), {
+        'contact-alice-$profileId',
+      });
+      final queued = await database.getQueuedOperations(profileId: profileId);
+      expect(queued.where((op) => op.entityType == 'received'), hasLength(4));
+
+      // A send listed again after a lost report adds nothing.
+      expect(await service.importHouseholdSend(send()), (
+        imported: 0,
+        skipped: 4,
+      ));
+    });
+
+    test('a sender who is not a friend is credited by profile name', () async {
+      final (service, profileId) = await seed();
+      await service.importHouseholdSend(send(senderProfileId: 'carol-profile'));
+      final recommendations = await database.getRecommendations(
+        profileId: profileId,
+      );
+      expect(recommendations.map((r) => r.recommender).toSet(), {
+        'Alice Smith',
+      });
+      final received = await database.getReceivedRecommendations(
+        profileId: profileId,
+        friendProfileId: 'carol-profile',
+      );
+      expect(received.map((row) => row.contactId).toSet(), {''});
+    });
   });
 }

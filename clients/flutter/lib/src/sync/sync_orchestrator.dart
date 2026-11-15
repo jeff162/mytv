@@ -3,6 +3,7 @@
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_service.dart';
@@ -89,7 +90,45 @@ class SyncOrchestrator {
   /// household sources).
   Future<void> synchronizeNow() async {
     await joinWaitingProfiles();
+    await registerPrivateProfiles();
     await bootstrapActiveProfileFromServer();
+  }
+
+  /// Registers each private profile on this device with the server by
+  /// identity only (name, picture and device name), so the household can
+  /// send to it and it can send; its data stays here. Each sync sends it
+  /// again, which also carries a rename or a new picture. Only on the
+  /// server this device knows ([ServerConnectionService.settledClient]); a
+  /// server that cannot be reached fails the sync as usual, and a refusal
+  /// is logged and left for the next sync.
+  Future<void> registerPrivateProfiles() async {
+    final profiles = await SessionBootstrapService.privateProfiles(database);
+    if (profiles.isEmpty) return;
+    final config = await serverConnectionService.stableConfig();
+    if (config.serverBaseUrl.trim().isEmpty) return;
+    for (final profile in profiles) {
+      try {
+        final client = await _buildSyncClient(profileId: profile.id);
+        await client.registerPrivateProfile(profile);
+      } on SyncClientException catch (error) {
+        if (error.statusCode < 400 || error.statusCode >= 500) rethrow;
+        debugPrint('Server refused private profile ${profile.id}: $error');
+      }
+    }
+  }
+
+  /// Removes a private profile's registration from the server, when the
+  /// profile is deleted on this device. Best effort: a registration left
+  /// behind can be removed from the web.
+  Future<void> unregisterPrivateProfile(String profileId) async {
+    try {
+      final config = await serverConnectionService.stableConfig();
+      if (config.serverBaseUrl.trim().isEmpty) return;
+      final client = await _buildSyncClient(profileId: profileId);
+      await client.unregisterPrivateProfile(profileId);
+    } catch (error) {
+      debugPrint('Could not remove private profile $profileId: $error');
+    }
   }
 
   /// Puts each profile waiting to join (on this device alone and not

@@ -3,14 +3,15 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useToast } from "../lib/ToastContext";
 import { Plus, User, Trash2, Edit3, Check } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { profileDisplayLabel } from "../lib/profileLabels";
 import { DEFAULT_PROFILE_COLOR, normalizeInitials, PROFILE_COLORS } from "../lib/profileAvatar";
-import type { Profile } from "../lib/types";
+import { api } from "../lib/api";
+import type { HouseholdRecipient, Profile } from "../lib/types";
 import ProfileAvatar from "./ProfileAvatar";
 
 export default function LocalProfileManager({
@@ -30,6 +31,39 @@ export default function LocalProfileManager({
   const [editName, setEditName] = useState("");
   const [editInitials, setEditInitials] = useState("");
   const [editColor, setEditColor] = useState<string>(DEFAULT_PROFILE_COLOR);
+  // Private profiles registered from devices. They cannot be picked here,
+  // since their data is on their device, but one whose device is gone can
+  // be removed.
+  const [privateProfiles, setPrivateProfiles] = useState<HouseholdRecipient[]>([]);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .getHouseholdRecipients()
+      .then((recipients) => current && setPrivateProfiles(recipients.filter((r) => r.private)))
+      // Offline the list is simply not shown.
+      .catch(() => current && setPrivateProfiles([]));
+    return () => {
+      current = false;
+    };
+  }, []);
+
+  const handleRemovePrivateProfile = async (profile: HouseholdRecipient) => {
+    const label = profileDisplayLabel(profile, privateProfiles);
+    if (
+      !confirm(
+        `Remove "${label}"? Sends waiting for it go too. If its device still has it, it comes back the next time that device connects.`,
+      )
+    ) {
+      return;
+    }
+    try {
+      await api.removePrivateProfile(profile.id);
+      setPrivateProfiles((prev) => prev.filter((p) => p.id !== profile.id));
+    } catch (e) {
+      toast.error(`Couldn't remove ${label}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,6 +158,38 @@ export default function LocalProfileManager({
           </button>
         )}
       </div>
+
+      {privateProfiles.length > 0 && (
+        <div className="mb-8">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-zinc-400 mb-1">
+            Private on devices
+          </h3>
+          <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+            Their shows stay on their own device, but the household can send to them.
+          </p>
+          <div className="space-y-2">
+            {privateProfiles.map((profile) => (
+              <div
+                key={profile.id}
+                className="flex items-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800 rounded-2xl p-2 pr-1"
+              >
+                <ProfileAvatar profile={profile} className="w-8 h-8 rounded-xl text-sm shrink-0" />
+                <span className="flex-1 min-w-0 truncate text-sm font-bold text-zinc-700 dark:text-zinc-200">
+                  {profileDisplayLabel(profile, privateProfiles)}
+                </span>
+                <button
+                  onClick={() => handleRemovePrivateProfile(profile)}
+                  aria-label={`Remove ${profile.name}`}
+                  title="Remove"
+                  className="p-2 rounded-xl text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 transition-all active:scale-90"
+                >
+                  <Trash2 size={16} />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <AnimatePresence>
         {(isAdding || editingProfile) && (

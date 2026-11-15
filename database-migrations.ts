@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 30;
+export const LATEST_SCHEMA_VERSION = 31;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -224,8 +224,18 @@ export function buildBaseSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       senderProfileId TEXT NOT NULL,
       recipientProfileId TEXT NOT NULL,
-      recommendationIds TEXT NOT NULL,
+      shows TEXT NOT NULL,
       sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+    );
+
+    CREATE TABLE IF NOT EXISTS private_profiles (
+      id TEXT PRIMARY KEY,
+      accountId TEXT NOT NULL DEFAULT 'local',
+      name TEXT NOT NULL,
+      initials TEXT,
+      color TEXT,
+      originDeviceName TEXT,
+      registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS account_settings (
@@ -1337,6 +1347,45 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         update.run(picture.initials, picture.color, row.id);
       }
       db.exec("ALTER TABLE profiles DROP COLUMN avatar");
+    },
+    31: (db) => {
+      // Household sends carry their shows rather than the sender's show
+      // ids, because a private profile's shows are not on the server; and
+      // private profiles are registered by identity so they can send and
+      // receive. Waiting sends keep the shows their ids still name, and a
+      // send left with none goes.
+      console.log("[DB] Migration v31: Household sends carry their shows; private profiles");
+      db.exec(`
+        CREATE TABLE pending_recommendations_new (
+          id TEXT PRIMARY KEY,
+          senderProfileId TEXT NOT NULL,
+          recipientProfileId TEXT NOT NULL,
+          shows TEXT NOT NULL,
+          sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        );
+        INSERT INTO pending_recommendations_new (id, senderProfileId, recipientProfileId, shows, sentAt)
+        SELECT id, senderProfileId, recipientProfileId, shows, sentAt FROM (
+          SELECT pr.id, pr.senderProfileId, pr.recipientProfileId, pr.sentAt,
+            (SELECT json_group_array(json_object('title', s.title, 'service', s.service, 'tmdbId', s.tmdbId, 'posterUrl', s.posterUrl))
+             FROM (SELECT s.* FROM json_each(pr.recommendationIds) j
+                   JOIN shows s ON s.id = j.value AND s.profileId = pr.senderProfileId
+                   ORDER BY j.key) s) AS shows
+          FROM pending_recommendations pr
+        ) WHERE shows != '[]';
+        DROP TABLE pending_recommendations;
+        ALTER TABLE pending_recommendations_new RENAME TO pending_recommendations;
+        CREATE INDEX IF NOT EXISTS idx_pending_recommendations_recipient ON pending_recommendations (recipientProfileId);
+
+        CREATE TABLE IF NOT EXISTS private_profiles (
+          id TEXT PRIMARY KEY,
+          accountId TEXT NOT NULL DEFAULT 'local',
+          name TEXT NOT NULL,
+          initials TEXT,
+          color TEXT,
+          originDeviceName TEXT,
+          registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        );
+      `);
     },
   };
 

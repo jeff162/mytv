@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/scheduler/task_error_policy.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
 
@@ -176,7 +177,13 @@ void main() {
         });
 
         final result = await client.sendLocalRecommendations(
-          showIds: const ['show-1'],
+          shows: const {
+            'show-1': ShareBundleShow(
+              title: 'Severance',
+              service: 'Apple TV+',
+              tmdbId: 95396,
+            ),
+          },
           recipientProfileIds: const ['profile-2', 'profile-3'],
         );
 
@@ -184,7 +191,16 @@ void main() {
         expect(capturedRequest.url.path, '/api/share/send-local');
         expect(capturedRequest.headers['x-account-id'], 'local');
         expect(capturedRequest.headers['x-profile-id'], 'profile-1');
-        expect(body['showIds'], ['show-1']);
+        // The send carries the show, keyed by this device's id for it.
+        expect(body['shows'], [
+          {
+            'id': 'show-1',
+            'title': 'Severance',
+            'service': 'Apple TV+',
+            'tmdbId': 95396,
+            'posterUrl': null,
+          },
+        ]);
         expect(body['recipientProfileIds'], ['profile-2', 'profile-3']);
         expect(result.sent, [(profileId: 'profile-2', showCount: 1)]);
         expect(result.skipped, ['profile-3']);

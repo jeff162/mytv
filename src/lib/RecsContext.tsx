@@ -53,14 +53,13 @@ export interface PendingRecommendation {
   sentAt: number;
   senderProfileId: string;
   senderName: string;
-  recommendationIds: string;
-  // `existing` is what the profile already has that the accept will skip
-  // the show for, or null when it will be imported.
+  // The shows as sent. `existing` is what the profile already has that the
+  // accept will skip the show for, or null when it will be imported.
   shows: Array<{
-    id: string;
     title: string;
     posterUrl: string | null;
     service: string | null;
+    tmdbId: number | null;
     existing: "watching" | "archived" | "recommendation" | null;
   }>;
 }

@@ -300,9 +300,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       profileIdProvider: _getStoredActiveProfileId,
     );
     _householdInbox = HouseholdInbox(
-      fetch: () => _withSyncClient((client) => client.fetchHouseholdInbox()),
-      accept: (id) =>
-          _withSyncClient((client) => client.acceptHouseholdInboxItem(id)),
+      fetch: _fetchHouseholdInbox,
+      accept: _acceptHouseholdSend,
       decline: (id) =>
           _withSyncClient((client) => client.declineHouseholdInboxItem(id)),
       readSetting: LocalDatabase.instance.getSetting,
@@ -2353,8 +2352,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
     _refreshSnapshot();
     // Sent with the profile's next sync, like any edit; an edit to another
-    // profile waits until that profile is next used here.
-    if (synced) _requestOpportunisticSync();
+    // profile waits until that profile is next used here. A private
+    // profile's name and picture reach the server with the next sync too,
+    // which registers it again.
+    if (synced || (deviceOnly && profile.private)) _requestOpportunisticSync();
   }
 
   Future<void> _saveDeviceName() async {
@@ -2455,6 +2456,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final deleted = await _sessionProfileService.deleteLocalProfile(
       activeProfile,
     );
+    if (deleted && activeProfile.private) {
+      unawaited(_syncOrchestrator.unregisterPrivateProfile(activeProfile.id));
+    }
 
     _refreshSnapshot();
     _showMessage(
@@ -2916,48 +2920,68 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Who the Share sheet's Household tab can send to in [data], or why it
-  /// cannot.
-  HouseholdShareState _householdShareState(HomeSnapshot data) {
+  /// cannot. The server lists the recipients, because private profiles
+  /// registered from other devices are not in this device's profile list.
+  Future<HouseholdShareState> _householdShareState(HomeSnapshot data) async {
     final session = data.session;
-    final activeProfileId = session.activeProfileId;
-    final deviceOnlyIds = session.deviceOnlyProfileIds;
-    final recipients =
-        session.profiles
-            .where((profile) => profile.id != activeProfileId)
-            .where((profile) => !deviceOnlyIds.contains(profile.id))
-            .map(
-              (profile) => ShareRecipient(
-                id: profile.id,
-                label: _profileShareLabel(profile),
-              ),
-            )
-            .toList()
-          ..sort(
-            (a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()),
-          );
     final hasServer = data.config.serverBaseUrl.trim().isNotEmpty;
-    final connected = session.instanceId.isNotEmpty;
+    const offlineMessage =
+        'You need to be connected to the household server to share with '
+        'household profiles.';
     final String? message = !hasServer
         ? 'Connect to a household server to share with household profiles.'
-        : !connected
-        ? 'You need to be connected to the household server to share with '
-              'household profiles.'
-        : session.waitingToJoinProfileIds.contains(activeProfileId)
+        : session.instanceId.isEmpty
+        ? offlineMessage
+        : session.waitingToJoinProfileIds.contains(session.activeProfileId)
         ? "This profile hasn't joined ${session.serverName} yet. You can "
               'share with household profiles once it has.'
-        : deviceOnlyIds.contains(activeProfileId)
-        ? 'This profile is only on this device. Add it to '
-              '${session.serverName} to share with household profiles.'
         : data.keptOnDevice
         ? "This profile isn't syncing with ${session.serverName} on this "
               'device. Reload it from the server to share with household '
               'profiles.'
         : null;
-    return (
-      recipients: recipients,
-      unavailableMessage: message,
-      canRetry: hasServer && !connected,
-    );
+    if (message != null) {
+      return (
+        recipients: const <ShareRecipient>[],
+        unavailableMessage: message,
+        canRetry: hasServer && session.instanceId.isEmpty,
+      );
+    }
+    try {
+      final rows = await _withSyncClient(
+        (client) => client.fetchHouseholdRecipients(),
+      );
+      final recipients = [
+        for (final row in rows)
+          if (row['id'] case final String id when id.isNotEmpty)
+            ShareRecipient(
+              id: id,
+              label: _profileShareLabel(
+                row['name'] as String? ?? '',
+                row['originDeviceName'] as String?,
+              ),
+            ),
+      ]..sort((a, b) => a.label.toLowerCase().compareTo(b.label.toLowerCase()));
+      return (
+        recipients: recipients,
+        unavailableMessage: null,
+        canRetry: false,
+      );
+    } catch (error) {
+      if (!TaskErrorPolicy.isLikelyOfflineError(error)) {
+        return (
+          recipients: const <ShareRecipient>[],
+          unavailableMessage: "Couldn't load the household's profiles: $error",
+          canRetry: true,
+        );
+      }
+      _markServerUnreachable();
+      return (
+        recipients: const <ShareRecipient>[],
+        unavailableMessage: offlineMessage,
+        canRetry: true,
+      );
+    }
   }
 
   /// Tries the server (a sync, which reloads the screen either way) and
@@ -2969,6 +2993,18 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       debugPrint('Household recheck sync failed: $error');
     }
     return _householdShareState(await _snapshotFuture);
+  }
+
+  /// Whether the active profile is private: on this device alone, with
+  /// its data never sent, though registered with the server by identity so
+  /// household sends reach it.
+  Future<bool> _activeProfileIsPrivate() async {
+    final profileId = await _getStoredActiveProfileId();
+    if (profileId == null) return false;
+    final private = await SessionBootstrapService.privateProfiles(
+      LocalDatabase.instance,
+    );
+    return private.any((profile) => profile.id == profileId);
   }
 
   /// Opens the Share sheet listing [shows], with [selected] ticked. With
@@ -2987,8 +3023,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         : await LocalDatabase.instance.getSentRecommendations(
             profileId: profileId,
           );
+    final household = await _householdShareState(data);
     if (!mounted) return null;
-    final household = _householdShareState(data);
     return showShareSheet(
       context: context,
       shows: shows,
@@ -3055,10 +3091,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   ) async {
     final client = await _buildSyncClient();
     return client.checkHouseholdRecipients(
-      showIds: [for (final show in shows) show.id],
+      shows: _offeredShows(shows),
       recipientProfileIds: recipientIds,
     );
   }
+
+  /// [shows] as a household send carries them, by this device's show id.
+  static Map<String, ShareBundleShow> _offeredShows(List<LocalShow> shows) => {
+    for (final show in shows) show.id: ShareBundleShow.fromLocalShow(show),
+  };
 
   /// Builds the share code on this device with the profile's share secret,
   /// so sharing with friends works without a server.
@@ -3105,12 +3146,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }) async {
     final HouseholdSendResult result;
     try {
-      // The server reads the shows from its own copy, so send local
-      // changes first.
-      await _synchronizeNow();
+      // The send carries the shows, so nothing needs syncing first. A
+      // private sender must be registered, which a sync normally does.
+      if (await _activeProfileIsPrivate()) {
+        await _syncOrchestrator.registerPrivateProfiles();
+      }
       final client = await _buildSyncClient();
       result = await client.sendLocalRecommendations(
-        showIds: [for (final show in shows) show.id],
+        shows: _offeredShows(shows),
         recipientProfileIds: recipientIds,
       );
     } catch (error) {
@@ -3179,9 +3222,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final session = data.session;
     final profileId = session.activeProfileId;
     // A kept copy does not sync, so what an accept creates would never
-    // arrive here.
+    // arrive here. A private profile has an inbox: it accepts on the
+    // device.
     if (data.config.serverBaseUrl.trim().isEmpty ||
-        session.deviceOnlyProfileIds.contains(profileId) ||
+        session.waitingToJoinProfileIds.contains(profileId) ||
         data.keptOnDevice) {
       return HouseholdInboxAccess.none;
     }
@@ -3201,8 +3245,43 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _refreshSnapshot(offline: true);
   }
 
-  /// Accepting happens on the server, which creates the recommendations;
-  /// a sync then brings them to this device.
+  /// The household inbox from the server. The server marks what the
+  /// profile already has, except for a private profile, whose lists only
+  /// this device has, so it marks them here.
+  Future<List<Map<String, Object?>>> _fetchHouseholdInbox() async {
+    final rows = await _withSyncClient(
+      (client) => client.fetchHouseholdInbox(),
+    );
+    if (!await _activeProfileIsPrivate()) return rows;
+    final marked = <Map<String, Object?>>[];
+    for (final row in rows) {
+      final item = HouseholdInboxItem.fromJson(row);
+      if (item == null) continue;
+      marked.add((await _shareImportService.markExisting(item)).toJson());
+    }
+    return marked;
+  }
+
+  /// Accepts on the server, which creates the recommendations. A private
+  /// profile's lists are on this device, so it imports here with the same
+  /// rules and then tells the server the send was received. If that report
+  /// is lost the send is listed again, and accepting it again adds nothing.
+  Future<HouseholdAcceptResult> _acceptHouseholdSend(
+    HouseholdInboxItem item,
+  ) async {
+    // Settled first, so an import is not left waiting on a server that
+    // turns out to be unreachable.
+    final client = await _buildSyncClient();
+    if (!await _activeProfileIsPrivate()) {
+      return client.acceptHouseholdInboxItem(item.id);
+    }
+    final result = await _shareImportService.importHouseholdSend(item);
+    await client.reportHouseholdSendReceived(item.id);
+    return result;
+  }
+
+  /// Accepting creates the recommendations: on the server, which a sync
+  /// then brings here, or on this device for a private profile.
   Future<void> _acceptHouseholdInboxItem(HouseholdInboxItem item) async {
     final HouseholdAcceptResult? result;
     try {
@@ -3268,12 +3347,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  String _profileShareLabel(AppProfile profile) {
-    final deviceName = profile.originDeviceName?.trim();
+  String _profileShareLabel(String name, String? originDeviceName) {
+    final deviceName = originDeviceName?.trim();
     if (deviceName != null && deviceName.isNotEmpty) {
-      return '${profile.name} ($deviceName)';
+      return '$name ($deviceName)';
     }
-    return profile.name;
+    return name;
   }
 
   Widget _buildRecsTab(HomeSnapshot data) {

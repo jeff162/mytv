@@ -190,6 +190,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         receivedRecommendations: db.prepare("SELECT * FROM received_recommendations").all(),
         sentRecommendations: db.prepare("SELECT * FROM sent_recommendations").all(),
         pendingRecommendations: db.prepare("SELECT * FROM pending_recommendations").all(),
+        privateProfiles: db.prepare("SELECT * FROM private_profiles").all(),
       }))();
 
       const payload = {
@@ -827,6 +828,28 @@ function importFullBackup(
   const pendingRecommendations: any[] = Array.isArray(payload.pendingRecommendations)
     ? payload.pendingRecommendations
     : [];
+  const privateProfiles: any[] = Array.isArray(payload.privateProfiles)
+    ? payload.privateProfiles
+    : [];
+  // Registrations are kept so the sends waiting with them still name their
+  // sender and recipient; a device that still has the profile registers it
+  // again anyway. One whose id is now a household profile is left out.
+  const insertPrivateProfile = (r: any) =>
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO private_profiles (id, accountId, name, initials, color, originDeviceName, registeredAt)
+         SELECT ?, ?, ?, ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM profiles WHERE id = ?)`,
+      )
+      .run(
+        r.id,
+        r.accountId || "local",
+        r.name,
+        r.initials ?? null,
+        r.color ?? null,
+        r.originDeviceName ?? null,
+        r.registeredAt ?? Date.now(),
+        r.id,
+      );
 
   db.transaction(() => {
     if (strategy === "replace") {
@@ -863,6 +886,7 @@ function importFullBackup(
         "received_recommendations",
         "sent_recommendations",
         "pending_recommendations",
+        "private_profiles",
       ]) {
         db.prepare(`DELETE FROM ${table}`).run();
       }
@@ -924,15 +948,10 @@ function importFullBackup(
       for (const r of sentRecommendations) insertSentRaw(r);
       for (const r of pendingRecommendations) {
         db.prepare(
-          "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
-        ).run(
-          r.id,
-          r.senderProfileId,
-          r.recipientProfileId,
-          r.recommendationIds,
-          r.sentAt ?? Date.now(),
-        );
+          "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows, sentAt) VALUES (?, ?, ?, ?, ?)",
+        ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
       }
+      for (const r of privateProfiles) insertPrivateProfile(r);
       return;
     }
 
@@ -1090,15 +1109,10 @@ function importFullBackup(
     for (const r of sentRecommendations) insertSentRaw(r);
     for (const r of pendingRecommendations) {
       db.prepare(
-        "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, recommendationIds, sentAt) VALUES (?, ?, ?, ?, ?)",
-      ).run(
-        r.id,
-        r.senderProfileId,
-        r.recipientProfileId,
-        r.recommendationIds,
-        r.sentAt ?? Date.now(),
-      );
+        "INSERT OR IGNORE INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows, sentAt) VALUES (?, ?, ?, ?, ?)",
+      ).run(r.id, r.senderProfileId, r.recipientProfileId, r.shows, r.sentAt ?? Date.now());
     }
+    for (const r of privateProfiles) insertPrivateProfile(r);
   })();
 
   return { profilesProcessed: profiles.length };
