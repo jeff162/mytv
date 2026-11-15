@@ -216,7 +216,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
 
   if (rec.recommender) {
     const notesStr = rec.notes ? `\n\n"${rec.notes}"` : "";
-    const comments = `Recommended by ${rec.recommender}${notesStr}`;
+    // Trailing newline so editing the note starts on a fresh line.
+    const comments = `Recommended by ${rec.recommender}${notesStr}\n`;
     db.prepare("UPDATE shows SET comments = ? WHERE id = ?").run(comments, newShowId);
   }
 

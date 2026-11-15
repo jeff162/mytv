@@ -202,7 +202,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
       ArchiveShowRequest(
         status: status,
         isArchived: reviewOnly ? show.isArchived : true,
-        payloadUpdates: {'rating': _rating, 'comments': _comments.text.trim()},
+        payloadUpdates: {'rating': _rating, 'comments': _comments.text},
       ),
     );
   }

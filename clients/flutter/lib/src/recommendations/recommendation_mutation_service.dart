@@ -166,7 +166,8 @@ class RecommendationMutationService {
         if (recommender != null && recommender.isNotEmpty)
           'comments':
               'Recommended by $recommender'
-              '${notes != null && notes.isNotEmpty ? '\n\n"$notes"' : ''}',
+              '${notes != null && notes.isNotEmpty ? '\n\n"$notes"' : ''}'
+              '\n',
       },
     );
     final show = LocalShow(

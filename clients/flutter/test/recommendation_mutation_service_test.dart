@@ -98,7 +98,7 @@ void main() {
     expect(payload['tmdbData'], isNotNull);
     expect(
       payload['comments'],
-      'Recommended by Sally\n\n"Watch it with subtitles"',
+      'Recommended by Sally\n\n"Watch it with subtitles"\n',
     );
 
     expect(
