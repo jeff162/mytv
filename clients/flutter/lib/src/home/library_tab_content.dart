@@ -29,7 +29,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onAddShow,
     required this.onUpdateProgress,
     required this.onArchiveShow,
-    required this.onReviewShow,
+    required this.onEditNotes,
     required this.onRestoreShow,
     required this.onShareShow,
     required this.onDeleteShow,
@@ -56,7 +56,7 @@ class LibraryTabContent extends StatelessWidget {
   final VoidCallback onAddShow;
   final ValueChanged<LocalShow> onUpdateProgress;
   final ValueChanged<LocalShow> onArchiveShow;
-  final ValueChanged<LocalShow> onReviewShow;
+  final ValueChanged<LocalShow> onEditNotes;
   final ValueChanged<LocalShow> onRestoreShow;
   final ValueChanged<LocalShow> onShareShow;
   final ValueChanged<LocalShow> onDeleteShow;
@@ -245,7 +245,7 @@ class LibraryTabContent extends StatelessWidget {
           posterUrlForPath,
         ),
         onUpdateProgress: () => onUpdateProgress(show),
-        onReview: () => onReviewShow(show),
+        onNotes: () => onEditNotes(show),
         onArchive: () => onArchiveShow(show),
         onRestore: () => onRestoreShow(show),
         onShare: () => onShareShow(show),
@@ -433,7 +433,7 @@ class _LibraryShowCard extends StatefulWidget {
     required this.show,
     required this.presentation,
     required this.onUpdateProgress,
-    required this.onReview,
+    required this.onNotes,
     required this.onArchive,
     required this.onRestore,
     required this.onShare,
@@ -445,7 +445,7 @@ class _LibraryShowCard extends StatefulWidget {
   final _LibraryShowPresentation presentation;
   final _CardShareState shareState;
   final VoidCallback onUpdateProgress;
-  final VoidCallback onReview;
+  final VoidCallback onNotes;
   final VoidCallback onArchive;
   final VoidCallback onRestore;
   final VoidCallback onShare;
@@ -718,10 +718,11 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
     return Row(
       children: [
         _TextAction(
-          label: presentation.hasReview ? 'Edit Review' : 'Review',
+          label: 'Notes',
           color: palette.textTertiary,
-          trailingChevron: true,
-          onTap: widget.onReview,
+          // The same pencil that opens Notes on the Watch Now card.
+          leadingIcon: Icons.edit_outlined,
+          onTap: widget.onNotes,
         ),
         const SizedBox(width: 12),
         // Archive takes what it needs and wraps to two lines on a narrow
@@ -1002,7 +1003,6 @@ class _LibraryShowPresentation {
     required this.progressLabel,
     required this.archiveActionLabel,
     required this.serviceLabel,
-    required this.hasReview,
     required this.rating,
     this.posterUrl,
     this.upcomingLabel,
@@ -1015,7 +1015,6 @@ class _LibraryShowPresentation {
   final String progressLabel;
   final String archiveActionLabel;
   final String serviceLabel;
-  final bool hasReview;
   final int rating;
   final String? posterUrl;
   final String? upcomingLabel;
@@ -1058,7 +1057,6 @@ class _LibraryShowPresentation {
     final lastWatchedLabel = _formatDate(
       ShowPayloadHelper.asIntValue(payload['lastWatchedAt']),
     );
-    final hasReview = rating > 0 || (commentsLabel ?? '').isNotEmpty;
 
     final badge = ShowPayloadHelper.libraryBadgeStatus(
       payload,
@@ -1087,7 +1085,6 @@ class _LibraryShowPresentation {
           ? 'Archive Completed'
           : 'Archive Early',
       serviceLabel: serviceLabel,
-      hasReview: hasReview,
       rating: rating,
       posterUrl: posterUrl,
       upcomingLabel: upcomingLabel,

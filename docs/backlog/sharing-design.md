@@ -49,13 +49,23 @@ is the "Recommended by …" text Accept writes into that box. That leaves gaps:
 - The recommender is buried in free text, so nothing can be shown or filtered by it.
 - Five stars is more precision than the rating is used for.
 
+The work is planned in this order, each step usable before the next starts. Remove a step when it is
+done.
+
+1. The rating out of 3 and "Suggest to others": the show fields, their migration, server validation,
+   the backup format step, and the Notes dialog's rating and flag.
+2. Recommender rows, data only: the table, its sync entity, backups, the migration from today's
+   records, and share-code import and household inbox accept writing them.
+3. The shared "Recommended by" component in the Notes dialog, Add Show, Add Recommendation and Accept.
+4. The "Suggest to others" toggle in the share picker.
+
 ### The Notes dialog
 
-Today's review dialog, renamed: its action reads **Notes** on every card, and its title can say more
-("Notes & Review"). "Review" stops fitting once the dialog is how a recommender is added to a show you
-are midway through, and one name for one dialog saves explaining why it has two. It opens from the
-Library card's action row (where Edit Review is now), from the pencil on the Watch Now card (see _Card
-actions_ below), and from Archive.
+The former review dialog: its action reads **Notes** on every card and its title is "Notes & Review".
+"Review" stops fitting once the dialog is how a recommender is added to a show you are midway through,
+and one name for one dialog saves explaining why it has two. It opens from the Library card's action
+row, from the pencil on the Watch Now card (see _Card actions_ below), and from Archive. Its fields
+are still the 5-star rating and one text box; the planned fields are:
 
 - **Recommended by**: a list of people. Each entry is picked from friends' names as you type, or typed
   in as any text. Text that is not a friend's name offers to add them as one (a name-only friend, which
@@ -72,21 +82,16 @@ you have not finished.
 
 ### Card actions
 
-The Watch Now and Library cards reach the same two dialogs the same way, so a habit learned on one
-works on the other. Today they differ: the Library card opens Update Progress from its "Up Next / Last
-watched" line, while the Watch Now card shows that line as plain text and opens Update Progress from a
-small pencil beside the title.
+Built in both clients. The Watch Now and Library cards reach the same two dialogs the same way, so a
+habit learned on one works on the other.
 
-- **The progress line opens Update Progress on both cards.** It is the larger target and already
-  works this way in the Library.
+- **The progress line opens Update Progress on both cards**, because it is the larger target.
 - **The Watch Now pencil opens the Notes dialog.** The Watched button leaves no room for an action row
-  on that card, and the pencil is freed by the change above.
-- **The Library card keeps Notes in its action row**, where Edit Review is now, rather than adding a
-  pencil, because the row has room and a pencil would duplicate it.
+  on that card.
+- **The Library card keeps Notes in its action row** rather than adding a pencil, because the row has
+  room and a pencil would duplicate it.
 
-Movie cards follow the same layout (see [movies.md](movies.md#cards)). This changes the Watch Now Cards
-→ Edit/progress action and Library Cards → Archive/review action rows in
-[flutter-parity.md](../flutter-parity.md), in both clients.
+Movie cards follow the same layout (see [movies.md](movies.md#cards)).
 
 ### Where recommenders are set
 
@@ -126,6 +131,15 @@ The same fields also drive the page filter planned in [page-filter.md](page-filt
   backups, and are deleted with their show. This replaces `show_recommenders`.
 - **A recommendation's recommenders** use the same shape. They replace `recommendation_recommenders`
   and the free-text `recommendations.recommender`.
+- **One table for both**, with a parent kind (show or recommendation) and parent id, synced as one
+  entity. Accept then copies rows from the recommendation to the new show, and sync and backups handle
+  one shape rather than two.
+- **A row's id is derived, not random**: from the parent, plus the friend's id, or the name lowercased
+  when the person is not a friend. Two devices that both add Alice to a show then make the same row
+  rather than two.
+- **A row linked to a friend shows the friend's current name**, so renaming a friend renames them on
+  every show. The stored name is shown only once the link is cleared, for example when the friend is
+  deleted.
 
 ### Migration
 

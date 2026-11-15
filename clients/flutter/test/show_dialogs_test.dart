@@ -151,20 +151,16 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Save Review'),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Save Review'));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
     expect(closed, isFalse);
 
     await tester.ensureVisible(find.byIcon(Icons.star_border_rounded).at(2));
     await tester.tap(find.byIcon(Icons.star_border_rounded).at(2));
     await tester.enterText(find.byType(TextField), 'Worth it.');
-    await tester.ensureVisible(
-      find.widgetWithText(FilledButton, 'Save Review'),
-    );
-    await tester.tap(find.widgetWithText(FilledButton, 'Save Review'));
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
 
     expect(request?.payloadUpdates, {'rating': 3, 'comments': 'Worth it.'});

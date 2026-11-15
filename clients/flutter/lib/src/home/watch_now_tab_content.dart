@@ -27,6 +27,7 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onDismissNewRelease,
     required this.onMarkShowWatched,
     required this.onUpdateProgress,
+    required this.onEditNotes,
     this.profileButton,
   });
 
@@ -38,6 +39,7 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onDismissNewRelease;
   final ValueChanged<LocalShow> onMarkShowWatched;
   final ValueChanged<LocalShow> onUpdateProgress;
+  final ValueChanged<LocalShow> onEditNotes;
   final Widget? profileButton;
 
   @override
@@ -390,8 +392,8 @@ class WatchNowTabContent extends StatelessWidget {
                           ),
                           const SizedBox(width: 4),
                           IconButton(
-                            tooltip: 'Update show progress',
-                            onPressed: () => onUpdateProgress(show),
+                            tooltip: 'Notes',
+                            onPressed: () => onEditNotes(show),
                             icon: const Icon(Icons.edit_outlined, size: 14),
                             color: palette.textFaint,
                             hoverColor: palette.accentTint,
@@ -410,13 +412,32 @@ class WatchNowTabContent extends StatelessWidget {
                         runSpacing: 4,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
-                          Text(
-                            presentation.upNextLabel ??
-                                'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
-                            style: TextStyle(
-                              color: palette.accent,
-                              fontSize: 12,
-                              fontWeight: FontWeight.w900,
+                          // Opens Update Progress, as the Library card's
+                          // progress line does. Shifted back by its padding
+                          // so the text stays in line with the title.
+                          Transform.translate(
+                            offset: const Offset(-4, 0),
+                            child: Tooltip(
+                              message: 'Update Progress',
+                              child: InkWell(
+                                onTap: () => onUpdateProgress(show),
+                                hoverColor: palette.accentTint,
+                                borderRadius: BorderRadius.circular(4),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 4,
+                                  ),
+                                  child: Text(
+                                    presentation.upNextLabel ??
+                                        'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
+                                    style: TextStyle(
+                                      color: palette.accent,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                           // Seasons and remaining wrap together, like the

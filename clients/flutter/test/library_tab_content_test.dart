@@ -37,7 +37,7 @@ void main() {
           onAddShow: () {},
           onUpdateProgress: (_) {},
           onArchiveShow: (_) {},
-          onReviewShow: (_) {},
+          onEditNotes: (_) {},
           onRestoreShow: onRestoreShow ?? (_) {},
           onShareShow: onShareShow ?? (_) {},
           onDeleteShow: onDeleteShow ?? (_) {},

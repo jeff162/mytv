@@ -31,6 +31,7 @@ import {
 } from "../lib/utils";
 import { newReleaseEpisode, watchNowSections } from "../lib/watchNowSections";
 import UpdateProgressModal from "./UpdateProgressModal";
+import ArchiveModal from "./ArchiveModal";
 import Portal from "./Portal";
 
 import ProfileButton from "./ProfileButton";
@@ -42,6 +43,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const toast = useToast();
   const [refreshing, setRefreshing] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
+  const [showNotesModal, setShowNotesModal] = useState<AnnotatedShow | null>(null);
 
   // Wrapper around the LibraryContext markWatched that also shows an
   // undo toast. The undo comes from the context, which knows the
@@ -257,22 +259,27 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                             {show.title}
                           </h3>
                           <button
-                            onClick={() => setShowUpdateModal(show)}
+                            onClick={() => setShowNotesModal(show)}
                             className="p-1 text-zinc-300 hover:text-indigo-500 transition-colors"
-                            title="Edit show details"
+                            title="Notes"
+                            aria-label="Notes"
                           >
                             <Edit3 size={12} />
                           </button>
                         </div>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <p className="text-xs text-indigo-600 dark:text-indigo-400 font-black">
+                          <button
+                            onClick={() => setShowUpdateModal(show)}
+                            className="-mx-1 px-1 rounded text-left text-xs text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors"
+                            title="Update Progress"
+                          >
                             {(() => {
                               const nextEpisode = getNextEpisodeString(show);
                               return nextEpisode
                                 ? `Up Next: ${nextEpisode}`
                                 : `Last watched: ${getLastWatchedEpisodeString(show)}`;
                             })()}
-                          </p>
+                          </button>
                           <div className="flex items-center gap-2 text-[9px] text-zinc-400 font-bold uppercase tracking-tight">
                             {show.totalSeasons && (
                               <span>
@@ -316,6 +323,18 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
+            />
+          </Portal>
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {showNotesModal && (
+          <Portal>
+            <ArchiveModal
+              show={showNotesModal}
+              mode="review"
+              onClose={() => setShowNotesModal(null)}
             />
           </Portal>
         )}

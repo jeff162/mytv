@@ -98,12 +98,10 @@ export default function ArchiveModal({
             )}
           </div>
           <h2 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight">
-            {mode === "archive" ? "Archive" : "Review"} "{show.title}"
+            {mode === "archive" ? `Archive "${show.title}"` : "Notes & Review"}
           </h2>
           <p className="text-sm text-zinc-500 mt-1">
-            {mode === "archive"
-              ? "Review and move to your collection"
-              : "Share your thoughts on this show"}
+            {mode === "archive" ? "Review and move to your collection" : show.title}
           </p>
         </div>
 
@@ -172,11 +170,7 @@ export default function ArchiveModal({
               disabled={submitting || (mode === "review" && rating === 0)}
               className="flex-1 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl font-bold text-lg shadow-xl shadow-zinc-200 dark:shadow-none hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
             >
-              {mode === "review"
-                ? "Save Review"
-                : show.isArchived
-                  ? "Update Archive"
-                  : "Archive Show"}
+              {mode === "review" ? "Save" : show.isArchived ? "Update Archive" : "Archive Show"}
             </button>
 
             {(show.isArchived || mode === "review") && (

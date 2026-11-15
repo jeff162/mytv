@@ -136,7 +136,7 @@ Future<EditShowRequest?> showEditShowDialog({
   return request;
 }
 
-/// Archive / Review dialog, ported from the web `ArchiveModal`. A rating is
+/// Archive / Notes dialog, ported from the web `ArchiveModal`. A rating is
 /// required to save a review but optional when archiving, because the point
 /// of archiving is to move the show off the active list. On a phone it sits
 /// near the bottom, above the navigation bar, like the web's mobile sheet.
@@ -285,7 +285,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                     ),
                   ),
                   Text(
-                    '${reviewOnly ? 'Review' : 'Archive'} "${show.title}"',
+                    reviewOnly ? 'Notes & Review' : 'Archive "${show.title}"',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 24,
@@ -299,7 +299,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                   const SizedBox(height: 4),
                   Text(
                     reviewOnly
-                        ? 'Share your thoughts on this show'
+                        ? show.title
                         : 'Review and move to your collection',
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -417,7 +417,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                             ),
                             child: Text(
                               reviewOnly
-                                  ? 'Save Review'
+                                  ? 'Save'
                                   : show.isArchived
                                   ? 'Update Archive'
                                   : 'Archive Show',

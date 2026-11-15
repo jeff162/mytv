@@ -14,6 +14,7 @@ void main() {
     LocalShow? dismissedShow;
     LocalShow? watchedShow;
     LocalShow? progressShow;
+    LocalShow? notesShow;
 
     final shows = [
       LocalShow(
@@ -196,6 +197,9 @@ void main() {
             onUpdateProgress: (show) {
               progressShow = show;
             },
+            onEditNotes: (show) {
+              notesShow = show;
+            },
           ),
         ),
       ),
@@ -222,8 +226,13 @@ void main() {
     await tester.tap(find.widgetWithText(TextButton, 'DISMISS').first);
     expect(dismissedShow?.id, 'new-release');
 
-    await tester.tap(find.byTooltip('Update show progress').first);
+    // The progress line opens Update Progress; the pencil opens Notes.
+    await tester.tap(find.text('Up Next: S2 E5'));
     expect(progressShow?.id, 'watching-show');
+    expect(notesShow, isNull);
+
+    await tester.tap(find.byTooltip('Notes').first);
+    expect(notesShow?.id, 'watching-show');
 
     await tester.tap(find.widgetWithText(FilledButton, 'Watched').first);
     expect(watchedShow?.id, 'watching-show');
@@ -290,6 +299,7 @@ void main() {
               onDismissNewRelease: (show) {},
               onMarkShowWatched: (show) {},
               onUpdateProgress: (show) {},
+              onEditNotes: (show) {},
             ),
           ),
         ),

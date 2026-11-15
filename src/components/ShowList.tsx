@@ -192,7 +192,7 @@ const ShowCard = memo(
                 }}
                 className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
               >
-                {show.rating ? "Edit Review" : "Review"} <ChevronRight size={10} />
+                <Edit3 size={10} /> Notes
               </button>
               <button
                 onClick={() => {
@@ -227,7 +227,7 @@ const ShowCard = memo(
                 }}
                 className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
               >
-                {show.rating ? "Edit Review" : "Review"} <ChevronRight size={10} />
+                <Edit3 size={10} /> Notes
               </button>
               <button
                 onClick={() => restoreShow(show)}

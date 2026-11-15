@@ -999,7 +999,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _showReviewOrArchiveDialog(show, reviewOnly: false);
   }
 
-  Future<void> _showReviewShowDialog(LocalShow show) async {
+  Future<void> _showNotesDialog(LocalShow show) async {
     await _showReviewOrArchiveDialog(show, reviewOnly: true);
   }
 
@@ -2680,6 +2680,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
       onUpdateProgress: _showUpdateProgressDialog,
+      onEditNotes: _showNotesDialog,
       profileButton: _buildProfileChooser(data),
     );
   }
@@ -2854,7 +2855,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onAddShow: _showCreateShowDialog,
       onUpdateProgress: _showUpdateProgressDialog,
       onArchiveShow: _showArchiveShowDialog,
-      onReviewShow: _showReviewShowDialog,
+      onEditNotes: _showNotesDialog,
       onRestoreShow: _restoreShow,
       onShareShow: _toggleShareSelection,
       shareSelection: _libraryShareSelection,
