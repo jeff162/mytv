@@ -9,9 +9,14 @@ and point out the conflict.
 
 ## Collaboration Defaults
 
-- No git writes (`add`, `commit`, `push`, `stash`, `reset`, branch changes) unless the user explicitly
-  asks for that action, and do not offer to commit. The user handles commits and pushes, and an offer
-  in every summary is noise. Leave changes in the working tree. Read-only git is fine.
+- No git writes (`add`, `commit`, `push`, `reset`, branch changes) unless the user explicitly asks for
+  that action, and do not offer to commit. The user handles commits and pushes, and an offer in every
+  summary is noise. Leave changes in the working tree. Read-only git is fine.
+- The exceptions are `stash` / `stash pop` (for example to look at the committed version and put the
+  work back) and `rm` to delete a file, because both leave nothing that cannot be put right before a
+  push. Never use git in a way that discards uncommitted work.
+- The user may edit files between prompts, so re-read a file before changing it rather than relying on
+  a read from an earlier prompt.
 - Default delivery: make the change, run the relevant checks, report the result, and stop.
 - A "why not X?" question scopes the work to X: answer it, propose the smallest change that addresses
   it, and offer a larger design as an option, because an unrequested investigation is a cost the user

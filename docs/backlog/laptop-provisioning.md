@@ -6,6 +6,9 @@ tablet installs the Flutter web build from it. The laptop is still the household
 is often off. That fits the sync model as it is: installed apps work offline and sync when they can
 reach the server ([ADR-009](../decisions.md)).
 
+This is the Windows and Mac household setup in [ADR-023](../decisions.md), whether the computer is a
+laptop or one that stays on. The headless Linux equivalent is [server-packages.md](server-packages.md).
+
 Not scheduled. It came up while deciding to keep the native builds, and the questions below need a
 design discussion before any of it is built.
 

@@ -4,7 +4,7 @@
 
 MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, syncing changes once you reconnect to your household server.
 
-Strategic client direction: Flutter native clients (iOS, Android, Windows, Linux) are the planned primary installed apps. The current React web app and Electron wrapper remain supported transition paths while the native client data layer is completed.
+MyTV runs on a household server, which can be the desktop app on a Windows or Mac computer. Phones (iPhone and Android) install the app from the server through the browser, and computers use the web app in a browser. A native Flutter app is an option where it can be installed.
 
 For a project-level description of the product direction, local-first design,
 current Flutter work, and remaining work, see
@@ -138,12 +138,12 @@ When running multiple instances of MyTV on the local network (e.g., dev/test/pro
 2. Start the app: `pm2 start ecosystem.config.cjs`
 3. Ensure it starts at boot: `pm2 startup && pm2 save`
 
-#### The iPhone App (Flutter Web Build)
+#### The Phone App (Flutter Web Build)
 
-On iPhone the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3003 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
+On iPhone and Android the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3003 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
 
 - **Getting the build:** Each release includes `mytv-flutter-web-<version>.tar.gz`. Unpack it into `clients/flutter/build` in the MyTV folder (it contains a `web` folder) and restart the server. A Raspberry Pi doesn't have the memory to build Flutter, so this is the way to get it there. With Flutter installed, `npm run build:flutter-web` builds the same thing in place. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to its `web` folder.
-- **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. This Caddyfile gives the web app an HTTPS address on port 3001 and the iPhone app one on port 3002:
+- **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. This Caddyfile gives the web app an HTTPS address on port 3001 and the phone app one on port 3002:
 
   ```text
   <host>.home.arpa:3001 {
@@ -170,6 +170,22 @@ MyTV includes built-in support for packaging as a standalone Desktop application
 - It always uses the port set by `PORT` (3000 by default) and reports an error if another program is already using it.
 - It provides a link to open the app in your default browser.
 - Network access requires allowing the app through your firewall during its first run.
+
+#### Configuring the Desktop App
+
+Click **Settings** in the desktop app's window to set the TMDB API key. The window opens to Settings when no key is set, since show search doesn't work without one.
+
+- **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
+- **Advanced tab**: server name, network name, port and Gemini key. The defaults work, and changes apply after **Restart MyTV**.
+
+Settings are saved in a `.env` file in the data folder, which can also be edited by hand for any setting in [.env.example](./.env.example):
+
+- **Windows**: `%APPDATA%\MyTV\.env`
+- **macOS**: `~/Library/Application Support/MyTV/.env`
+- **Linux**: `~/.config/MyTV/.env`
+- **Windows Portable**: `mytv-data\.env` alongside the executable. A `.env` next to the executable is read too, but the one in `mytv-data` wins.
+
+A setting set in the system environment wins over the file, and Settings shows it without letting it be changed. The database and poster cache are always kept in the data folder, so `DB_NAME` isn't needed.
 
 #### Building the Desktop App
 
@@ -244,7 +260,7 @@ This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not end
 
 By default MyTV runs without authentication — anyone who can reach the server can pick a profile and use the app. That's the right setup for household self-hosting. For remote access to your household instance, use a VPN like [Tailscale](https://tailscale.com/).
 
-MyTV reads server configuration from a `.env` file. Start by copying [.env.example](./.env.example) to `.env`, then fill in the values that apply to your install.
+MyTV reads server configuration from a `.env` file. Start by copying [.env.example](./.env.example) to `.env`, then fill in the values that apply to your install. The desktop app keeps its `.env` in its data folder instead (see [Configuring the Desktop App](#configuring-the-desktop-app)).
 
 Common settings:
 

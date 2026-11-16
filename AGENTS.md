@@ -17,8 +17,8 @@ review time and can land on files they are editing. Check it before acting, not 
 
 ## Other rules that always apply
 
-- **No git writes unless explicitly asked**, and do not offer to commit. The user handles commits and
-  pushes. Details in `docs/agent-profile.md`.
+- **No git writes unless explicitly asked**, except `stash` / `stash pop` and `rm`, and do not offer to
+  commit. The user handles commits and pushes. Details in `docs/agent-profile.md`.
 - **Propose wider scope before taking it.** Fixing the cause rather than the symptom is welcome, but
   explain what was found and propose the larger change first, so the user can decide how to sequence
   it.
@@ -28,12 +28,15 @@ review time and can land on files they are editing. Check it before acting, not 
 
 ## Start Here
 
-MyTV has two clients: the original React web app served by a Node/Express household server, and a
-Flutter client in `clients/flutter/` that is becoming the primary installed app everywhere: native
-builds, and on iPhone its web build served by the household server (ADR-020). The Flutter app keeps
-its own local SQLite database, works without a server, and syncs a profile with the household server
-when one is connected. The web app is the behavioral reference: Flutter is a port of its
-show-management rules, not a reinterpretation.
+MyTV has three clients that follow one set of show rules (ADR-023): the React web app, which desktops
+use in a browser; the Flutter web build, which phones (iPhone and Android) install from the household
+server as a home-screen app; and native Flutter builds, an option where they can be installed. The
+code lives in `src/` (React) and `clients/flutter/`. The household server (Node/Express) serves both
+web apps; on Windows and Mac it is packaged as the Electron desktop app, with Caddy providing the HTTPS
+a home-screen app needs. The Flutter app keeps its own local SQLite database, works without a server,
+and syncs a profile with the household server when one is connected. The React app is the behavioral
+reference: Flutter is a port of its show-management rules, not a reinterpretation, and a client
+differs only where its platform calls for it.
 
 For orientation, read `docs/PROJECT_OVERVIEW.md` and follow its "Suggested Reading Order".
 

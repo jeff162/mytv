@@ -28,21 +28,31 @@ track episode progress, identify new releases, and share recommendations.
 TMDB supplies show metadata, posters, air dates, and provider information.
 
 The original product is a React web application served by a Node/Express
-household server. The strategic direction is a standalone native application
-for iOS, Android, Windows, and Linux, built in Flutter. The native app must be
-useful without a server: it owns a local SQLite database, continues to work
-offline, and queues changes until a household server is available. A server is
-optional coordination infrastructure for shared profiles, cross-device sync,
-backups, and the existing browser application. On iPhone, where a native app
-cannot be installed, the installed client is the Flutter app's web build,
-served by the household server and added to the Home Screen (ADR-020).
+household server. It now has three clients that follow one set of show rules
+(ADR-023):
 
-The web/server version is not being discarded. It remains a supported client
-and the product reference for core show-management behavior while Flutter is
-completed. The goal is a port, not a second interpretation of the product:
-where Flutter has implemented a show-management workflow, it should match the
-web version's rules and interaction intent unless a platform difference is
-explicitly documented.
+- **Phones** (iPhone and Android) install the Flutter app's web build from the
+  household server and add it to the Home Screen. Adding a web app from the
+  browser is easier than sideloading, and on iPhone it is the only practical
+  way (ADR-020).
+- **Desktops** use the React web app in a browser, served by the household
+  server.
+- **Native Flutter builds** stay an option where they can be installed
+  (Android, Windows, Linux).
+
+The Flutter app must be useful without a server: it owns a local SQLite
+database, continues to work offline, and queues changes until a household
+server is available. A household still needs a server to install the phone app
+from, and it is optionally the devices' sync and backup partner. On Windows and
+Mac the server is the Electron desktop app; Linux servers and Raspberry Pis are
+meant to get a headless package. Because a home-screen app opens offline only
+from an HTTPS address, Caddy is part of a household's setup.
+
+The React web app is not being discarded: it is the desktop client and the
+product reference for core show-management behavior. Flutter is a port, not a
+second interpretation of the product: it should match the web version's rules
+and interaction intent unless a platform difference is explicitly documented,
+and the same holds the other way when a rule changes.
 
 ## Product Model
 
@@ -124,8 +134,8 @@ per-request use of the server key.
 
 - **Server:** Node.js, Express, TypeScript, SQLite through `better-sqlite3`.
 - **Web client:** React 19, Vite, Tailwind CSS, Motion, and Lucide icons.
-- **Desktop server option:** Electron packages the server and web UI for a
-  standalone desktop deployment.
+- **Desktop app:** Electron packages the server, the web app and the Flutter
+  web build as the household server for Windows and Mac (ADR-023).
 - **Data:** `mytv.db` is the server's SQLite database; posters are cached
   locally.
 - **Network discovery:** `server/mdns.ts` publishes the household service and
@@ -305,8 +315,8 @@ when only the final code remains.
 
 ### This is a native port, not a parallel product
 
-Flutter exists to make MyTV a standalone, local-first application on native
-platforms. It is not permission to re-invent the product rules. Watch
+Flutter exists to make MyTV a standalone, local-first application on phones
+and native platforms. It is not permission to re-invent the product rules. Watch
 progression, caught-up behavior, future episode handling, archive placement,
 sorting, dialogs, and the overall interaction tone should be derived from the
 web/server application. Platform constraints can justify a difference, but the

@@ -29,9 +29,12 @@ plain tarball for other distributions.
 
 ## Open questions
 
-- **Caddy.** Bundled, or a documented dependency from the distribution's packages. Bundling makes HTTPS
-  work out of the box; Caddy is Apache-2.0, and Go compiles its dependencies into the binary, so their
-  notices are owed too.
+- **Caddy.** Bundled, or a dependency from the distribution's packages. Caddy is part of a household's
+  setup ([ADR-023](../decisions.md)), because phones install the web build only from an HTTPS address, so
+  the package should leave it installed, configured (a Caddyfile for MyTV's two ports) and started by
+  systemd rather than leave that to a guide. Bundling makes HTTPS work out of the box; Caddy is
+  Apache-2.0, and Go compiles its dependencies into the binary, so their notices are owed too. The
+  desktop app's plan for the same problem is in [laptop-provisioning.md](laptop-provisioning.md).
 - **Where data and settings live.** A packaged install wants `/var/lib/mytv` and `/etc/mytv` (or the
   service user's home) rather than the checkout directory, and a migration note for households moving
   off a git checkout.

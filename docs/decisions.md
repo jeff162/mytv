@@ -7,15 +7,13 @@ settled question.
 
 ## ADR-001: Flutter is the primary installed-client path
 
-**Status:** Accepted
+**Status:** Accepted. Refined by ADR-020 and ADR-023.
 
-Flutter is the installed client on every platform: native builds for Android,
-Windows, Linux and, where it can be installed, iOS; and its web build,
-installed from the household server, where it cannot (iPhone, ADR-020). The
-React web application and Electron server wrapper remain supported, but
-Flutter is the long-term installed application path because it can own local
-SQLite storage and exercise one local-first model across desktop, mobile and
-browser.
+Flutter is the installed client on personal devices: its web build, installed from the household
+server (ADR-020, ADR-023), and native builds for Android, Windows, Linux and, where it can be
+installed, iOS. It is the installed-app path because it can own local SQLite storage and run one
+local-first model in every install. On desktops the React web app, served by the household server,
+stays the client, and the Electron desktop app is the household server on Windows and Mac (ADR-023).
 
 ## ADR-002: Flutter ports core behavior from the web application
 
@@ -304,7 +302,7 @@ show taken off the active list.
 
 ## ADR-020: On iPhone the installed client is Flutter's web build
 
-**Status:** Accepted. Refines ADR-001.
+**Status:** Accepted. Refines ADR-001. Extended to Android phones by ADR-023.
 
 A native app can be installed on an iPhone only through Apple's paid developer
 program, or by re-signing it from a Mac every week, which is too much to ask of
@@ -391,3 +389,30 @@ device compares again. A device's comparison can be stale (another device can
 push between its pull and its push), and an older app does not compare at
 all, so the data stays right only if the server keeps the final check. The
 device's comparison is there so the user sees the collision.
+
+## ADR-023: Phones install the web build; desktops use the web app; a household server serves both
+
+**Status:** Accepted. Refines ADR-001 and ADR-020.
+
+- **Personal devices install Flutter's web build.** iPhones and Android phones add it to the Home
+  Screen from the household server's HTTPS address. For most people adding a web app from the browser
+  is easier than sideloading a native app, and on iPhone it is the only practical way (ADR-020). Native
+  Flutter builds stay as an option where they can be installed (Android, Windows, Linux).
+- **Desktops use the React web app** in a browser, served by the household server. It is a long-lived
+  client, not only the behavioral reference.
+- **The household server is what a household installs.** Phones need one to install the web build
+  from, and it is optionally their sync and backup partner. On Windows and Mac it is the Electron
+  desktop app, which Linux desktops can use too. Linux servers and Raspberry Pis want a headless
+  package instead (`docs/backlog/server-packages.md`), because Electron needs a desktop session.
+- **Caddy is part of the setup, not an extra.** An installed web app opens offline only from an HTTPS
+  address, and Caddy on the server machine provides it. The desktop app bundles Caddy
+  (`docs/backlog/laptop-provisioning.md`), and the app helps each device install Caddy's certificate
+  (`docs/backlog/https-setup.md`).
+- **Three clients, one set of rules.** The React app, the Flutter web build and native Flutter follow
+  the same show-management rules (ADR-002). A client may differ where its platform calls for it, and
+  each difference is recorded as an `intentional` row in `docs/flutter-parity.md`, so it is a choice
+  rather than drift.
+
+The alternative was native Flutter as the installed app everywhere. That needs Apple's paid developer
+program on iPhone (ADR-020) and sideloading on Android, which is too much to ask of a household, and it
+would have left the React app as a client on its way out while desktops had no better one.
