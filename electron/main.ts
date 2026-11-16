@@ -11,13 +11,26 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { createRequire } from "module";
 import dotenv from "dotenv";
-import { getLocalIp } from "../server/mdns";
+import {
+  DESKTOP_SETTINGS,
+  applyEnvUpdates,
+  testTmdbKey,
+  validateSettings,
+} from "./desktopSettings";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 let userDataPath = "";
+// Taken before any `.env` file is loaded: a setting named here comes from the system environment,
+// which wins over every file, so the Settings panel shows it as fixed rather than offer an edit
+// that would have no effect.
+const startupEnv = { ...process.env };
+const systemEnvKeys = new Set(Object.keys(startupEnv).filter((key) => startupEnv[key] !== ""));
+// Saved settings that are read only at startup, so the running server still uses the old value.
+// The panel shows these, so that what it shows is what the next start will use.
+const savedForRestart: Record<string, string> = {};
 let mainWindow: BrowserWindow | null = null;
 let startupViewReady = false;
 let pendingStartupLogs: Array<{ message: string; type: string }> = [];
@@ -291,7 +304,7 @@ function createWindow() {
 
   mainWindow = new BrowserWindow({
     width: 700,
-    height: 500,
+    height: 600,
     title: "MyTV Server",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     webPreferences: {
@@ -326,12 +339,178 @@ function createWindow() {
 
   // --- 3. USER-SELECTABLE UI ---
   // Added 'user-select: text' to the log container for easier troubleshooting
+  const BUTTON_STYLE =
+    "background: #18181b; border: 1px solid #27272a; color: #a1a1aa; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px;";
+  const PRIMARY_BUTTON_STYLE =
+    "background: #2563eb; border: 1px solid #2563eb; color: #fafafa; padding: 6px 16px; border-radius: 4px; cursor: pointer; font-size: 12px;";
+  const TAB_STYLE =
+    "background: none; border: none; border-bottom: 2px solid transparent; color: #a1a1aa; padding: 8px 14px; cursor: pointer; font-size: 13px; font-weight: 600;";
+  const INPUT_STYLE =
+    "box-sizing: border-box; width: 100%; background: #18181b; border: 1px solid #3f3f46; color: #fafafa; padding: 6px 8px; border-radius: 4px; font-size: 13px;";
+
   const loadingHtml = `
       <html style="background: #09090b; color: #fafafa; font-family: system-ui, sans-serif; height: 100%; margin: 0;">
         <body style="margin: 0; height: 100vh; display: flex; flex-direction: column; overflow: hidden;">
         <script>
           const { ipcRenderer } = require('electron');
-          window.addEventListener('DOMContentLoaded', () => {
+
+          // Only one of the Settings panel and the debug log is open at a time; they share the space
+          // below the header.
+          function togglePanel(name) {
+            const settings = document.getElementById('settings-container');
+            const log = document.getElementById('log-container');
+            const opening = (name === 'settings' ? settings : log).style.display === 'none';
+            settings.style.display = opening && name === 'settings' ? 'block' : 'none';
+            log.style.display = opening && name === 'log' ? 'flex' : 'none';
+            document.getElementById('log-button').textContent = log.style.display === 'none' ? 'Show Debug Log' : 'Hide Debug Log';
+          }
+
+          let loadedValues = {};
+          let restartNeeded = false;
+          let activeTab = 'tmdb';
+
+          // Restart applies only Advanced settings, so it is offered only on that tab.
+          function showTab(name) {
+            activeTab = name;
+            for (const tab of ['tmdb', 'advanced']) {
+              document.getElementById('settings-tab-' + tab).style.display = tab === name ? 'block' : 'none';
+              const button = document.getElementById('tab-button-' + tab);
+              button.style.color = tab === name ? '#fafafa' : '#a1a1aa';
+              button.style.borderBottomColor = tab === name ? '#2563eb' : 'transparent';
+            }
+            document.getElementById('settings-restart').style.display = restartNeeded && name === 'advanced' ? 'inline-block' : 'none';
+          }
+
+          const TEST_COLORS = { ok: '#4ade80', rejected: '#f87171', unreachable: '#fbbf24' };
+
+          async function testKey() {
+            const input = document.querySelector('[data-setting="TMDB_API_KEY"]');
+            const line = document.querySelector('[data-test="TMDB_API_KEY"]');
+            line.style.color = '#a1a1aa';
+            line.textContent = 'Checking with TMDB...';
+            const outcome = await ipcRenderer.invoke('tmdb-test-key', input.value.trim());
+            line.style.color = TEST_COLORS[outcome.result];
+            line.textContent = outcome.message;
+          }
+
+          // Built with textContent rather than markup, because values come from a file the user edits.
+          function renderSettings(state) {
+            loadedValues = state.values;
+            restartNeeded = state.restartNeeded;
+            const tabs = {
+              tmdb: document.getElementById('settings-tab-tmdb'),
+              advanced: document.getElementById('settings-tab-advanced'),
+            };
+            tabs.tmdb.replaceChildren();
+            tabs.advanced.replaceChildren();
+            for (const setting of state.settings) {
+              const locked = state.locked.includes(setting.key);
+              const row = document.createElement('div');
+              row.style.marginBottom = '14px';
+              const label = document.createElement('label');
+              label.style.cssText = 'display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px;';
+              let input;
+              if (setting.kind === 'checkbox') {
+                input = document.createElement('input');
+                input.type = 'checkbox';
+                input.checked = state.values[setting.key] === 'true';
+                input.style.marginRight = '8px';
+                label.append(input, setting.label);
+                row.append(label);
+              } else {
+                label.textContent = setting.label;
+                input = document.createElement('input');
+                input.type = setting.kind === 'secret' ? 'password' : 'text';
+                input.value = state.values[setting.key] || '';
+                input.placeholder = setting.placeholder || '';
+                input.spellcheck = false;
+                input.style.cssText = '${INPUT_STYLE}';
+                const line = document.createElement('div');
+                line.style.cssText = 'display: flex; gap: 8px;';
+                line.append(input);
+                if (setting.kind === 'secret') {
+                  const show = document.createElement('button');
+                  show.textContent = 'Show';
+                  show.style.cssText = '${BUTTON_STYLE}';
+                  show.onclick = () => {
+                    input.type = input.type === 'password' ? 'text' : 'password';
+                    show.textContent = input.type === 'password' ? 'Show' : 'Hide';
+                  };
+                  line.append(show);
+                }
+                if (setting.key === 'TMDB_API_KEY') {
+                  const test = document.createElement('button');
+                  test.textContent = 'Test';
+                  test.style.cssText = '${BUTTON_STYLE}';
+                  test.onclick = testKey;
+                  line.append(test);
+                }
+                row.append(label, line);
+              }
+              input.dataset.setting = setting.key;
+              input.dataset.kind = setting.kind;
+              input.disabled = locked;
+              const help = document.createElement('div');
+              help.style.cssText = 'font-size: 12px; color: #a1a1aa; margin-top: 4px;';
+              help.textContent = locked ? setting.help + ' Set by the system environment, so it cannot be changed here.' : setting.help;
+              const error = document.createElement('div');
+              error.dataset.error = setting.key;
+              error.style.cssText = 'font-size: 12px; color: #f87171; margin-top: 4px;';
+              row.append(help);
+              if (setting.link) {
+                const link = document.createElement('a');
+                link.href = '#';
+                link.textContent = setting.link.label;
+                link.style.cssText = 'display: inline-block; font-size: 12px; color: #93c5fd; margin-top: 4px;';
+                link.onclick = (event) => {
+                  event.preventDefault();
+                  ipcRenderer.send('open-external-url', setting.link.url);
+                };
+                row.append(link);
+              }
+              const test = document.createElement('div');
+              test.dataset.test = setting.key;
+              test.style.cssText = 'font-size: 12px; margin-top: 4px;';
+              row.append(test, error);
+              tabs[setting.tab].append(row);
+            }
+            document.getElementById('settings-path').textContent = 'Saved in ' + state.envPath;
+            document.getElementById('tmdb-missing').style.display = state.values.TMDB_API_KEY ? 'none' : 'block';
+            showTab(activeTab);
+          }
+
+          async function saveSettings() {
+            const updates = {};
+            for (const input of document.querySelectorAll('[data-setting]')) {
+              if (input.disabled) continue;
+              const value = input.dataset.kind === 'checkbox' ? (input.checked ? 'true' : '') : input.value.trim();
+              if (value !== (loadedValues[input.dataset.setting] || '')) updates[input.dataset.setting] = value;
+            }
+            for (const el of document.querySelectorAll('[data-error]')) el.textContent = '';
+            const status = document.getElementById('settings-status');
+            const result = await ipcRenderer.invoke('settings-save', updates);
+            if (result.errors) {
+              const keys = Object.keys(result.errors);
+              for (const [key, message] of Object.entries(result.errors)) {
+                const el = document.querySelector('[data-error="' + key + '"]');
+                if (el) el.textContent = message;
+              }
+              // An error may be on the tab not shown; switch to it so the user sees what to fix.
+              const first = keys.length && document.querySelector('[data-error="' + keys[0] + '"]');
+              if (first && first.closest('#settings-tab-advanced')) showTab('advanced');
+              else if (first) showTab('tmdb');
+              status.textContent = result.message || 'Nothing saved. Fix the settings marked above.';
+              return;
+            }
+            renderSettings(result.state);
+            // Check a newly saved key straight away, since few people will press Test on their own.
+            if ('TMDB_API_KEY' in updates && updates.TMDB_API_KEY) testKey();
+            if (result.changed === 0) status.textContent = 'No changes to save.';
+            else if (result.state.restartNeeded) status.textContent = 'Saved. Restart MyTV to apply the Advanced settings.';
+            else status.textContent = 'Saved. Reload any open MyTV page to see the change.';
+          }
+
+          window.addEventListener('DOMContentLoaded', async () => {
             const logRoot = document.getElementById('log');
             const heading = document.getElementById('heading');
             const subtitle = document.getElementById('subtitle');
@@ -362,15 +541,37 @@ function createWindow() {
                 }
               }
             });
+            const state = await ipcRenderer.invoke('settings-load');
+            renderSettings(state);
+            // A first run with no TMDB key opens Settings, since search does not work until it is set.
+            if (!state.values.TMDB_API_KEY && !state.locked.includes('TMDB_API_KEY')) togglePanel('settings');
           });
         </script>
         <div style="padding: 28px 20px 16px; text-align: center; flex: 0 0 auto; user-select: none; display: flex; flex-direction: column; justify-content: center; align-items: center;">
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
           <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">MyTV running in:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
+          <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">No TMDB key is set, so show search won't work. Add one in Settings.</p>
           <div style="display: flex; gap: 10px;">
-            <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="background: #18181b; border: 1px solid #27272a; color: #a1a1aa; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px;">Open Data Directory</button>
-            <button onclick="var l = document.getElementById('log-container'); l.style.display = l.style.display === 'none' ? 'flex' : 'none'; this.innerText = l.style.display === 'none' ? 'Show Debug Log' : 'Hide Debug Log'" style="background: #18181b; border: 1px solid #27272a; color: #a1a1aa; padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px;">Show Debug Log</button>
+            <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
+            <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
+            <button id="log-button" onclick="togglePanel('log')" style="${BUTTON_STYLE}">Show Debug Log</button>
+          </div>
+        </div>
+        <div id="settings-container" style="display: none; flex: 1 1 auto; min-height: 0; border-top: 1px solid #27272a; overflow: auto; user-select: text;">
+          <div style="max-width: 520px; margin: 0 auto; padding: 8px 20px 20px;">
+            <div style="display: flex; gap: 4px; border-bottom: 1px solid #27272a; margin-bottom: 16px;">
+              <button id="tab-button-tmdb" onclick="showTab('tmdb')" style="${TAB_STYLE}">TMDB</button>
+              <button id="tab-button-advanced" onclick="showTab('advanced')" style="${TAB_STYLE}">Advanced</button>
+            </div>
+            <div id="settings-tab-tmdb"></div>
+            <div id="settings-tab-advanced" style="display: none;"></div>
+            <div style="display: flex; gap: 10px; align-items: center; margin-top: 16px;">
+              <button id="settings-save" onclick="saveSettings()" style="${PRIMARY_BUTTON_STYLE}">Save</button>
+              <button id="settings-restart" onclick="require('electron').ipcRenderer.send('restart-app')" style="${BUTTON_STYLE} display: none;">Restart MyTV</button>
+              <span id="settings-status" style="font-size: 12px; color: #a1a1aa;"></span>
+            </div>
+            <p id="settings-path" style="margin: 14px 0 0 0; font-size: 11px; color: #71717a; word-break: break-all;"></p>
           </div>
         </div>
         <div id="log-container" style="display: none; flex: 1 1 auto; min-height: 0; border-top: 1px solid #27272a; flex-direction: column; background: #000; user-select: text; overflow: hidden;">
@@ -398,6 +599,87 @@ ipcMain.on("open-data-dir", () => {
     shell.openPath(userDataPath).catch(() => {});
   }
 });
+function settingsEnvPath() {
+  return path.join(userDataPath, ".env");
+}
+
+function settingsState() {
+  const values: Record<string, string> = {};
+  for (const setting of DESKTOP_SETTINGS) {
+    values[setting.key] = savedForRestart[setting.key] ?? process.env[setting.key] ?? "";
+  }
+  return {
+    // Only the plain fields: the validators are functions, which IPC cannot pass.
+    settings: DESKTOP_SETTINGS.map(({ key, label, help, kind, tab, placeholder, link }) => ({
+      key,
+      label,
+      help,
+      kind,
+      tab,
+      placeholder,
+      link,
+    })),
+    values,
+    locked: DESKTOP_SETTINGS.map((s) => s.key).filter((key) => systemEnvKeys.has(key)),
+    restartNeeded: Object.keys(savedForRestart).length > 0,
+    envPath: settingsEnvPath(),
+  };
+}
+
+ipcMain.handle("settings-load", () => settingsState());
+
+ipcMain.handle("settings-save", (_event, raw: unknown) => {
+  const current = settingsState().values;
+  const updates: Record<string, string> = {};
+  for (const [key, value] of Object.entries(raw && typeof raw === "object" ? raw : {})) {
+    if (typeof value !== "string" || systemEnvKeys.has(key)) continue;
+    if (value !== current[key]) updates[key] = value;
+  }
+  const errors = validateSettings(updates);
+  if (Object.keys(errors).length) return { errors };
+
+  const changed = Object.keys(updates).length;
+  if (changed) {
+    const envPath = settingsEnvPath();
+    try {
+      const text = fs.existsSync(envPath) ? fs.readFileSync(envPath, "utf8") : "";
+      fs.writeFileSync(envPath, applyEnvUpdates(text, updates));
+    } catch (err: any) {
+      return { errors: {}, message: `Could not save ${envPath}: ${err.message}` };
+    }
+    for (const [key, value] of Object.entries(updates)) {
+      const setting = DESKTOP_SETTINGS.find((s) => s.key === key)!;
+      if (setting.live) process.env[key] = value;
+      else savedForRestart[key] = value;
+    }
+    console.log(`Saved ${Object.keys(updates).join(", ")} to ${envPath}`);
+  }
+  return { changed, state: settingsState() };
+});
+
+ipcMain.handle("tmdb-test-key", (_event, key: unknown) =>
+  testTmdbKey(typeof key === "string" ? key.trim() : ""),
+);
+
+ipcMain.on("restart-app", () => {
+  // The new instance inherits this process's environment, which by now holds everything loaded from
+  // the `.env` files and set by startApp. Put back the environment this instance started with, or the
+  // new one would take the old values for system settings and ignore the files just saved.
+  for (const key of Object.keys(process.env)) {
+    if (!(key in startupEnv)) delete process.env[key];
+  }
+  Object.assign(process.env, startupEnv);
+  // The new instance waits for this one to release its ports. The portable build runs from a
+  // temporary copy that is deleted on exit, so it is relaunched from the exe the user started.
+  process.env.MYTV_RELAUNCHED = "1";
+  app.relaunch(
+    process.env.PORTABLE_EXECUTABLE_FILE
+      ? { execPath: process.env.PORTABLE_EXECUTABLE_FILE }
+      : undefined,
+  );
+  app.exit(0);
+});
+
 ipcMain.on("open-external-url", (_event, url: string) => {
   if (typeof url === "string" && url.startsWith("http")) {
     shell.openExternal(url).catch(() => {});
@@ -434,7 +716,14 @@ async function startApp() {
     process.env.DB_NAME = process.env.DB_NAME || path.join(userDataPath, "mytv.db");
     process.env.CACHE_DIR = process.env.CACHE_DIR || path.join(userDataPath, "cache");
 
-    const instanceClaim = await claimInstanceOwnership();
+    let instanceClaim = await claimInstanceOwnership();
+    // After Restart, the previous instance may not have released its ports yet.
+    const relaunched = process.env.MYTV_RELAUNCHED === "1";
+    delete process.env.MYTV_RELAUNCHED;
+    for (let attempt = 0; relaunched && !instanceClaim.owned && attempt < 20; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      instanceClaim = await claimInstanceOwnership();
+    }
     if (!instanceClaim.owned) {
       dialog.showErrorBox(
         "MyTV Is Already Running",
@@ -452,8 +741,11 @@ async function startApp() {
       currentPort = PORT;
       process.env.PORT = PORT.toString();
       console.log("Starting server on port:", PORT);
+      // The server is loaded only here, after DB_NAME and the `.env` files are settled, because its
+      // modules open the database as they load. A static import of anything under server/ (even a
+      // helper that reaches db.ts through its imports) runs before startApp, and opened `mytv.db` in
+      // whatever folder the app was started from instead of the data folder.
       await import("../server");
-      const ipUrl = `http://${getLocalIp()}:${PORT}`;
       const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
         heading: "MyTV running",
