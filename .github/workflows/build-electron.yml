@@ -44,31 +44,11 @@ jobs:
         working-directory: clients/flutter
         run: flutter pub get
 
-      - name: Build Flutter Web
-        run: npm run build:flutter-web
-
-      # The build already carries its third-party notices in assets/NOTICES.
-      - name: Add License and Instructions
-        run: |
-          cp LICENSE clients/flutter/build/web/LICENSE
-          cat > clients/flutter/build/web/README.txt <<'EOF'
-          MyTV Flutter web build
-
-          The installed MyTV app for iPhone, served by the MyTV household server on its own port.
-          Unpack this archive into clients/flutter/build in the MyTV folder on the server, so that
-          this file ends up at clients/flutter/build/web/README.txt, or unpack it anywhere and set
-          MYTV_FLUTTER_WEB_DIR in the server's .env to the web folder. Then restart the server.
-          See the MyTV README for the HTTPS address phones install it from.
-
-          Licensed under the PolyForm Noncommercial License 1.0.0; the full text is in LICENSE.
-          The licenses of the other software in this build are in assets/NOTICES.
-          EOF
-
-      - name: Package Flutter Web
-        run: |
-          mkdir -p release
-          tar -czf "release/mytv-flutter-web-$(node -p "require('./package.json').version").tar.gz" \
-            -C clients/flutter/build web
+      # Builds the web build and packs it, with MyTV's LICENSE and a README.txt, as
+      # release/mytv-flutter-web-<version>.tar.gz. The build carries its third-party notices in
+      # assets/NOTICES.
+      - name: Build and Package Flutter Web
+        run: npm run pack:flutter-web
 
       - name: Upload Flutter Web Build
         uses: actions/upload-artifact@v5

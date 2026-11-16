@@ -25,6 +25,7 @@
     "gen:flutter-metadata": "node scripts/generate-flutter-metadata.js",
     "build:flutter": "node scripts/flutter-stamped.js build",
     "build:flutter-web": "npm run setup:flutter-web && node scripts/flutter-stamped.js build web --release --no-web-resources-cdn",
+    "pack:flutter-web": "node scripts/packFlutterWeb.js",
     "setup:flutter-web": "cd clients/flutter && dart run sqflite_common_ffi_web:setup",
     "run:flutter": "node scripts/flutter-stamped.js run",
     "pack:mac": "vite build && electron-builder --mac",

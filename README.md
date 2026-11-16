@@ -142,7 +142,7 @@ When running multiple instances of MyTV on the local network (e.g., dev/test/pro
 
 On iPhone and Android the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3003 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
 
-- **Getting the build:** Each release includes `mytv-flutter-web-<version>.tar.gz`. Unpack it into `clients/flutter/build` in the MyTV folder (it contains a `web` folder) and restart the server. A Raspberry Pi doesn't have the memory to build Flutter, so this is the way to get it there. With Flutter installed, `npm run build:flutter-web` builds the same thing in place. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to its `web` folder.
+- **Getting the build:** Each release includes `mytv-flutter-web-<version>.tar.gz`. Unpack it into `clients/flutter/build` in the MyTV folder (it contains a `web` folder) and restart the server. A Raspberry Pi doesn't have the memory to build Flutter, so this is the way to get it there. With Flutter installed, `npm run build:flutter-web` builds the same thing in place, and `npm run pack:flutter-web` also packs it as `release/mytv-flutter-web-<version>.tar.gz` to copy to another server. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to its `web` folder.
 - **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. This Caddyfile gives the web app an HTTPS address on port 3001 and the phone app one on port 3002:
 
   ```text
@@ -189,14 +189,14 @@ A setting set in the system environment wins over the file, and Settings shows i
 
 #### Building the Desktop App
 
-To build standalone executable packages for your operating system:
+Before packaging, make sure the Flutter web build is current (`npm run build:flutter-web`), because the package carries the build in `clients/flutter/build/web` as it is. To build standalone executable packages for your operating system:
 
 - **macOS**: `npm run pack:mac` (Creates both a `.dmg` installer and a `.zip` archive)
 - **Windows**: `npm run pack:win` (Creates both a `.exe` installer and a portable `.exe`)
 - **Linux**: `npm run pack:linux` (Creates a portable `.AppImage` and a `.deb` package)
   - *For Raspberry Pi (ARM):* Run this command directly on your Raspberry Pi. It will automatically detect the ARM architecture and build the native SQLite bindings correctly.
 
-> **Note:** Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting (e.g., run `pack:mac` on a Mac, `pack:win` on Windows) rather than trying to cross-compile apps for other systems.
+> **Note:** Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting (e.g., run `pack:mac` on a Mac, `pack:win` on Windows) rather than trying to cross-compile apps for other systems. For Windows, that means a checkout on Windows itself (`npm install`, then `npm run pack:win`), not WSL.
 
 Built executables are located in the `release/` directory.
 

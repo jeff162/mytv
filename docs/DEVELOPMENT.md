@@ -55,7 +55,9 @@ The app will be available at `http://localhost:3000`.
 
 MyTV uses Electron to package a standalone executable.
 
-To build standalone packages for your operating system:
+The package carries the Flutter web build from `clients/flutter/build/web` as it is, so run
+`npm run build:flutter-web` first if the Flutter code changed (see [Web build](#web-build)). To build
+standalone packages for your operating system:
 
 - **macOS**: `npm run pack:mac`
 - **Windows**: `npm run pack:win`
@@ -63,8 +65,22 @@ To build standalone packages for your operating system:
 
 Built executables will be located in the `release/` directory.
 
-> **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting to ensure native bindings are correctly compiled.
+> **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting to ensure native bindings are correctly compiled. For Windows, run `npm install` and `npm run pack:win` in a checkout on Windows, not in WSL.
 > **Runtime Note**: Packaged Electron builds do not rely on ambient `NODE_ENV`. The launcher sets `APP_ROOT_PATH` and `MYTV_ELECTRON_RUNTIME` before importing `server.ts`, and the server uses those values to force static `dist/` serving instead of trying to start Vite middleware from inside the packaged app.
+
+### Trying the desktop app without packaging
+
+```bash
+npx vite build
+env -u ELECTRON_RUN_AS_NODE npx electron /path/to/mytv
+```
+
+`vite build` writes `dist/` and `dist-electron/`, and Electron runs them directly. Unsetting
+`ELECTRON_RUN_AS_NODE` matters in VS Code's terminal, which sets it and makes Electron run as plain
+Node. The app keeps its data in its own data folder (`~/.config/mytv` in a development run), but it
+also reads a `.env` from the folder it is started in: started from the repository, the repository's
+`.env` applies, including any `DB_NAME`. Start it from another folder to keep it apart from the
+development database.
 
 ## Testing Production Build
 
@@ -132,7 +148,21 @@ finds it, so after a build, start the server and open the address it prints
 for the Flutter web build in a browser on the same machine.
 `flutter run -d chrome` on its own port can show the app but not connect to
 a server, because the server sends no cross-origin headers.
-An iPhone installs it from an HTTPS address only; see
+`scripts/start.sh` and `npm start` serve it too whenever the build is there, with no Flutter client
+running.
+
+To pack the build for a server that cannot build Flutter, such as a Raspberry Pi:
+
+```bash
+npm run pack:flutter-web                # build, then pack
+npm run pack:flutter-web -- --skip-build  # pack the build already there
+```
+
+This writes `release/mytv-flutter-web-<version>.tar.gz`, with MyTV's `LICENSE` and a `README.txt`
+saying where to unpack it (`scripts/packFlutterWeb.js`). The release workflow makes its tarball the
+same way.
+
+A phone installs it from an HTTPS address only; see
 [architecture](architecture.md#flutter-web-build) for how the build differs.
 
 ### Flutter conventions

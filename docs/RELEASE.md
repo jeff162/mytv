@@ -53,7 +53,8 @@ not that every distribution channel is already automated.
 - [ ] Verify the packaged app serves the Flutter web build on
   `FLUTTER_WEB_PORT` (its startup log names the folder it serves), and that
   the release carries `mytv-flutter-web-<version>.tar.gz`. The release
-  workflow builds both from one Flutter web build.
+  workflow builds both from one Flutter web build; `npm run pack:flutter-web`
+  makes the same tarball locally.
 - [ ] Check that two packaged instances cannot silently share a database, port,
   or mDNS name.
 

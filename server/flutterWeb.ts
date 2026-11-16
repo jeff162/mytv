@@ -64,7 +64,7 @@ export function startFlutterWebServer(api: express.Router, rootPath: string) {
   const dir = findFlutterWebDir(rootPath);
   if (!dir) {
     console.log(
-      "📱 No Flutter web build found, so it is not served (see MYTV_FLUTTER_WEB_DIR in the README).",
+      "📱 No Flutter web build found, so the phone app is not served. Build it with `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build (see the README).",
     );
     return;
   }
