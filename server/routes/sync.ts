@@ -571,6 +571,7 @@ function isRejectedSyncOperation(reason: string | undefined): boolean {
     (reason.startsWith("stale ") ||
       reason.startsWith("invalid source relationship:") ||
       reason.startsWith("invalid profile ") ||
+      reason.startsWith("invalid show ") ||
       reason === "duplicate source name")
   );
 }

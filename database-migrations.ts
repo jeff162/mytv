@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 31;
+export const LATEST_SCHEMA_VERSION = 32;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -139,6 +139,7 @@ export function buildBaseSchema(db: Database.Database): void {
       isArchived BOOLEAN DEFAULT 0,
       lastAcknowledgedEpisode TEXT,
       rating INTEGER,
+      suggestToOthers INTEGER NOT NULL DEFAULT 0,
       comments TEXT,
       lastWatchedAt INTEGER,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
@@ -1386,6 +1387,39 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           registeredAt INTEGER NOT NULL DEFAULT ${NOW_MS}
         );
       `);
+    },
+    32: (db) => {
+      // Ratings move from 5 points to 3 (src/lib/showRating.ts): 1-2 become
+      // 1, 3 becomes 2 and 4-5 become 3, and unrated stays unrated. Shows
+      // gain the "Suggest to others" flag. The sync log is replayed to
+      // devices, so its show payloads are converted too; Flutter's local
+      // database version 9 converts the device's own copies the same way.
+      console.log("[DB] Migration v32: Ratings out of 3; Suggest to others");
+      addColumnIfMissing(db, "shows", "suggestToOthers", "INTEGER NOT NULL DEFAULT 0");
+      const toThreePoint = (rating: unknown): number | null => {
+        if (typeof rating !== "number" || !Number.isFinite(rating)) return null;
+        if (rating >= 4) return 3;
+        if (rating >= 3) return 2;
+        if (rating >= 1) return 1;
+        return rating === 0 ? 0 : null;
+      };
+      db.function("v32_three_point_rating", (rating: unknown) => toThreePoint(rating));
+      db.exec("UPDATE shows SET rating = v32_three_point_rating(rating) WHERE rating IS NOT NULL");
+
+      const operations = db
+        .prepare(
+          "SELECT sequence, payload FROM sync_operations WHERE entityType = 'show' AND payload IS NOT NULL",
+        )
+        .all() as Array<{ sequence: number; payload: string }>;
+      const updatePayload = db.prepare("UPDATE sync_operations SET payload = ? WHERE sequence = ?");
+      for (const operation of operations) {
+        const parsed: unknown = JSON.parse(operation.payload);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        const payload = parsed as Record<string, unknown>;
+        if (payload.rating === undefined || payload.rating === null) continue;
+        payload.rating = toThreePoint(payload.rating);
+        updatePayload.run(JSON.stringify(payload), operation.sequence);
+      }
     },
   };
 

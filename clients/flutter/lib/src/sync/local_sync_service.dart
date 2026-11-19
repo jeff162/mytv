@@ -659,6 +659,7 @@ class LocalSyncService {
       'status': 'status',
       'isArchived': 'archive state',
       'rating': 'rating',
+      'suggestToOthers': '"Suggest to others" setting',
       'comments': 'comments',
     },
     'recommendation': {

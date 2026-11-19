@@ -43,7 +43,7 @@ let pendingWindowState: {
   detailUrl?: string | null;
 } = {
   heading: "MyTV starting...",
-  subtitle: 'MyTV running in:<br/><span style="color: #fafafa;">Loading data directory...</span>',
+  subtitle: 'Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span>',
   detailLabel: "Accessible from:",
   detailUrl: null,
 };
@@ -549,7 +549,7 @@ function createWindow() {
         </script>
         <div style="padding: 28px 20px 16px; text-align: center; flex: 0 0 auto; user-select: none; display: flex; flex-direction: column; justify-content: center; align-items: center;">
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
-          <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">MyTV running in:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
+          <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
           <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">No TMDB key is set, so show search won't work. Add one in Settings.</p>
           <div style="display: flex; gap: 10px;">
@@ -749,7 +749,7 @@ async function startApp() {
       const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
         heading: "MyTV running",
-        subtitle: `MyTV running in:<br/><span style="color: #fafafa;">${userDataPath}</span>`,
+        subtitle: `Data folder:<br/><span style="color: #fafafa;">${userDataPath}</span>`,
         detailLabel: "Accessible from:",
         detailUrl: mdnsUrl,
       });

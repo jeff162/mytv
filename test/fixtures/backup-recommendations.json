@@ -104,7 +104,7 @@
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 3,
+    "backupFormat": 4,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
@@ -264,7 +264,7 @@
         "tmdbData": null,
         "isArchived": 1,
         "lastAcknowledgedEpisode": null,
-        "rating": 5,
+        "rating": 3,
         "comments": "Loved it",
         "lastWatchedAt": null,
         "createdAt": 900,
@@ -349,7 +349,7 @@
     "sources": [],
     "recommendations": [],
     "contacts": [],
-    "integrityHash": "7486447b13cc44d615df18b06ab5dda5b16cd3c6fd5be6f1899d9a63450aa994"
+    "integrityHash": "6ad5849b126a1141370db1f9b69a1b1b7dbe966ffea15fcf70138dfe1b36c20f"
   },
   "expected": {
     "recommendations": [

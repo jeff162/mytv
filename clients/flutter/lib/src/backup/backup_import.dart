@@ -9,6 +9,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/show_rating.dart';
 import 'backup_export.dart';
 
 /// What a file picked for Import Data turned out to be.
@@ -122,7 +123,34 @@ Future<ImportFile> readImportFile(String text) async {
       'A Full Server Backup restores on the server. Use Import Data in the web app.',
     );
   }
-  return BackupImportFile(backup);
+  final upgraded = format < 4 ? _withThreePointRatings(backup) : backup;
+  if (_list(upgraded['shows']).any((show) => !isValidRating(show['rating']))) {
+    return const RefusedImportFile(
+      "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
+    );
+  }
+  return BackupImportFile(upgraded);
+}
+
+/// Format 4 rates shows out of 3 instead of 5, mapped as the server's
+/// backup upgrade (`BACKUP_FORMAT_UPGRADES` in server/backupFormat.ts) and
+/// local database version 9 map them.
+Map<String, Object?> _withThreePointRatings(Map<String, Object?> backup) {
+  final shows = backup['shows'];
+  if (shows is! List) return backup;
+  return {
+    ...backup,
+    'shows': [
+      for (final show in shows)
+        if (show is Map && show['rating'] is num)
+          {
+            ...show.cast<String, Object?>(),
+            'rating': threePointRating(show['rating'] as num),
+          }
+        else
+          show,
+    ],
+  };
 }
 
 /// What a merge added or changed, for the message afterwards.
@@ -458,6 +486,8 @@ class _MergeWriter {
       'currentEpisode': ShowPayloadHelper.asIntValue(row['currentEpisode']),
       'posterUrl': row['posterUrl'],
       'rating': row['rating'],
+      'suggestToOthers':
+          ShowPayloadHelper.asBoolValue(row['suggestToOthers']) ?? false,
       'comments': row['comments'],
       'lastWatchedAt': row['lastWatchedAt'],
       'totalSeasons': row['totalSeasons'],

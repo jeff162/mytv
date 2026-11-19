@@ -53,6 +53,7 @@ export interface ShowRow {
   isArchived: 0 | 1;
   lastAcknowledgedEpisode: string | null;
   rating: number | null;
+  suggestToOthers: 0 | 1;
   comments: string | null;
   lastWatchedAt: number | null;
   createdAt: number;

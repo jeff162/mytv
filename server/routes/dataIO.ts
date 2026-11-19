@@ -66,6 +66,7 @@ import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
+import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 
 // The fields a Merge copies from a backup's newer copy of a show, recorded
 // as edited at the backup row's time so newest edit wins still holds for
@@ -76,6 +77,7 @@ const MERGED_SHOW_FIELDS = [
   "status",
   "posterUrl",
   "rating",
+  "suggestToOthers",
   "comments",
   "lastWatchedAt",
   "totalSeasons",
@@ -367,6 +369,14 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   }
 
   const backup: Record<string, any> = format.backup;
+  if (
+    Array.isArray(backup.shows) &&
+    backup.shows.some((show: any) => show?.rating !== undefined && !isValidRating(show.rating))
+  ) {
+    return res
+      .status(400)
+      .json({ error: `This backup can't be restored: ${RATING_FORMAT_ERROR}.` });
+  }
 
   const {
     type,
@@ -525,7 +535,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             if (newTime > existingTime) {
               const updateStmt = db.prepare(`
                 UPDATE shows
-                SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
+                SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
                     totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
                 WHERE id = ?
               `);
@@ -535,6 +545,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                 show.status,
                 show.posterUrl,
                 show.rating,
+                backupFlag(show.suggestToOthers),
                 show.comments,
                 show.lastWatchedAt,
                 show.updatedAt ?? Date.now(),
@@ -560,8 +571,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // If replace, or additive and it's missing:
         const insertStmt = db.prepare(`
           INSERT OR REPLACE INTO shows
-          (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments, lastWatchedAt, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         insertStmt.run(
           crypto.randomUUID(),
@@ -582,6 +593,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           show.isArchived,
           show.lastAcknowledgedEpisode,
           show.rating,
+          backupFlag(show.suggestToOthers),
           show.comments,
           show.lastWatchedAt,
           show.createdAt,
@@ -995,7 +1007,7 @@ function importFullBackup(
           db.prepare(
             `
             UPDATE shows
-               SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
+               SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
                    totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
              WHERE id = ?
           `,
@@ -1005,6 +1017,7 @@ function importFullBackup(
             show.status,
             show.posterUrl,
             show.rating,
+            backupFlag(show.suggestToOthers),
             show.comments,
             show.lastWatchedAt,
             show.updatedAt ?? Date.now(),
@@ -1129,8 +1142,8 @@ function insertShowRaw(s: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO shows
-    (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments, lastWatchedAt, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     s.id,
@@ -1151,6 +1164,7 @@ function insertShowRaw(s: any): void {
     s.isArchived,
     s.lastAcknowledgedEpisode,
     s.rating,
+    backupFlag(s.suggestToOthers),
     s.comments,
     s.lastWatchedAt,
     s.createdAt ?? Date.now(),
@@ -1255,6 +1269,11 @@ function withRecommender(list: string | null, name: string): string {
 // A backup's picture fields, by the server's rules; one that breaks them
 // (an edited file) is dropped, leaving the default, rather than refusing
 // the whole restore over a picture.
+// A backup's flag may be 0/1 (the server's export) or a boolean (Flutter's).
+function backupFlag(value: unknown): 0 | 1 {
+  return value === true || value === 1 ? 1 : 0;
+}
+
 function backupPicture(profile: { initials?: unknown; color?: unknown }): {
   initials: string | null;
   color: string | null;

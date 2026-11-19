@@ -116,56 +116,99 @@ void main() {
     expect(request!.isArchived, isTrue);
   });
 
-  testWidgets('review dialog needs a rating before it saves', (tester) async {
-    ArchiveShowRequest? request;
-    var closed = false;
+  Finder star(int value) => find.byWidgetPredicate(
+    (widget) =>
+        widget is Semantics &&
+        (widget.properties.label?.startsWith('$value of 3') ?? false),
+  );
+
+  /// Opens the review dialog; the returned list receives what it saves.
+  Future<List<ArchiveShowRequest?>> openReviewDialog(
+    WidgetTester tester, {
+    Map<String, Object?> payload = const {},
+  }) async {
+    final saved = <ArchiveShowRequest?>[];
     final show = LocalShow(
       id: 'review-me',
       profileId: 'profile-1',
       title: 'Review Me',
       status: 'watching',
       updatedAt: 1782864000000,
+      rawJson: jsonEncode(payload),
     );
-
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Builder(
-            builder: (context) {
-              return FilledButton(
-                onPressed: () async {
-                  request = await showArchiveShowDialog(
+            builder: (context) => FilledButton(
+              onPressed: () async {
+                saved.add(
+                  await showArchiveShowDialog(
                     context: context,
                     show: show,
                     reviewOnly: true,
-                  );
-                  closed = true;
-                },
-                child: const Text('Open'),
-              );
-            },
+                  ),
+                );
+              },
+              child: const Text('Open'),
+            ),
           ),
         ),
       ),
     );
-
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    return saved;
+  }
+
+  Future<void> save(WidgetTester tester) async {
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
-    expect(closed, isFalse);
+  }
 
-    await tester.ensureVisible(find.byIcon(Icons.star_border_rounded).at(2));
-    await tester.tap(find.byIcon(Icons.star_border_rounded).at(2));
+  testWidgets('review dialog saves a rating, Suggest to others and notes', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(tester);
+    expect(find.text('Not rated'), findsOneWidget);
+
+    await tester.ensureVisible(star(2));
+    await tester.tap(star(2));
+    await tester.pump();
+    expect(find.text('OK'), findsOneWidget);
+    await tester.ensureVisible(find.byType(Switch));
+    await tester.tap(find.byType(Switch));
     await tester.enterText(find.byType(TextField), 'Worth it.');
-    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Save'));
-    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
-    await tester.pumpAndSettle();
+    await save(tester);
 
-    expect(request?.payloadUpdates, {'rating': 3, 'comments': 'Worth it.'});
-    expect(request?.status, 'watching');
-    expect(request?.isArchived, isFalse);
+    expect(saved.single?.payloadUpdates, {
+      'rating': 2,
+      'suggestToOthers': true,
+      'comments': 'Worth it.',
+    });
+    expect(saved.single?.status, 'watching');
+    expect(saved.single?.isArchived, isFalse);
+  });
+
+  // A rating added by mistake can be taken back, and saving needs none,
+  // because the dialog also holds notes on a show not yet finished.
+  testWidgets('tapping the current rating clears it, and saving needs no '
+      'rating', (tester) async {
+    final saved = await openReviewDialog(
+      tester,
+      payload: {'rating': 3, 'suggestToOthers': true},
+    );
+    expect(find.text('Liked it'), findsOneWidget);
+
+    await tester.ensureVisible(star(3));
+    await tester.tap(star(3));
+    await tester.pump();
+    expect(find.text('Not rated'), findsOneWidget);
+    await save(tester);
+
+    expect(saved.single?.payloadUpdates['rating'], 0);
+    expect(saved.single?.payloadUpdates['suggestToOthers'], isTrue);
   });
 
   testWidgets('archive dialog completes a returning show with everything '
@@ -280,7 +323,7 @@ void main() {
   }
 
   const reviewText =
-      '📺 Reviewing: Review Me\nRating: ⭐⭐\n"Worth it."\n\nShared via MyTV';
+      '📺 Reviewing: Review Me\nRating: ⭐⭐ OK\n"Worth it."\n\nShared via MyTV';
 
   testWidgets('review share opens the share sheet on phones', (tester) async {
     final shares = recordCalls(

@@ -25,7 +25,9 @@
 // 3: household sends carry their shows (`shows`) instead of the sender's
 // show ids (`recommendationIds`). Upgraded from the backup's own shows.
 // Only a full backup has sends, so a profile backup is unchanged.
-export const BACKUP_FORMAT_VERSION = 3;
+// 4: show ratings are out of 3 instead of 5 (src/lib/showRating.ts),
+// mapped as migration 32 maps the database.
+export const BACKUP_FORMAT_VERSION = 4;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -62,6 +64,20 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
       })
       .filter((pending) => pending.shows !== "[]");
     return { ...backup, pendingRecommendations };
+  },
+  4: (backup) => {
+    if (!Array.isArray(backup.shows)) return backup;
+    const toThreePoint = (rating: unknown): unknown => {
+      if (typeof rating !== "number" || !Number.isFinite(rating)) return rating ?? null;
+      if (rating >= 4) return 3;
+      if (rating >= 3) return 2;
+      if (rating >= 1) return 1;
+      return rating === 0 ? 0 : null;
+    };
+    const shows = (backup.shows as Backup[]).map((show) =>
+      show.rating === undefined ? show : { ...show, rating: toThreePoint(show.rating) },
+    );
+    return { ...backup, shows };
   },
 };
 

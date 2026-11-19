@@ -435,7 +435,7 @@ test("a web edit records its fields, so an older device edit to them loses", asy
     const patched = await fetch(`${baseUrl}/api/shows/${created.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ rating: 4 }),
+      body: JSON.stringify({ rating: 2 }),
     });
     assert.equal(patched.status, 200);
 
@@ -464,7 +464,7 @@ test("a web edit records its fields, so an older device edit to them loses", asy
     assert.equal(push.status, 200);
     assert.deepEqual(
       db.prepare("SELECT rating, comments FROM shows WHERE id = ?").get(created.id),
-      { rating: 4, comments: "offline note" },
+      { rating: 2, comments: "offline note" },
     );
     // The device is told which of its fields lost, so it can tell its user.
     const pushBody = (await push.json()) as { partial: unknown };
@@ -695,7 +695,7 @@ test("edits to deleted rows and deletes of edited rows are conflicts; stale prog
         deviceId: "phone-1",
         cursor: 0,
         operations: [
-          op("op-update-deleted", "show-deleted", "update", { rating: 4 }),
+          op("op-update-deleted", "show-deleted", "update", { rating: 2 }),
           op("op-delete-edited", "show-edited", "delete", {}),
           op("op-stale-progress", "show-progressed", "update", {
             currentSeason: 1,

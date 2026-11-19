@@ -17,6 +17,7 @@ import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
 import { findInvalidTimestampField } from "../timestamps";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
+import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 
 const router = Router();
 
@@ -114,8 +115,12 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     isArchived,
     lastAcknowledgedEpisode,
     rating,
+    suggestToOthers,
     comments,
   } = req.body;
+  if (rating !== undefined && !isValidRating(rating)) {
+    return res.status(400).json({ error: RATING_FORMAT_ERROR });
+  }
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const posterProxy =
     posterUrl && !posterUrl.includes("/api/image-proxy")
@@ -123,8 +128,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       : posterUrl || "";
 
   const stmt = db.prepare(`
-    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
@@ -145,6 +150,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     isArchived ? 1 : 0,
     lastAcknowledgedEpisode || null,
     rating || null,
+    suggestToOthers ? 1 : 0,
     comments || null,
   );
   const row = selectShowForSync(id, req.profileId);
@@ -170,6 +176,15 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const invalidTimestamp = findInvalidTimestampField(updates ?? {});
   if (invalidTimestamp) {
     return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
+  }
+  if (updates.rating !== undefined && !isValidRating(updates.rating)) {
+    return res.status(400).json({ error: RATING_FORMAT_ERROR });
+  }
+  if (typeof updates.suggestToOthers === "boolean") {
+    updates.suggestToOthers = updates.suggestToOthers ? 1 : 0;
+  }
+  if (updates.suggestToOthers !== undefined && ![0, 1].includes(updates.suggestToOthers)) {
+    return res.status(400).json({ error: "suggestToOthers must be true or false" });
   }
 
   // The server owns progressVersion; clients send the version they last
@@ -275,6 +290,7 @@ function showSyncPayload(row: ShowRow): Record<string, unknown> {
   return {
     ...row,
     isArchived: row.isArchived === 1,
+    suggestToOthers: row.suggestToOthers === 1,
     tmdbData: parseJsonColumn(row.tmdbData),
   };
 }

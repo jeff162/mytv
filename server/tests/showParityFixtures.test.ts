@@ -108,6 +108,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     isArchived: input.isArchived ? 1 : 0,
     lastAcknowledgedEpisode: (input.lastAcknowledgedEpisode as string | undefined) ?? null,
     rating: null,
+    suggestToOthers: 0,
     comments: null,
     lastWatchedAt: (input.lastWatchedAt as number | undefined) ?? null,
     createdAt: input.createdAt as number | undefined,

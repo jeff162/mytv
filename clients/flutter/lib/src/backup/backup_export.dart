@@ -13,11 +13,12 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 3;
+const backupFormatVersion = 4;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not
-/// restore, so a format 2 profile backup reads as format 3.
+/// restore, so a format 2 profile backup reads as format 3. Format 4 rates
+/// shows out of 3, and restore maps older ratings (`readImportFile`).
 const oldestRestorableBackupFormat = 2;
 
 /// What a device can back up: the active profile's view of its data, in the
@@ -190,7 +191,9 @@ Map<String, Object?> serverShowRow(LocalShow show, String accountId) {
     'lastAcknowledgedEpisode': ShowPayloadHelper.asStringValue(
       p['lastAcknowledgedEpisode'],
     ),
-    'rating': _number(p['rating']),
+    'rating': ShowPayloadHelper.asIntValue(p['rating']),
+    'suggestToOthers':
+        ShowPayloadHelper.asBoolValue(p['suggestToOthers']) ?? false ? 1 : 0,
     'comments': ShowPayloadHelper.asStringValue(p['comments']),
     'lastWatchedAt': ShowPayloadHelper.asIntValue(p['lastWatchedAt']),
     // The server's column cannot be empty; a row made on the device before
@@ -260,12 +263,6 @@ String? _jsonText(Object? value) {
   if (value == null) return null;
   if (value is String) return value.isEmpty ? null : value;
   return jsonEncode(value);
-}
-
-num? _number(Object? value) {
-  if (value is num) return value;
-  if (value is String) return num.tryParse(value);
-  return null;
 }
 
 /// SHA-256 (hex) of [payload]'s canonical JSON, as the server's

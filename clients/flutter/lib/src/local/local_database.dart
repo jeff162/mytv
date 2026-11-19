@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../config/client_config.dart';
+import '../shows/show_rating.dart';
 import 'database_location.dart';
 import 'local_models.dart';
 
@@ -13,7 +14,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 8;
+  static const int schemaVersion = 9;
   Database? _db;
   Future<void>? _initializing;
 
@@ -73,7 +74,58 @@ class LocalDatabase {
         if (oldVersion < 8) {
           await _createSentRecommendations(db);
         }
+        if (oldVersion < 9) {
+          await _migrateToVersion9(db);
+        }
       },
+    );
+  }
+
+  /// Ratings move from 5 points to 3 (`show_rating.dart`), in cached show
+  /// rows and in show changes waiting to sync, because the server refuses
+  /// a rating above 3 and has mapped its own rows the same way (migration
+  /// 32).
+  Future<void> _migrateToVersion9(Database db) async {
+    Future<void> convert({
+      required String table,
+      required String keyColumn,
+      required String jsonColumn,
+      required String where,
+    }) async {
+      final rows = await db.query(
+        table,
+        columns: [keyColumn, jsonColumn],
+        where: '$jsonColumn IS NOT NULL AND $where',
+      );
+      for (final row in rows) {
+        final Object? decoded;
+        try {
+          decoded = jsonDecode(row[jsonColumn] as String);
+        } on FormatException {
+          continue;
+        }
+        if (decoded is! Map || decoded['rating'] is! num) continue;
+        decoded['rating'] = threePointRating(decoded['rating'] as num);
+        await db.update(
+          table,
+          {jsonColumn: jsonEncode(decoded)},
+          where: '$keyColumn = ?',
+          whereArgs: [row[keyColumn]],
+        );
+      }
+    }
+
+    await convert(
+      table: 'shows',
+      keyColumn: 'id',
+      jsonColumn: 'rawJson',
+      where: '1 = 1',
+    );
+    await convert(
+      table: 'sync_queue',
+      keyColumn: 'id',
+      jsonColumn: 'payloadJson',
+      where: "lower(entityType) = 'show'",
     );
   }
 

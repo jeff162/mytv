@@ -59,7 +59,7 @@ void main() {
           'title': 'Severance',
           'currentSeason': 2,
           'currentEpisode': 3,
-          'rating': 4,
+          'rating': 2,
           'isArchived': 0,
         },
         remote: null,

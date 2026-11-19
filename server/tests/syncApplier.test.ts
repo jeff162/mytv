@@ -1116,14 +1116,14 @@ test("partial updates apply only the fields they carry", () => {
     );
 
   // An offline rating made at S1E3 after another device reached S1E5.
-  assert.equal(update("show", "show-p", { rating: 5 }).status, "applied");
+  assert.equal(update("show", "show-p", { rating: 2 }).status, "applied");
   assert.deepEqual(
     db
       .prepare(
         "SELECT rating, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = 'show-p'",
       )
       .get(),
-    { rating: 5, currentSeason: 1, currentEpisode: 5, progressVersion: 6 },
+    { rating: 2, currentSeason: 1, currentEpisode: 5, progressVersion: 6 },
   );
 
   assert.equal(update("recommendation", "rec-p", { notes: "new note" }).status, "applied");
@@ -1179,11 +1179,11 @@ test("newest edit wins per field, not per row", () => {
     edit(3000, { currentSeason: 1, currentEpisode: 4, baseVersions: { progress: 1 } }).status,
     "applied",
   );
-  const olderRating = edit(2000, { rating: 5 });
+  const olderRating = edit(2000, { rating: 2 });
   assert.equal(olderRating.status, "applied");
   assert.deepEqual(olderRating.lostFields, []);
   // The row's time does not go back for the older edit.
-  assert.deepEqual(row(), { currentEpisode: 4, rating: 5, comments: "old", updatedAt: 3000 });
+  assert.deepEqual(row(), { currentEpisode: 4, rating: 2, comments: "old", updatedAt: 3000 });
 
   // The same field: the newer edit stays.
   assert.equal(edit(4000, { comments: "newer" }).status, "applied");

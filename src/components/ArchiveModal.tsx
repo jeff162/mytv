@@ -7,7 +7,8 @@ import React, { useState } from "react";
 import { Star, X, MessageSquare, Archive, Share2, Check } from "lucide-react";
 import { motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
-import { isFullyWatched } from "../lib/utils";
+import { cn, isFullyWatched } from "../lib/utils";
+import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
 
 interface ArchiveModalProps {
@@ -29,6 +30,7 @@ export default function ArchiveModal({
 }: ArchiveModalProps) {
   const { updateShow } = useLibrary();
   const [rating, setRating] = useState(show.rating || 0);
+  const [suggestToOthers, setSuggestToOthers] = useState(!!show.suggestToOthers);
   const [comments, setComments] = useState(show.comments || "");
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -39,6 +41,7 @@ export default function ArchiveModal({
     try {
       const updateData: ShowUpdate = {
         rating,
+        suggestToOthers: suggestToOthers ? 1 : 0,
         comments,
       };
 
@@ -59,11 +62,15 @@ export default function ArchiveModal({
   };
 
   const handleShare = () => {
-    const stars = "⭐".repeat(rating);
-    const text =
-      mode === "archive" || show.isArchived
-        ? `📺 Just finished: ${show.title}\nRating: ${stars}\n"${comments}"\n\nShared via MyTV`
-        : `📺 Reviewing: ${show.title}\nRating: ${stars}\n"${comments}"\n\nShared via MyTV`;
+    const heading = mode === "archive" || show.isArchived ? "Just finished" : "Reviewing";
+    const label = ratingLabel(rating);
+    const text = [
+      `📺 ${heading}: ${show.title}`,
+      ...(label ? [`Rating: ${"⭐".repeat(rating)} ${label}`] : []),
+      `"${comments}"`,
+      "",
+      "Shared via MyTV",
+    ].join("\n");
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -108,33 +115,71 @@ export default function ArchiveModal({
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-3 px-1">
-              Final Rating
+              Rating
             </span>
-            <div className="flex justify-between px-2">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  onClick={() => setRating(star)}
-                  className="group relative"
-                >
-                  <Star
-                    size={32}
-                    className={
-                      star <= rating
-                        ? "fill-yellow-400 text-yellow-400"
-                        : "text-zinc-200 dark:text-zinc-700"
-                    }
-                  />
-                  {star <= rating && (
-                    <motion.div
-                      layoutId="star-glow"
-                      className="absolute inset-0 blur-md bg-yellow-400/20 rounded-full -z-10"
+            {/* The current rating's star clears it, so a rating added by
+                mistake can be taken back. */}
+            <div className="flex items-center gap-4 px-2">
+              <div className="flex gap-3">
+                {Array.from({ length: MAX_RATING }, (_, i) => i + 1).map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setRating((current) => nextRating(current, star))}
+                    aria-label={`${star} of ${MAX_RATING}: ${ratingLabel(star)}`}
+                    aria-pressed={star === rating}
+                    className="group relative"
+                  >
+                    <Star
+                      size={32}
+                      className={
+                        star <= rating
+                          ? "fill-yellow-400 text-yellow-400"
+                          : "text-zinc-200 dark:text-zinc-700"
+                      }
                     />
-                  )}
-                </button>
-              ))}
+                    {star <= rating && (
+                      <motion.div
+                        layoutId="star-glow"
+                        className="absolute inset-0 blur-md bg-yellow-400/20 rounded-full -z-10"
+                      />
+                    )}
+                  </button>
+                ))}
+              </div>
+              <span className="text-sm font-bold text-zinc-500 dark:text-zinc-400">
+                {ratingLabel(rating) ?? "Not rated"}
+              </span>
             </div>
+          </div>
+
+          <div className="flex items-center justify-between px-1">
+            <div>
+              <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">
+                Suggest to others
+              </p>
+              <p className="text-[10px] font-bold text-zinc-400 leading-tight mt-1">
+                I&apos;d pass this show on to friends
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={suggestToOthers}
+              aria-label="Suggest to others"
+              onClick={() => setSuggestToOthers((on) => !on)}
+              className={cn(
+                "w-11 h-6 shrink-0 rounded-full transition-all relative flex items-center px-1 border-2",
+                suggestToOthers
+                  ? "bg-indigo-600 border-indigo-600"
+                  : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
+              )}
+            >
+              <motion.div
+                animate={{ x: suggestToOthers ? 20 : 0 }}
+                className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
+              />
+            </button>
           </div>
 
           <div>
@@ -161,13 +206,9 @@ export default function ArchiveModal({
           <div className="flex gap-3">
             <button
               type="submit"
-              // Rating is required for explicit "Review" mode (the
-              // user opened this specifically to enter one) but
-              // optional for Archive mode — the goal there is moving
-              // the show off the active list, and forcing a rating
-              // turned that into a chore. Users can add a review
-              // later from the archived-tab Review button.
-              disabled={submitting || (mode === "review" && rating === 0)}
+              // No rating is required: the dialog is also where notes
+              // go on a show not yet finished.
+              disabled={submitting}
               className="flex-1 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl font-bold text-lg shadow-xl shadow-zinc-200 dark:shadow-none hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
             >
               {mode === "review" ? "Save" : show.isArchived ? "Update Archive" : "Archive Show"}

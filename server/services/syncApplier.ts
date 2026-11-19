@@ -5,6 +5,7 @@
 
 import { db } from "../db";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
+import { isValidRating } from "../../src/lib/showRating";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
@@ -98,6 +99,12 @@ function applyShowOperation(
     return { status: "applied" };
   }
 
+  // Refused rather than stored, so no device holds a rating the dialog
+  // cannot show (src/lib/showRating.ts).
+  if (payload && Object.hasOwn(payload, "rating") && !isValidRating(payload.rating)) {
+    return { status: "skipped", reason: "invalid show rating" };
+  }
+
   if (operation.action === "update") {
     if (!payload) return { status: "skipped", reason: "missing show update payload" };
     const updates = normalizeShowUpdatePayload(payload);
@@ -164,9 +171,9 @@ function applyShowOperation(
         id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
         progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
-        comments, lastWatchedAt, createdAt, updatedAt
+        suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -188,6 +195,7 @@ function applyShowOperation(
       booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived) ?? 0,
       nullableString(show.lastAcknowledgedEpisode),
       nullableNumber(show.rating),
+      flagToSqliteInteger(show.suggestToOthers),
       nullableString(show.comments),
       nullableNumber(show.lastWatchedAt),
       operation.createdAt,
@@ -784,6 +792,9 @@ function normalizeShowUpdatePayload(payload: Record<string, unknown>): Record<st
   copyBooleanInteger(payload, updates, "isArchived");
   copyNullableString(payload, updates, "lastAcknowledgedEpisode");
   copyNumber(payload, updates, "rating");
+  if (Object.hasOwn(payload, "suggestToOthers")) {
+    updates.suggestToOthers = flagToSqliteInteger(payload.suggestToOthers);
+  }
   copyNullableString(payload, updates, "comments");
   copyNumber(payload, updates, "lastWatchedAt");
 
@@ -880,6 +891,7 @@ function showPayload(id: string, profileId: string): Record<string, unknown> | u
   return {
     ...row,
     isArchived: row.isArchived === 1,
+    suggestToOthers: row.suggestToOthers === 1,
     tmdbData: parseJsonPayload(row.tmdbData),
   };
 }
@@ -996,6 +1008,11 @@ function copyBooleanInteger(
 ): void {
   if (!Object.hasOwn(source, key)) return;
   target[key] = booleanToSqliteInteger(source[key]) ?? nullableNumber(source[key]);
+}
+
+// A flag stored NOT NULL: anything but true or 1 is off.
+function flagToSqliteInteger(value: unknown): 0 | 1 {
+  return value === true || value === 1 ? 1 : 0;
 }
 
 function booleanToSqliteInteger(value: unknown): number | null {

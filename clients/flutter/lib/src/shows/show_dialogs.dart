@@ -10,6 +10,7 @@ import '../device/native_share.dart';
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
 import 'show_payload_helper.dart';
+import 'show_rating.dart';
 
 const _showStatusOptions = <String>[
   'watching',
@@ -136,10 +137,10 @@ Future<EditShowRequest?> showEditShowDialog({
   return request;
 }
 
-/// Archive / Notes dialog, ported from the web `ArchiveModal`. A rating is
-/// required to save a review but optional when archiving, because the point
-/// of archiving is to move the show off the active list. On a phone it sits
-/// near the bottom, above the navigation bar, like the web's mobile sheet.
+/// Archive / Notes dialog, ported from the web `ArchiveModal`. No rating is
+/// required, because the dialog is also where notes go on a show not yet
+/// finished. On a phone it sits near the bottom, above the navigation bar,
+/// like the web's mobile sheet.
 Future<ArchiveShowRequest?> showArchiveShowDialog({
   required BuildContext context,
   required LocalShow show,
@@ -169,6 +170,7 @@ class _ArchiveShowDialog extends StatefulWidget {
 class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   late final Map<String, Object?> _payload;
   late int _rating;
+  late bool _suggestToOthers;
   late final TextEditingController _comments;
   bool _copied = false;
   Timer? _copiedTimer;
@@ -178,6 +180,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     super.initState();
     _payload = ShowPayloadHelper.decodeObjectMap(widget.show.rawJson);
     _rating = ShowPayloadHelper.asIntValue(_payload['rating']) ?? 0;
+    _suggestToOthers =
+        ShowPayloadHelper.asBoolValue(_payload['suggestToOthers']) ?? false;
     _comments = TextEditingController(
       text: ShowPayloadHelper.asStringValue(_payload['comments']) ?? '',
     );
@@ -202,7 +206,11 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
       ArchiveShowRequest(
         status: status,
         isArchived: reviewOnly ? show.isArchived : true,
-        payloadUpdates: {'rating': _rating, 'comments': _comments.text},
+        payloadUpdates: {
+          'rating': _rating,
+          'suggestToOthers': _suggestToOthers,
+          'comments': _comments.text,
+        },
       ),
     );
   }
@@ -211,11 +219,14 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   /// share sheet where there is one, otherwise by copying it.
   Future<void> _share(BuildContext anchor) async {
     final finished = !widget.reviewOnly || widget.show.isArchived;
-    final text =
-        '📺 ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}\n'
-        'Rating: ${'⭐' * _rating}\n'
-        '"${_comments.text}"\n\n'
-        'Shared via MyTV';
+    final label = ratingLabel(_rating);
+    final text = [
+      '📺 ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}',
+      if (label != null) 'Rating: ${'⭐' * _rating} $label',
+      '"${_comments.text}"',
+      '',
+      'Shared via MyTV',
+    ].join('\n');
     if (nativeShareAvailable && await shareTextNatively(text, anchor: anchor)) {
       return;
     }
@@ -310,21 +321,44 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                   const SizedBox(height: 32),
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
-                    child: Text('FINAL RATING', style: labelStyle),
+                    child: Text('RATING', style: labelStyle),
                   ),
                   const SizedBox(height: 12),
+                  // The current rating's star clears it, so a rating added
+                  // by mistake can be taken back.
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        for (var value = 1; value <= 5; value++)
+                        for (var value = 1; value <= maxRating; value++) ...[
+                          if (value > 1) const SizedBox(width: 12),
                           _RatingStar(
                             filled: value <= _rating,
-                            onTap: () => setState(() => _rating = value),
+                            selected: value == _rating,
+                            label:
+                                '$value of $maxRating: ${ratingLabel(value)}',
+                            onTap: () => setState(
+                              () => _rating = nextRating(_rating, value),
+                            ),
                           ),
+                        ],
+                        const SizedBox(width: 16),
+                        Text(
+                          ratingLabel(_rating) ?? 'Not rated',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textSecondary,
+                          ),
+                        ),
                       ],
                     ),
+                  ),
+                  const SizedBox(height: 24),
+                  _SuggestToOthersSwitch(
+                    value: _suggestToOthers,
+                    onChanged: (value) =>
+                        setState(() => _suggestToOthers = value),
                   ),
                   const SizedBox(height: 24),
                   Padding(
@@ -391,9 +425,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                       children: [
                         Expanded(
                           child: FilledButton(
-                            onPressed: reviewOnly && _rating == 0
-                                ? null
-                                : _save,
+                            onPressed: _save,
                             style: FilledButton.styleFrom(
                               backgroundColor: palette.inverse,
                               foregroundColor: palette.onInverse,
@@ -481,30 +513,94 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
 
 /// A 32px rating star; filled stars carry the web's soft yellow glow.
 class _RatingStar extends StatelessWidget {
-  const _RatingStar({required this.filled, required this.onTap});
+  const _RatingStar({
+    required this.filled,
+    required this.selected,
+    required this.label,
+    required this.onTap,
+  });
 
   final bool filled;
+
+  /// This star is the current rating, so tapping it clears the rating.
+  final bool selected;
+  final String label;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      behavior: HitTestBehavior.opaque,
-      child: Icon(
-        filled ? Icons.star_rounded : Icons.star_border_rounded,
-        size: 36,
-        color: filled
-            ? MyTvColors.yellow400
-            : MyTvPalette.of(context).borderStrong,
-        shadows: filled
-            ? [
-                Shadow(
-                  color: MyTvColors.yellow400.withValues(alpha: 0.35),
-                  blurRadius: 12,
-                ),
-              ]
-            : null,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        onTap: onTap,
+        behavior: HitTestBehavior.opaque,
+        child: Icon(
+          filled ? Icons.star_rounded : Icons.star_border_rounded,
+          size: 36,
+          color: filled
+              ? MyTvColors.yellow400
+              : MyTvPalette.of(context).borderStrong,
+          shadows: filled
+              ? [
+                  Shadow(
+                    color: MyTvColors.yellow400.withValues(alpha: 0.35),
+                    blurRadius: 12,
+                  ),
+                ]
+              : null,
+        ),
+      ),
+    );
+  }
+}
+
+/// "Suggest to others", laid out like Add Show's "I'm caught up" switch.
+class _SuggestToOthersSwitch extends StatelessWidget {
+  const _SuggestToOthersSwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    return MergeSemantics(
+      child: Row(
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'SUGGEST TO OTHERS',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w900,
+                      letterSpacing: 1.2,
+                      color: palette.text,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    "I'd pass this show on to friends",
+                    style: TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w700,
+                      color: palette.textTertiary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Colored by the theme's switch theme.
+          Switch(value: value, onChanged: onChanged),
+        ],
       ),
     );
   }

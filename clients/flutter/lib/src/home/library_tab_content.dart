@@ -10,6 +10,7 @@ import '../theme/mytv_theme.dart';
 import '../shows/library_ordering.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/show_rating.dart';
 import '../sources/source_helper.dart';
 import 'page_header.dart';
 
@@ -1051,7 +1052,7 @@ class _LibraryShowPresentation {
     );
     final serviceLabel = SourceHelper.displaySourceName(show.service, sources);
     final rating = (ShowPayloadHelper.asIntValue(payload['rating']) ?? 0)
-        .clamp(0, 5)
+        .clamp(0, maxRating)
         .toInt();
     final commentsLabel = ShowPayloadHelper.asStringValue(payload['comments']);
     final lastWatchedLabel = _formatDate(

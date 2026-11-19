@@ -37,6 +37,7 @@ export const SHOW_UPDATABLE_COLUMNS = new Set<string>([
   "isArchived",
   "lastAcknowledgedEpisode",
   "rating",
+  "suggestToOthers",
   "comments",
   "lastWatchedAt",
 ]);

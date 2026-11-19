@@ -115,7 +115,7 @@ void main() {
             'currentSeason': 1,
             'currentEpisode': 3,
             'progressVersion': 4,
-            'rating': 3,
+            'rating': 1,
             'tmdbData': jsonEncode({'id': 1, 'name': 'Rated Show'}),
             'updatedAt': updatedAt,
           }),
@@ -133,7 +133,7 @@ void main() {
           service: null,
           status: 'watching',
           isArchived: false,
-          payloadUpdates: const {'rating': 5},
+          payloadUpdates: const {'rating': 2},
         );
 
         final queued = await database.getQueuedOperations(profileId: profileId);
@@ -145,7 +145,7 @@ void main() {
           'updatedAt',
           'rating',
         });
-        expect(payload['rating'], 5);
+        expect(payload['rating'], 2);
 
         // Saving with nothing changed queues nothing.
         await service.updateShow(
@@ -154,7 +154,7 @@ void main() {
           service: null,
           status: 'watching',
           isArchived: false,
-          payloadUpdates: const {'rating': 5},
+          payloadUpdates: const {'rating': 2},
         );
         expect(
           await database.getQueuedOperations(profileId: profileId),

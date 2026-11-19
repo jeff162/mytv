@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../shows/show_payload_helper.dart';
+import '../shows/show_rating.dart';
 import '../sync/sync_collisions.dart';
 import '../theme/mytv_palette.dart';
 import '../theme/mytv_theme.dart';
@@ -133,7 +134,14 @@ bool? _flag(Object? value) => switch (value) {
 final _showFields = <_Field>[
   _Field('Last watched', ShowPayloadHelper.lastWatchedEpisodeLabel),
   _Field('Service', (row) => _text(row['service'])),
-  _Field('Rating', (row) => _text(row['rating'])),
+  _Field(
+    'Rating',
+    (row) => ratingLabel(ShowPayloadHelper.asIntValue(row['rating'])),
+  ),
+  _Field(
+    'Suggest to others',
+    (row) => _flag(row['suggestToOthers']) ?? false ? 'Yes' : null,
+  ),
   _Field('Comments', (row) => _text(row['comments'])),
   _Field('Archived', (row) => _flag(row['isArchived']) ?? false ? 'Yes' : null),
 ];

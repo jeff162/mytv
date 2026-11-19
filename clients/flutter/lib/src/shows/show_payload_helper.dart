@@ -661,6 +661,7 @@ class ShowPayloadHelper {
     'isArchived',
     'lastAcknowledgedEpisode',
     'rating',
+    'suggestToOthers',
     'comments',
     'lastWatchedAt',
   ];
@@ -709,10 +710,10 @@ class ShowPayloadHelper {
       (asIntValue(before['currentEpisode']) ?? 0) !=
           (asIntValue(after['currentEpisode']) ?? 0);
 
-  // Server rows and device edits spell some values differently: archive as
-  // 0/1 or a bool, TMDB data as JSON text or a map, a rating as 4 or 4.0.
+  // Server rows and device edits spell some values differently: flags as
+  // 0/1 or a bool, TMDB data as JSON text or a map, a rating as 3 or 3.0.
   static bool _sameShowValue(String field, Object? a, Object? b) {
-    if (field == 'isArchived') {
+    if (field == 'isArchived' || field == 'suggestToOthers') {
       return (asBoolValue(a) ?? false) == (asBoolValue(b) ?? false);
     }
     if (field == 'tmdbData') return _jsonText(a) == _jsonText(b);

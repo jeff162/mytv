@@ -52,7 +52,8 @@
           },
           "isArchived": false,
           "lastAcknowledgedEpisode": "S2E2",
-          "rating": 4.5,
+          "rating": 3,
+          "suggestToOthers": true,
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
@@ -72,7 +73,7 @@
           "currentEpisode": 0,
           "tmdbData": "{\"name\":\"Café\"}",
           "isArchived": 1,
-          "rating": 4
+          "rating": 2
         }
       }
     ],
@@ -136,7 +137,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 3,
+      "backupFormat": 4,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -165,7 +166,8 @@
           "tmdbData": "{\"name\":\"Severance\",\"number_of_seasons\":2,\"vote_average\":8.4}",
           "isArchived": 0,
           "lastAcknowledgedEpisode": "S2E2",
-          "rating": 4.5,
+          "rating": 3,
+          "suggestToOthers": 1,
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
@@ -190,7 +192,8 @@
           "tmdbData": "{\"name\":\"Café\"}",
           "isArchived": 1,
           "lastAcknowledgedEpisode": null,
-          "rating": 4,
+          "rating": 2,
+          "suggestToOthers": 0,
           "comments": null,
           "lastWatchedAt": null,
           "createdAt": 1780000000001,
@@ -275,11 +278,11 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "c0afb0e63a189619247283ce16bcffa503c3d73596d8d2f6126fb94f9a7345f8"
+      "integrityHash": "c69ddd0006c4e38288223bb4ac80feb0190800c24fccd0f0d6b785b0cdf8eedf"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 3,
+      "backupFormat": 4,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -308,7 +311,8 @@
           "tmdbData": "{\"name\":\"Severance\",\"number_of_seasons\":2,\"vote_average\":8.4}",
           "isArchived": 0,
           "lastAcknowledgedEpisode": "S2E2",
-          "rating": 4.5,
+          "rating": 3,
+          "suggestToOthers": 1,
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
@@ -333,7 +337,8 @@
           "tmdbData": "{\"name\":\"Café\"}",
           "isArchived": 1,
           "lastAcknowledgedEpisode": null,
-          "rating": 4,
+          "rating": 2,
+          "suggestToOthers": 0,
           "comments": null,
           "lastWatchedAt": null,
           "createdAt": 1780000000001,
@@ -349,7 +354,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "8d778eed2f8e4fccbe01fecce38bcb75e9d8222ee74db0623c58d0b58fd18f71"
+      "integrityHash": "80000b2085389ff0c72a33f15c48df29bea931783f0c1598be734a344c57df05"
     }
   },
   "hashVectors": [

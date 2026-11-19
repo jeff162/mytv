@@ -568,7 +568,7 @@ void main() {
         isArchived: true,
         updatedAt: 1782864000000,
         rawJson: jsonEncode({
-          'rating': 4,
+          'rating': 2,
           'comments': 'A favorite finale.',
           'lastWatchedAt': 1782993600000,
         }),
@@ -580,6 +580,6 @@ void main() {
     expect(find.text('Reviewed Show'), findsOneWidget);
     expect(find.text('Last watched: Jul 2, 2026'), findsOneWidget);
     expect(find.text('"A favorite finale."'), findsOneWidget);
-    expect(find.byIcon(Icons.star_rounded), findsNWidgets(4));
+    expect(find.byIcon(Icons.star_rounded), findsNWidgets(2));
   });
 }

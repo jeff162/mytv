@@ -482,6 +482,41 @@ void main() {
       expect(await refusal(await withFormat(2)), isNull);
     });
 
+    Future<Map<String, Object?>> signed(Map<String, Object?> payload) async => {
+      ...payload,
+      'integrityHash': await backupIntegrityHash(payload),
+    };
+
+    test('maps a format 3 backup\'s ratings out of 5 to out of 3', () async {
+      final file = await readImportFile(
+        jsonEncode(
+          await signed({
+            'type': 'mytv-backup-shows',
+            'backupFormat': 3,
+            'shows': [
+              {'title': 'A', 'rating': 5},
+              {'title': 'B', 'rating': 3},
+              {'title': 'C', 'rating': 2},
+              {'title': 'D', 'rating': null},
+            ],
+          }),
+        ),
+      );
+      final shows = (file as BackupImportFile).backup['shows'] as List;
+      expect(shows.map((show) => (show as Map)['rating']), [3, 2, 1, null]);
+    });
+
+    test('refuses a rating outside 0 to 3', () async {
+      final payload = {
+        'type': 'mytv-backup-shows',
+        'backupFormat': backupFormatVersion,
+        'shows': [
+          {'title': 'A', 'rating': 4},
+        ],
+      };
+      expect(await refusal(await signed(payload)), contains('rating'));
+    });
+
     test('sends a full server backup to the web app', () async {
       final payload = <String, Object?>{
         'type': 'mytv-backup-full',

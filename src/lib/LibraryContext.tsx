@@ -253,6 +253,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         isArchived: 0,
         lastAcknowledgedEpisode: null,
         rating: null,
+        suggestToOthers: 0,
         comments: null,
         ...withId,
         lastWatchedAt: null,

@@ -30,6 +30,7 @@ const baseShow: Show = {
   isArchived: 0,
   lastAcknowledgedEpisode: null,
   rating: null,
+  suggestToOthers: 0,
   comments: null,
   lastWatchedAt: null,
 };

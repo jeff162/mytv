@@ -39,46 +39,44 @@ Planned work is under _Reviews and recommenders_; questions not yet settled are 
 
 ## Reviews and recommenders
 
-A show's review is a 1–5 star rating and one free-text box, and the only record of who recommended a show
-is the "Recommended by …" text Accept writes into that box. That leaves gaps:
+A show's review is a rating out of 3, a "Suggest to others" flag and one free-text box, and the only
+record of who recommended a show is the "Recommended by …" text Accept writes into that box. That leaves
+gaps:
 
 - Nothing records that a friend recommended a show already in the library. Today the only way is to
   delete the show and accept the recommendation.
 - Add Show has no "Recommended by" or notes, and a name typed in Add Recommendation that is not a friend
   stays plain text. Neither can add the friend.
 - The recommender is buried in free text, so nothing can be shown or filtered by it.
-- Five stars is more precision than the rating is used for.
 
 The work is planned in this order, each step usable before the next starts. Remove a step when it is
 done.
 
-1. The rating out of 3 and "Suggest to others": the show fields, their migration, server validation,
-   the backup format step, and the Notes dialog's rating and flag.
-2. Recommender rows, data only: the table, its sync entity, backups, the migration from today's
+1. Recommender rows, data only: the table, its sync entity, backups, the migration from today's
    records, and share-code import and household inbox accept writing them.
-3. The shared "Recommended by" component in the Notes dialog, Add Show, Add Recommendation and Accept.
-4. The "Suggest to others" toggle in the share picker.
+2. The shared "Recommended by" component in the Notes dialog, Add Show, Add Recommendation and Accept.
+3. The "Suggest to others" toggle in the share picker.
 
 ### The Notes dialog
 
 The former review dialog: its action reads **Notes** on every card and its title is "Notes & Review".
 "Review" stops fitting once the dialog is how a recommender is added to a show you are midway through,
 and one name for one dialog saves explaining why it has two. It opens from the Library card's action
-row, from the pencil on the Watch Now card (see _Card actions_ below), and from Archive. Its fields
-are still the 5-star rating and one text box; the planned fields are:
+row, from the pencil on the Watch Now card (see _Card actions_ below), and from Archive. Its fields:
 
-- **Recommended by**: a list of people. Each entry is picked from friends' names as you type, or typed
+- **Recommended by** (planned): a list of people. Each entry is picked from friends' names as you type, or typed
   in as any text. Text that is not a friend's name offers to add them as one (a name-only friend, which
   needs no share code and works offline); declining keeps the entry as text. Removing an entry removes
   only the link, never the friend.
 - **Rating out of 3**: 0 unrated, 1 not for me, 2 OK, 3 liked it. Still stars, with a short label
-  beside them, so one star does not read as "terrible". Five was too many to choose between.
+  beside them, so one star does not read as "terrible". Five was too many to choose between. Tapping
+  the current rating's star clears it, so a rating added by mistake can be taken back.
 - **Suggest to others**: a yes/no flag, separate from the rating, because liking a show and wanting to
   pass it on are different judgements.
-- **Notes**: the free text, without "Recommended by" in it.
+- **Notes**: the free text. Once recommenders are rows, without "Recommended by" in it.
 
-Saving no longer requires a rating, because the dialog is now also how a recommender is added to a show
-you have not finished.
+Saving does not require a rating, because the dialog is also where notes, and later a recommender, go
+on a show you have not finished.
 
 ### Card actions
 
@@ -121,8 +119,9 @@ The same fields also drive the page filter planned in [page-filter.md](page-filt
 
 ### Data
 
-- **`shows.rating`** holds 0–3. The server refuses a value outside that range from every entry point
-  (routes and sync push), so no client can store a rating the UI cannot show.
+- **`shows.rating`** holds 0–3, or null; 0 and null both read as unrated. The server refuses any other
+  value from every entry point (routes, sync push and backup import), so no client can store a rating
+  the UI cannot show.
 - **`shows.suggestToOthers`**, a boolean, synced like the other show fields.
 - **Recommenders are rows, one per show and person**: show id, friend (contact) id when the person is a
   friend, and the name as text. Rows rather than a list field on the show, because two devices adding
@@ -146,7 +145,6 @@ The same fields also drive the page filter planned in [page-filter.md](page-filt
 A one-time migration on the server and in Flutter's local database. The app is in testing, so nothing
 carries code for older installs beyond this.
 
-- Ratings map 1–2 to 1, 3 to 2, and 4–5 to 3.
 - Comments that start with the text Accept writes ("Recommended by NAME", optionally followed by the
   quoted notes) become a recommender row, matched to a friend by name where one matches, and the text
   is removed from the notes. Anything else in the notes is left alone.
@@ -156,7 +154,7 @@ carries code for older installs beyond this.
   contact move to the new rows. The rest (orphans, and rows holding a profile id in `contactId`) are
   dropped.
 - Backups: bump `BACKUP_FORMAT_VERSION`, with a step in `BACKUP_FORMAT_UPGRADES` (and Flutter's restore)
-  applying the same mapping to older backups.
+  applying the same mapping to older backups, as the rating change did.
 
 ## Questions to settle
 

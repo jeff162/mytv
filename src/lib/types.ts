@@ -96,7 +96,11 @@ export interface Show {
   tmdbData: string | TmdbShowData | null;
   isArchived: 0 | 1;
   lastAcknowledgedEpisode: string | null;
+  // Out of 3; 0 or null is unrated (src/lib/showRating.ts).
   rating: number | null;
+  // The user would pass this show on; separate from the rating, because
+  // liking a show and recommending it are different judgements.
+  suggestToOthers: 0 | 1;
   comments: string | null;
   lastWatchedAt: number | null;
   createdAt?: number;
@@ -121,6 +125,7 @@ export interface ShowInput {
   isArchived?: 0 | 1;
   lastAcknowledgedEpisode?: string | null;
   rating?: number | null;
+  suggestToOthers?: 0 | 1;
   comments?: string | null;
 }
 
@@ -144,6 +149,7 @@ export type ShowUpdate = Partial<
     | "isArchived"
     | "lastAcknowledgedEpisode"
     | "rating"
+    | "suggestToOthers"
     | "comments"
     | "lastWatchedAt"
   >
