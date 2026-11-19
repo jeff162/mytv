@@ -3,6 +3,8 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import type { RecommenderRow } from "./recommenders";
+
 // Domain types for MyTV.
 //
 // These mirror the SQLite schema declared at the top of `server.ts`
@@ -510,6 +512,9 @@ export interface ExportPayload {
   sources?: Source[];
   recommendations?: Recommendation[];
   contacts?: Contact[];
+  // Who recommended each show and recommendation (src/lib/recommenders.ts).
+  // A shows-only backup carries the shows' rows.
+  recommenders?: Array<RecommenderRow & { userId: string }>;
   profile?: Profile | null;
   // Added in the household-sources change. Optional on read so old
   // backup files (no `settings` field) still parse. Replace-mode
@@ -542,8 +547,6 @@ export interface ExportPayload {
     value: string | null;
     updatedAt?: number;
   }>;
-  showRecommenders?: Array<{ showId: string; contactId: string }>;
-  recommendationRecommenders?: Array<{ recommendationId: string; contactId: string }>;
   receivedRecommendations?: Array<unknown>;
   sentRecommendations?: Array<unknown>;
   pendingRecommendations?: Array<unknown>;

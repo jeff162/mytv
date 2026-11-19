@@ -132,12 +132,32 @@
         "friendProfileId": "profile-sid",
         "secret": "SIDSECRT"
       }
+    ],
+    "recommenders": [
+      {
+        "id": "show:show-1:contact:contact-1",
+        "profileId": "profile-1",
+        "parentKind": "show",
+        "parentId": "show-1",
+        "contactId": "contact-1",
+        "name": "Sid",
+        "createdAt": 1780000000006
+      },
+      {
+        "id": "recommendation:rec-1:name:uncle bob",
+        "profileId": "profile-1",
+        "parentKind": "recommendation",
+        "parentId": "rec-1",
+        "contactId": null,
+        "name": "Uncle Bob",
+        "createdAt": 1780000000007
+      }
     ]
   },
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 4,
+      "backupFormat": 5,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -261,6 +281,28 @@
           "updatedAt": 1780000000005
         }
       ],
+      "recommenders": [
+        {
+          "id": "show:show-1:contact:contact-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "parentKind": "show",
+          "parentId": "show-1",
+          "contactId": "contact-1",
+          "name": "Sid",
+          "createdAt": 1780000000006
+        },
+        {
+          "id": "recommendation:rec-1:name:uncle bob",
+          "userId": "local",
+          "profileId": "profile-1",
+          "parentKind": "recommendation",
+          "parentId": "rec-1",
+          "contactId": null,
+          "name": "Uncle Bob",
+          "createdAt": 1780000000007
+        }
+      ],
       "profile": {
         "id": "profile-1",
         "accountId": "local",
@@ -278,11 +320,11 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "c69ddd0006c4e38288223bb4ac80feb0190800c24fccd0f0d6b785b0cdf8eedf"
+      "integrityHash": "14b000c5cda3e47945ef9caad25084df36423302a179e4912d5f1f6b3c5df2d3"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 4,
+      "backupFormat": 5,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -348,13 +390,25 @@
       "sources": [],
       "recommendations": [],
       "contacts": [],
+      "recommenders": [
+        {
+          "id": "show:show-1:contact:contact-1",
+          "userId": "local",
+          "profileId": "profile-1",
+          "parentKind": "show",
+          "parentId": "show-1",
+          "contactId": "contact-1",
+          "name": "Sid",
+          "createdAt": 1780000000006
+        }
+      ],
       "profile": null,
       "settings": {
         "householdSources": false,
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "80000b2085389ff0c72a33f15c48df29bea931783f0c1598be734a344c57df05"
+      "integrityHash": "35aad6ac1088bfe10f290db21c326626cb16dc1d43542ffda5838a221f25a6d4"
     }
   },
   "hashVectors": [

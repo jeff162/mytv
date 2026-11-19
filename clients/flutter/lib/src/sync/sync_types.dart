@@ -151,6 +151,7 @@ class ProfileSnapshot {
     required this.cursor,
     required this.generations,
     this.sent = const [],
+    this.recommenders = const [],
   });
 
   final List<Map<String, Object?>> shows;
@@ -159,6 +160,7 @@ class ProfileSnapshot {
   final List<Map<String, Object?>> contacts;
   final List<Map<String, Object?>> received;
   final List<Map<String, Object?>> sent;
+  final List<Map<String, Object?>> recommenders;
   final int cursor;
   final SyncGenerations generations;
 
@@ -177,6 +179,7 @@ class ProfileSnapshot {
       contacts: rows('contacts'),
       received: rows('received'),
       sent: rows('sent'),
+      recommenders: rows('recommenders'),
       cursor: cursor.toInt(),
       generations: generations,
     );

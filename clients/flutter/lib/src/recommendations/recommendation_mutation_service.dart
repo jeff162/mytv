@@ -9,6 +9,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import '../tmdb/tmdb_models.dart';
+import 'recommender_rows.dart';
 
 class RecommendationMutationService {
   RecommendationMutationService({
@@ -20,8 +21,13 @@ class RecommendationMutationService {
   final LocalDatabase database;
   final Future<String?> Function() profileIdProvider;
   final Uuid _uuid;
+  late final RecommenderRows _recommenders = RecommenderRows(
+    database: database,
+    uuid: _uuid,
+  );
 
-  Future<void> createRecommendation({
+  /// Adds a recommendation and returns its id.
+  Future<String> createRecommendation({
     required String title,
     required String? recommender,
     required String? service,
@@ -29,7 +35,7 @@ class RecommendationMutationService {
     int? tmdbId,
     String? posterUrl,
   }) async {
-    await _insertRecommendation(
+    return _insertRecommendation(
       profileId: await profileIdProvider() ?? 'flutter-demo-profile',
       title: title,
       recommender: recommender,
@@ -40,7 +46,7 @@ class RecommendationMutationService {
     );
   }
 
-  Future<void> _insertRecommendation({
+  Future<String> _insertRecommendation({
     required String profileId,
     required String title,
     required String? recommender,
@@ -89,6 +95,7 @@ class RecommendationMutationService {
         createdAt: now,
       ),
     );
+    return recommendationId;
   }
 
   Future<void> deleteRecommendation(LocalRecommendation recommendation) async {
@@ -122,7 +129,8 @@ class RecommendationMutationService {
   ///   a bundle (offline, or no TMDB key) it starts from the recommendation's
   ///   stored details, and the scheduled TMDB refresh adds episode dates and
   ///   providers later.
-  /// - Who recommended it, and their notes, go into the show's comments.
+  /// - Who recommended it, and their notes, go into the show's comments,
+  ///   and its recommender rows are copied to the show.
   ///
   /// Adding the service to Sources is the caller's job, because it depends
   /// on the source list the caller already holds.
@@ -191,6 +199,15 @@ class RecommendationMutationService {
         payloadJson: jsonEncode(showPayload),
         createdAt: now,
       ),
+    );
+    // After the show's create, so the server has the show when its rows
+    // arrive, and before the delete, which takes the recommendation's.
+    await _recommenders.copy(
+      profileId: recommendation.profileId,
+      fromKind: 'recommendation',
+      fromId: recommendation.id,
+      toKind: 'show',
+      toId: showId,
     );
 
     await deleteRecommendation(recommendation);

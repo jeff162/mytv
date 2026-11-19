@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name.",
   "target": {
     "shows": [
       {
@@ -147,11 +147,23 @@
         "secret": "SIDSECRT",
         "updatedAt": 1000
       }
+    ],
+    "recommenders": [
+      {
+        "id": "show:t-severance:contact:t-sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "show",
+        "parentId": "t-severance",
+        "contactId": "t-sid",
+        "name": "Sid",
+        "createdAt": 950
+      }
     ]
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 4,
+    "backupFormat": 5,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
@@ -476,13 +488,75 @@
         "updatedAt": 1000
       }
     ],
+    "recommenders": [
+      {
+        "id": "show:b-severance:contact:b-sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "show",
+        "parentId": "b-severance",
+        "contactId": "b-sid",
+        "name": "sid",
+        "createdAt": 1000
+      },
+      {
+        "id": "show:b-andor:contact:b-alex",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "show",
+        "parentId": "b-andor",
+        "contactId": "b-alex",
+        "name": "Alex",
+        "createdAt": 1000
+      },
+      {
+        "id": "recommendation:b-slow:name:uncle bob",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "b-slow",
+        "contactId": null,
+        "name": "Uncle Bob",
+        "createdAt": 1000
+      },
+      {
+        "id": "recommendation:b-shogun:contact:b-alex",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "b-shogun",
+        "contactId": "b-alex",
+        "name": "Alex",
+        "createdAt": 1000
+      },
+      {
+        "id": "show:b-gone:contact:b-alex",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "show",
+        "parentId": "b-gone",
+        "contactId": "b-alex",
+        "name": "Alex",
+        "createdAt": 1000
+      },
+      {
+        "id": "show:b-cabin:contact:b-deleted",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "show",
+        "parentId": "b-cabin",
+        "contactId": "b-deleted",
+        "name": "Pat",
+        "createdAt": 1000
+      }
+    ],
     "profile": null,
     "settings": {
       "householdSources": false,
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "6479850a71b818b637026ea6bb4d94916eb52c2c11a28b25c1f1bde983863e4a"
+    "integrityHash": "d89bbf90d547a11a6d4c5d9f56c25bfd7c9b3441c5518dbda58417c414788774"
   },
   "expected": {
     "shows": [
@@ -627,6 +701,38 @@
         "name": "Sid",
         "friendProfileId": "sid-profile",
         "secret": "SIDSECRT"
+      }
+    ],
+    "recommenders": [
+      {
+        "parentKind": "show",
+        "parent": "Andor",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "show",
+        "parent": "Cabin Fever Diaries",
+        "friend": null,
+        "name": "Pat"
+      },
+      {
+        "parentKind": "show",
+        "parent": "Severance",
+        "friend": "Sid",
+        "name": "Sid"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Shogun",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Slow Horses",
+        "friend": null,
+        "name": "Uncle Bob"
       }
     ]
   },
@@ -773,6 +879,38 @@
         "name": "sid",
         "friendProfileId": "other-sid",
         "secret": "OTHERSAM"
+      }
+    ],
+    "recommenders": [
+      {
+        "parentKind": "show",
+        "parent": "Andor",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "show",
+        "parent": "CABIN FEVER DIARIES",
+        "friend": null,
+        "name": "Pat"
+      },
+      {
+        "parentKind": "show",
+        "parent": "Severance",
+        "friend": "sid",
+        "name": "sid"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Shogun",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Slow Horses",
+        "friend": null,
+        "name": "Uncle Bob"
       }
     ]
   }

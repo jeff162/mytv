@@ -96,6 +96,10 @@ void main() {
             secret: contact['secret'] as String?,
           ),
       ],
+      recommenders: [
+        for (final row in (device['recommenders'] as List).cast<Map>())
+          LocalRecommender.fromRow(row.cast<String, Object?>()),
+      ],
     );
   }
 
@@ -150,6 +154,7 @@ void main() {
         sources: base.sources,
         recommendations: base.recommendations,
         contacts: base.contacts,
+        recommenders: base.recommenders,
         schemaVersion: base.schemaVersion,
         exportedAt: base.exportedAt,
       ),

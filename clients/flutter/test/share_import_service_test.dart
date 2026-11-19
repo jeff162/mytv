@@ -43,6 +43,23 @@ void main() {
     return (service, profileId);
   }
 
+  // The profile's recommender rows as (parent kind, parent title, friend
+  // id, name), sorted.
+  Future<List<(String, String, String?, String)>> recommenderRows(
+    String profileId,
+  ) async {
+    final titles = {
+      for (final show in await database.getShows(profileId: profileId))
+        show.id: show.title,
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        rec.id: rec.title,
+    };
+    return [
+      for (final row in await database.getRecommenders(profileId: profileId))
+        (row.parentKind, titles[row.parentId]!, row.contactId, row.name),
+    ]..sort((a, b) => a.$2.compareTo(b.$2));
+  }
+
   Future<ShareEnvelope> code({
     String secret = 'ALICEKEY',
     String senderId = 'alice-profile',
@@ -129,6 +146,14 @@ void main() {
       ),
       hasLength(2),
     );
+    // Alice recommended all three, the duplicate too, as the friend.
+    final alice = 'contact-alice-$profileId';
+    expect(await recommenderRows(profileId), [
+      ('recommendation', 'Severance', alice, 'Alice'),
+      ('recommendation', 'Shogun', alice, 'Alice'),
+      ('recommendation', 'The Bear', alice, 'Alice'),
+    ]);
+    expect(queued.where((op) => op.entityType == 'recommender'), hasLength(3));
 
     // Everything is a recommendation now, so a second import adds nothing.
     final again = await service.check(await code()) as ShareImportPreview;
@@ -236,6 +261,15 @@ void main() {
       });
       final queued = await database.getQueuedOperations(profileId: profileId);
       expect(queued.where((op) => op.entityType == 'received'), hasLength(4));
+      // The shows the profile had are credited too: the library show and
+      // the recommendation, matched by title.
+      final alice = 'contact-alice-$profileId';
+      expect(await recommenderRows(profileId), [
+        ('recommendation', 'Andor', alice, 'Alice'),
+        ('recommendation', 'Severance', alice, 'Alice'),
+        ('recommendation', 'Shogun', alice, 'Alice'),
+        ('show', 'The Bear', alice, 'Alice'),
+      ]);
 
       // A send listed again after a lost report adds nothing.
       expect(await service.importHouseholdSend(send()), (
@@ -258,6 +292,10 @@ void main() {
         friendProfileId: 'carol-profile',
       );
       expect(received.map((row) => row.contactId).toSet(), {''});
+      expect(
+        {for (final row in await recommenderRows(profileId)) (row.$3, row.$4)},
+        {(null, 'Alice Smith')},
+      );
     });
   });
 }

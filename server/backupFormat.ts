@@ -27,7 +27,12 @@
 // Only a full backup has sends, so a profile backup is unchanged.
 // 4: show ratings are out of 3 instead of 5 (src/lib/showRating.ts),
 // mapped as migration 32 maps the database.
-export const BACKUP_FORMAT_VERSION = 4;
+// 5: who recommended a show or recommendation is one list of rows
+// (`recommenders`, src/lib/recommenders.ts) instead of two link tables
+// (`showRecommenders`, `recommendationRecommenders`), converted as
+// migration 33 converts the database. Only a full backup had the link
+// tables, so an older profile backup is unchanged.
+export const BACKUP_FORMAT_VERSION = 5;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -78,6 +83,52 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
       show.rating === undefined ? show : { ...show, rating: toThreePoint(show.rating) },
     );
     return { ...backup, shows };
+  },
+  // A link that names one of the backup's shows or recommendations and a
+  // friend of the same profile becomes a row with the friend's name; the
+  // rest are dropped. The id rule is copied, as migration 33 copies it.
+  5: (backup) => {
+    const { showRecommenders, recommendationRecommenders, ...rest } = backup;
+    if (showRecommenders === undefined && recommendationRecommenders === undefined) {
+      return backup;
+    }
+    const rows = (value: unknown) => (Array.isArray(value) ? (value as Backup[]) : []);
+    const contacts = rows(backup.contacts);
+    const recommenders: Backup[] = [];
+    const convert = (
+      parentKind: "show" | "recommendation",
+      links: unknown,
+      parents: Backup[],
+      parentKey: string,
+    ) => {
+      for (const link of rows(links)) {
+        const parent = parents.find((row) => row.id === link[parentKey]);
+        const contact = contacts.find(
+          (row) => row.id === link.contactId && row.profileId === parent?.profileId,
+        );
+        if (!parent || !contact || typeof parent.profileId !== "string") continue;
+        const id = `${parentKind}:${parent.id}:contact:${contact.id}`;
+        if (recommenders.some((row) => row.id === id)) continue;
+        recommenders.push({
+          id,
+          userId: parent.userId ?? "local",
+          profileId: parent.profileId,
+          parentKind,
+          parentId: parent.id,
+          contactId: contact.id,
+          name: contact.name,
+          createdAt: typeof backup.exportedAt === "number" ? backup.exportedAt : Date.now(),
+        });
+      }
+    };
+    convert("show", showRecommenders, rows(backup.shows), "showId");
+    convert(
+      "recommendation",
+      recommendationRecommenders,
+      rows(backup.recommendations),
+      "recommendationId",
+    );
+    return { ...rest, recommenders };
   },
 };
 

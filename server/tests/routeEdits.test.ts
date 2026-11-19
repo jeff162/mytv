@@ -1556,7 +1556,17 @@ test("share import preview and import agree on duplicates and re-sends", async (
     assert.deepEqual(logged, [
       { entityType: "received", count: 3 },
       { entityType: "recommendation", count: 2 },
+      { entityType: "recommender", count: 3 },
     ]);
+    // Alice recommended all three, the duplicate too, as the friend.
+    assert.deepEqual(
+      recommenderRowsOf("primary-user").map((row) => [row.title, row.contactId, row.name]),
+      [
+        ["Severance", "contact-alice", "Alice"],
+        ["Shogun", "contact-alice", "Alice"],
+        ["The Bear", "contact-alice", "Alice"],
+      ],
+    );
 
     // Everything is a recommendation now, so a second import adds nothing.
     const again = await send(true);
@@ -1568,6 +1578,24 @@ test("share import preview and import agree on duplicates and re-sends", async (
     );
   }
 });
+
+// A profile's recommender rows, each with its parent's title.
+function recommenderRowsOf(profileId: string) {
+  return db
+    .prepare(
+      `SELECT r.parentKind, COALESCE(s.title, rec.title) AS title, r.contactId, r.name
+       FROM recommenders r
+       LEFT JOIN shows s ON r.parentKind = 'show' AND s.id = r.parentId
+       LEFT JOIN recommendations rec ON r.parentKind = 'recommendation' AND rec.id = r.parentId
+       WHERE r.profileId = ? ORDER BY title`,
+    )
+    .all(profileId) as Array<{
+    parentKind: string;
+    title: string;
+    contactId: string | null;
+    name: string;
+  }>;
+}
 
 // A household send is accepted the way a share code from the sender is
 // imported: duplicates (including library shows) are skipped, every show
@@ -1700,6 +1728,15 @@ test("household inbox accept follows the share import rules", async () => {
     assert.deepEqual(logged, [
       { entityType: "received", count: 4 },
       { entityType: "recommendation", count: 2 },
+      { entityType: "recommender", count: 4 },
+    ]);
+    // Alice is recorded as recommending every show, the ones Bob already
+    // had too; she is not his friend, so by name.
+    assert.deepEqual(recommenderRowsOf("bob"), [
+      { parentKind: "recommendation", title: "Andor", contactId: null, name: "Alice" },
+      { parentKind: "recommendation", title: "Severance", contactId: null, name: "Alice" },
+      { parentKind: "recommendation", title: "Shogun", contactId: null, name: "Alice" },
+      { parentKind: "show", title: "The Bear", contactId: null, name: "Alice" },
     ]);
     assert.equal((await inboxOf("bob")).length, 0);
     assert.equal((await accept("bob", bobItem.id)).status, 404);
@@ -1725,6 +1762,15 @@ test("household inbox accept follows the share import rules", async () => {
       .prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'")
       .all();
     assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
+    assert.deepEqual(
+      recommenderRowsOf("carol").map((row) => [row.title, row.contactId, row.name]),
+      [
+        ["Andor", "c-alice", "Mom"],
+        ["Severance", "c-alice", "Mom"],
+        ["Shogun", "c-alice", "Mom"],
+        ["The Bear", "c-alice", "Mom"],
+      ],
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

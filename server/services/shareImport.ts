@@ -14,6 +14,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import type { RecommendationRow, ShowRow } from "../db/types";
 import { recommendationPayload } from "./recommendationDetails";
+import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
 
@@ -84,7 +85,8 @@ export interface ImportIncomingShowsInput {
   // The importing profile's contact for the sender. A household sender
   // need not be a friend, so it can be missing.
   contactId: string | null;
-  // Written as each new recommendation's recommender.
+  // Written as each new recommendation's recommender, and as the
+  // recommender row's name when the sender is not a friend.
   recommender: string;
   shows: IncomingShow[];
   requestMethod: string;
@@ -93,8 +95,10 @@ export interface ImportIncomingShowsInput {
 
 /**
  * Records every show in the received record, creates a recommendation for
- * each one that is not a duplicate, and logs both for device sync. Returns
- * how many recommendations it created. Call it inside a transaction.
+ * each one that is not a duplicate, records the sender as a recommender of
+ * each new recommendation and of the recommendation or library show a
+ * duplicate matched, and logs all of it for device sync. Returns how many
+ * recommendations it created. Call it inside a transaction.
  */
 export function importIncomingShows(input: ImportIncomingShowsInput): number {
   const { accountId, profileId, senderProfileId, contactId } = input;
@@ -106,14 +110,6 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
-  const insertRecRecommender = db.prepare(`
-    INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId)
-    VALUES (?, ?)
-  `);
-  const insertShowRecommender = db.prepare(`
-    INSERT OR IGNORE INTO show_recommenders (showId, contactId)
-    VALUES (?, ?)
-  `);
   const logCreate = (entityType: string, entityId: string, payload: Record<string, unknown>) =>
     recordServerSyncOperation({
       accountId,
@@ -122,6 +118,17 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       entityId,
       action: "create",
       payload,
+      requestMethod: input.requestMethod,
+      requestUrl: input.requestUrl,
+    });
+  const recordSender = (parentKind: "show" | "recommendation", parentId: string) =>
+    recordRecommender({
+      accountId,
+      profileId,
+      parentKind,
+      parentId,
+      contactId,
+      name: input.recommender,
       requestMethod: input.requestMethod,
       requestUrl: input.requestUrl,
     });
@@ -156,14 +163,12 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     logCreate("received", received.id, received);
 
     if (kind === "duplicate") {
-      if (contactId) {
-        const existingRecId = findRecommendationId(profileId, show);
-        if (existingRecId) {
-          insertRecRecommender.run(existingRecId, contactId);
-        } else {
-          const existingShowId = findLibraryShowId(profileId, show);
-          if (existingShowId) insertShowRecommender.run(existingShowId, contactId);
-        }
+      const existingRecId = findRecommendationId(profileId, show);
+      if (existingRecId) {
+        recordSender("recommendation", existingRecId);
+      } else {
+        const existingShowId = findLibraryShowId(profileId, show);
+        if (existingShowId) recordSender("show", existingShowId);
       }
       continue;
     }
@@ -181,10 +186,12 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       show.tmdbId ?? null,
       show.posterUrl ?? null,
     );
-    if (contactId) insertRecRecommender.run(recId, contactId);
     const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as
       RecommendationRow | undefined;
     if (row) logCreate("recommendation", recId, recommendationPayload(row));
+    // After the recommendation's own create, so a device pulls the parent
+    // first.
+    recordSender("recommendation", recId);
     importedCount++;
   }
   return importedCount;

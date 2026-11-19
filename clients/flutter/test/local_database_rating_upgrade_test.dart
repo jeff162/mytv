@@ -75,6 +75,13 @@ Future<void> _writeVersion8Database(String path) async {
             rawJson TEXT
           )
         ''');
+        // Later upgrades add triggers on these.
+        await db.execute(
+          'CREATE TABLE recommendations (id TEXT PRIMARY KEY, profileId TEXT NOT NULL)',
+        );
+        await db.execute(
+          'CREATE TABLE contacts (id TEXT PRIMARY KEY, profileId TEXT NOT NULL, name TEXT NOT NULL)',
+        );
         await db.execute('''
           CREATE TABLE sync_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

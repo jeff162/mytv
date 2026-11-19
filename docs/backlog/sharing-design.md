@@ -14,13 +14,10 @@ Planned work is under _Reviews and recommenders_; questions not yet settled are 
   this friend sent before (see _Importing a share code_ in [architecture.md](../architecture.md)). Rows
   from before schema 22 whose contact was already gone have no friend profile id and never match. The
   `contactId` column is kept for the schema but nothing matches on it.
-- **`recommendation_recommenders`** and **`show_recommenders`** ("who recommended this recommendation or
-  show"). Written by the server's share-code import (when a show is new, or already a recommendation or
-  library show) and by household inbox accept when the sender is one of the profile's friends. Nothing
-  reads them except backups, Flutter neither writes nor syncs them, and only deleting the profile removes
-  rows; deleting the recommendation, show or contact does not, so they collect orphans. Rows from older inbox accepts
-  hold the sender's profile id in `contactId`, so they point at no contact. Accepting a
-  recommendation does not carry its links over to the new show.
+- **`recommenders`** ("this person recommended this show or recommendation"). Written by share-code
+  import and household inbox accept, in both clients, for the sender, and copied to the new show by
+  Accept. Synced as the `recommender` entity and carried in backups (see _Recommenders_ in
+  [architecture.md](../architecture.md)). Nothing shows them yet.
 - **`sent_recommendations`** ("I sent this friend this show"). Written when a Friends share with
   tagged friends is copied or shared, in both clients, and synced as the `sent` entity. The Tag Friends
   step reads it to say which picked shows a friend already got (see _Avoiding repeat sends_ in
@@ -35,7 +32,8 @@ Planned work is under _Reviews and recommenders_; questions not yet settled are 
   (_Avoiding repeat sends_ in [architecture.md](../architecture.md)) relies on that. A sender's history of household sends ("did
   Alice take it") was given up for this; keeping the rows again would restore it if a use appears.
 - **`recommendations.recommender`** is free text. Friend name suggestions split it on commas, which
-  suggests it once held several names; today one import writes one name.
+  suggests it once held several names; today one import writes one name. It and the "Recommended by"
+  line Accept writes into a show's notes are what the clients show today, alongside the rows.
 
 ## Reviews and recommenders
 
@@ -52,10 +50,10 @@ gaps:
 The work is planned in this order, each step usable before the next starts. Remove a step when it is
 done.
 
-1. Recommender rows, data only: the table, its sync entity, backups, the migration from today's
-   records, and share-code import and household inbox accept writing them.
-2. The shared "Recommended by" component in the Notes dialog, Add Show, Add Recommendation and Accept.
-3. The "Suggest to others" toggle in the share picker.
+1. The shared "Recommended by" component in the Notes dialog, Add Show, Add Recommendation and Accept,
+   with the migration of the free-text recommender and the "Recommended by" notes into rows (see
+   _Migration_). They go together so there is no stretch where a recommender is stored but not shown.
+2. The "Suggest to others" toggle in the share picker.
 
 ### The Notes dialog
 
@@ -99,9 +97,14 @@ The same "Recommended by" field, as one shared component in each client:
   from the start.
 - **Add Recommendation**, whose free-text recommender becomes this list.
 - **The Notes dialog**, for a show already in the library.
-- **Accept** carries the recommendation's recommenders to the new show, and its notes to the show's
-  notes, instead of writing "Recommended by …" into them.
-- **Share-code import and household inbox accept** record the sender, as the server already tries to.
+- **Accept** carries the recommendation's recommenders to the new show (built), and its notes to the
+  show's notes, instead of writing "Recommended by …" into them. Undo puts the recommendation back
+  with a new id and no rows today; once Add Recommendation takes a list, undo passes it the rows.
+- **Share-code import and household inbox accept** record the sender (built).
+
+A friend deleted and then added again is a new contact, so a row kept as the old friend's name and a new
+row linked to the new contact can name the same person on one show. The field should offer to merge a
+name-only entry into the friend it matches.
 
 ### What is shared
 
@@ -123,22 +126,9 @@ The same fields also drive the page filter planned in [page-filter.md](page-filt
   value from every entry point (routes, sync push and backup import), so no client can store a rating
   the UI cannot show.
 - **`shows.suggestToOthers`**, a boolean, synced like the other show fields.
-- **Recommenders are rows, one per show and person**: show id, friend (contact) id when the person is a
-  friend, and the name as text. Rows rather than a list field on the show, because two devices adding
-  different recommenders then both keep theirs (a list field would lose one), and deleting a friend
-  can clear the link and keep the name in one statement. They sync as their own entity, are included in
-  backups, and are deleted with their show. This replaces `show_recommenders`.
-- **A recommendation's recommenders** use the same shape. They replace `recommendation_recommenders`
-  and the free-text `recommendations.recommender`.
-- **One table for both**, with a parent kind (show or recommendation) and parent id, synced as one
-  entity. Accept then copies rows from the recommendation to the new show, and sync and backups handle
-  one shape rather than two.
-- **A row's id is derived, not random**: from the parent, plus the friend's id, or the name lowercased
-  when the person is not a friend. Two devices that both add Alice to a show then make the same row
-  rather than two.
-- **A row linked to a friend shows the friend's current name**, so renaming a friend renames them on
-  every show. The stored name is shown only once the link is cleared, for example when the friend is
-  deleted.
+- **Recommenders are rows** (`recommenders`), one per show or recommendation and person, described
+  under _Recommenders_ in [architecture.md](../architecture.md). Once the migration below has run, they
+  replace the free-text `recommendations.recommender` too.
 
 ### Migration
 
@@ -150,11 +140,10 @@ carries code for older installs beyond this.
   is removed from the notes. Anything else in the notes is left alone.
 - `recommendations.recommender` becomes one recommender row per comma-separated name, matched to a
   friend by name where one matches, and the column is dropped.
-- Existing `show_recommenders` and `recommendation_recommenders` rows that still point at a show and a
-  contact move to the new rows. The rest (orphans, and rows holding a profile id in `contactId`) are
-  dropped.
 - Backups: bump `BACKUP_FORMAT_VERSION`, with a step in `BACKUP_FORMAT_UPGRADES` (and Flutter's restore)
   applying the same mapping to older backups, as the rating change did.
+- Row ids are derived, so a row the conversion makes for a person an import already recorded is the
+  same row, and running it twice changes nothing.
 
 ## Questions to settle
 

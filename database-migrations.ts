@@ -25,7 +25,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 32;
+export const LATEST_SCHEMA_VERSION = 33;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -188,16 +188,15 @@ export function buildBaseSchema(db: Database.Database): void {
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
-    CREATE TABLE IF NOT EXISTS show_recommenders (
-      showId TEXT NOT NULL,
-      contactId TEXT NOT NULL,
-      PRIMARY KEY (showId, contactId)
-    );
-
-    CREATE TABLE IF NOT EXISTS recommendation_recommenders (
-      recommendationId TEXT NOT NULL,
-      contactId TEXT NOT NULL,
-      PRIMARY KEY (recommendationId, contactId)
+    CREATE TABLE IF NOT EXISTS recommenders (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      parentKind TEXT NOT NULL,
+      parentId TEXT NOT NULL,
+      contactId TEXT,
+      name TEXT NOT NULL,
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS received_recommendations (
@@ -331,6 +330,43 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_sync_operations_device_sequence ON sync_operations (deviceId, sequence);
     CREATE INDEX IF NOT EXISTS idx_sync_devices_profile ON sync_devices (accountId, profileId, lastSeenAt DESC);
     CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC);
+    CREATE INDEX IF NOT EXISTS idx_recommenders_parent ON recommenders (profileId, parentKind, parentId);
+    CREATE INDEX IF NOT EXISTS idx_recommenders_contact ON recommenders (contactId);
+  `);
+  createRecommenderTriggers(db);
+}
+
+/**
+ * Recommender rows follow their parent and their friend in the database
+ * itself, so every path that deletes or renames one (routes, sync, backup
+ * restores, Accept, Delete All My Data) does the same without each having
+ * to remember: deleting a show or recommendation deletes its rows, and
+ * deleting a friend clears the link and keeps the friend's name. Renaming
+ * a friend, or storing them again by id as a restore does, renames their
+ * rows, so a row's name is always the one to show.
+ * Each device's database does the same (Flutter's `LocalDatabase`), so none
+ * of this needs syncing. A `REPLACE` does not fire them (recursive triggers
+ * are off), so a restore that replaces a row by id keeps its recommenders.
+ * A migration that rebuilds one of these tables drops its triggers and must
+ * call this again.
+ */
+export function createRecommenderTriggers(db: Database.Database): void {
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS recommenders_show_deleted AFTER DELETE ON shows BEGIN
+      DELETE FROM recommenders WHERE parentKind = 'show' AND parentId = OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS recommenders_recommendation_deleted AFTER DELETE ON recommendations BEGIN
+      DELETE FROM recommenders WHERE parentKind = 'recommendation' AND parentId = OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS recommenders_contact_deleted AFTER DELETE ON contacts BEGIN
+      UPDATE recommenders SET contactId = NULL, name = OLD.name WHERE contactId = OLD.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS recommenders_contact_renamed AFTER UPDATE OF name ON contacts BEGIN
+      UPDATE recommenders SET name = NEW.name WHERE contactId = NEW.id;
+    END;
+    CREATE TRIGGER IF NOT EXISTS recommenders_contact_stored AFTER INSERT ON contacts BEGIN
+      UPDATE recommenders SET name = NEW.name WHERE contactId = NEW.id;
+    END;
   `);
 }
 
@@ -1420,6 +1456,67 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         payload.rating = toThreePoint(payload.rating);
         updatePayload.run(JSON.stringify(payload), operation.sequence);
       }
+    },
+    33: (db) => {
+      // Who recommended a show or recommendation becomes one table of rows
+      // that sync (src/lib/recommenders.ts), replacing two link tables that
+      // only the server wrote and nothing read. Links that still point at a
+      // show or recommendation and at a friend of the same profile move
+      // across with the friend's name; the rest are orphans, or hold a
+      // sender's profile id rather than a contact id, and are dropped.
+      // Devices receive the moved rows in the snapshot pass after their
+      // next sync. The id rule is copied here, not imported, so a later
+      // change to it cannot change what this migration did.
+      console.log("[DB] Migration v33: Recommender rows");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS recommenders (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          parentKind TEXT NOT NULL,
+          parentId TEXT NOT NULL,
+          contactId TEXT,
+          name TEXT NOT NULL,
+          createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        );
+        CREATE INDEX IF NOT EXISTS idx_recommenders_parent ON recommenders (profileId, parentKind, parentId);
+        CREATE INDEX IF NOT EXISTS idx_recommenders_contact ON recommenders (contactId);
+      `);
+      const tables = new Set(
+        (
+          db.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{
+            name: string;
+          }>
+        ).map((table) => table.name),
+      );
+      const now = Date.now();
+      if (tables.has("show_recommenders")) {
+        db.prepare(
+          `
+          INSERT OR IGNORE INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt)
+          SELECT 'show:' || s.id || ':contact:' || c.id, s.userId, s.profileId, 'show', s.id, c.id, c.name, ?
+          FROM show_recommenders link
+          JOIN shows s ON s.id = link.showId AND s.profileId IS NOT NULL
+          JOIN contacts c ON c.id = link.contactId AND c.profileId = s.profileId
+        `,
+        ).run(now);
+      }
+      if (tables.has("recommendation_recommenders")) {
+        db.prepare(
+          `
+          INSERT OR IGNORE INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt)
+          SELECT 'recommendation:' || r.id || ':contact:' || c.id, r.userId, r.profileId, 'recommendation', r.id, c.id, c.name, ?
+          FROM recommendation_recommenders link
+          JOIN recommendations r ON r.id = link.recommendationId AND r.profileId IS NOT NULL
+          JOIN contacts c ON c.id = link.contactId AND c.profileId = r.profileId
+        `,
+        ).run(now);
+      }
+      db.exec(`
+        DROP TABLE IF EXISTS show_recommenders;
+        DROP TABLE IF EXISTS recommendation_recommenders;
+      `);
+      createRecommenderTriggers(db);
     },
   };
 

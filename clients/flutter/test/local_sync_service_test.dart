@@ -1546,6 +1546,160 @@ void main() {
       });
     });
 
+    // Recommender rows are added from the snapshot and pulls, and only for a
+    // parent the device has; an authoritative pass removes the ones the
+    // server no longer has, unless their create is still queued here.
+    test('recommender rows follow the server, and need their parent', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-recommender';
+      final profileId = 'profile-$suffix';
+      final showId = 'show-$suffix';
+      final showRow = {
+        'id': showId,
+        'profileId': profileId,
+        'title': 'Andor',
+        'status': 'watching',
+        'updatedAt': 1000,
+      };
+      await database.upsertShow(
+        LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Andor',
+          status: 'watching',
+          updatedAt: 1000,
+          rawJson: jsonEncode(showRow),
+        ),
+      );
+      Map<String, Object?> row(String name, {String? parentId}) => {
+        'id': 'show:${parentId ?? showId}:name:${name.toLowerCase()}',
+        'profileId': profileId,
+        'parentKind': 'show',
+        'parentId': parentId ?? showId,
+        'contactId': null,
+        'name': name,
+        'createdAt': 1000,
+      };
+      Future<Set<String>> stored() async => {
+        for (final r in await database.getRecommenders(profileId: profileId))
+          r.name,
+      };
+      for (final name in ['Dropped', 'Queued']) {
+        await database.insertRecommender(LocalRecommender.fromRow(row(name)));
+      }
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: 'queued-$suffix',
+          profileId: profileId,
+          entityType: 'recommender',
+          entityId: row('Queued')['id'] as String,
+          action: 'create',
+          payloadJson: jsonEncode(row('Queued')),
+          createdAt: 1000,
+        ),
+      );
+
+      final seeded = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _snapshotSyncClient(
+          profileId: profileId,
+          shows: [showRow],
+          recommenders: [
+            row('Server'),
+            row('Orphan', parentId: 'gone-$suffix'),
+          ],
+        ),
+      );
+      await seeded.seedFromServerSnapshot(authoritative: true);
+      expect(await stored(), {'Queued', 'Server'});
+
+      final pulled = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _buildSyncClient(
+          profileId: profileId,
+          responseBody: {
+            'cursor': 2,
+            'latestSequence': 2,
+            'hasMore': false,
+            'operations': [
+              {
+                'sequence': 1,
+                'operationId': 'op-1-$suffix',
+                'profileId': profileId,
+                'deviceId': 'other-device',
+                'entityType': 'recommender',
+                'entityId': row('Pulled')['id'],
+                'action': 'create',
+                'payload': row('Pulled'),
+                'createdAt': 2000,
+                'receivedAt': 2000,
+              },
+              {
+                'sequence': 2,
+                'operationId': 'op-2-$suffix',
+                'profileId': profileId,
+                'deviceId': 'other-device',
+                'entityType': 'recommender',
+                'entityId': row('Server')['id'],
+                'action': 'delete',
+                'payload': {'id': row('Server')['id']},
+                'createdAt': 2000,
+                'receivedAt': 2000,
+              },
+            ],
+          },
+        ),
+      );
+      await pulled.pullAndApply();
+      expect(await stored(), {'Queued', 'Pulled'});
+    });
+
+    test('joining a profile stores its recommender rows', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-join';
+      final profileId = 'profile-$suffix';
+      final service = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _snapshotSyncClient(profileId: profileId),
+      );
+      await service.storeJoinedSnapshot(
+        ProfileSnapshot(
+          shows: [
+            {
+              'id': 'show-$suffix',
+              'title': 'Andor',
+              'status': 'watching',
+              'updatedAt': 1000,
+            },
+          ],
+          sources: const [],
+          recommendations: const [],
+          contacts: const [],
+          received: const [],
+          recommenders: [
+            {
+              'id': 'show:show-$suffix:name:pat',
+              'profileId': profileId,
+              'parentKind': 'show',
+              'parentId': 'show-$suffix',
+              'contactId': null,
+              'name': 'Pat',
+              'createdAt': 1000,
+            },
+          ],
+          cursor: 3,
+          generations: const SyncGenerations(profile: 0, householdSources: 0),
+        ),
+        settings: const {},
+      );
+      final stored = await database.getRecommenders(profileId: profileId);
+      expect(stored.map((row) => row.name), ['Pat']);
+    });
+
     // TMDB details are cache data: the server's copy replaces the device's
     // even when the row is not newer, and a row without any keeps the
     // device's.
@@ -1640,6 +1794,7 @@ SyncClient _snapshotSyncClient({
   List<Map<String, Object?>> recommendations = const [],
   List<Map<String, Object?>> received = const [],
   List<Map<String, Object?>> sent = const [],
+  List<Map<String, Object?>> recommenders = const [],
 }) {
   return SyncClient.forTesting(
     baseUrl: 'http://localhost:3000',
@@ -1661,11 +1816,17 @@ SyncClient _snapshotSyncClient({
           return http.Response(jsonEncode(received), 200);
         case '/api/share/sent':
           return http.Response(jsonEncode(sent), 200);
+        case _recommendersPath:
+          return http.Response(jsonEncode(recommenders), 200);
       }
       return http.Response(jsonEncode({'success': true}), 200);
     }),
   );
 }
+
+/// No route lists recommender rows; mocks answer this path for the
+/// snapshot's `recommenders`.
+const _recommendersPath = '/test/recommenders';
 
 /// A mock that also answers `GET /api/sync/snapshot`, from what [handler]
 /// answers for the list routes the snapshot gathers, so mocks written per
@@ -1690,6 +1851,7 @@ MockClient _withSnapshot(Future<http.Response> Function(http.Request) handler) {
         'contacts': await rows('/api/contacts'),
         'received': await rows('/api/share/received'),
         'sent': await rows('/api/share/sent'),
+        'recommenders': await rows(_recommendersPath),
         'cursor': 0,
         'generations': {'profile': 0, 'householdSources': 0},
       }),

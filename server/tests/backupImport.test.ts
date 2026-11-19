@@ -398,6 +398,7 @@ test("a device backup has the server's current format and columns", () => {
   assert.deepEqual(keys(backup.sources[0]), columns("sources"));
   assert.deepEqual(keys(backup.recommendations[0]), columns("recommendations"));
   assert.deepEqual(keys(backup.contacts[0]), columns("contacts"));
+  assert.deepEqual(keys(backup.recommenders[0]), columns("recommenders"));
   assert.deepEqual(keys(backup.profile), columns("profiles"));
 });
 
@@ -539,16 +540,16 @@ const mergeFixture = JSON.parse(
   fs.readFileSync(new URL("../../test/fixtures/backup-merge.json", import.meta.url), "utf8"),
 ) as {
   target: Record<
-    "shows" | "sources" | "recommendations" | "contacts",
+    "shows" | "sources" | "recommendations" | "contacts" | "recommenders",
     Array<Record<string, unknown>>
   >;
   backup: Record<string, unknown>;
   expected: Record<
-    "shows" | "sources" | "recommendations" | "contacts",
+    "shows" | "sources" | "recommendations" | "contacts" | "recommenders",
     Array<Record<string, unknown>>
   >;
   expectedReplace: Record<
-    "shows" | "sources" | "recommendations" | "contacts",
+    "shows" | "sources" | "recommendations" | "contacts" | "recommenders",
     Array<Record<string, unknown>>
   >;
 };
@@ -570,7 +571,13 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
   usePerProfileSources();
   const profileId = await createProfile(baseUrl, `Merge Fixture ${strategy}`);
   db.prepare("DELETE FROM contacts").run();
-  for (const table of ["shows", "sources", "recommendations", "contacts"] as const) {
+  for (const table of [
+    "shows",
+    "sources",
+    "recommendations",
+    "contacts",
+    "recommenders",
+  ] as const) {
     for (const row of mergeFixture.target[table]) insertRow(table, { ...row, profileId });
   }
 
@@ -598,6 +605,16 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
   const contacts = db
     .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
+  const recommenders = db
+    .prepare(
+      `SELECT r.parentKind, COALESCE(s.title, rec.title) AS parent, c.name AS friend, r.name
+       FROM recommenders r
+       LEFT JOIN shows s ON r.parentKind = 'show' AND s.id = r.parentId
+       LEFT JOIN recommendations rec ON r.parentKind = 'recommendation' AND rec.id = r.parentId
+       LEFT JOIN contacts c ON c.id = r.contactId
+       WHERE r.profileId = ?`,
+    )
+    .all(profileId) as Array<Record<string, unknown>>;
   return {
     shows: shows.sort(byLowerCase("title")),
     sources: sources
@@ -612,6 +629,9 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
       .sort(byLowerCase("name")),
     recommendations: recommendations.sort(byLowerCase("title")),
     contacts: contacts.sort(byLowerCase("name")),
+    recommenders: recommenders.sort(
+      (a, b) => byLowerCase("parent")(a, b) || byLowerCase("name")(a, b),
+    ),
   };
 }
 

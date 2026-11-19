@@ -13,6 +13,7 @@ import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { recommendersOf, recordRecommender } from "../services/recommenders";
 import { listRecommendations } from "../services/profileSnapshot";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import {
@@ -161,7 +162,8 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 
 // Promote a recommendation to a real show. Looks up TMDB metadata
 // for the row if a tmdbId is set, copies into shows, attributes
-// the recommender in the show's `comments`, and removes the rec.
+// the recommender in the show's `comments`, copies its recommender
+// rows to the show, and removes the rec.
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
@@ -261,6 +263,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     }
   }
 
+  // Read before the delete, which takes them with the recommendation.
+  const recommenders = recommendersOf(activeProfileId, "recommendation", recId);
   db.prepare("DELETE FROM recommendations WHERE id = ? AND profileId = ?").run(
     recId,
     activeProfileId,
@@ -281,6 +285,20 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
         tmdbData: parseJsonColumn(show.tmdbData),
       },
       createdAt: show.updatedAt,
+      requestMethod: req.method,
+      requestUrl: req.originalUrl,
+    });
+  }
+  // The show keeps who recommended it, logged after the show's create so
+  // a device pulls the show first.
+  for (const recommender of recommenders) {
+    recordRecommender({
+      accountId,
+      profileId: activeProfileId,
+      parentKind: "show",
+      parentId: newShowId,
+      contactId: recommender.contactId,
+      name: recommender.name,
       requestMethod: req.method,
       requestUrl: req.originalUrl,
     });

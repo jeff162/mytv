@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/backup/backup_export.dart';
 import 'package:mytv_flutter/src/backup/backup_import.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 
 import 'support/test_database.dart';
@@ -78,17 +79,45 @@ void main() {
         ),
       );
     }
+    for (final row in (target['recommenders'] as List).cast<Map>()) {
+      final parentId = '${row['parentId']}-$profileId';
+      final contactId = row['contactId'] == null
+          ? null
+          : '${row['contactId']}-$profileId';
+      await database.insertRecommender(
+        LocalRecommender(
+          id: recommenderId(
+            parentKind: row['parentKind'] as String,
+            parentId: parentId,
+            contactId: contactId,
+            name: row['name'] as String,
+          ),
+          profileId: profileId,
+          parentKind: row['parentKind'] as String,
+          parentId: parentId,
+          contactId: contactId,
+          name: row['name'] as String,
+          createdAt: row['createdAt'] as int,
+        ),
+      );
+    }
     return profileId;
   }
 
   // The fixture backup with seedTarget's per-profile suffix on its show
   // ids, so a show it shares with the target matches by id as it does on
-  // the server.
+  // the server, and on the recommender rows that name them.
   Map<String, Object?> backupFor(String profileId) => {
     ...backup,
     'shows': [
       for (final row in (backup['shows'] as List).cast<Map>())
         {...row, 'id': '${row['id']}-$profileId'},
+    ],
+    'recommenders': [
+      for (final row in (backup['recommenders'] as List).cast<Map>())
+        row['parentKind'] == 'show'
+            ? {...row, 'parentId': '${row['parentId']}-$profileId'}
+            : row,
     ],
   };
 
@@ -115,6 +144,34 @@ void main() {
     ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
     final contacts = await database.getContacts(profileId: profileId)
       ..sort((a, b) => byName(a.name, b.name));
+    final showTitles = {
+      for (final show in await database.getShows(profileId: profileId))
+        show.id: show.title,
+    };
+    final recTitles = {
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        rec.id: rec.title,
+    };
+    final contactNames = {
+      for (final contact in contacts) contact.id: contact.name,
+    };
+    final recommenders =
+        [
+          for (final row in await database.getRecommenders(
+            profileId: profileId,
+          ))
+            {
+              'parentKind': row.parentKind,
+              'parent': row.parentKind == 'show'
+                  ? showTitles[row.parentId]
+                  : recTitles[row.parentId],
+              'friend': contactNames[row.contactId],
+              'name': row.name,
+            },
+        ]..sort((a, b) {
+          final byParent = byName(a['parent']!, b['parent']!);
+          return byParent != 0 ? byParent : byName(a['name']!, b['name']!);
+        });
     return {
       'shows': [
         for (final show in shows)
@@ -152,6 +209,7 @@ void main() {
             'secret': contact.secret,
           },
       ],
+      'recommenders': recommenders,
     };
   }
 
@@ -245,6 +303,7 @@ void main() {
       'sources': [],
       'recommendations': [],
       'contacts': [],
+      'recommenders': [],
     });
     expect(await database.getQueuedOperations(profileId: profileId), isEmpty);
     expect(await fixtureRows(otherId), otherBefore);
@@ -281,7 +340,14 @@ void main() {
     expect(payload.containsKey('title'), isFalse);
     expect(payload.containsKey('currentEpisode'), isTrue);
     expect(payload['baseVersions'], {'progress': 1});
-    expect(queued.where((op) => op.action == 'create').length, 2 + 5 + 1 + 1);
+    // Four recommender rows are new; Severance already had Sid.
+    expect(
+      queued.where((op) => op.action == 'create').length,
+      2 + 5 + 1 + 1 + 4,
+    );
+    for (final op in queued.where((op) => op.entityType == 'recommender')) {
+      expect(op.createdAt, isNot(1000), reason: 'dated by the merge');
+    }
   });
 
   test('merging the same backup twice adds nothing new', () async {
@@ -304,6 +370,11 @@ void main() {
     expect(again.friendsAdded, 0);
     // The hand-entered show the first merge added now matches by title.
     expect(again.showsAdded, 0);
+    final recommenderCreates = await database.getQueuedOperations(
+      profileId: profileId,
+      entityTypes: {'recommender'},
+    );
+    expect(recommenderCreates, hasLength(4));
   });
 
   group('import as recommendations', () {

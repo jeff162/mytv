@@ -10,6 +10,7 @@ import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import 'household_inbox.dart';
 import 'recommendation_mutation_service.dart';
+import 'recommender_rows.dart';
 import 'share_bundle.dart';
 
 /// How an import treats a show from a friend's code. The server's
@@ -36,6 +37,7 @@ class IncomingShowContext {
   }) : _recommendations = [
          for (final recommendation in recommendations)
            (
+             id: recommendation.id,
              tmdbId: ShowPayloadHelper.asIntValue(
                ShowPayloadHelper.decodeObjectMap(
                  recommendation.rawJson,
@@ -48,15 +50,22 @@ class IncomingShowContext {
          for (final show in shows)
            ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.isArchived,
        },
+       _libraryIds = {
+         for (final show in shows)
+           ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.id,
+       },
        _received = [
          for (final row in received)
            (tmdbId: row.tmdbId, title: row.title?.toLowerCase()),
        ];
 
-  final List<({int? tmdbId, String title})> _recommendations;
+  final List<({String id, int? tmdbId, String title})> _recommendations;
 
   /// Whether each library show, by TMDB id, is archived.
   final Map<int, bool> _library;
+
+  /// Each library show's id, by TMDB id.
+  final Map<int, String> _libraryIds;
   final List<({int? tmdbId, String? title})> _received;
 
   IncomingShowKind classify(ShareBundleShow show) {
@@ -93,10 +102,30 @@ class IncomingShowContext {
     return isRecommendation ? ExistingShow.recommendation : null;
   }
 
-  /// Counts a show the import just added, so a later copy of it in the same
-  /// code is a duplicate, as on the server.
-  void addRecommendation(ShareBundleShow show) {
+  /// What a duplicate [show] duplicates, for recording its recommender: the
+  /// recommendation it matches, else the library show, as the server's
+  /// import looks (`findRecommendationId`, then `findLibraryShowId`).
+  ({String kind, String id})? duplicateOf(ShareBundleShow show) {
+    final tmdbId = show.tmdbId;
+    final title = show.title.toLowerCase();
+    final recommendation = _recommendations
+        .where(
+          (row) =>
+              (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
+        )
+        .firstOrNull;
+    if (recommendation != null) {
+      return (kind: 'recommendation', id: recommendation.id);
+    }
+    final showId = tmdbId == null ? null : _libraryIds[tmdbId];
+    return showId == null ? null : (kind: 'show', id: showId);
+  }
+
+  /// Counts a show the import just added as recommendation [id], so a later
+  /// copy of it in the same code is a duplicate of it, as on the server.
+  void addRecommendation(ShareBundleShow show, String id) {
     _recommendations.add((
+      id: id,
       tmdbId: show.tmdbId,
       title: show.title.toLowerCase(),
     ));
@@ -149,9 +178,10 @@ class ShareImportPreview extends ShareImportCheck {
 
 /// Imports friends' share codes on the device, the local-first port of the
 /// server's `POST /api/share/import`: it opens the code with the friends'
-/// secrets, records each show as received from that friend, and adds the
-/// shows that are not duplicates as recommendations. Everything is queued
-/// for sync, so an import works offline.
+/// secrets, records each show as received from that friend, adds the shows
+/// that are not duplicates as recommendations, and records the friend as a
+/// recommender of each new recommendation and of whatever a duplicate
+/// matched. Everything is queued for sync, so an import works offline.
 class ShareImportService {
   ShareImportService({
     required this.database,
@@ -164,6 +194,10 @@ class ShareImportService {
   final RecommendationMutationService recommendations;
   final Future<String?> Function() profileIdProvider;
   final Uuid _uuid;
+  late final RecommenderRows _recommenders = RecommenderRows(
+    database: database,
+    uuid: _uuid,
+  );
 
   Future<ShareImportCheck> check(ShareEnvelope envelope) async {
     final profileId = await _profileId();
@@ -254,6 +288,16 @@ class ShareImportService {
   }) async {
     final context = await _context(profileId, senderId);
     var imported = 0;
+    // The sender as a recommender: the friend when they are one, and
+    // otherwise the name, as on the server.
+    Future<void> recordSender(String parentKind, String parentId) =>
+        _recommenders.add(
+          profileId: profileId,
+          parentKind: parentKind,
+          parentId: parentId,
+          contactId: contactId.isEmpty ? null : contactId,
+          name: recommender,
+        );
 
     for (final show in shows) {
       // Classify before recording this receipt, so the show does not match
@@ -270,10 +314,15 @@ class ShareImportService {
           title: show.title,
         ),
       );
-      if (kind == IncomingShowKind.duplicate) continue;
+      if (kind == IncomingShowKind.duplicate) {
+        if (context.duplicateOf(show) case (:final kind, :final id)) {
+          await recordSender(kind, id);
+        }
+        continue;
+      }
 
       // Share codes carry no notes.
-      await recommendations.createRecommendation(
+      final recommendationId = await recommendations.createRecommendation(
         title: show.title,
         recommender: recommender,
         service: show.service,
@@ -281,7 +330,8 @@ class ShareImportService {
         tmdbId: show.tmdbId,
         posterUrl: show.posterUrl,
       );
-      context.addRecommendation(show);
+      await recordSender('recommendation', recommendationId);
+      context.addRecommendation(show, recommendationId);
       imported++;
     }
     return imported;

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
+import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
@@ -114,6 +115,57 @@ void main() {
         ('show', 'create', show.id),
         ('recommendation', 'delete', recommendation.id),
       ]),
+    );
+  });
+
+  test('accept carries the recommendation\'s recommenders to the show, '
+      'queued between the show and the delete', () async {
+    final (service, recommendation) = await seed();
+    final profileId = recommendation.profileId;
+    await database.upsertContact(
+      LocalContact(
+        id: 'sally-$profileId',
+        profileId: profileId,
+        name: 'Sally',
+        updatedAt: 1,
+      ),
+    );
+    for (final (contactId, name) in [
+      ('sally-$profileId', 'Sally'),
+      (null, 'Uncle Bob'),
+    ]) {
+      await RecommenderRows(database: database).add(
+        profileId: profileId,
+        parentKind: 'recommendation',
+        parentId: recommendation.id,
+        contactId: contactId,
+        name: name,
+      );
+    }
+
+    final show = await service.acceptRecommendation(recommendation);
+
+    // The recommendation's own went with it.
+    final rows = await database.getRecommenders(profileId: profileId);
+    expect(rows.map((row) => (row.parentKind, row.parentId, row.contactId)), [
+      ('show', show.id, 'sally-$profileId'),
+      ('show', show.id, null),
+    ]);
+    final queued = await database.getQueuedOperations(profileId: profileId);
+    expect(
+      queued
+          .where(
+            (op) =>
+                op.entityType != 'recommender' ||
+                op.entityId!.startsWith('show:'),
+          )
+          .map((op) => (op.entityType, op.action)),
+      [
+        ('show', 'create'),
+        ('recommender', 'create'),
+        ('recommender', 'create'),
+        ('recommendation', 'delete'),
+      ],
     );
   });
 

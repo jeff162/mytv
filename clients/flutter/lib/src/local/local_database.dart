@@ -14,7 +14,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 9;
+  static const int schemaVersion = 10;
   Database? _db;
   Future<void>? _initializing;
 
@@ -76,6 +76,9 @@ class LocalDatabase {
         }
         if (oldVersion < 9) {
           await _migrateToVersion9(db);
+        }
+        if (oldVersion < 10) {
+          await _createRecommenders(db);
         }
       },
     );
@@ -441,6 +444,7 @@ class LocalDatabase {
 
     await _createReceivedRecommendations(db);
     await _createSentRecommendations(db);
+    await _createRecommenders(db);
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
@@ -484,6 +488,62 @@ class LocalDatabase {
     await db.execute(
       'CREATE INDEX IF NOT EXISTS idx_sent_profile ON sent_recommendations (profileId, friendProfileId)',
     );
+  }
+
+  /// Version 10: recommender rows (see [LocalRecommender]). The triggers
+  /// do on the device what the server's do (`createRecommenderTriggers` in
+  /// database-migrations.ts): deleting a show or recommendation deletes its
+  /// rows, deleting a friend clears the link and keeps the name, and
+  /// renaming a friend, or storing them again by id, renames their rows.
+  /// Every device and the server
+  /// apply the same deletes and renames, so this needs no syncing. A
+  /// `REPLACE` does not fire them, so storing a pulled row again keeps its
+  /// recommenders.
+  Future<void> _createRecommenders(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS recommenders (
+        id TEXT PRIMARY KEY,
+        profileId TEXT NOT NULL,
+        parentKind TEXT NOT NULL,
+        parentId TEXT NOT NULL,
+        contactId TEXT,
+        name TEXT NOT NULL,
+        createdAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recommenders_parent ON recommenders (profileId, parentKind, parentId)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_recommenders_contact ON recommenders (contactId)',
+    );
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS recommenders_show_deleted AFTER DELETE ON shows BEGIN
+        DELETE FROM recommenders WHERE parentKind = 'show' AND parentId = OLD.id;
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS recommenders_recommendation_deleted AFTER DELETE ON recommendations BEGIN
+        DELETE FROM recommenders WHERE parentKind = 'recommendation' AND parentId = OLD.id;
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS recommenders_contact_deleted AFTER DELETE ON contacts BEGIN
+        UPDATE recommenders SET contactId = NULL, name = OLD.name WHERE contactId = OLD.id;
+      END
+    ''');
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS recommenders_contact_renamed AFTER UPDATE OF name ON contacts BEGIN
+        UPDATE recommenders SET name = NEW.name WHERE contactId = NEW.id;
+      END
+    ''');
+    // A friend stored again by id (`upsertContact` replaces the row) is an
+    // insert, not an update, and may carry a new name.
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS recommenders_contact_stored AFTER INSERT ON contacts BEGIN
+        UPDATE recommenders SET name = NEW.name WHERE contactId = NEW.id;
+      END
+    ''');
   }
 
   Future<Database> _requireDb() async {
@@ -622,6 +682,7 @@ class LocalDatabase {
     required List<LocalContact> contacts,
     required List<LocalReceivedRecommendation> received,
     required List<LocalSentRecommendation> sent,
+    List<LocalRecommender> recommenders = const [],
     required Map<String, String> settings,
   }) async {
     final db = await _requireDb();
@@ -654,6 +715,13 @@ class LocalDatabase {
       for (final row in sent) {
         batch.insert(
           'sent_recommendations',
+          row.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+      for (final row in recommenders) {
+        batch.insert(
+          'recommenders',
           row.toRow(),
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
@@ -718,6 +786,46 @@ class LocalDatabase {
       orderBy: 'sentAt ASC',
     );
     return rows.map(LocalSentRecommendation.fromRow).toList();
+  }
+
+  /// Adds a recommender row unless one with its id is stored: rows never
+  /// change, and two devices adding the same person make the same id.
+  /// Returns whether it was added.
+  Future<bool> insertRecommender(LocalRecommender row) async {
+    final db = await _requireDb();
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        'recommenders',
+        columns: ['id'],
+        where: 'id = ?',
+        whereArgs: [row.id],
+        limit: 1,
+      );
+      if (existing.isNotEmpty) return false;
+      await txn.insert('recommenders', row.toRow());
+      return true;
+    });
+  }
+
+  /// The profile's recommender rows, oldest first; with [parentKind] and
+  /// [parentId], one parent's.
+  Future<List<LocalRecommender>> getRecommenders({
+    required String profileId,
+    String? parentKind,
+    String? parentId,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'recommenders',
+      where: parentKind == null
+          ? 'profileId = ?'
+          : 'profileId = ? AND parentKind = ? AND parentId = ?',
+      whereArgs: parentKind == null
+          ? [profileId]
+          : [profileId, parentKind, parentId],
+      orderBy: 'createdAt ASC, id ASC',
+    );
+    return rows.map(LocalRecommender.fromRow).toList();
   }
 
   Future<void> deleteEntity({required String table, required String id}) async {
@@ -1234,6 +1342,7 @@ class LocalDatabase {
       await txn.delete('contacts');
       await txn.delete('received_recommendations');
       await txn.delete('sent_recommendations');
+      await txn.delete('recommenders');
       await txn.delete('sync_queue');
       await txn.delete('app_settings');
     });

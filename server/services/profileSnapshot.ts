@@ -55,3 +55,12 @@ export function listSent(profileId: string | undefined): unknown[] {
     )
     .all(profileId);
 }
+
+/** The profile's recommender rows (src/lib/recommenders.ts). */
+export function listRecommenders(profileId: string | undefined): unknown[] {
+  return db
+    .prepare(
+      "SELECT id, profileId, parentKind, parentId, contactId, name, createdAt FROM recommenders WHERE profileId = ? ORDER BY createdAt, id",
+    )
+    .all(profileId);
+}

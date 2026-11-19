@@ -13,22 +13,25 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 4;
+const backupFormatVersion = 5;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not
 /// restore, so a format 2 profile backup reads as format 3. Format 4 rates
 /// shows out of 3, and restore maps older ratings (`readImportFile`).
+/// Format 5 changed only a full backup's recommender links, so an older
+/// profile backup reads as format 5.
 const oldestRestorableBackupFormat = 2;
 
 /// What a device can back up: the active profile's view of its data, in the
 /// server's `mytv-backup-all` / `mytv-backup-shows` format. A server-wide
 /// `mytv-backup-full` needs every profile, which only the server has.
 enum DeviceBackupKind {
-  /// Shows, sources, recommendations, friends, profile and settings.
+  /// Shows, sources, recommendations, friends, recommenders, profile and
+  /// settings.
   profile('mytv-backup-all'),
 
-  /// Shows and settings only.
+  /// Shows, their recommenders, and settings.
   showsOnly('mytv-backup-shows');
 
   const DeviceBackupKind(this.type);
@@ -46,6 +49,7 @@ class DeviceBackupInput {
     required this.sources,
     required this.recommendations,
     required this.contacts,
+    required this.recommenders,
     required this.schemaVersion,
     required this.exportedAt,
   });
@@ -57,6 +61,7 @@ class DeviceBackupInput {
   final List<LocalSource> sources;
   final List<LocalRecommendation> recommendations;
   final List<LocalContact> contacts;
+  final List<LocalRecommender> recommenders;
 
   /// This device's database schema. Written for diagnosis only, as on the
   /// server; import does not read it, and the numbering is Flutter's own.
@@ -113,6 +118,12 @@ Future<Map<String, Object?>> buildDeviceBackup(
               serverContactRow(contact, accountId),
           ]
         : const <Object?>[],
+    // A shows-only backup carries the shows' own, as the server's does.
+    'recommenders': [
+      for (final row in input.recommenders)
+        if (full || row.parentKind == 'show')
+          serverRecommenderRow(row, accountId),
+    ],
     'profile': full
         ? {
             'id': profileId,
@@ -256,6 +267,14 @@ Map<String, Object?> serverContactRow(LocalContact contact, String accountId) {
     'secret': contact.secret,
     'updatedAt': contact.updatedAt,
   };
+}
+
+/// A recommender row as the server's `recommenders` table holds it.
+Map<String, Object?> serverRecommenderRow(
+  LocalRecommender row,
+  String accountId,
+) {
+  return {...row.toRow(), 'userId': accountId};
 }
 
 /// The server keeps TMDB data as JSON text; the device may hold it decoded.

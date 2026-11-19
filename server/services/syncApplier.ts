@@ -10,6 +10,8 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { readPictureFields } from "./profileCreation";
+import { insertRecommender } from "./recommenders";
+import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
   clearFieldEdits,
@@ -72,6 +74,8 @@ export function applySyncOperation(
       return applyReceivedOperation(operation, context);
     case "sent":
       return applySentOperation(operation, context);
+    case "recommender":
+      return applyRecommenderOperation(operation, context);
     case "profile":
       return applyProfileOperation(operation, context);
     default:
@@ -554,6 +558,75 @@ function applySentOperation(
     nullableNumber(payload.sentAt) ?? operation.createdAt,
   );
   return { status: "applied" };
+}
+
+/**
+ * A recommender row is only created or deleted (src/lib/recommenders.ts).
+ * Its id is derived from what it says, so two devices adding the same
+ * person make the same row, and the second create is ignored by id.
+ */
+function applyRecommenderOperation(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  const payload = objectPayload(operation.payload);
+  const id = stableEntityId(operation, payload);
+  if (!id) return { status: "skipped", reason: "missing recommender id" };
+
+  if (operation.action === "delete") {
+    const existing = db
+      .prepare("SELECT createdAt FROM recommenders WHERE id = ? AND profileId = ?")
+      .get(id, context.profileId) as { createdAt: number } | undefined;
+    // Added again since the delete was made.
+    if (existing && existing.createdAt > operation.createdAt) {
+      return { status: "skipped", reason: "stale recommender delete" };
+    }
+    db.prepare("DELETE FROM recommenders WHERE id = ? AND profileId = ?").run(
+      id,
+      context.profileId,
+    );
+    recordDeleteTombstone(operation, context, id, context.profileId);
+    return { status: "applied" };
+  }
+
+  if (operation.action !== "create") {
+    return { status: "skipped", reason: `unsupported recommender action ${operation.action}` };
+  }
+  const parentKind = payload?.parentKind;
+  const parentId = nullableString(payload?.parentId);
+  const name = nullableString(payload?.name);
+  if (!payload || !isRecommenderParentKind(parentKind) || !parentId || !name?.trim()) {
+    return { status: "skipped", reason: "missing recommender create payload" };
+  }
+  if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
+    return { status: "skipped", reason: "stale recommender create after delete" };
+  }
+  // Refused rather than stored without a parent, which nothing would
+  // clean up: the parent was deleted elsewhere, and devices delete its
+  // rows with it.
+  const parentTable = parentKind === "show" ? "shows" : "recommendations";
+  if (
+    !db
+      .prepare(`SELECT 1 FROM ${parentTable} WHERE id = ? AND profileId = ?`)
+      .get(parentId, context.profileId)
+  ) {
+    return { status: "skipped", reason: "stale recommender create after its parent's delete" };
+  }
+  const result = insertRecommender({
+    accountId: context.accountId,
+    profileId: context.profileId,
+    parentKind,
+    parentId,
+    contactId: nullableString(payload.contactId),
+    name,
+    createdAt: nullableNumber(payload.createdAt) ?? operation.createdAt,
+    id,
+  });
+  if (!result) return { status: "skipped", reason: "missing recommender create payload" };
+  clearOperationTombstone(operation, context, id, context.profileId);
+  // Devices pull the row as stored: without a link to a friend deleted
+  // since, and with the friend's current name.
+  return { status: "applied", canonicalPayload: { ...result.row } };
 }
 
 function applyContactOperation(

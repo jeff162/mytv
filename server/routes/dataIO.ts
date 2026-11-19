@@ -67,6 +67,8 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
+import { isRecommenderParentKind } from "../../src/lib/recommenders";
+import { insertRecommender } from "../services/recommenders";
 
 // The fields a Merge copies from a backup's newer copy of a show, recorded
 // as edited at the backup row's time so newest edit wins still holds for
@@ -187,8 +189,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         recommendations: db.prepare("SELECT * FROM recommendations").all(),
         contacts: db.prepare("SELECT * FROM contacts").all(),
         accountSettings: db.prepare("SELECT * FROM account_settings").all(),
-        showRecommenders: db.prepare("SELECT * FROM show_recommenders").all(),
-        recommendationRecommenders: db.prepare("SELECT * FROM recommendation_recommenders").all(),
+        recommenders: db.prepare("SELECT * FROM recommenders").all(),
         receivedRecommendations: db.prepare("SELECT * FROM received_recommendations").all(),
         sentRecommendations: db.prepare("SELECT * FROM sent_recommendations").all(),
         pendingRecommendations: db.prepare("SELECT * FROM pending_recommendations").all(),
@@ -228,6 +229,11 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         sources: [],
         recommendations: [],
         contacts: [],
+        // The shows' own recommenders; links to friends the backup does
+        // not carry are kept on restore when the friend is still there.
+        recommenders: db
+          .prepare("SELECT * FROM recommenders WHERE profileId = ? AND parentKind = 'show'")
+          .all(req.profileId),
         profile: null,
         settings: readAccountSettings(accountId),
       };
@@ -241,6 +247,9 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       .prepare("SELECT * FROM recommendations WHERE profileId = ?")
       .all(req.profileId);
     const contacts = db.prepare("SELECT * FROM contacts WHERE profileId = ?").all(req.profileId);
+    const recommenders = db
+      .prepare("SELECT * FROM recommenders WHERE profileId = ?")
+      .all(req.profileId);
 
     const profile = db.prepare("SELECT * FROM profiles WHERE id = ?").get(req.profileId) || null;
 
@@ -261,6 +270,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       sources,
       recommendations,
       contacts,
+      recommenders,
       profile,
       settings: readAccountSettings(accountId),
     };
@@ -384,6 +394,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     sources = [],
     recommendations = [],
     contacts = [],
+    recommenders = [],
     profile,
     instanceId: incomingInstanceId,
   } = backup;
@@ -506,6 +517,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         return; // Stop here, don't import the rest
       }
 
+      // Each backup row's id here, for the recommender rows that name it.
+      const idsHere: RestoredIds = {
+        show: new Map(),
+        recommendation: new Map(),
+        contact: new Map(),
+      };
+
       // Migrate shows (additive or replace)
       const handEnteredMatches =
         strategy === "additive"
@@ -528,6 +546,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                   .get(req.profileId, show.tmdbId) as
                   Pick<ShowRow, "id" | "updatedAt"> | undefined);
           if (existing) {
+            if (show.id) idsHere.show.set(show.id, existing.id);
             // Ensure we use timestamps for comparison. If backup is older, skip.
             const existingTime = existing.updatedAt ?? 0;
             const newTime = show.updatedAt ?? Date.now();
@@ -574,8 +593,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
+        const newShowId = crypto.randomUUID();
+        if (show.id) idsHere.show.set(show.id, newShowId);
         insertStmt.run(
-          crypto.randomUUID(),
+          newShowId,
           accountId,
           req.profileId,
           show.title,
@@ -665,12 +686,17 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           const existing = db
             .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
             .get(req.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
-          if (existing) continue; // Basic additive for recommendations
+          if (existing) {
+            if (rec.id) idsHere.recommendation.set(rec.id, existing.id);
+            continue; // Basic additive for recommendations
+          }
         }
+        const newRecId = crypto.randomUUID();
+        if (rec.id) idsHere.recommendation.set(rec.id, newRecId);
         db.prepare(
           "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
-          crypto.randomUUID(),
+          newRecId,
           accountId,
           req.profileId,
           rec.title,
@@ -696,7 +722,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           const existing = db
             .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
             .get(req.profileId, contact.name.toLowerCase()) as Pick<ContactRow, "id"> | undefined;
-          if (existing) continue;
+          if (existing) {
+            if (contact.id) idsHere.contact.set(contact.id, existing.id);
+            continue;
+          }
         }
         // Pre-v6 backups stored the friend's id in `profileId` and
         // had no `friendProfileId` field. v6+ backups have
@@ -708,10 +737,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           "friendProfileId" in contact
             ? (contact.friendProfileId ?? null)
             : (contact.profileId ?? null);
+        const newContactId = crypto.randomUUID();
+        if (contact.id) idsHere.contact.set(contact.id, newContactId);
         db.prepare(
           "INSERT OR REPLACE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
         ).run(
-          crypto.randomUUID(),
+          newContactId,
           accountId,
           req.profileId,
           contact.name,
@@ -720,6 +751,11 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           contact.updatedAt ?? Date.now(),
         );
       }
+
+      restoreRecommenders(recommenders, idsHere, () => ({
+        accountId,
+        profileId: req.profileId!,
+      }));
 
       if (profile && profile.id === req.profileId) {
         // A backup without a secret leaves the profile's own in place.
@@ -795,7 +831,7 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
 // table, then re-insert from the backup *preserving original ids*
 // (profile / source / show / etc). Preserving ids matters because
 // FK references between tables (shows.profileId, sources.profileId,
-// show_recommenders.showId, etc.) are by id — minting fresh ones
+// recommenders.parentId, etc.) are by id — minting fresh ones
 // would break the graph.
 //
 // Additive strategy: match each backup profile against the target
@@ -805,8 +841,9 @@ router.delete("/api/data", authMiddleware, (req: AuthedRequest, res) => {
 // insert the profile row + every row that references it verbatim.
 // Account-scoped tables (account_settings, contacts) follow
 // target-wins-on-conflict semantics; share cross-references
-// (show_recommenders, sent/received/pending recs) use INSERT OR
-// IGNORE because their PKs already enforce uniqueness.
+// (sent/received/pending recs) use INSERT OR IGNORE because their
+// PKs already enforce uniqueness. Recommender rows follow their
+// show, recommendation and friend to the row each matched.
 //
 // Both strategies run inside a single db.transaction() so a
 // partway failure doesn't leave the database half-restored.
@@ -825,12 +862,7 @@ function importFullBackup(
   const accountSettings: any[] = Array.isArray(payload.accountSettings)
     ? payload.accountSettings
     : [];
-  const showRecommenders: any[] = Array.isArray(payload.showRecommenders)
-    ? payload.showRecommenders
-    : [];
-  const recommendationRecommenders: any[] = Array.isArray(payload.recommendationRecommenders)
-    ? payload.recommendationRecommenders
-    : [];
+  const recommenders: any[] = Array.isArray(payload.recommenders) ? payload.recommenders : [];
   const receivedRecommendations: any[] = Array.isArray(payload.receivedRecommendations)
     ? payload.receivedRecommendations
     : [];
@@ -893,8 +925,7 @@ function importFullBackup(
         "recommendations",
         "contacts",
         "account_settings",
-        "show_recommenders",
-        "recommendation_recommenders",
+        "recommenders",
         "received_recommendations",
         "sent_recommendations",
         "pending_recommendations",
@@ -931,17 +962,16 @@ function importFullBackup(
           "INSERT OR REPLACE INTO account_settings (accountId, key, value, updatedAt) VALUES (?, ?, ?, ?)",
         ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
       }
-      for (const r of showRecommenders) {
-        db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(
-          r.showId,
-          r.contactId,
-        );
-      }
-      for (const r of recommendationRecommenders) {
-        db.prepare(
-          "INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)",
-        ).run(r.recommendationId, r.contactId);
-      }
+      // Every row keeps its id, so the backup's rows name them as they are.
+      const sameIds = {
+        show: { get: (id: string) => id },
+        recommendation: { get: (id: string) => id },
+        contact: { get: (id: string) => id },
+      } as unknown as RestoredIds;
+      restoreRecommenders(recommenders, sameIds, (r) => ({
+        accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
+        profileId: r.profileId,
+      }));
       for (const r of receivedRecommendations) {
         db.prepare(
           "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -996,10 +1026,18 @@ function importFullBackup(
       // profile metadata (name, picture, etc.).
     }
 
+    // Each backup row's id here: its own, or that of the row it matched.
+    const idsHere: RestoredIds = {
+      show: new Map(),
+      recommendation: new Map(),
+      contact: new Map(),
+    };
+
     for (const show of shows) {
       const existing = db
         .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
         .get(show.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
+      idsHere.show.set(show.id, existing?.id ?? show.id);
       if (existing) {
         const existingTime = existing.updatedAt ?? 0;
         const newTime = show.updatedAt ?? Date.now();
@@ -1068,6 +1106,7 @@ function importFullBackup(
       const existing = db
         .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
         .get(rec.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
+      idsHere.recommendation.set(rec.id, existing?.id ?? rec.id);
       if (existing) continue;
       insertRecommendationRaw(rec);
     }
@@ -1080,6 +1119,7 @@ function importFullBackup(
       const existing = db
         .prepare("SELECT id FROM contacts WHERE profileId = ? AND LOWER(name) = ?")
         .get(c.profileId, String(c.name || "").toLowerCase()) as Pick<ContactRow, "id"> | undefined;
+      idsHere.contact.set(c.id, existing?.id ?? c.id);
       if (existing) continue;
       insertContactRaw(c);
     }
@@ -1093,17 +1133,10 @@ function importFullBackup(
       ).run(a.accountId, a.key, a.value, a.updatedAt ?? Date.now());
     }
 
-    for (const r of showRecommenders) {
-      db.prepare("INSERT OR IGNORE INTO show_recommenders (showId, contactId) VALUES (?, ?)").run(
-        r.showId,
-        r.contactId,
-      );
-    }
-    for (const r of recommendationRecommenders) {
-      db.prepare(
-        "INSERT OR IGNORE INTO recommendation_recommenders (recommendationId, contactId) VALUES (?, ?)",
-      ).run(r.recommendationId, r.contactId);
-    }
+    restoreRecommenders(recommenders, idsHere, (r) => ({
+      accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
+      profileId: r.profileId,
+    }));
     for (const r of receivedRecommendations) {
       db.prepare(
         "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -1304,6 +1337,63 @@ function fillReceivedFriendProfileIds(): void {
     WHERE friendProfileId IS NULL
   `,
   ).run();
+}
+
+// Where each backup show, recommendation and friend id points after an
+// import: the row it was inserted as, or the profile's row it matched.
+interface RestoredIds {
+  show: Map<string, string>;
+  recommendation: Map<string, string>;
+  contact: Map<string, string>;
+}
+
+// A backup's recommender rows, pointed at their parent's and friend's ids
+// after the import. A row whose parent the import left out is dropped. A
+// friend the backup does not carry, as in a shows-only backup, stays
+// linked when the profile still has them, and is otherwise left as the
+// name. The id is derived again, because the parent's may have changed,
+// unless nothing it names moved, and a row the profile already has is left
+// alone.
+function restoreRecommenders(
+  rows: unknown,
+  idsHere: RestoredIds,
+  owner: (row: any) => { accountId: string; profileId: unknown },
+): void {
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || typeof row !== "object") continue;
+    const r = row as Record<string, any>;
+    if (!isRecommenderParentKind(r.parentKind) || typeof r.parentId !== "string") continue;
+    if (typeof r.name !== "string") continue;
+    const parentId = idsHere[r.parentKind].get(r.parentId);
+    const { accountId, profileId } = owner(r);
+    if (!parentId || typeof profileId !== "string") continue;
+    const parentTable = r.parentKind === "show" ? "shows" : "recommendations";
+    if (
+      !db
+        .prepare(`SELECT 1 FROM ${parentTable} WHERE id = ? AND profileId = ?`)
+        .get(parentId, profileId)
+    ) {
+      continue;
+    }
+    const contactId =
+      typeof r.contactId === "string" && r.contactId
+        ? (idsHere.contact.get(r.contactId) ?? r.contactId)
+        : null;
+    // A row whose parent and friend kept their ids keeps its own, which
+    // may name a friend deleted since.
+    const keepsId =
+      typeof r.id === "string" && parentId === r.parentId && contactId === (r.contactId || null);
+    insertRecommender({
+      accountId,
+      profileId,
+      parentKind: r.parentKind,
+      parentId,
+      contactId,
+      name: r.name,
+      createdAt: typeof r.createdAt === "number" ? r.createdAt : undefined,
+      id: keepsId ? r.id : undefined,
+    });
+  }
 }
 
 // A sent row from a backup. Backups written before schema 29 carry rows

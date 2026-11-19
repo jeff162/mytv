@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
@@ -181,6 +182,8 @@ class BackupMergeResult {
 ///   "Same as" / "Provided by" links follow their source to its id here.
 /// - Recommendations match by TMDB id, friends by name ignoring case;
 ///   matches are skipped.
+/// - Recommender rows follow their show, recommendation and friend to the
+///   row each matched or became (`mergeRecommenders`).
 /// - Settings and the profile itself are left alone, as on the server.
 ///
 /// Every change is written as a local edit and queued for sync, so it
@@ -202,6 +205,7 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
     _list(backup['recommendations']),
   );
   final friendsAdded = await writer.mergeContacts(_list(backup['contacts']));
+  await writer.mergeRecommenders(_list(backup['recommenders']));
   return BackupMergeResult(
     showsAdded: showsAdded,
     showsUpdated: showsUpdated,
@@ -351,6 +355,23 @@ Future<void> _eraseProfileData({
   for (final table in erased.values) {
     await database.deleteProfileRows(table: table, profileId: profileId);
   }
+  // The deletes took the erased rows' recommenders (the database's
+  // triggers); their queued creates go too. Those of rows that stay, such
+  // as a recommendation's in a shows-only Replace, are kept.
+  final kept = {
+    for (final row in await database.getRecommenders(profileId: profileId))
+      row.id,
+  };
+  final orphaned = await database.getQueuedOperations(
+    profileId: profileId,
+    limit: null,
+    entityTypes: {'recommender'},
+  );
+  await database.markOperationsApplied([
+    for (final item in orphaned)
+      if (!kept.contains(item.entityId)) item.operationId,
+  ]);
+  await database.purgeAppliedOperations(profileId: profileId);
 }
 
 class _MergeWriter {
@@ -360,6 +381,19 @@ class _MergeWriter {
   final String profileId;
   final Uuid uuid;
   final int now;
+
+  /// Each backup show, recommendation and friend id's id here: the row it
+  /// was added as, or the profile's row it matched. Recommender rows name
+  /// their parent and friend by them.
+  final _idsHere = <String, Map<String, String>>{
+    'show': {},
+    'recommendation': {},
+    'contact': {},
+  };
+
+  void _mapId(String kind, Object? backupId, String id) {
+    if (backupId is String) _idsHere[kind]![backupId] = id;
+  }
 
   Future<(int, int)> mergeShows(List<Map<String, Object?>> rows) async {
     final byTmdbId = <int, LocalShow>{};
@@ -384,6 +418,7 @@ class _MergeWriter {
           ? handEnteredMatches[row]
           : byTmdbId[tmdbId];
       if (existing != null) {
+        _mapId('show', row['id'], existing.id);
         if (updatedAt > existing.updatedAt) {
           await _updateShow(existing, row, updatedAt);
           updated++;
@@ -391,6 +426,7 @@ class _MergeWriter {
         continue;
       }
       final show = await _addShow(row, title, updatedAt);
+      _mapId('show', row['id'], show.id);
       if (tmdbId != null) byTmdbId[tmdbId] = show;
       added++;
     }
@@ -651,19 +687,27 @@ class _MergeWriter {
   }
 
   Future<int> mergeRecommendations(List<Map<String, Object?>> rows) async {
-    final tmdbIds = <int>{
-      for (final rec in await database.getRecommendations(profileId: profileId))
-        ?ShowPayloadHelper.asIntValue(
-          ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
-        ),
-    };
+    // The first recommendation with each TMDB id, as the server's lookup
+    // takes one.
+    final idByTmdbId = <int, String>{};
+    for (final rec in await database.getRecommendations(profileId: profileId)) {
+      final tmdbId = ShowPayloadHelper.asIntValue(
+        ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
+      );
+      if (tmdbId != null) idByTmdbId.putIfAbsent(tmdbId, () => rec.id);
+    }
     var added = 0;
     for (final row in rows) {
       final title = ShowPayloadHelper.asStringValue(row['title']);
       if (title == null) continue;
       final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
-      if (tmdbId != null && !tmdbIds.add(tmdbId)) continue;
+      if (idByTmdbId[tmdbId] case final existingId?) {
+        _mapId('recommendation', row['id'], existingId);
+        continue;
+      }
       final id = uuid.v4();
+      _mapId('recommendation', row['id'], id);
+      if (tmdbId != null) idByTmdbId[tmdbId] = id;
       final recommender = ShowPayloadHelper.asStringValue(row['recommender']);
       final notes = ShowPayloadHelper.asStringValue(row['notes']);
       final service = ShowPayloadHelper.asStringValue(row['service']);
@@ -815,15 +859,21 @@ class _MergeWriter {
   }
 
   Future<int> mergeContacts(List<Map<String, Object?>> rows) async {
-    final names = <String>{
+    final idByName = <String, String>{
       for (final contact in await database.getContacts(profileId: profileId))
-        contact.name.toLowerCase(),
+        contact.name.toLowerCase(): contact.id,
     };
     var added = 0;
     for (final row in rows) {
       final name = ShowPayloadHelper.asStringValue(row['name']);
-      if (name == null || !names.add(name.toLowerCase())) continue;
+      if (name == null) continue;
+      if (idByName[name.toLowerCase()] case final existingId?) {
+        _mapId('contact', row['id'], existingId);
+        continue;
+      }
       final id = uuid.v4();
+      _mapId('contact', row['id'], id);
+      idByName[name.toLowerCase()] = id;
       // Backups from before friends belonged to a profile kept the
       // friend's id in `profileId`, as the server's import allows for.
       final friendProfileId = ShowPayloadHelper.asStringValue(
@@ -856,6 +906,50 @@ class _MergeWriter {
       added++;
     }
     return added;
+  }
+
+  /// The backup's recommender rows, by the server's rules
+  /// (`restoreRecommenders` in server/routes/dataIO.ts): each points at its
+  /// parent's and friend's ids after the merge, and one whose parent the
+  /// merge left out is dropped. A friend the backup does not carry, as in a
+  /// shows-only backup, stays linked when the profile still has them and is
+  /// otherwise left as the name. The id is derived again, because the
+  /// parent's may have changed, unless nothing it names moved, and a row
+  /// the profile already has is left alone.
+  Future<void> mergeRecommenders(List<Map<String, Object?>> rows) async {
+    final recommenders = RecommenderRows(database: database, uuid: uuid);
+    for (final row in rows) {
+      final kind = row['parentKind'];
+      final backupParentId = ShowPayloadHelper.asStringValue(row['parentId']);
+      final name = row['name'];
+      if (kind is! String ||
+          !recommenderParentKinds.contains(kind) ||
+          backupParentId == null ||
+          name is! String) {
+        continue;
+      }
+      final parentId = _idsHere[kind]![backupParentId];
+      if (parentId == null) continue;
+      final backupContactId = ShowPayloadHelper.asStringValue(row['contactId']);
+      final contactId = backupContactId == null
+          ? null
+          : _idsHere['contact']![backupContactId] ?? backupContactId;
+      final backupId = row['id'];
+      final keepsId =
+          backupId is String &&
+          parentId == backupParentId &&
+          contactId == backupContactId;
+      await recommenders.add(
+        profileId: profileId,
+        parentKind: kind,
+        parentId: parentId,
+        contactId: contactId,
+        name: name,
+        createdAt: ShowPayloadHelper.asIntValue(row['createdAt']),
+        changedAt: now,
+        id: keepsId ? backupId : null,
+      );
+    }
   }
 
   Future<void> _enqueue(

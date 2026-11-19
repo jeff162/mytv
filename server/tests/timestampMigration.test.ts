@@ -303,6 +303,9 @@ function schemaShape(db: InstanceType<typeof Database>) {
       "SELECT name, tbl_name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
     )
     .all();
+  const triggers = db
+    .prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' ORDER BY name")
+    .all();
   return {
     tables: Object.fromEntries(
       tables.map(({ name }) => [
@@ -319,6 +322,7 @@ function schemaShape(db: InstanceType<typeof Database>) {
       ]),
     ),
     indexes,
+    triggers,
   };
 }
 

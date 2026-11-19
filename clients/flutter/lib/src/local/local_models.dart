@@ -235,6 +235,57 @@ class LocalSentRecommendation {
   };
 }
 
+/// "This person recommended this show or recommendation": one row per
+/// parent and person, matching the server's `recommenders`. Linked to a
+/// friend by [contactId] when the person is one, and named by [name], which
+/// the database keeps as the friend's current name and keeps when the
+/// friend is deleted. Rows are only added or removed, and sync both ways as
+/// the `recommender` entity (see `recommender_rows.dart`).
+class LocalRecommender {
+  const LocalRecommender({
+    required this.id,
+    required this.profileId,
+    required this.parentKind,
+    required this.parentId,
+    required this.name,
+    required this.createdAt,
+    this.contactId,
+  });
+
+  final String id;
+  final String profileId;
+
+  /// `show` or `recommendation`.
+  final String parentKind;
+  final String parentId;
+  final String? contactId;
+  final String name;
+  final int createdAt;
+
+  factory LocalRecommender.fromRow(Map<String, Object?> row) {
+    return LocalRecommender(
+      id: row['id'] as String,
+      profileId: row['profileId'] as String,
+      parentKind: row['parentKind'] as String,
+      parentId: row['parentId'] as String,
+      contactId: row['contactId'] as String?,
+      name: row['name'] as String,
+      createdAt: _asInt(row['createdAt']) ?? 0,
+    );
+  }
+
+  /// The row, which is also the sync payload.
+  Map<String, Object?> toRow() => {
+    'id': id,
+    'profileId': profileId,
+    'parentKind': parentKind,
+    'parentId': parentId,
+    'contactId': contactId,
+    'name': name,
+    'createdAt': createdAt,
+  };
+}
+
 class LocalContact {
   const LocalContact({
     required this.id,

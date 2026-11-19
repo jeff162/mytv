@@ -1,0 +1,26 @@
+{
+  "description": "Recommender row ids, which both clients and the server derive from the row (src/lib/recommenders.ts, clients/flutter/lib/src/recommendations/recommender_rows.dart). Two devices adding the same person to the same show must make the same id.",
+  "cases": [
+    {
+      "parentKind": "show",
+      "parentId": "show-1",
+      "contactId": "contact-1",
+      "name": "Alice",
+      "id": "show:show-1:contact:contact-1"
+    },
+    {
+      "parentKind": "recommendation",
+      "parentId": "rec-1",
+      "contactId": null,
+      "name": "  Uncle Bob ",
+      "id": "recommendation:rec-1:name:uncle bob"
+    },
+    {
+      "parentKind": "show",
+      "parentId": "show-1",
+      "contactId": null,
+      "name": "ÉMILE",
+      "id": "show:show-1:name:émile"
+    }
+  ]
+}

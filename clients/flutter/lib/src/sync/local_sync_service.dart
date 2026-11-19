@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommender_rows.dart';
 import 'profile_upload_queue.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
@@ -462,6 +463,9 @@ class LocalSyncService {
       ],
       received: [for (final row in snapshot.received) ?_receivedFromRow(row)],
       sent: [for (final row in snapshot.sent) ?_sentFromRow(row)],
+      recommenders: [
+        for (final row in snapshot.recommenders) ?_recommenderFromRow(row),
+      ],
       settings: settings,
     );
   }
@@ -914,6 +918,24 @@ class LocalSyncService {
       await _applySent(row);
     }
 
+    // Recommender rows the server has are added. An authoritative pass also
+    // removes the ones it does not, as for the rows they belong to, except
+    // those with a change still queued.
+    final recommenderIds = <String>{};
+    for (final row in rows.recommenders) {
+      final recommender = _recommenderFromRow(row);
+      if (recommender == null) continue;
+      recommenderIds.add(recommender.id);
+      await _applyRecommender(recommender);
+    }
+    if (authoritative) {
+      await database.deleteEntitiesNotIn(
+        table: 'recommenders',
+        profileId: profileId,
+        retainedIds: recommenderIds,
+      );
+    }
+
     return ProfileSnapshotSeedResult(
       shows: seededShows,
       sources: seededSources,
@@ -994,6 +1016,18 @@ class LocalSyncService {
       return false;
     }
 
+    if (entityType == 'recommender') {
+      if (action == 'create') {
+        final recommender = _recommenderFromRow({...payload, 'id': entityId});
+        return recommender != null && await _applyRecommender(recommender);
+      }
+      if (_isDeleteAction(action)) {
+        await database.deleteEntity(table: 'recommenders', id: entityId);
+        return true;
+      }
+      return false;
+    }
+
     if (_isDeleteAction(action)) {
       final table = _tableForEntityType(entityType);
       if (table == null) return false;
@@ -1035,6 +1069,40 @@ class LocalSyncService {
     // needs nothing here.
 
     return false;
+  }
+
+  /// Stores a recommender row from the server, unless this device no longer
+  /// has its parent: a row without one would never be removed, and the
+  /// parent's delete is on its way to the server.
+  Future<bool> _applyRecommender(LocalRecommender row) async {
+    final parent = await database.getEntityRow(
+      table: row.parentKind == 'show' ? 'shows' : 'recommendations',
+      id: row.parentId,
+    );
+    if (parent == null) return false;
+    return database.insertRecommender(row);
+  }
+
+  LocalRecommender? _recommenderFromRow(Map<String, Object?> row) {
+    final id = _asString(row['id']);
+    final parentKind = _asString(row['parentKind']);
+    final parentId = _asString(row['parentId']);
+    final name = _asString(row['name']);
+    if (id == null ||
+        !recommenderParentKinds.contains(parentKind) ||
+        parentId == null ||
+        name == null) {
+      return null;
+    }
+    return LocalRecommender(
+      id: id,
+      profileId: profileId,
+      parentKind: parentKind!,
+      parentId: parentId,
+      contactId: _asString(row['contactId']),
+      name: name,
+      createdAt: _asInt(row['createdAt']) ?? 0,
+    );
   }
 
   /// Stores a sent row from the server. One missing the friend or title

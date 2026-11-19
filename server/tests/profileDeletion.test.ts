@@ -24,8 +24,6 @@ const OWNER_COLUMNS = ["profileId", "senderProfileId", "recipientProfileId"];
 // column, so deleting a profile cannot silently miss it.
 const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"> = {
   profiles: "linked",
-  show_recommenders: "linked",
-  recommendation_recommenders: "linked",
   account_settings: "not per profile",
   // A private profile is not on the server; its registration has its own
   // removal (services/privateProfiles.ts).
@@ -69,8 +67,6 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
     INSERT INTO shows (id, userId, profileId, title) VALUES ('gone-show', 'local', 'gone', 'A'), ('kept-show', 'local', 'kept', 'A');
     INSERT INTO recommendations (id, userId, profileId, title) VALUES ('gone-rec', 'local', 'gone', 'B'), ('kept-rec', 'local', 'kept', 'B');
     INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('gone-contact', 'local', 'gone', 'Kept', 'kept'), ('kept-contact', 'local', 'kept', 'Gone', 'gone');
-    INSERT INTO show_recommenders (showId, contactId) VALUES ('gone-show', 'kept-contact'), ('kept-show', 'gone-contact'), ('kept-show', 'kept-contact');
-    INSERT INTO recommendation_recommenders (recommendationId, contactId) VALUES ('gone-rec', 'kept-contact'), ('kept-rec', 'gone-contact'), ('kept-rec', 'kept-contact');
     INSERT INTO sync_generations (accountId, scopeId, generation) VALUES ('local', 'gone', 2);
   `);
   const owned: Array<{ table: string; owners: string[] }> = [];
@@ -126,12 +122,6 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
     assert.ok(others.count > 0, `${table} lost the other profile's rows`);
   }
   assert.deepEqual(db.prepare("SELECT id FROM profiles ORDER BY id").all(), [{ id: "kept" }]);
-  assert.deepEqual(db.prepare("SELECT * FROM show_recommenders").all(), [
-    { showId: "kept-show", contactId: "kept-contact" },
-  ]);
-  assert.deepEqual(db.prepare("SELECT * FROM recommendation_recommenders").all(), [
-    { recommendationId: "kept-rec", contactId: "kept-contact" },
-  ]);
   // The other profile's friend entry for the deleted one belongs to it.
   assert.deepEqual(db.prepare("SELECT id FROM contacts").all(), [{ id: "kept-contact" }]);
   assert.deepEqual(
