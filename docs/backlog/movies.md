@@ -8,8 +8,7 @@ the season/episode position, the Watched button stepping to the next episode, "c
 Now meaning an aired episode is left, and New Releases meaning a new episode or season. A movie has
 none of those, so it needs its own place in the UI as well as a type in the data.
 
-It comes after [Reviews and recommenders](sharing-design.md#reviews-and-recommenders) and the
-[page filter](page-filter.md), and adds the filter's Type group. Everything here lands in both clients.
+It comes after the [page filter](page-filter.md), and adds the filter's Type group. Everything here lands in both clients.
 
 ## Data
 
@@ -79,7 +78,7 @@ now" as providers change, not recording where you watch it.
 ## Cards
 
 A movie card follows the show card layout agreed in
-[sharing-design.md → Card actions](sharing-design.md#card-actions):
+[ui-patterns.md → Show card actions](../ui-patterns.md#show-card-actions):
 
 - **The availability line takes the progress line's place.** Tapping it lists every provider by kind.
 - **The pencil opens the Notes dialog.**

@@ -412,6 +412,35 @@ void main() {
     expect(sentTo, ['ben']);
   });
 
+  testWidgets('the show count stays in view as the list scrolls', (
+    tester,
+  ) async {
+    const screen = Size(400, 800);
+    await openSheet(
+      tester,
+      screen: screen,
+      selected: const {},
+      showList: [
+        for (var i = 0; i < 30; i++)
+          LocalShow(
+            id: 'show-$i',
+            profileId: 'profile-1',
+            title: 'Show $i',
+            status: 'watching',
+            updatedAt: 1782864000000,
+          ),
+      ],
+    );
+    final label = find.text('SELECT SHOWS (0)');
+    final top = tester.getRect(label).top;
+
+    await tester.scrollUntilVisible(find.text('Show 29'), 200);
+    await tester.tap(find.text('Show 29'));
+    await tester.pump();
+    expect(find.text('Show 0').hitTestable(), findsNothing);
+    expect(tester.getRect(find.text('SELECT SHOWS (1)')).top, top);
+  });
+
   // Records calls on a platform channel and answers with [reply].
   List<MethodCall> mockChannel(
     WidgetTester tester,
@@ -652,5 +681,67 @@ void main() {
       householdSendMessage([], ['Ben']),
       allOf(contains('Ben'), contains('nothing was sent')),
     );
+  });
+
+  group('Suggestions only', () {
+    // Alpha is marked "Suggest to others"; Beta is not.
+    final library = [
+      for (final (id, title, suggest) in [
+        ('show-1', 'Alpha', true),
+        ('show-2', 'Beta', false),
+      ])
+        LocalShow(
+          id: id,
+          profileId: 'profile-1',
+          title: title,
+          status: 'watching',
+          updatedAt: 1782864000000,
+          service: 'Netflix',
+          rawJson: '{"id":"$id","suggestToOthers":$suggest}',
+        ),
+    ];
+
+    testWidgets('starts on and lists only suggested shows', (tester) async {
+      await openSheet(tester, showList: library, selected: const {});
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsNothing);
+
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(find.text('Beta'), findsOneWidget);
+    });
+
+    testWidgets('a picked show stays listed when it is switched back on', (
+      tester,
+    ) async {
+      await openSheet(tester, showList: library, selected: const {});
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      await tester.tap(find.text('Beta'));
+      await tester.pump();
+
+      await tester.tap(find.byType(Switch));
+      await tester.pump();
+      expect(find.text('Beta'), findsOneWidget);
+      expect(find.text('SELECT SHOWS (1)'), findsOneWidget);
+
+      // Unpicked, it is filtered out like any other.
+      await tester.tap(find.text('Beta'));
+      await tester.pump();
+      expect(find.text('Beta'), findsNothing);
+    });
+
+    testWidgets('is not offered when no show is suggested', (tester) async {
+      await openSheet(tester, selected: const {});
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Alpha'), findsOneWidget);
+      expect(find.text('Beta'), findsOneWidget);
+    });
+
+    testWidgets('is not offered for shows already picked', (tester) async {
+      await openSheet(tester, showList: library);
+      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Beta'), findsOneWidget);
+    });
   });
 }

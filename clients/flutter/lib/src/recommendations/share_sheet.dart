@@ -229,6 +229,35 @@ class _ShareSheetState extends State<_ShareSheet> {
   /// sharing the same code record it once.
   bool _sendRecorded = false;
 
+  /// The "Suggestions only" switch, null until the user flips it: until then
+  /// it is on whenever it is offered.
+  bool? _suggestionsOnly;
+
+  /// Whether the picker offers "Suggestions only": when it lists the whole
+  /// library (opened with nothing picked, as from the Recs header) and some
+  /// show is marked "Suggest to others", so the filtered list is never empty.
+  late final bool _offerSuggestionsOnly =
+      widget.selectedShowIds.isEmpty && widget.shows.any(_suggestsToOthers);
+
+  bool get _suggestionsOnlyOn =>
+      _offerSuggestionsOnly && (_suggestionsOnly ?? true);
+
+  static bool _suggestsToOthers(LocalShow show) =>
+      ShowPayloadHelper.asBoolValue(
+        ShowPayloadHelper.decodeObjectMap(show.rawJson)['suggestToOthers'],
+      ) ??
+      false;
+
+  /// The shows the picker lists. Picked shows stay listed with "Suggested
+  /// only" on, so the count matches what is shown.
+  List<LocalShow> get _listedShows => [
+    for (final show in widget.shows)
+      if (!_suggestionsOnlyOn ||
+          _suggestsToOthers(show) ||
+          _selectedShowIds.contains(show.id))
+        show,
+  ];
+
   /// For each show id, the picked recipients who already have the show.
   Map<String, List<String>> _alreadyHas = const {};
 
@@ -489,6 +518,9 @@ class _ShareSheetState extends State<_ShareSheet> {
                   ],
                 ],
                 if (!_householdBlocked) ...[
+                  // Above the scrolling list, so the count and the
+                  // Suggestions only switch stay in view as the user picks.
+                  if (picking) _buildPickerLabel(),
                   if (isPhone) Expanded(child: body) else Flexible(child: body),
                   if (result == null) _buildFooter(),
                 ],
@@ -618,15 +650,24 @@ class _ShareSheetState extends State<_ShareSheet> {
     );
   }
 
+  Widget _buildPickerLabel() {
+    return _SectionLabel(
+      icon: Icons.share_outlined,
+      text: 'SELECT SHOWS (${_selectedShowIds.length})',
+      trailing: _offerSuggestionsOnly
+          ? _SuggestionsOnlySwitch(
+              value: _suggestionsOnlyOn,
+              onChanged: (value) => setState(() => _suggestionsOnly = value),
+            )
+          : null,
+    );
+  }
+
   Widget _buildPicker() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _SectionLabel(
-          icon: Icons.share_outlined,
-          text: 'SELECT SHOWS (${_selectedShowIds.length})',
-        ),
-        for (final show in widget.shows)
+        for (final show in _listedShows)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: _ShowPickRow(
@@ -983,10 +1024,13 @@ class _ShareSheetState extends State<_ShareSheet> {
 }
 
 class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.icon, required this.text});
+  const _SectionLabel({required this.icon, required this.text, this.trailing});
 
   final IconData icon;
   final String text;
+
+  /// A control at the right end of the row.
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -997,7 +1041,7 @@ class _SectionLabel extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: color),
           const SizedBox(width: 8),
-          Flexible(
+          Expanded(
             child: Text(
               text,
               maxLines: 1,
@@ -1010,7 +1054,53 @@ class _SectionLabel extends StatelessWidget {
               ),
             ),
           ),
+          ?trailing,
         ],
+      ),
+    );
+  }
+}
+
+/// The picker's "Suggestions only" switch, small enough to sit in its label
+/// row, as on the web.
+class _SuggestionsOnlySwitch extends StatelessWidget {
+  const _SuggestionsOnlySwitch({required this.value, required this.onChanged});
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return MergeSemantics(
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(12),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'SUGGESTIONS ONLY',
+              style: TextStyle(
+                fontSize: 10,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1,
+                color: MyTvPalette.of(context).textTertiary,
+              ),
+            ),
+            const SizedBox(width: 4),
+            SizedBox(
+              height: 20,
+              child: FittedBox(
+                // Colored by the theme's switch theme.
+                child: Switch(
+                  value: value,
+                  onChanged: onChanged,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

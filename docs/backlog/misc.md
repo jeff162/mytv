@@ -105,6 +105,19 @@ place of the one picked. Flutter opens the picked show by its TMDB id. The fix i
 its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
 Found during the Flutter Add Show port and left out to keep that work to Flutter.
 
+### Web Undo of Accept leaves the card marked Already Watching
+
+On the web, undoing an Accept deletes the new show with `api.deleteShow` and adds the recommendation
+back (`RecList.tsx`), but nothing refetches the library, so the restored card still says "Already
+Watching" and hides Accept until the page reloads. Deleting the show through the shows context, rather
+than the API directly, would drop it from the list the card checks.
+
+### Web Notes dialog stores an empty string for no notes
+
+The web Notes dialog (`ArchiveModal.tsx`) sends `comments` as typed, so saving with an empty box
+stores `""` rather than null, while Accept and Add Show store null for no notes. Sending null for
+blank notes would make the two mean the same thing everywhere.
+
 ## Server, web client and tooling
 
 ### Database compaction

@@ -12,6 +12,14 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 - Due to the fixed bottom navigation, most main scrollable views MUST include bottom padding (e.g., `pb-24`) to ensure content isn't obscured.
 
+### Show card actions
+
+The Watch Now and Library cards reach the same two dialogs the same way, in both clients, so a habit learned on one works on the other. Movie cards follow the same layout (see [movies.md](backlog/movies.md#cards)).
+
+- **The progress line opens Update Progress on both cards**, because it is the larger target.
+- **The Watch Now pencil opens the Notes dialog**, because the Watched button leaves no room for an action row on that card.
+- **The Library card keeps Notes in its action row** rather than adding a pencil, because the row has room and a pencil would duplicate it.
+
 ## Modals & Overlays
 
 - **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container.

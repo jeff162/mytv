@@ -55,6 +55,9 @@ export const ShareModal = ({
   const [sentRecords, setSentRecords] = useState<SentRecord[]>([]);
   // Whether this code's send has been recorded, so copying twice records once.
   const [sendRecorded, setSendRecorded] = useState(false);
+  // The "Suggestions only" switch, null until the user flips it: until then it
+  // is on whenever it is offered.
+  const [suggestionsOnly, setSuggestionsOnly] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -67,6 +70,7 @@ export const ShareModal = ({
       setAlreadyHas({});
       setSentRecords([]);
       setSendRecorded(false);
+      setSuggestionsOnly(null);
       setShareMode("external");
       // Contacts come from RecsContext (already loaded at app boot).
       // Household recipients include private profiles registered from
@@ -91,6 +95,16 @@ export const ShareModal = ({
   const availableShows = useMemo(() => {
     return shows.filter((s) => initialShowIds.length === 0 || initialShowIds.includes(s.id));
   }, [shows, initialShowIds]);
+
+  // "Suggestions only" is offered when the picker lists the whole library and
+  // some show is marked "Suggest to others", so the filtered list is never
+  // empty. Picked shows stay listed, so the count matches what is shown.
+  const offerSuggestionsOnly =
+    initialShowIds.length === 0 && availableShows.some((s) => s.suggestToOthers);
+  const suggestionsOnlyOn = offerSuggestionsOnly && (suggestionsOnly ?? true);
+  const listedShows = suggestionsOnlyOn
+    ? availableShows.filter((s) => s.suggestToOthers || selectedShows.includes(s.id))
+    : availableShows;
 
   // Household: mark each listed show a picked recipient already has. The
   // server leaves those out of the send, so the marks say what will happen.
@@ -408,72 +422,96 @@ export const ShareModal = ({
               </section>
             )}
 
+            {/* Above the scrolling list, so the count and the Suggestions only switch
+              stay in view as the user picks. */}
+            {step === "pick" && (
+              <div className="flex justify-between items-center mb-3 shrink-0">
+                <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
+                  <Share2 size={12} />
+                  Select Shows ({selectedShows.length})
+                </label>
+                {offerSuggestionsOnly && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={suggestionsOnlyOn}
+                    onClick={() => setSuggestionsOnly(!suggestionsOnlyOn)}
+                    className="flex items-center gap-2 text-[10px] font-black text-zinc-400 uppercase tracking-widest"
+                  >
+                    Suggestions only
+                    <span
+                      className={cn(
+                        "w-8 h-5 shrink-0 rounded-full transition-all relative flex items-center px-0.5 border-2",
+                        suggestionsOnlyOn
+                          ? "bg-indigo-600 border-indigo-600"
+                          : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
+                      )}
+                    >
+                      <motion.span
+                        animate={{ x: suggestionsOnlyOn ? 12 : 0 }}
+                        className="w-3 h-3 bg-white rounded-full shadow-sm"
+                      />
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
             <div className="flex-1 overflow-y-auto min-h-0 pr-1">
               {step === "pick" ? (
-                <div className="flex flex-col h-full min-h-[50vh]">
-                  <section className="flex flex-col flex-1 min-h-0">
-                    <div className="flex justify-between items-center mb-3 shrink-0">
-                      <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
-                        <Share2 size={12} />
-                        Select Shows ({selectedShows.length})
-                      </label>
-                    </div>
-
-                    <div className="space-y-2 overflow-y-auto pr-1 flex-1">
-                      {availableShows.map((s) => (
-                        <button
-                          key={s.id}
-                          onClick={() => toggleShow(s.id)}
+                <div className="space-y-2 min-h-[50vh]">
+                  {listedShows.map((s) => (
+                    <button
+                      key={s.id}
+                      onClick={() => toggleShow(s.id)}
+                      className={cn(
+                        "w-full flex items-center gap-3 p-2 rounded-2xl border transition-all text-left group",
+                        selectedShows.includes(s.id)
+                          ? "bg-indigo-50 border-indigo-200 dark:bg-indigo-950/20 dark:border-indigo-900/50"
+                          : "bg-white border-zinc-100 dark:bg-zinc-800/40 dark:border-zinc-700/50",
+                      )}
+                    >
+                      <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0 relative">
+                        {s.posterUrl && (
+                          <img
+                            src={s.posterUrl}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                        )}
+                        <div
                           className={cn(
-                            "w-full flex items-center gap-3 p-2 rounded-2xl border transition-all text-left group",
+                            "absolute inset-0 flex items-center justify-center transition-opacity",
                             selectedShows.includes(s.id)
-                              ? "bg-indigo-50 border-indigo-200 dark:bg-indigo-950/20 dark:border-indigo-900/50"
-                              : "bg-white border-zinc-100 dark:bg-zinc-800/40 dark:border-zinc-700/50",
+                              ? "bg-indigo-600/80 opacity-100"
+                              : "opacity-0",
                           )}
                         >
-                          <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0 relative">
-                            {s.posterUrl && (
-                              <img
-                                src={s.posterUrl}
-                                className="w-full h-full object-cover"
-                                referrerPolicy="no-referrer"
-                              />
-                            )}
-                            <div
-                              className={cn(
-                                "absolute inset-0 flex items-center justify-center transition-opacity",
-                                selectedShows.includes(s.id)
-                                  ? "bg-indigo-600/80 opacity-100"
-                                  : "opacity-0",
-                              )}
-                            >
-                              <Check size={20} className="text-white" strokeWidth={4} />
-                            </div>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p
-                              className={cn(
-                                "font-bold text-sm truncate",
-                                selectedShows.includes(s.id)
-                                  ? "text-indigo-700 dark:text-indigo-300"
-                                  : "text-zinc-900 dark:text-zinc-100",
-                              )}
-                            >
-                              {s.title}
-                            </p>
-                            <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">
-                              {getDisplaySourceName(s.service, sources)}
-                            </p>
-                            {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
-                              <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
-                                {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
-                              </p>
-                            )}
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
+                          <Check size={20} className="text-white" strokeWidth={4} />
+                        </div>
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p
+                          className={cn(
+                            "font-bold text-sm truncate",
+                            selectedShows.includes(s.id)
+                              ? "text-indigo-700 dark:text-indigo-300"
+                              : "text-zinc-900 dark:text-zinc-100",
+                          )}
+                        >
+                          {s.title}
+                        </p>
+                        <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">
+                          {getDisplaySourceName(s.service, sources)}
+                        </p>
+                        {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
+                          <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
+                            {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
+                          </p>
+                        )}
+                      </div>
+                    </button>
+                  ))}
                 </div>
               ) : step === "friends" ? (
                 <div className="flex flex-col h-full min-h-[40vh]">

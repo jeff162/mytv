@@ -4,9 +4,9 @@ One filter, set from the page header, that narrows Watch Now, the Library and Re
 match. It answers questions the lists cannot today: "what did Sid recommend", "what did I like", "what
 would I pass on", and once [movies](movies.md) exist, "only movies".
 
-It depends on [Reviews and recommenders](sharing-design.md#reviews-and-recommenders), which adds the
-recommender rows, the 3-point rating and "Suggest to others" that most of its groups read. It is built
-after that and before movies, which add the Type group.
+Most of its groups read the recommender rows, the 3-point rating and "Suggest to others" (see
+_Recommenders_ and _Reviews_ in [architecture.md](../architecture.md#sharing--import-bundles)). It is
+built before movies, which add the Type group.
 
 ## Groups
 
