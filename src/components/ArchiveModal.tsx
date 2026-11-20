@@ -7,6 +7,9 @@ import React, { useState } from "react";
 import { Star, X, MessageSquare, Archive, Share2, Check } from "lucide-react";
 import { motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
+import { useRecs } from "../lib/RecsContext";
+import type { RecommenderEntry } from "../lib/recommenders";
+import RecommendedByField from "./RecommendedByField";
 import { cn, isFullyWatched } from "../lib/utils";
 import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
@@ -29,6 +32,10 @@ export default function ArchiveModal({
   mode = "archive",
 }: ArchiveModalProps) {
   const { updateShow } = useLibrary();
+  const { recommendersFor, saveRecommenders } = useRecs();
+  const [recommenders, setRecommenders] = useState<RecommenderEntry[]>(() =>
+    recommendersFor("show", show.id).map(({ contactId, name }) => ({ contactId, name })),
+  );
   const [rating, setRating] = useState(show.rating || 0);
   const [suggestToOthers, setSuggestToOthers] = useState(!!show.suggestToOthers);
   const [comments, setComments] = useState(show.comments || "");
@@ -52,6 +59,7 @@ export default function ArchiveModal({
       }
 
       await updateShow(show.id, updateData);
+      await saveRecommenders("show", show.id, recommenders);
       onSuccess?.();
       onClose();
     } catch (e) {
@@ -113,6 +121,21 @@ export default function ArchiveModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          <div>
+            <label
+              htmlFor="notes-recommended-by"
+              className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-2 px-1"
+            >
+              Recommended by
+            </label>
+            <RecommendedByField
+              id="notes-recommended-by"
+              value={recommenders}
+              onChange={setRecommenders}
+              parent={{ kind: "show", id: show.id }}
+            />
+          </div>
+
           <div>
             <span className="text-[10px] font-bold text-zinc-400 uppercase tracking-widest block mb-3 px-1">
               Rating

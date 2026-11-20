@@ -42,6 +42,7 @@ import type {
   TmdbShowData,
   TmdbShowDetails,
 } from "./types";
+import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./recommenders";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the fixed `local` account
@@ -548,6 +549,28 @@ export const api = {
       { method: "POST" },
       { onlineOnly: true },
     );
+  },
+  async getRecommenders(): Promise<RecommenderRow[]> {
+    return fetchWithAuth(`/api/recommenders?t=${Date.now()}`);
+  },
+  // Saves a show's or recommendation's whole "Recommended by" list; the
+  // server works out what to add and remove.
+  async setRecommenders(
+    parentKind: RecommenderParentKind,
+    parentId: string,
+    recommenders: RecommenderEntry[],
+  ): Promise<RecommenderRow[]> {
+    return fetchWithAuth(`/api/recommenders/${parentKind}/${encodeURIComponent(parentId)}`, {
+      method: "PUT",
+      body: JSON.stringify({ recommenders }),
+    });
+  },
+  // Links rows to a friend, or with null keeps each as its name.
+  async relinkRecommenders(ids: string[], contactId: string | null): Promise<RecommenderRow[]> {
+    return fetchWithAuth("/api/recommenders/relink", {
+      method: "POST",
+      body: JSON.stringify({ ids, contactId }),
+    });
   },
   async getContacts(): Promise<Contact[]> {
     return fetchWithAuth(`/api/contacts?t=${Date.now()}`);

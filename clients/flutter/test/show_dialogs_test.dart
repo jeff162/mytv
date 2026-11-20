@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
+import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/shows/show_dialogs.dart';
 
 void main() {
@@ -126,6 +128,8 @@ void main() {
   Future<List<ArchiveShowRequest?>> openReviewDialog(
     WidgetTester tester, {
     Map<String, Object?> payload = const {},
+    RecommendedByContext? recommendedBy,
+    List<RecommenderEntry> recommenders = const [],
   }) async {
     final saved = <ArchiveShowRequest?>[];
     final show = LocalShow(
@@ -147,6 +151,8 @@ void main() {
                     context: context,
                     show: show,
                     reviewOnly: true,
+                    recommendedBy: recommendedBy,
+                    recommenders: recommenders,
                   ),
                 );
               },
@@ -166,6 +172,43 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the Notes dialog saves who recommended the show', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(
+      tester,
+      recommendedBy: RecommendedByContext(
+        contacts: const [],
+        recommenders: const [],
+        titleOf: (_) => null,
+        addFriend: (_) async => null,
+        linkRows: (_, _) async {},
+      ),
+      recommenders: [(contactId: null, name: 'Sid')],
+    );
+    expect(find.text('RECOMMENDED BY'), findsOneWidget);
+    expect(find.text('Sid'), findsOneWidget);
+    // Typed and not entered: kept as text on save.
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Add someone else'),
+      'Pat',
+    );
+    await save(tester);
+    expect(saved.single!.recommenders, [
+      (contactId: null, name: 'Sid'),
+      (contactId: null, name: 'Pat'),
+    ]);
+  });
+
+  testWidgets('without the field the Notes dialog leaves recommenders alone', (
+    tester,
+  ) async {
+    final saved = await openReviewDialog(tester);
+    expect(find.text('RECOMMENDED BY'), findsNothing);
+    await save(tester);
+    expect(saved.single!.recommenders, isNull);
+  });
 
   testWidgets('review dialog saves a rating, Suggest to others and notes', (
     tester,

@@ -19,7 +19,8 @@ class ContactMutationService {
   final Future<String?> Function() profileIdProvider;
   final Uuid _uuid;
 
-  Future<void> createContact({
+  /// Adds a friend and returns them.
+  Future<LocalContact> createContact({
     required String name,
     required String? friendProfileId,
     required String? secret,
@@ -37,17 +38,16 @@ class ContactMutationService {
       'updatedAt': now,
     };
 
-    await database.upsertContact(
-      LocalContact(
-        id: contactId,
-        profileId: profileId,
-        name: name,
-        updatedAt: now,
-        friendProfileId: friendProfileId,
-        secret: secret,
-        rawJson: jsonEncode(payload),
-      ),
+    final contact = LocalContact(
+      id: contactId,
+      profileId: profileId,
+      name: name,
+      updatedAt: now,
+      friendProfileId: friendProfileId,
+      secret: secret,
+      rawJson: jsonEncode(payload),
     );
+    await database.upsertContact(contact);
 
     await database.enqueueOperation(
       LocalSyncQueueItem(
@@ -60,6 +60,7 @@ class ContactMutationService {
         createdAt: now,
       ),
     );
+    return contact;
   }
 
   Future<void> updateContact(

@@ -1,5 +1,5 @@
 {
-  "description": "Import as Recommendations: the backup's shows become recommendations from `recommenderName`. The server's POST /api/import (strategy `recommendations`) and Flutter's device import must both turn `target` plus `backup` into `expected`. A show without a TMDB id, or whose TMDB id is in the library, is skipped. A show already recommended gets the name added to its recommender list (names joined by \", \") unless the list holds it, ignoring case; a blank list becomes the name. Anything else is a new recommendation with the show's comments as notes (empty when none). Expected rows leave out ids, which are new, and are sorted by title, ignoring case.",
+  "description": "Import as Recommendations: the backup's shows become recommendations from `recommenderName`. The server's POST /api/import (strategy `recommendations`) and Flutter's device import must both turn `target` plus `backup` into `expected`. A show without a TMDB id, or whose TMDB id is in the library, is skipped. A show already recommended gets the name as a recommender unless it has them already. Anything else is a new recommendation with the show's comments as notes (empty when none), recommended by the name. The name links to the friend when exactly one friend has it. Expected rows leave out ids, which are new; recommendations are sorted by title, and recommenders, given as parent title, friend name and name, by parent title then name, ignoring case.",
   "recommenderName": "Jo",
   "target": {
     "shows": [
@@ -35,7 +35,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
-        "recommender": "Sid",
         "notes": "From Sid",
         "service": "Hulu",
         "tmdbId": 126308,
@@ -49,7 +48,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Slow Horses",
-        "recommender": null,
         "notes": null,
         "service": null,
         "tmdbId": 95480,
@@ -63,7 +61,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Silo",
-        "recommender": "sid, JO",
         "notes": null,
         "service": null,
         "tmdbId": 125988,
@@ -77,7 +74,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "The Last of Us",
-        "recommender": "Joanna",
         "notes": null,
         "service": null,
         "tmdbId": 100088,
@@ -91,7 +87,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Fallout",
-        "recommender": "Pat",
         "notes": null,
         "service": null,
         "tmdbId": 106379,
@@ -99,6 +94,69 @@
         "tmdbData": null,
         "createdAt": 900,
         "updatedAt": 1000
+      }
+    ],
+    "contacts": [
+      {
+        "id": "t-jo",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "name": "Jo",
+        "friendProfileId": null,
+        "secret": null,
+        "updatedAt": 1000
+      }
+    ],
+    "recommenders": [
+      {
+        "id": "recommendation:t-shogun:name:sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "t-shogun",
+        "contactId": null,
+        "name": "Sid",
+        "createdAt": 950
+      },
+      {
+        "id": "recommendation:t-silo:name:sid",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "t-silo",
+        "contactId": null,
+        "name": "sid",
+        "createdAt": 950
+      },
+      {
+        "id": "recommendation:t-silo:contact:t-jo",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "t-silo",
+        "contactId": "t-jo",
+        "name": "Jo",
+        "createdAt": 950
+      },
+      {
+        "id": "recommendation:t-tlou:name:joanna",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "t-tlou",
+        "contactId": null,
+        "name": "Joanna",
+        "createdAt": 950
+      },
+      {
+        "id": "recommendation:t-fallout:name:pat",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "t-fallout",
+        "contactId": null,
+        "name": "Pat",
+        "createdAt": 950
       }
     ]
   },
@@ -356,7 +414,6 @@
       {
         "title": "Andor",
         "tmdbId": 83867,
-        "recommender": "Jo",
         "notes": "Loved it",
         "service": "Disney+",
         "posterUrl": "/andor.jpg"
@@ -364,7 +421,6 @@
       {
         "title": "Fallout",
         "tmdbId": 106379,
-        "recommender": "Pat",
         "notes": null,
         "service": null,
         "posterUrl": null
@@ -372,7 +428,6 @@
       {
         "title": "Pachinko",
         "tmdbId": 110316,
-        "recommender": "Jo",
         "notes": "",
         "service": "Apple TV+",
         "posterUrl": null
@@ -380,7 +435,6 @@
       {
         "title": "Shogun",
         "tmdbId": 126308,
-        "recommender": "Sid, Jo",
         "notes": "From Sid",
         "service": "Hulu",
         "posterUrl": null
@@ -388,7 +442,6 @@
       {
         "title": "Silo",
         "tmdbId": 125988,
-        "recommender": "sid, JO",
         "notes": null,
         "service": null,
         "posterUrl": null
@@ -396,7 +449,6 @@
       {
         "title": "Slow Horses",
         "tmdbId": 95480,
-        "recommender": "Jo",
         "notes": null,
         "service": null,
         "posterUrl": null
@@ -404,10 +456,61 @@
       {
         "title": "The Last of Us",
         "tmdbId": 100088,
-        "recommender": "Joanna, Jo",
         "notes": null,
         "service": null,
         "posterUrl": null
+      }
+    ],
+    "recommenders": [
+      {
+        "parent": "Andor",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "Fallout",
+        "friend": null,
+        "name": "Pat"
+      },
+      {
+        "parent": "Pachinko",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "Shogun",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "Shogun",
+        "friend": null,
+        "name": "Sid"
+      },
+      {
+        "parent": "Silo",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "Silo",
+        "friend": null,
+        "name": "sid"
+      },
+      {
+        "parent": "Slow Horses",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "The Last of Us",
+        "friend": "Jo",
+        "name": "Jo"
+      },
+      {
+        "parent": "The Last of Us",
+        "friend": null,
+        "name": "Joanna"
       }
     ]
   }

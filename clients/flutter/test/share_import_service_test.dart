@@ -126,7 +126,6 @@ void main() {
       'Shogun',
     });
     final severance = recommendations.firstWhere((r) => r.title == 'Severance');
-    expect(severance.recommender, 'Alice');
     expect(severance.service, 'Apple TV+');
 
     final received = await database.getReceivedRecommendations(
@@ -247,10 +246,9 @@ void main() {
           profileId: profileId,
         ))
           if (recommendation.id != 'rec-shogun-$profileId')
-            (recommendation.title, recommendation.recommender),
+            recommendation.title,
       ];
-      // The sender is a friend, so the friend's name is the recommender.
-      expect(added.toSet(), {('Severance', 'Alice'), ('Andor', 'Alice')});
+      expect(added.toSet(), {'Severance', 'Andor'});
       final received = await database.getReceivedRecommendations(
         profileId: profileId,
         friendProfileId: 'alice-profile',
@@ -284,9 +282,7 @@ void main() {
       final recommendations = await database.getRecommendations(
         profileId: profileId,
       );
-      expect(recommendations.map((r) => r.recommender).toSet(), {
-        'Alice Smith',
-      });
+      expect(recommendations, hasLength(4));
       final received = await database.getReceivedRecommendations(
         profileId: profileId,
         friendProfileId: 'carol-profile',

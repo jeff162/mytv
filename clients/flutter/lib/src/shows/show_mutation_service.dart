@@ -101,7 +101,8 @@ class ShowMutationService {
     return updatedCount;
   }
 
-  Future<void> createShow({
+  /// Adds a show and returns its id.
+  Future<String> createShow({
     required String title,
     required String? service,
     required String status,
@@ -148,6 +149,7 @@ class ShowMutationService {
         createdAt: now,
       ),
     );
+    return showId;
   }
 
   /// Reverses a Watched click by writing the pre-click progress onto the

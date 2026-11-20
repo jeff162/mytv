@@ -924,7 +924,6 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         title: "Original title",
-        recommender: "Original recommender",
         notes: "Original notes",
         service: "Original service",
         tmdbId: 101,
@@ -938,7 +937,7 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
       method: "PATCH",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        recommender: "Updated recommender",
+        title: "Updated title",
         notes: null,
       }),
     });
@@ -947,8 +946,7 @@ test("recommendation patch preserves omitted fields and updates selected ones", 
     const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(created.id) as
       Record<string, unknown> | undefined;
     assert.ok(row);
-    assert.equal(row?.title, "Original title");
-    assert.equal(row?.recommender, "Updated recommender");
+    assert.equal(row?.title, "Updated title");
     assert.equal(row?.notes, null);
     assert.equal(row?.service, "Original service");
     assert.equal(row?.tmdbId, 101);
@@ -1700,15 +1698,9 @@ test("household inbox accept follows the share import rules", async () => {
     assert.equal(bobAccept.status, 200);
     assert.deepEqual(await bobAccept.json(), { success: true, importedCount: 2, skippedCount: 2 });
     const bobRecs = db
-      .prepare(
-        "SELECT title, recommender FROM recommendations WHERE profileId = 'bob' ORDER BY title",
-      )
+      .prepare("SELECT title FROM recommendations WHERE profileId = 'bob' ORDER BY title")
       .all();
-    assert.deepEqual(bobRecs, [
-      { title: "Andor", recommender: "Alice" },
-      { title: "Severance", recommender: "Alice" },
-      { title: "Shogun", recommender: null },
-    ]);
+    assert.deepEqual(bobRecs, [{ title: "Andor" }, { title: "Severance" }, { title: "Shogun" }]);
     const bobReceived = db
       .prepare(
         "SELECT title, friendProfileId FROM received_recommendations WHERE profileId = 'bob' ORDER BY title",
@@ -1758,10 +1750,6 @@ test("household inbox accept follows the share import rules", async () => {
       ).count,
       0,
     );
-    const carolRecommenders = db
-      .prepare("SELECT DISTINCT recommender FROM recommendations WHERE profileId = 'carol'")
-      .all();
-    assert.deepEqual(carolRecommenders, [{ recommender: "Mom" }]);
     assert.deepEqual(
       recommenderRowsOf("carol").map((row) => [row.title, row.contactId, row.name]),
       [

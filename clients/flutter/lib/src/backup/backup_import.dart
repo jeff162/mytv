@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/show_payload_helper.dart';
@@ -124,7 +125,8 @@ Future<ImportFile> readImportFile(String text) async {
       'A Full Server Backup restores on the server. Use Import Data in the web app.',
     );
   }
-  final upgraded = format < 4 ? _withThreePointRatings(backup) : backup;
+  final rated = format < 4 ? _withThreePointRatings(backup) : backup;
+  final upgraded = format < 6 ? _withRecommenderRows(rated) : rated;
   if (_list(upgraded['shows']).any((show) => !isValidRating(show['rating']))) {
     return const RefusedImportFile(
       "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
@@ -151,6 +153,84 @@ Map<String, Object?> _withThreePointRatings(Map<String, Object?> backup) {
         else
           show,
     ],
+  };
+}
+
+/// Format 6 makes recommenders kept as text into rows: a recommendation's
+/// `recommender`, and the "Recommended by" line Accept wrote into a show's
+/// `comments`, converted as the server's backup upgrade
+/// (`BACKUP_FORMAT_UPGRADES` in server/backupFormat.ts) and local database
+/// version 11 convert them. A name links to a friend in the backup when
+/// exactly one friend has it.
+Map<String, Object?> _withRecommenderRows(Map<String, Object?> backup) {
+  final contacts = _list(backup['contacts']);
+  final recommenders = _list(backup['recommenders']);
+  final exportedAt = backup['exportedAt'];
+  void add(String kind, Map<String, Object?> parent, List<String> names) {
+    final parentId = parent['id'];
+    if (parentId is! String) return;
+    for (final name in names) {
+      final friend = matchFriendByName(
+        name,
+        contacts.where(
+          (contact) => contact['profileId'] == parent['profileId'],
+        ),
+        (contact) => '${contact['name']}',
+      );
+      final contactId = friend?['id'] as String?;
+      final rowName = (friend?['name'] as String?) ?? name;
+      final id = recommenderId(
+        parentKind: kind,
+        parentId: parentId,
+        contactId: contactId,
+        name: rowName,
+      );
+      if (recommenders.any((row) => row['id'] == id)) continue;
+      recommenders.add({
+        'id': id,
+        'userId': parent['userId'] ?? 'local',
+        'profileId': parent['profileId'],
+        'parentKind': kind,
+        'parentId': parentId,
+        'contactId': contactId,
+        'name': rowName,
+        'createdAt': parent['createdAt'] is int
+            ? parent['createdAt']
+            : exportedAt is int
+            ? exportedAt
+            : DateTime.now().millisecondsSinceEpoch,
+      });
+    }
+  }
+
+  final recommendations = [
+    for (final rec in _list(backup['recommendations']))
+      () {
+        final text = rec['recommender'];
+        add(
+          'recommendation',
+          rec,
+          splitRecommenderNames(text is String ? text : null),
+        );
+        return {...rec}..remove('recommender');
+      }(),
+  ];
+  final shows = [
+    for (final show in _list(backup['shows']))
+      () {
+        final comments = show['comments'];
+        if (comments is! String) return show;
+        final converted = convertAcceptNotes(comments);
+        if (converted.names.isEmpty) return show;
+        add('show', show, converted.names);
+        return {...show, 'comments': converted.comments};
+      }(),
+  ];
+  return {
+    ...backup,
+    if (backup['shows'] is List) 'shows': shows,
+    if (backup['recommendations'] is List) 'recommendations': recommendations,
+    'recommenders': recommenders,
   };
 }
 
@@ -236,10 +316,11 @@ class RecommendationImportResult {
 ///
 /// - A show without a TMDB id, or whose TMDB id is in the library, is
 ///   skipped.
-/// - A show already recommended (same TMDB id) gets the name added to its
-///   recommender list, unless the list already holds it.
+/// - A show already recommended (same TMDB id) gets the name as a
+///   recommender, unless it has them already.
 /// - Anything else becomes a recommendation with the show's comments as
-///   notes.
+///   notes, recommended by the name.
+/// - The name links to the friend when exactly one friend has it.
 ///
 /// Each change is queued for sync like any other edit.
 Future<RecommendationImportResult> importBackupAsRecommendations({
@@ -261,18 +342,6 @@ Future<RecommendationImportResult> importBackupAsRecommendations({
     _list(backup['shows']),
     name.isEmpty ? defaultImportRecommenderName : name,
   );
-}
-
-/// The recommender list (names joined by ", ") with [name] added, or the
-/// list unchanged when it already holds that name, ignoring case. The
-/// server's `withRecommender` in `server/routes/dataIO.ts`.
-String _withRecommender(String? list, String name) {
-  final names = [
-    for (final part in (list ?? '').split(','))
-      if (part.trim().isNotEmpty) part.trim(),
-  ];
-  if (names.any((n) => n.toLowerCase() == name.toLowerCase())) return list!;
-  return [...names, name].join(', ');
 }
 
 /// Replaces a device-only profile's data with [backup] by the server's
@@ -708,7 +777,6 @@ class _MergeWriter {
       final id = uuid.v4();
       _mapId('recommendation', row['id'], id);
       if (tmdbId != null) idByTmdbId[tmdbId] = id;
-      final recommender = ShowPayloadHelper.asStringValue(row['recommender']);
       final notes = ShowPayloadHelper.asStringValue(row['notes']);
       final service = ShowPayloadHelper.asStringValue(row['service']);
       final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
@@ -717,7 +785,6 @@ class _MergeWriter {
         'id': id,
         'profileId': profileId,
         'title': title,
-        'recommender': recommender,
         'notes': notes,
         'service': service,
         'tmdbId': ?tmdbId,
@@ -732,7 +799,6 @@ class _MergeWriter {
           profileId: profileId,
           title: title,
           updatedAt: updatedAt,
-          recommender: recommender,
           notes: notes,
           service: service,
           rawJson: jsonEncode(payload),
@@ -754,13 +820,33 @@ class _MergeWriter {
     };
     // The first recommendation with each TMDB id, as the server's lookup
     // takes one.
-    final byTmdbId = <int, LocalRecommendation>{};
+    final byTmdbId = <int, String>{};
     for (final rec in await database.getRecommendations(profileId: profileId)) {
       final tmdbId = ShowPayloadHelper.asIntValue(
         ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
       );
-      if (tmdbId != null) byTmdbId.putIfAbsent(tmdbId, () => rec);
+      if (tmdbId != null) byTmdbId.putIfAbsent(tmdbId, () => rec.id);
     }
+    // The name means a friend when exactly one friend has it, as on the
+    // server.
+    final friend = matchFriendByName(
+      recommenderName,
+      await database.getContacts(profileId: profileId),
+      (contact) => contact.name,
+    );
+    final recommenders = RecommenderRows(database: database, uuid: uuid);
+    Future<bool> addRecommender(String recommendationId) async =>
+        await recommenders.add(
+          profileId: profileId,
+          parentKind: 'recommendation',
+          parentId: recommendationId,
+          contactId: friend?.id,
+          name: recommenderName,
+          createdAt: now,
+          changedAt: now,
+        ) !=
+        null;
+
     var added = 0;
     var updated = 0;
     for (final row in rows) {
@@ -770,63 +856,23 @@ class _MergeWriter {
       if (libraryTmdbIds.contains(tmdbId)) continue;
       final existing = byTmdbId[tmdbId];
       if (existing != null) {
-        final recommender = _withRecommender(
-          existing.recommender,
-          recommenderName,
-        );
-        if (recommender == existing.recommender) continue;
-        byTmdbId[tmdbId] = await _setRecommender(existing, recommender);
-        updated++;
+        if (await addRecommender(existing)) updated++;
         continue;
       }
-      byTmdbId[tmdbId] = await _addRecommendation(
-        row,
-        title,
-        tmdbId,
-        recommenderName,
-      );
+      final id = await _addRecommendation(row, title, tmdbId);
+      byTmdbId[tmdbId] = id;
+      await addRecommender(id);
       added++;
     }
     return RecommendationImportResult(added: added, updated: updated);
   }
 
-  Future<LocalRecommendation> _setRecommender(
-    LocalRecommendation rec,
-    String recommender,
-  ) async {
-    final stored = ShowPayloadHelper.decodeObjectMap(rec.rawJson)
-      ..['recommender'] = recommender
-      ..['updatedAt'] = now;
-    final updatedRec = LocalRecommendation(
-      id: rec.id,
-      profileId: rec.profileId,
-      title: rec.title,
-      updatedAt: now,
-      recommender: recommender,
-      notes: rec.notes,
-      service: rec.service,
-      rawJson: jsonEncode(stored),
-    );
-    await database.upsertRecommendation(updatedRec);
-    // Sync's update needs the title and applies only the fields it is
-    // sent.
-    await _enqueue('recommendation', rec.id, 'update', {
-      'id': rec.id,
-      'profileId': rec.profileId,
-      'title': rec.title,
-      'recommender': recommender,
-      'updatedAt': now,
-    });
-    return updatedRec;
-  }
-
   /// As the server's import: no TMDB details are copied from the show, so
   /// the card fetches them as for any new recommendation.
-  Future<LocalRecommendation> _addRecommendation(
+  Future<String> _addRecommendation(
     Map<String, Object?> row,
     String title,
     int tmdbId,
-    String recommender,
   ) async {
     final id = uuid.v4();
     final notes = ShowPayloadHelper.asStringValue(row['comments']) ?? '';
@@ -835,7 +881,6 @@ class _MergeWriter {
       'id': id,
       'profileId': profileId,
       'title': title,
-      'recommender': recommender,
       'notes': notes,
       'service': service,
       'tmdbId': tmdbId,
@@ -843,19 +888,19 @@ class _MergeWriter {
       'createdAt': now,
       'updatedAt': now,
     };
-    final rec = LocalRecommendation(
-      id: id,
-      profileId: profileId,
-      title: title,
-      updatedAt: now,
-      recommender: recommender,
-      notes: notes,
-      service: service,
-      rawJson: jsonEncode(payload),
+    await database.upsertRecommendation(
+      LocalRecommendation(
+        id: id,
+        profileId: profileId,
+        title: title,
+        updatedAt: now,
+        notes: notes,
+        service: service,
+        rawJson: jsonEncode(payload),
+      ),
     );
-    await database.upsertRecommendation(rec);
     await _enqueue('recommendation', id, 'create', payload);
-    return rec;
+    return id;
   }
 
   Future<int> mergeContacts(List<Map<String, Object?>> rows) async {

@@ -665,15 +665,14 @@ test("skips source renames with duplicate names in the active source scope", () 
 test("applies newer recommendation updates with editable fields", () => {
   db.prepare(
     `
-    INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     "rec-1",
     "local",
     "profile-1",
     "Original title",
-    "Original recommender",
     "Original notes",
     "Original service",
     101,
@@ -694,6 +693,7 @@ test("applies newer recommendation updates with editable fields", () => {
         id: "rec-1",
         profileId: "profile-1",
         title: "Updated title",
+        // A device from before recommender rows; the field is ignored.
         recommender: "Updated recommender",
         notes: "Updated notes",
         service: "Updated service",
@@ -715,7 +715,7 @@ test("applies newer recommendation updates with editable fields", () => {
     .get("rec-1", "profile-1") as Record<string, unknown> | undefined;
   assert.ok(row);
   assert.equal(row?.title, "Updated title");
-  assert.equal(row?.recommender, "Updated recommender");
+  assert.equal(row?.recommender, undefined);
   assert.equal(row?.notes, "Updated notes");
   assert.equal(row?.service, "Updated service");
   assert.equal(row?.tmdbId, 202);

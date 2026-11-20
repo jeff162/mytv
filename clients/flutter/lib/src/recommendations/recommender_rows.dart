@@ -28,6 +28,46 @@ String recommenderId({
       : '$parentKind:$parentId:name:${name.trim().toLowerCase()}';
 }
 
+/// A person in a "Recommended by" list: a friend, or a name as text.
+typedef RecommenderEntry = ({String? contactId, String name});
+
+/// The friend a name means: the one friend with that name, ignoring case
+/// and surrounding spaces, or null when none or several have it, so a name
+/// several friends share stays text rather than being guessed. Used where a
+/// name arrives without anyone choosing the friend: converting old text and
+/// Import as Recommendations. The server's `matchFriendByName`.
+T? matchFriendByName<T>(
+  String name,
+  Iterable<T> contacts,
+  String Function(T contact) nameOf,
+) {
+  final key = name.trim().toLowerCase();
+  final matches = [
+    for (final contact in contacts)
+      if (nameOf(contact).trim().toLowerCase() == key) contact,
+  ];
+  return matches.length == 1 ? matches.single : null;
+}
+
+/// The text rows named [name], ignoring case and surrounding spaces, other
+/// than those of [excludeKind] / [excludeId]: what adding a friend of that
+/// name offers to link.
+List<LocalRecommender> textRecommendersNamed(
+  Iterable<LocalRecommender> rows,
+  String name, {
+  String? excludeKind,
+  String? excludeId,
+}) {
+  final key = name.trim().toLowerCase();
+  return [
+    for (final row in rows)
+      if (row.contactId == null &&
+          row.name.trim().toLowerCase() == key &&
+          !(row.parentKind == excludeKind && row.parentId == excludeId))
+        row,
+  ];
+}
+
 /// Writes recommender rows on this device, each stored and queued for sync
 /// as a `recommender` create, so they are recorded offline too. Deletes and
 /// renames of a row's parent or friend need nothing here: the database's
@@ -96,6 +136,119 @@ class RecommenderRows {
       ),
     );
     return row;
+  }
+
+  /// Removes [row] and queues the delete.
+  Future<void> remove(LocalRecommender row, {int? changedAt}) async {
+    final now = changedAt ?? DateTime.now().millisecondsSinceEpoch;
+    await database.deleteEntity(table: 'recommenders', id: row.id);
+    await database.enqueueOperation(
+      LocalSyncQueueItem(
+        operationId: _uuid.v4(),
+        profileId: row.profileId,
+        entityType: 'recommender',
+        entityId: row.id,
+        action: 'delete',
+        payloadJson: jsonEncode({'id': row.id, 'profileId': row.profileId}),
+        createdAt: now,
+      ),
+    );
+  }
+
+  /// Makes a parent's rows the people in [entries], as the "Recommended
+  /// by" field saves them: rows no longer listed are removed and new ones
+  /// added, each queued, and a row listed again is left alone. The server's
+  /// `setRecommenders`.
+  Future<void> setFor({
+    required String profileId,
+    required String parentKind,
+    required String parentId,
+    required List<RecommenderEntry> entries,
+  }) async {
+    final wanted = <String, RecommenderEntry>{};
+    for (final entry in entries) {
+      final resolved = await _resolve(profileId, entry);
+      if (resolved == null) continue;
+      wanted[recommenderId(
+            parentKind: parentKind,
+            parentId: parentId,
+            contactId: resolved.contactId,
+            name: resolved.name,
+          )] =
+          resolved;
+    }
+    final current = await database.getRecommenders(
+      profileId: profileId,
+      parentKind: parentKind,
+      parentId: parentId,
+    );
+    for (final row in current) {
+      if (wanted.remove(row.id) == null) await remove(row);
+    }
+    for (final entry in wanted.values) {
+      await add(
+        profileId: profileId,
+        parentKind: parentKind,
+        parentId: parentId,
+        contactId: entry.contactId,
+        name: entry.name,
+      );
+    }
+  }
+
+  /// Links [rows] to the friend [contactId], or with null keeps each as the
+  /// name it shows, for "Link to a friend…", "Unlink from friend" and the list of
+  /// shows offered when a friend is added. A row's id says who it is, so a
+  /// changed row is removed and added again under its new id. The server's
+  /// `relinkRecommenders`.
+  Future<void> relink(List<LocalRecommender> rows, String? contactId) async {
+    for (final row in rows) {
+      final resolved = await _resolve(row.profileId, (
+        contactId: contactId,
+        name: row.name,
+      ));
+      if (resolved == null ||
+          (contactId != null && resolved.contactId == null)) {
+        continue;
+      }
+      final newId = recommenderId(
+        parentKind: row.parentKind,
+        parentId: row.parentId,
+        contactId: resolved.contactId,
+        name: resolved.name,
+      );
+      if (newId == row.id) continue;
+      final now = DateTime.now().millisecondsSinceEpoch;
+      await remove(row, changedAt: now);
+      // After the remove, so a row going back to an id it had before is
+      // newer than the remove the server recorded.
+      await add(
+        profileId: row.profileId,
+        parentKind: row.parentKind,
+        parentId: row.parentId,
+        contactId: resolved.contactId,
+        name: resolved.name,
+        changedAt: now + 1,
+      );
+    }
+  }
+
+  /// [entry] as it would be stored: linked only to one of the profile's
+  /// friends, under the friend's current name.
+  Future<RecommenderEntry?> _resolve(
+    String profileId,
+    RecommenderEntry entry,
+  ) async {
+    final contactId = entry.contactId;
+    final contact = contactId == null || contactId.isEmpty
+        ? null
+        : await database.getEntityRow(table: 'contacts', id: contactId);
+    final friend = contact != null && contact['profileId'] == profileId
+        ? contact
+        : null;
+    final name = ((friend?['name'] as String?) ?? entry.name).trim();
+    if (name.isEmpty) return null;
+    return (contactId: friend?['id'] as String?, name: name);
   }
 
   /// Gives the parent [toKind] / [toId] the rows of [fromKind] / [fromId],

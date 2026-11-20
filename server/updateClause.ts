@@ -57,7 +57,6 @@ export const SOURCE_UPDATABLE_COLUMNS = new Set<string>([
 
 export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
   "title",
-  "recommender",
   "notes",
   "service",
   "tmdbId",

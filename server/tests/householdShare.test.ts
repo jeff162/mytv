@@ -284,7 +284,10 @@ test("a private profile sends to the household, and the household accepts on the
     assert.equal(accept.status, 200);
     assert.deepEqual(
       db
-        .prepare("SELECT title, recommender, service FROM recommendations WHERE profileId = 'bob'")
+        .prepare(
+          `SELECT r.title, rr.name AS recommender, r.service FROM recommendations r
+           JOIN recommenders rr ON rr.parentId = r.id WHERE r.profileId = 'bob'`,
+        )
         .all(),
       [{ title: "Dark", recommender: "Dana", service: "Netflix" }],
     );

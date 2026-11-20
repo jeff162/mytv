@@ -110,7 +110,6 @@
         "profileId": "profile-1",
         "title": "The Bear",
         "updatedAt": 1780000000004,
-        "recommender": "Sid",
         "notes": "Yes chef",
         "service": "Hulu",
         "rawJson": {
@@ -157,7 +156,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 5,
+      "backupFormat": 6,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -260,7 +259,6 @@
           "userId": "local",
           "profileId": "profile-1",
           "title": "The Bear",
-          "recommender": "Sid",
           "notes": "Yes chef",
           "service": "Hulu",
           "tmdbId": 136315,
@@ -320,11 +318,11 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "14b000c5cda3e47945ef9caad25084df36423302a179e4912d5f1f6b3c5df2d3"
+      "integrityHash": "d35a886cff21c171fae341f920abe84225380326941ff1b4f3771e579e089521"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 5,
+      "backupFormat": 6,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -408,7 +406,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "35aad6ac1088bfe10f290db21c326626cb16dc1d43542ffda5838a221f25a6d4"
+      "integrityHash": "ed31c86247382512f193a38ae871a4c582e2056c908b47f16c6c556e6a73e4cb"
     }
   },
   "hashVectors": [

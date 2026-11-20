@@ -8,6 +8,8 @@ import 'package:material_ui/material_ui.dart';
 import '../home/page_header.dart';
 import '../scheduler/task_error_policy.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommended_by_field.dart';
+import '../recommendations/recommender_rows.dart';
 import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
@@ -23,6 +25,7 @@ class CreateShowRequest {
     required this.status,
     this.tmdbBundle,
     this.payloadUpdates = const <String, Object?>{},
+    this.recommenders = const [],
   });
 
   final String title;
@@ -30,8 +33,12 @@ class CreateShowRequest {
   final String status;
   final TmdbShowBundle? tmdbBundle;
 
+  /// Who recommended it, from the "Recommended by" field.
+  final List<RecommenderEntry> recommenders;
+
   /// The starting position: `currentSeason`, `currentEpisode` and, for a
-  /// show found on TMDB, `lastAcknowledgedEpisode`.
+  /// show found on TMDB, `lastAcknowledgedEpisode`; and the notes,
+  /// `comments`, when there are any.
   final Map<String, Object?> payloadUpdates;
 }
 
@@ -79,6 +86,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
   required List<LocalSource> sources,
   Map<int, String> trackedStatusByTmdbId = const <int, String>{},
   List<String> libraryTitles = const <String>[],
+  RecommendedByContext? recommendedBy,
 }) {
   return showDialog<CreateShowRequest>(
     context: context,
@@ -89,6 +97,7 @@ Future<CreateShowRequest?> showCreateShowDialog({
       sources: sources,
       trackedStatusByTmdbId: trackedStatusByTmdbId,
       libraryTitles: libraryTitles,
+      recommendedBy: recommendedBy,
     ),
   );
 }
@@ -103,6 +112,7 @@ class _AddShowDialog extends StatefulWidget {
     required this.sources,
     required this.trackedStatusByTmdbId,
     required this.libraryTitles,
+    required this.recommendedBy,
   });
 
   final Future<List<TmdbSearchResult>> Function(String query)? searchShows;
@@ -113,6 +123,10 @@ class _AddShowDialog extends StatefulWidget {
   final Map<int, String> trackedStatusByTmdbId;
   final List<String> libraryTitles;
 
+  /// Who recommended it and why, so a show added on a friend's word records
+  /// both from the start. Without it the dialog has neither field.
+  final RecommendedByContext? recommendedBy;
+
   @override
   State<_AddShowDialog> createState() => _AddShowDialogState();
 }
@@ -122,6 +136,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   final _manualTitleController = TextEditingController();
   final _seasonController = TextEditingController(text: '1');
   final _episodeController = TextEditingController();
+  final _notesController = TextEditingController();
+  final _recommendedByKey = GlobalKey<RecommendedByFieldState>();
+  var _recommenders = <RecommenderEntry>[];
 
   late _Step _step = widget.searchShows == null ? _Step.manual : _Step.search;
 
@@ -156,6 +173,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     _manualTitleController.dispose();
     _seasonController.dispose();
     _episodeController.dispose();
+    _notesController.dispose();
     super.dispose();
   }
 
@@ -369,6 +387,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     }
 
     final service = _service.trim();
+    final notes = _notesController.text.trim();
+    final recommenders =
+        _recommendedByKey.currentState?.commitTyped() ?? _recommenders;
     Navigator.of(context).pop(
       CreateShowRequest(
         title: title,
@@ -386,7 +407,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           'currentEpisode': episode < 0 ? 0 : episode,
           if (bundle != null && latest != null)
             'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
+          if (notes.isNotEmpty) 'comments': _notesController.text,
         },
+        recommenders: recommenders,
       ),
     );
   }
@@ -723,6 +746,28 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           value: _caughtUp,
           onChanged: (value) => setState(() => _caughtUp = value),
         ),
+        if (widget.recommendedBy case final data?) ...[
+          const SizedBox(height: 12),
+          const _FieldLabel('Recommended by'),
+          RecommendedByField(
+            key: _recommendedByKey,
+            entries: _recommenders,
+            onChanged: (next) => setState(() => _recommenders = next),
+            data: data,
+          ),
+          const SizedBox(height: 12),
+          const _FieldLabel('Notes'),
+          TextField(
+            controller: _notesController,
+            minLines: 2,
+            maxLines: 4,
+            style: const TextStyle(fontSize: 14),
+            decoration: _fieldDecoration(
+              context,
+              hint: "Why it's worth watching...",
+            ),
+          ),
+        ],
         const SizedBox(height: 12),
         Row(
           children: [

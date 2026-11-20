@@ -3,6 +3,9 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import { matchFriendByName, recommenderId } from "../src/lib/recommenders";
+import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommenderConversion";
+
 // Backups carry their own format version, separate from the database
 // schema version. A backup is a document that import reads field by
 // field, and most schema changes leave its shape alone. A separate
@@ -32,7 +35,10 @@
 // (`showRecommenders`, `recommendationRecommenders`), converted as
 // migration 33 converts the database. Only a full backup had the link
 // tables, so an older profile backup is unchanged.
-export const BACKUP_FORMAT_VERSION = 5;
+// 6: recommenders kept as text (a recommendation's `recommender`, and the
+// "Recommended by" line Accept wrote into a show's `comments`) become
+// recommender rows, converted as migration 34 converts the database.
+export const BACKUP_FORMAT_VERSION = 6;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -129,6 +135,64 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
       "recommendationId",
     );
     return { ...rest, recommenders };
+  },
+  // A name links to a friend in the backup when exactly one friend of the
+  // same profile has it; a shows-only backup has no friends, so its names
+  // stay text.
+  6: (backup) => {
+    const rows = (value: unknown) => (Array.isArray(value) ? (value as Backup[]) : []);
+    const contacts = rows(backup.contacts).filter(
+      (row): row is Backup & { id: string; name: string } =>
+        typeof row.id === "string" && typeof row.name === "string",
+    );
+    const recommenders = [...rows(backup.recommenders)];
+    const add = (parentKind: "show" | "recommendation", parent: Backup, names: string[]) => {
+      if (typeof parent.id !== "string") return;
+      for (const name of names) {
+        const friend = matchFriendByName(
+          name,
+          contacts.filter((contact) => contact.profileId === parent.profileId),
+        );
+        const id = recommenderId(parentKind, parent.id, friend?.id ?? null, friend?.name ?? name);
+        if (recommenders.some((row) => row.id === id)) continue;
+        recommenders.push({
+          id,
+          userId: parent.userId ?? "local",
+          profileId: parent.profileId ?? null,
+          parentKind,
+          parentId: parent.id,
+          contactId: friend?.id ?? null,
+          name: friend?.name ?? name,
+          createdAt:
+            typeof parent.createdAt === "number"
+              ? parent.createdAt
+              : typeof backup.exportedAt === "number"
+                ? backup.exportedAt
+                : Date.now(),
+        });
+      }
+    };
+    const recommendations = rows(backup.recommendations).map(({ recommender, ...rec }) => {
+      add(
+        "recommendation",
+        rec,
+        splitRecommenderNames(typeof recommender === "string" ? recommender : null),
+      );
+      return rec;
+    });
+    const shows = rows(backup.shows).map((show) => {
+      if (typeof show.comments !== "string") return show;
+      const converted = convertAcceptNotes(show.comments);
+      if (converted.names.length === 0) return show;
+      add("show", show, converted.names);
+      return { ...show, comments: converted.comments };
+    });
+    return {
+      ...backup,
+      ...(Array.isArray(backup.shows) ? { shows } : {}),
+      ...(Array.isArray(backup.recommendations) ? { recommendations } : {}),
+      recommenders,
+    };
   },
 };
 

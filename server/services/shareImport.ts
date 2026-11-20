@@ -85,8 +85,8 @@ export interface ImportIncomingShowsInput {
   // The importing profile's contact for the sender. A household sender
   // need not be a friend, so it can be missing.
   contactId: string | null;
-  // Written as each new recommendation's recommender, and as the
-  // recommender row's name when the sender is not a friend.
+  // The sender's name, for the recommender row when the sender is not a
+  // friend.
   recommender: string;
   shows: IncomingShow[];
   requestMethod: string;
@@ -103,8 +103,8 @@ export interface ImportIncomingShowsInput {
 export function importIncomingShows(input: ImportIncomingShowsInput): number {
   const { accountId, profileId, senderProfileId, contactId } = input;
   const insertRec = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const insertReceived = db.prepare(`
     INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title)
@@ -180,7 +180,6 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       accountId,
       profileId,
       show.title,
-      input.recommender,
       null,
       show.service ?? null,
       show.tmdbId ?? null,

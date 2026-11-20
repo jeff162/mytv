@@ -324,7 +324,6 @@ class ShareImportService {
       // Share codes carry no notes.
       final recommendationId = await recommendations.createRecommendation(
         title: show.title,
-        recommender: recommender,
         service: show.service,
         notes: null,
         tmdbId: show.tmdbId,

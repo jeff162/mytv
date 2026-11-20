@@ -116,7 +116,7 @@ function promoteToHousehold(accountId: string, activeProfileId: string): void {
   if (activeSources.length === 0) return;
 
   // New UUIDs in the household copy so the per-profile originals
-  // keep their ids (shows.service / show_recommenders references and
+  // keep their ids (shows.service references and
   // anything else holding a source id stay valid). Intra-set
   // alias / provider links are remapped to the new ids; orphan
   // links to sources outside this snapshot become null.

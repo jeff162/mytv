@@ -37,6 +37,7 @@ import sourcesRoutes from "./server/routes/sources";
 import showsRoutes from "./server/routes/shows";
 import recommendationsRoutes from "./server/routes/recommendations";
 import contactsRoutes from "./server/routes/contacts";
+import recommendersRoutes from "./server/routes/recommenders";
 import shareRoutes from "./server/routes/share";
 import searchRoutes from "./server/routes/search";
 import tmdbRoutes from "./server/routes/tmdb";
@@ -116,6 +117,7 @@ async function startServer() {
   api.use(showsRoutes);
   api.use(recommendationsRoutes);
   api.use(contactsRoutes);
+  api.use(recommendersRoutes);
   api.use(shareRoutes);
   api.use(searchRoutes);
   api.use(tmdbRoutes);

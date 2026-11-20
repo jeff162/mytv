@@ -23,6 +23,7 @@ import { IMPORT_NEEDS_SERVER, IMPORT_OFFLINE_NOTE, OfflineNote } from "./NeedsSe
 import { useServerCheck } from "../lib/useServerReachable";
 import { useAuth } from "../lib/AuthContext";
 import { useRecs } from "../lib/RecsContext";
+import LinkToFriendDialog, { textRecommendersNamed } from "./LinkToFriendDialog";
 import { cn } from "../lib/utils";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import type { Contact } from "../lib/types";
@@ -39,11 +40,15 @@ export const ContactSheet = ({
   const { activeProfile } = useAuth();
   const {
     contacts,
+    recommenders,
     addContact: ctxAddContact,
     updateContact: ctxUpdateContact,
     deleteContact: ctxDeleteContact,
   } = useRecs();
   const [suggestions, setSuggestions] = useState<string[]>([]);
+  // A friend just added whose name shows as text on other shows: the user
+  // is asked which of those mean this friend.
+  const [linkOffer, setLinkOffer] = useState<Contact | null>(null);
   const [loading, setLoading] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -176,6 +181,7 @@ export const ContactSheet = ({
         secret: newSecret || null,
       });
       if (!created) throw new Error("Failed to add friend");
+      if (textRecommendersNamed(recommenders, created.name).length > 0) setLinkOffer(created);
       setError(null);
       setNewName("");
       setNewProfileId("");
@@ -815,6 +821,16 @@ export const ContactSheet = ({
           </div>
         </div>
       </motion.div>
+      {linkOffer && (
+        <LinkToFriendDialog
+          friend={linkOffer}
+          rows={textRecommendersNamed(recommenders, linkOffer.name)}
+          onClose={() => {
+            setLinkOffer(null);
+            fetchSuggestions();
+          }}
+        />
+      )}
     </div>
   );
 };

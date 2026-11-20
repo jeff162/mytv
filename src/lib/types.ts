@@ -211,9 +211,7 @@ export interface Recommendation {
   userId?: AccountId;
   profileId?: ProfileId;
   title: string;
-  // Comma-separated list of recommender names (free text plus contact
-  // names appended on share-bundle import).
-  recommender: string | null;
+  // Who recommended it is in the recommender rows (`RecommenderRow`).
   notes: string | null;
   service: string | null;
   tmdbId: number | null;
@@ -227,7 +225,6 @@ export interface Recommendation {
 export interface RecommendationInput {
   id?: string;
   title: string;
-  recommender?: string | null;
   notes?: string | null;
   service?: string | null;
   tmdbId?: number | null;

@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6).",
   "target": {
     "shows": [
       {
@@ -127,7 +127,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
-        "recommender": "Sid",
         "notes": null,
         "service": null,
         "tmdbId": 126308,
@@ -681,13 +680,11 @@
       {
         "title": "Shogun",
         "tmdbId": 126308,
-        "recommender": "Sid",
         "notes": null
       },
       {
         "title": "Slow Horses",
         "tmdbId": 95480,
-        "recommender": "Alex",
         "notes": "Watch it"
       }
     ],
@@ -725,6 +722,12 @@
       {
         "parentKind": "recommendation",
         "parent": "Shogun",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Slow Horses",
         "friend": "Alex",
         "name": "Alex"
       },
@@ -859,13 +862,11 @@
       {
         "title": "Shogun",
         "tmdbId": 126308,
-        "recommender": "Alex",
         "notes": null
       },
       {
         "title": "Slow Horses",
         "tmdbId": 95480,
-        "recommender": "Alex",
         "notes": "Watch it"
       }
     ],
@@ -903,6 +904,12 @@
       {
         "parentKind": "recommendation",
         "parent": "Shogun",
+        "friend": "Alex",
+        "name": "Alex"
+      },
+      {
+        "parentKind": "recommendation",
+        "parent": "Slow Horses",
         "friend": "Alex",
         "name": "Alex"
       },

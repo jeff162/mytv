@@ -85,6 +85,15 @@ Future<void> _writeVersion9Database(String path) async {
             rawJson TEXT
           )
         ''');
+        await db.execute('''
+          CREATE TABLE sync_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            operationId TEXT NOT NULL UNIQUE, profileId TEXT NOT NULL,
+            entityType TEXT NOT NULL, entityId TEXT, action TEXT NOT NULL,
+            payloadJson TEXT, createdAt INTEGER NOT NULL, appliedAt INTEGER,
+            collisionJson TEXT
+          )
+        ''');
         await db.insert('shows', {
           'id': 's1',
           'profileId': 'profile',

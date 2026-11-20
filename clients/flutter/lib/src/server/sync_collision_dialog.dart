@@ -175,7 +175,6 @@ List<_Field> _sourceFields(String? Function(String id) sourceName) {
 }
 
 final _recommendationFields = <_Field>[
-  _Field('From', (row) => _text(row['recommender'])),
   _Field('Service', (row) => _text(row['service'])),
   _Field('Notes', (row) => _text(row['notes'])),
 ];

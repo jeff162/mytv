@@ -79,12 +79,7 @@ Map<String, Object?> showCreatePayload(LocalShow show) => _rowPayload(
 Map<String, Object?> recommendationCreatePayload(LocalRecommendation rec) =>
     _rowPayload(
       rec.rawJson,
-      {
-        'title': rec.title,
-        'recommender': rec.recommender,
-        'service': rec.service,
-        'notes': rec.notes,
-      },
+      {'title': rec.title, 'service': rec.service, 'notes': rec.notes},
       id: rec.id,
       profileId: rec.profileId,
       updatedAt: rec.updatedAt,

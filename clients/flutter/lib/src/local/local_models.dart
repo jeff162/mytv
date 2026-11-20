@@ -104,7 +104,6 @@ class LocalRecommendation {
     required this.profileId,
     required this.title,
     required this.updatedAt,
-    this.recommender,
     this.notes,
     this.service,
     this.rawJson,
@@ -114,7 +113,8 @@ class LocalRecommendation {
   final String profileId;
   final String title;
   final int updatedAt;
-  final String? recommender;
+
+  // Who recommended it is in the recommender rows ([LocalRecommender]).
   final String? notes;
   final String? service;
   final String? rawJson;
@@ -132,7 +132,6 @@ class LocalRecommendation {
       profileId: row['profileId'] as String,
       title: row['title'] as String,
       updatedAt: _asInt(row['updatedAt']) ?? 0,
-      recommender: row['recommender'] as String?,
       notes: row['notes'] as String?,
       service: row['service'] as String?,
       rawJson: row['rawJson'] as String?,

@@ -12,6 +12,7 @@ class HomeSnapshot {
     required this.sources,
     required this.recommendations,
     required this.contacts,
+    this.recommenders = const [],
     required this.config,
     required this.tmdbApiKey,
     required this.tmdbWatchRegion,
@@ -29,6 +30,9 @@ class HomeSnapshot {
   final List<LocalSource> sources;
   final List<LocalRecommendation> recommendations;
   final List<LocalContact> contacts;
+
+  /// Who recommended each show and recommendation.
+  final List<LocalRecommender> recommenders;
   final ClientAppConfig config;
   final String tmdbApiKey;
   final String tmdbWatchRegion;

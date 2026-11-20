@@ -7,7 +7,7 @@ import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
-import type { ContactRow, RecommendationRow } from "../db/types";
+import type { ContactRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listContacts } from "../services/profileSnapshot";
@@ -15,35 +15,24 @@ import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 
 const router = Router();
 
-// Suggest contact additions: comma-separated names that appear in
-// the recommendations table but don't yet match an existing contact.
+// Suggest contact additions: the names recommenders are recorded under as
+// text (no friend linked) that no friend has, ignoring case, each once.
 router.get("/api/contacts/suggestions", authMiddleware, (req: AuthedRequest, res) => {
-  const recs = db
+  const rows = db
     .prepare(
-      "SELECT recommender FROM recommendations WHERE profileId = ? AND recommender IS NOT NULL AND recommender != ''",
+      `SELECT name FROM recommenders r WHERE profileId = ? AND contactId IS NULL
+       AND NOT EXISTS (
+         SELECT 1 FROM contacts c WHERE c.profileId = r.profileId AND LOWER(TRIM(c.name)) = LOWER(TRIM(r.name))
+       )
+       ORDER BY createdAt, id`,
     )
-    .all(req.profileId) as Pick<RecommendationRow, "recommender">[];
-  const contacts = db
-    .prepare("SELECT name FROM contacts WHERE profileId = ?")
-    .all(req.profileId) as Pick<ContactRow, "name">[];
-
-  const existingNames = new Set(contacts.map((c) => c.name.toLowerCase().trim()));
-  const suggestions = new Set<string>();
-
-  recs.forEach((r) => {
-    if (!r.recommender) return;
-    const names = r.recommender
-      .split(",")
-      .map((n: string) => n.trim())
-      .filter((n: string) => n);
-    names.forEach((name: string) => {
-      if (name && !existingNames.has(name.toLowerCase())) {
-        suggestions.add(name);
-      }
-    });
-  });
-
-  res.json(Array.from(suggestions).sort());
+    .all(req.profileId) as Array<{ name: string }>;
+  const suggestions = new Map<string, string>();
+  for (const { name } of rows) {
+    const key = name.trim().toLowerCase();
+    if (!suggestions.has(key)) suggestions.set(key, name.trim());
+  }
+  res.json([...suggestions.values()].sort());
 });
 
 router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {

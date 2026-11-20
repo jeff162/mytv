@@ -41,6 +41,12 @@ import { useLibrary } from "./LibraryContext";
 import { api, saveOfflineCopy } from "./api";
 import { createLocalEntityId } from "./syncOperations";
 import type { Contact, ContactInput, Recommendation, RecommendationInput } from "./types";
+import {
+  recommenderId,
+  type RecommenderEntry,
+  type RecommenderParentKind,
+  type RecommenderRow,
+} from "./recommenders";
 
 // Pending-inbox row from /api/share/inbox. The route joins
 // pending_recommendations with the sender's profile name and
@@ -67,6 +73,8 @@ export interface PendingRecommendation {
 interface RecsContextType {
   recs: Recommendation[];
   contacts: Contact[];
+  // Who recommended each show and recommendation (src/lib/recommenders.ts).
+  recommenders: RecommenderRow[];
   pendingRecommendations: PendingRecommendation[];
   // Dot count for the nav indicator: pending recs that arrived since
   // the user last viewed the inbox.
@@ -86,6 +94,19 @@ interface RecsContextType {
   // the new row surfaces in ShowList / WatchNow. Returns the new
   // show id, or null on failure.
   acceptRecommendation: (id: string) => Promise<string | null>;
+
+  // --- Recommender mutators ---
+  // A parent's people, oldest first, each named by the friend's current
+  // name when linked.
+  recommendersFor: (parentKind: RecommenderParentKind, parentId: string) => RecommenderRow[];
+  // Saves a parent's whole "Recommended by" list.
+  saveRecommenders: (
+    parentKind: RecommenderParentKind,
+    parentId: string,
+    entries: RecommenderEntry[],
+  ) => Promise<void>;
+  // Links rows to a friend, or with null keeps each as its name.
+  relinkRecommenders: (ids: string[], contactId: string | null) => Promise<void>;
 
   // --- Contact mutators ---
   addContact: (input: ContactInput) => Promise<Contact | null>;
@@ -152,6 +173,8 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   const { refetch: refetchLibrary } = useLibrary();
   const [recs, setRecs, changeRecs] = useSavedList<Recommendation>("/api/recommendations");
   const [contacts, setContacts, changeContacts] = useSavedList<Contact>("/api/contacts");
+  const [recommenders, setRecommenders, changeRecommenders] =
+    useSavedList<RecommenderRow>("/api/recommenders");
   const [pendingRecommendations, setPendingRecommendations] = useState<PendingRecommendation[]>([]);
   // Mirror the localStorage threshold in React state so the derived
   // dot count re-renders when the threshold changes (e.g., after
@@ -170,19 +193,22 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     if (!activeProfile) {
       setRecs([]);
       setContacts([]);
+      setRecommenders([]);
       setPendingRecommendations([]);
       setLoading(false);
       return;
     }
     try {
       setError(null);
-      const [recsData, contactsData, pendingData] = await Promise.all([
+      const [recsData, contactsData, recommendersData, pendingData] = await Promise.all([
         api.getRecommendations(),
         api.getContacts(),
+        api.getRecommenders(),
         api.getPendingRecommendations(),
       ]);
       setRecs(Array.isArray(recsData) ? recsData : []);
       setContacts(Array.isArray(contactsData) ? contactsData : []);
+      setRecommenders(Array.isArray(recommendersData) ? recommendersData : []);
       setPendingRecommendations(Array.isArray(pendingData) ? pendingData : []);
     } catch (e) {
       console.error("Recs fetch failed", e);
@@ -233,7 +259,6 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   const addRecommendation = useCallback(
     async (input: RecommendationInput): Promise<Recommendation | null> => {
       const optimistic: Recommendation = {
-        recommender: null,
         notes: null,
         service: null,
         tmdbId: null,
@@ -302,6 +327,97 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     [refetch, refetchLibrary, changeRecs],
   );
 
+  // --- Recommender mutators ---
+
+  const recommendersFor = useCallback(
+    (parentKind: RecommenderParentKind, parentId: string) => {
+      const names = new Map(contacts.map((c) => [c.id, c.name]));
+      return recommenders
+        .filter((row) => row.parentKind === parentKind && row.parentId === parentId)
+        .map((row) => ({
+          ...row,
+          name: (row.contactId && names.get(row.contactId)) || row.name,
+        }));
+    },
+    [recommenders, contacts],
+  );
+
+  // Optimistic like the other edits: the rows are derived here as the
+  // server derives them, so the list shows at once, offline too.
+  const saveRecommenders = useCallback(
+    async (parentKind: RecommenderParentKind, parentId: string, entries: RecommenderEntry[]) => {
+      const now = Date.now();
+      const kept = new Map<string, RecommenderRow>();
+      for (const entry of entries) {
+        const friend = entry.contactId ? contacts.find((c) => c.id === entry.contactId) : undefined;
+        const name = (friend?.name ?? entry.name).trim();
+        if (!name) continue;
+        const contactId = friend?.id ?? null;
+        const id = recommenderId(parentKind, parentId, contactId, name);
+        const existing = recommenders.find((row) => row.id === id);
+        kept.set(
+          id,
+          existing ?? {
+            id,
+            profileId: activeProfile?.id ?? "",
+            parentKind,
+            parentId,
+            contactId,
+            name,
+            createdAt: now,
+          },
+        );
+      }
+      const current = recommenders.filter(
+        (row) => row.parentKind === parentKind && row.parentId === parentId,
+      );
+      if (current.length === kept.size && current.every((row) => kept.has(row.id))) return;
+      changeRecommenders((prev) => [
+        ...prev.filter((row) => !(row.parentKind === parentKind && row.parentId === parentId)),
+        ...kept.values(),
+      ]);
+      try {
+        const saved = await api.setRecommenders(parentKind, parentId, entries);
+        if (Array.isArray(saved)) {
+          changeRecommenders((prev) => [
+            ...prev.filter((row) => !(row.parentKind === parentKind && row.parentId === parentId)),
+            ...saved,
+          ]);
+        }
+      } catch (e) {
+        console.error("saveRecommenders failed, refetching", e);
+        await refetch();
+      }
+    },
+    [contacts, recommenders, activeProfile?.id, changeRecommenders, refetch],
+  );
+
+  const relinkRecommenders = useCallback(
+    async (ids: string[], contactId: string | null) => {
+      const friend = contactId ? contacts.find((c) => c.id === contactId) : undefined;
+      if (contactId && !friend) return;
+      const moved = new Map<string, RecommenderRow>();
+      for (const row of recommenders) {
+        if (!ids.includes(row.id)) continue;
+        const name = friend?.name ?? row.name;
+        const newContactId = friend?.id ?? null;
+        const id = recommenderId(row.parentKind, row.parentId, newContactId, name);
+        moved.set(row.id, { ...row, id, contactId: newContactId, name, createdAt: Date.now() });
+      }
+      changeRecommenders((prev) => {
+        const ids = new Set([...moved.values()].map((row) => row.id));
+        return [...prev.filter((row) => !moved.has(row.id) && !ids.has(row.id)), ...moved.values()];
+      });
+      try {
+        await api.relinkRecommenders(ids, contactId);
+      } catch (e) {
+        console.error("relinkRecommenders failed, refetching", e);
+        await refetch();
+      }
+    },
+    [contacts, recommenders, changeRecommenders, refetch],
+  );
+
   // --- Contact mutators ---
 
   const addContact = useCallback(
@@ -346,7 +462,14 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   const deleteContact = useCallback(
     async (id: string) => {
       const previous = contacts;
+      const friend = contacts.find((c) => c.id === id);
       changeContacts((prev) => prev.filter((c) => c.id !== id));
+      // The server clears the friend's links and keeps the name.
+      changeRecommenders((prev) =>
+        prev.map((row) =>
+          row.contactId === id ? { ...row, contactId: null, name: friend?.name ?? row.name } : row,
+        ),
+      );
       try {
         await api.deleteContact(id);
       } catch (e) {
@@ -355,7 +478,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
         await refetch();
       }
     },
-    [contacts, refetch, changeContacts],
+    [contacts, refetch, changeContacts, changeRecommenders],
   );
 
   // --- Pending-inbox mutators ---
@@ -399,6 +522,7 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     () => ({
       recs,
       contacts,
+      recommenders,
       pendingRecommendations,
       pendingDotCount,
       loading,
@@ -408,6 +532,9 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       deleteRecommendation,
       fillRecommendationDetails,
       acceptRecommendation,
+      recommendersFor,
+      saveRecommenders,
+      relinkRecommenders,
       addContact,
       updateContact,
       deleteContact,
@@ -416,6 +543,10 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
       markPendingSeen,
     }),
     [
+      recommenders,
+      recommendersFor,
+      saveRecommenders,
+      relinkRecommenders,
       recs,
       contacts,
       pendingRecommendations,

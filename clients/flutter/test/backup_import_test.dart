@@ -16,13 +16,18 @@ void main() {
 
   final fixture = _loadFixture('backup-merge.json');
   final target = fixture['target'] as Map<String, dynamic>;
-  final backup = (fixture['backup'] as Map).cast<String, Object?>();
+  // The backup as a restore reads it: an older format is brought up to
+  // date first (`readImportFile`).
+  late final Map<String, Object?> backup;
+  final rawBackup = (fixture['backup'] as Map).cast<String, Object?>();
   final expected = fixture['expected'] as Map<String, dynamic>;
 
   late LocalDatabase database;
 
   setUpAll(() async {
     database = await initializeTestDatabase();
+    final file = await readImportFile(jsonEncode(fixture['backup']));
+    backup = (file as BackupImportFile).backup;
   });
 
   // Each test uses its own profile, so rows from other tests do not mix in.
@@ -61,7 +66,6 @@ void main() {
           profileId: profileId,
           title: row['title'] as String,
           updatedAt: row['updatedAt'] as int,
-          recommender: row['recommender'] as String?,
           notes: row['notes'] as String?,
           rawJson: jsonEncode({...row, 'profileId': profileId}),
         ),
@@ -197,7 +201,6 @@ void main() {
           {
             'title': rec['title'],
             'tmdbId': rec['tmdbId'],
-            'recommender': rec['recommender'],
             'notes': rec['notes'],
           },
       ],
@@ -340,10 +343,10 @@ void main() {
     expect(payload.containsKey('title'), isFalse);
     expect(payload.containsKey('currentEpisode'), isTrue);
     expect(payload['baseVersions'], {'progress': 1});
-    // Four recommender rows are new; Severance already had Sid.
+    // Five recommender rows are new; Severance already had Sid.
     expect(
       queued.where((op) => op.action == 'create').length,
-      2 + 5 + 1 + 1 + 4,
+      2 + 5 + 1 + 1 + 5,
     );
     for (final op in queued.where((op) => op.entityType == 'recommender')) {
       expect(op.createdAt, isNot(1000), reason: 'dated by the merge');
@@ -374,7 +377,7 @@ void main() {
       profileId: profileId,
       entityTypes: {'recommender'},
     );
-    expect(recommenderCreates, hasLength(4));
+    expect(recommenderCreates, hasLength(5));
   });
 
   group('import as recommendations', () {
@@ -405,14 +408,72 @@ void main() {
             profileId: profileId,
             title: row['title'] as String,
             updatedAt: row['updatedAt'] as int,
-            recommender: row['recommender'] as String?,
             notes: row['notes'] as String?,
             service: row['service'] as String?,
             rawJson: jsonEncode({...row, 'profileId': profileId}),
           ),
         );
       }
+      for (final row in (recsTarget['contacts'] as List).cast<Map>()) {
+        await database.upsertContact(
+          LocalContact(
+            id: '${row['id']}-$profileId',
+            profileId: profileId,
+            name: row['name'] as String,
+            updatedAt: row['updatedAt'] as int,
+          ),
+        );
+      }
+      for (final row in (recsTarget['recommenders'] as List).cast<Map>()) {
+        final parentId = '${row['parentId']}-$profileId';
+        final contactId = row['contactId'] == null
+            ? null
+            : '${row['contactId']}-$profileId';
+        await database.insertRecommender(
+          LocalRecommender(
+            id: recommenderId(
+              parentKind: row['parentKind'] as String,
+              parentId: parentId,
+              contactId: contactId,
+              name: row['name'] as String,
+            ),
+            profileId: profileId,
+            parentKind: row['parentKind'] as String,
+            parentId: parentId,
+            contactId: contactId,
+            name: row['name'] as String,
+            createdAt: row['createdAt'] as int,
+          ),
+        );
+      }
       return profileId;
+    }
+
+    // The profile's recommender rows in the fixture's expected shape.
+    Future<List<Map<String, Object?>>> recommenderRows(String profileId) async {
+      final titles = {
+        for (final rec in await database.getRecommendations(
+          profileId: profileId,
+        ))
+          rec.id: rec.title,
+      };
+      final names = {
+        for (final contact in await database.getContacts(profileId: profileId))
+          contact.id: contact.name,
+      };
+      return [
+        for (final row in await database.getRecommenders(profileId: profileId))
+          {
+            'parent': titles[row.parentId],
+            'friend': names[row.contactId],
+            'name': row.name,
+          },
+      ]..sort((a, b) {
+        final byParent = byName(a['parent']! as String, b['parent']! as String);
+        return byParent != 0
+            ? byParent
+            : byName(a['name']! as String, b['name']! as String);
+      });
     }
 
     Future<List<Map<String, Object?>>> recommendationRows(
@@ -438,6 +499,10 @@ void main() {
         for (final rec in await recommendationRows(profileId))
           {for (final key in (expectedRows.first as Map).keys) key: rec[key]},
       ], expectedRows);
+      expect(
+        await recommenderRows(profileId),
+        (recsFixture['expected'] as Map)['recommenders'],
+      );
       final shows = await database.getShows(profileId: profileId);
       expect([for (final show in shows) show.title], ['Severance']);
     });
@@ -453,20 +518,18 @@ void main() {
       );
 
       expect(result.added, 2);
+      // Silo already had Jo.
       expect(result.updated, 3);
       final queued = await database.getQueuedOperations(profileId: profileId);
-      expect(queued.every((op) => op.entityType == 'recommendation'), isTrue);
-      expect(queued.where((op) => op.action == 'create').length, 2);
-      final updates = {
-        for (final op in queued.where((op) => op.action == 'update'))
-          (jsonDecode(op.payloadJson!) as Map)['title']:
-              (jsonDecode(op.payloadJson!) as Map)['recommender'],
-      };
-      expect(updates, {
-        'Shogun': 'Sid, Jo',
-        'Slow Horses': 'Jo',
-        'The Last of Us': 'Joanna, Jo',
-      });
+      expect(queued.every((op) => op.action == 'create'), isTrue);
+      expect(
+        queued.where((op) => op.entityType == 'recommendation'),
+        hasLength(2),
+      );
+      expect(
+        queued.where((op) => op.entityType == 'recommender'),
+        hasLength(5),
+      );
 
       final again = await importBackupAsRecommendations(
         database: database,
@@ -487,16 +550,16 @@ void main() {
         recommenderName: '  ',
       );
 
-      final andor = (await recommendationRows(
+      final andor = (await recommenderRows(
         profileId,
-      )).firstWhere((rec) => rec['title'] == 'Andor');
-      expect(andor['recommender'], defaultImportRecommenderName);
+      )).firstWhere((row) => row['parent'] == 'Andor');
+      expect(andor['name'], defaultImportRecommenderName);
     });
   });
 
   group('readImportFile', () {
     test('accepts a backup the server would accept', () async {
-      final file = await readImportFile(jsonEncode(backup));
+      final file = await readImportFile(jsonEncode(rawBackup));
       expect(file, isA<BackupImportFile>());
       expect((file as BackupImportFile).showCount, 6);
     });
@@ -517,26 +580,26 @@ void main() {
 
     test('refuses a changed file', () async {
       expect(
-        await refusal({...backup, 'exportedAt': 1}),
+        await refusal({...rawBackup, 'exportedAt': 1}),
         contains('integrity check failed'),
       );
       expect(
-        await refusal({...backup}..remove('integrityHash')),
+        await refusal({...rawBackup}..remove('integrityHash')),
         contains('missing its integrity hash'),
       );
     });
 
     test('refuses other format versions', () async {
       expect(
-        await refusal({...backup, 'backupFormat': backupFormatVersion + 1}),
+        await refusal({...rawBackup, 'backupFormat': backupFormatVersion + 1}),
         contains('newer version'),
       );
       expect(
-        await refusal({...backup}..remove('backupFormat')),
+        await refusal({...rawBackup}..remove('backupFormat')),
         contains('older version'),
       );
       Future<Map<String, Object?>> withFormat(int format) async {
-        final payload = {...backup, 'backupFormat': format}
+        final payload = {...rawBackup, 'backupFormat': format}
           ..remove('integrityHash');
         return {
           ...payload,

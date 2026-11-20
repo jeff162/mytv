@@ -41,6 +41,9 @@ class HomeSnapshotService {
       profileId: effectiveProfileId,
     );
     final contacts = await database.getContacts(profileId: effectiveProfileId);
+    final recommenders = await database.getRecommenders(
+      profileId: effectiveProfileId,
+    );
     final config = await database.getClientConfig();
     final tmdbApiKey = await secureSettingsService.readTmdbApiKey() ?? '';
     final tmdbWatchRegion =
@@ -72,6 +75,7 @@ class HomeSnapshotService {
       sources: sources,
       recommendations: recommendations,
       contacts: contacts,
+      recommenders: recommenders,
       config: config,
       tmdbApiKey: tmdbApiKey,
       tmdbWatchRegion: tmdbWatchRegion,

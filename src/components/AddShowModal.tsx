@@ -22,6 +22,10 @@ import {
 } from "../lib/utils";
 import type { ShowStatus } from "../lib/types";
 import ServicePicker from "./ServicePicker";
+import RecommendedByField from "./RecommendedByField";
+import { useRecs } from "../lib/RecsContext";
+import { createLocalEntityId } from "../lib/syncOperations";
+import type { RecommenderEntry } from "../lib/recommenders";
 import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
 
 export default function AddShowModal({
@@ -35,6 +39,11 @@ export default function AddShowModal({
 }) {
   const { activeProfile } = useAuth();
   const { shows: existingShows, sources, addShow, addSource } = useLibrary();
+  const { saveRecommenders } = useRecs();
+  // Who recommended it and why, so a show added on a friend's word records
+  // both from the start.
+  const [recommenders, setRecommenders] = useState<RecommenderEntry[]>([]);
+  const [notes, setNotes] = useState("");
   const [step, setStep] = useState<"search" | "confirm" | "manual">(enableAI ? "search" : "manual");
   const [titleInput, setTitleInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -216,7 +225,9 @@ export default function AddShowModal({
         await addSource({ name: selectedService, type: "streaming", isActive: 1 });
       }
 
-      await addShow({
+      const showId = createLocalEntityId("show");
+      const created = await addShow({
+        id: showId,
         title: showTitle,
         service: selectedService || null,
         tmdbId: details?.tmdbId || null,
@@ -230,7 +241,11 @@ export default function AddShowModal({
         totalEpisodes: details?.totalEpisodes || null,
         tmdbData: details?.tmdbData || details || null,
         lastAcknowledgedEpisode: lastAcknowledged,
+        comments: notes.trim() ? notes : null,
       });
+      if (created && recommenders.length > 0) {
+        await saveRecommenders("show", created.id, recommenders);
+      }
       onClose();
     } catch (error) {
       console.error(error);
@@ -600,6 +615,38 @@ export default function AddShowModal({
                       className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
                     />
                   </button>
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-show-recommended-by"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                  >
+                    Recommended by
+                  </label>
+                  <RecommendedByField
+                    id="add-show-recommended-by"
+                    value={recommenders}
+                    onChange={setRecommenders}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label
+                    htmlFor="add-show-notes"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                  >
+                    Notes
+                  </label>
+                  <textarea
+                    id="add-show-notes"
+                    name="add-show-notes"
+                    placeholder="Why it's worth watching..."
+                    rows={2}
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none text-base sm:text-sm resize-none"
+                  />
                 </div>
 
                 <div className="flex gap-3 pt-1">

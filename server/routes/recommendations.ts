@@ -42,18 +42,18 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
 router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
-  const { id: requestedId, title, recommender, notes, service, tmdbId, posterUrl } = req.body;
+  // Who recommended it is saved through PUT /api/recommenders.
+  const { id: requestedId, title, notes, service, tmdbId, posterUrl } = req.body;
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const stmt = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
     accountId,
     activeProfileId,
     title,
-    recommender,
     notes,
     service,
     tmdbId || null,
@@ -88,7 +88,6 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   if (payload.title !== undefined) {
     updates.title = typeof payload.title === "string" ? payload.title.trim() : payload.title;
   }
-  if (payload.recommender !== undefined) updates.recommender = payload.recommender;
   if (payload.notes !== undefined) updates.notes = payload.notes;
   if (payload.service !== undefined) updates.service = payload.service;
   if (payload.tmdbId !== undefined) updates.tmdbId = payload.tmdbId;
@@ -161,8 +160,8 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 });
 
 // Promote a recommendation to a real show. Looks up TMDB metadata
-// for the row if a tmdbId is set, copies into shows, attributes
-// the recommender in the show's `comments`, copies its recommender
+// for the row if a tmdbId is set, copies into shows with the
+// recommendation's notes as the show's notes, copies its recommender
 // rows to the show, and removes the rec.
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
@@ -195,8 +194,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   const newShowId = crypto.randomUUID();
   db.prepare(
     `
-    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     newShowId,
@@ -214,14 +213,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     lastAiredDate,
     totalSeasons,
     totalEpisodes,
+    rec.notes?.trim() ? rec.notes : null,
   );
-
-  if (rec.recommender) {
-    const notesStr = rec.notes ? `\n\n"${rec.notes}"` : "";
-    // Trailing newline so editing the note starts on a fresh line.
-    const comments = `Recommended by ${rec.recommender}${notesStr}\n`;
-    db.prepare("UPDATE shows SET comments = ? WHERE id = ?").run(comments, newShowId);
-  }
 
   // Auto-add the show's service to the user's sources list (mirrors
   // the client-side auto-add in AddShowModal). Without this, a show

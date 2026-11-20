@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/shows/add_show_dialog.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
@@ -72,6 +73,7 @@ Future<_Harness> _open(
   List<LocalSource>? sources,
   Map<int, String> tracked = const {},
   Object? searchError,
+  RecommendedByContext? recommendedBy,
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(
@@ -110,6 +112,7 @@ Future<_Harness> _open(
                 },
                 sources: sources ?? [_source('Hulu'), _source('Netflix')],
                 trackedStatusByTmdbId: tracked,
+                recommendedBy: recommendedBy,
               );
             },
             child: const Text('Open'),
@@ -281,6 +284,40 @@ void main() {
     await tester.pump();
     await _tap(tester, find.text('ADD TO LIBRARY'));
     expect(harness.request!.title, 'Mine');
+  });
+
+  // A show added on a friend's word records who and why from the start.
+  testWidgets('Add Show saves who recommended it and notes', (tester) async {
+    final harness = await _open(
+      tester,
+      search: false,
+      recommendedBy: RecommendedByContext(
+        contacts: const [
+          LocalContact(id: 'c-sid', profileId: 'me', name: 'Sid', updatedAt: 1),
+        ],
+        recommenders: const [],
+        titleOf: (_) => null,
+        addFriend: (_) async => null,
+        linkRows: (_, _) async {},
+      ),
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Title...'), 'Mine');
+    final recommendedBy = find.widgetWithText(TextField, 'Recommended by');
+    await tester.ensureVisible(recommendedBy);
+    await tester.tap(recommendedBy);
+    await tester.enterText(recommendedBy, 'sa');
+    await tester.pump();
+    final sid = find.widgetWithText(ListTile, 'Sid');
+    await tester.ensureVisible(sid);
+    await tester.pump();
+    await tester.tap(sid);
+    await tester.pump();
+    final notes = find.widgetWithText(TextField, "Why it's worth watching...");
+    await tester.ensureVisible(notes);
+    await tester.enterText(notes, 'Sid swears by it');
+    await _tap(tester, find.text('ADD TO LIBRARY'));
+    expect(harness.request!.recommenders, [(contactId: 'c-sid', name: 'Sid')]);
+    expect(harness.request!.payloadUpdates['comments'], 'Sid swears by it');
   });
 
   testWidgets('tracked results are badged, wait behind See all, and cannot '

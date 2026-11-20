@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommender_conversion.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 
 import 'support/test_database.dart';
@@ -29,6 +30,27 @@ void main() {
         ),
         c['id'],
       );
+    }
+  });
+
+  test('the text conversion follows the shared fixture', () {
+    final fixture = _loadFixture('recommender-conversion.json');
+    for (final c in (fixture['split'] as List).cast<Map>()) {
+      expect(splitRecommenderNames(c['text'] as String?), c['names']);
+    }
+    for (final c in (fixture['notes'] as List).cast<Map>()) {
+      final converted = convertAcceptNotes(c['comments'] as String?);
+      expect(converted.names, c['names'], reason: '${c['comments']}');
+      expect(converted.comments, c['result'], reason: '${c['comments']}');
+    }
+    for (final c in (fixture['match'] as List).cast<Map>()) {
+      final friends = (c['friends'] as List).cast<String>();
+      final match = matchFriendByName(
+        c['name'] as String,
+        friends.indexed,
+        (friend) => friend.$2,
+      );
+      expect(match?.$1, c['match'], reason: c['name'] as String);
     }
   });
 
@@ -161,6 +183,81 @@ void main() {
     await database.deleteEntity(table: 'recommendations', id: ids.recId);
     expect(await stored(), isEmpty);
   });
+
+  test('setFor saves a whole list: removed rows go, kept rows stay', () async {
+    final ids = await seed();
+    final rows = RecommenderRows(database: database);
+    Future<List<String>> stored() async => [
+      for (final row in await database.getRecommenders(
+        profileId: ids.profileId,
+      ))
+        row.id,
+    ];
+    await rows.setFor(
+      profileId: ids.profileId,
+      parentKind: 'show',
+      parentId: ids.showId,
+      entries: [
+        (contactId: ids.sidId, name: 'Sid'),
+        (contactId: null, name: 'Uncle Bob'),
+      ],
+    );
+    await rows.setFor(
+      profileId: ids.profileId,
+      parentKind: 'show',
+      parentId: ids.showId,
+      entries: [(contactId: null, name: 'uncle bob')],
+    );
+    expect(await stored(), ['show:${ids.showId}:name:uncle bob']);
+    final queued = await database.getQueuedOperations(
+      profileId: ids.profileId,
+      entityTypes: {'recommender'},
+    );
+    expect(queued.map((op) => (op.action, op.entityId)), [
+      ('create', 'show:${ids.showId}:contact:${ids.sidId}'),
+      ('create', 'show:${ids.showId}:name:uncle bob'),
+      ('delete', 'show:${ids.showId}:contact:${ids.sidId}'),
+    ]);
+  });
+
+  test(
+    'relink links text rows to a friend and keeps linked ones as text',
+    () async {
+      final ids = await seed();
+      final rows = RecommenderRows(database: database);
+      final text = await rows.add(
+        profileId: ids.profileId,
+        parentKind: 'show',
+        parentId: ids.showId,
+        contactId: null,
+        name: 'sid',
+      );
+      await rows.relink([text!], ids.sidId);
+      var stored = await database.getRecommenders(profileId: ids.profileId);
+      expect(stored.map((row) => (row.id, row.contactId, row.name)), [
+        ('show:${ids.showId}:contact:${ids.sidId}', ids.sidId, 'Sid'),
+      ]);
+
+      await rows.relink(stored, null);
+      stored = await database.getRecommenders(profileId: ids.profileId);
+      expect(stored.map((row) => (row.id, row.contactId, row.name)), [
+        ('show:${ids.showId}:name:sid', null, 'Sid'),
+      ]);
+      // Each change is a remove and an add, the add after the remove.
+      final queued = await database.getQueuedOperations(
+        profileId: ids.profileId,
+        entityTypes: {'recommender'},
+      );
+      expect(queued.map((op) => op.action), [
+        'create',
+        'delete',
+        'create',
+        'delete',
+        'create',
+      ]);
+      expect(queued[2].createdAt, greaterThan(queued[1].createdAt));
+    },
+  );
 
   test('copy gives a new parent the old one\'s rows', () async {
     final ids = await seed();

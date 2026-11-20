@@ -22,7 +22,6 @@ void main() {
 
   // Each test uses its own profile, so rows from other tests do not mix in.
   Future<(RecommendationMutationService, LocalRecommendation)> seed({
-    String? recommender = 'Sally',
     String? notes = 'Watch it with subtitles',
     Map<String, Object?>? tmdbData,
   }) async {
@@ -32,7 +31,6 @@ void main() {
       profileId: profileId,
       title: 'The White Lotus',
       updatedAt: 1782864000000,
-      recommender: recommender,
       service: 'HBO Max',
       notes: notes,
       rawJson: jsonEncode({
@@ -97,10 +95,8 @@ void main() {
     expect(payload['nextEpisodeReleaseDate'], '2027-02-15');
     expect(payload['lastAiredDate'], '2025-04-06');
     expect(payload['tmdbData'], isNotNull);
-    expect(
-      payload['comments'],
-      'Recommended by Sally\n\n"Watch it with subtitles"\n',
-    );
+    // The notes as they are; who recommended it is in its rows.
+    expect(payload['comments'], 'Watch it with subtitles');
 
     expect(
       await database.getRecommendations(profileId: recommendation.profileId),
@@ -170,8 +166,8 @@ void main() {
   });
 
   test('accept without TMDB details keeps the TMDB id for a later refresh, '
-      'and leaves comments empty with no recommender', () async {
-    final (service, recommendation) = await seed(recommender: null);
+      'and leaves comments empty with no notes', () async {
+    final (service, recommendation) = await seed(notes: null);
 
     final show = await service.acceptRecommendation(recommendation);
 
@@ -221,7 +217,6 @@ void main() {
       'vote_average': 7.6,
     });
     expect((await stored()).updatedAt, recommendation.updatedAt);
-    expect((await stored()).recommender, 'Sally');
 
     vote = 8.1;
     expect(await service.refreshTmdbDetails(fetch), 1);
@@ -247,14 +242,25 @@ void main() {
     );
     await service.acceptRecommendation(recommendation);
 
-    await service.restoreRecommendation(recommendation);
+    await service.restoreRecommendation(
+      recommendation,
+      recommenders: [(contactId: null, name: 'Sally')],
+    );
 
     final restored = (await database.getRecommendations(
       profileId: recommendation.profileId,
     )).single;
     expect(restored.id, isNot(recommendation.id));
     expect(restored.title, recommendation.title);
-    expect(restored.recommender, recommendation.recommender);
+    // Undo puts back who recommended it.
+    expect(
+      (await database.getRecommenders(
+        profileId: recommendation.profileId,
+        parentKind: 'recommendation',
+        parentId: restored.id,
+      )).map((row) => row.name),
+      ['Sally'],
+    );
     expect(restored.service, recommendation.service);
     expect(restored.notes, recommendation.notes);
     final raw = ShowPayloadHelper.decodeObjectMap(restored.rawJson);

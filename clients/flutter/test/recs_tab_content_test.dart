@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/home/recs_tab_content.dart';
 import 'package:mytv_flutter/src/recommendations/household_inbox.dart';
+import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
@@ -19,7 +20,6 @@ void main() {
       profileId: 'profile-1',
       title: title,
       updatedAt: 1782864000000,
-      recommender: 'Sally',
       rawJson: jsonEncode({
         'id': id,
         'title': title,
@@ -52,6 +52,8 @@ void main() {
     List<HouseholdInboxItem> householdInbox = const [],
     bool householdInboxOffline = false,
     ValueChanged<HouseholdInboxItem>? onAcceptInboxItem,
+    List<LocalRecommender>? recommenders,
+    List<LocalContact> contacts = const [],
   }) async {
     final accepted = <LocalRecommendation>[];
     final deleted = <LocalRecommendation>[];
@@ -63,7 +65,26 @@ void main() {
             shows: shows,
             sources: const [],
             posterUrlForPath: (_) => null,
-            friendNames: const [],
+            recommendedBy: RecommendedByContext(
+              contacts: contacts,
+              // Sally recommended each one, unless the test says otherwise.
+              recommenders:
+                  recommenders ??
+                  [
+                    for (final r in recommendations)
+                      LocalRecommender(
+                        id: 'recommendation:${r.id}:name:sally',
+                        profileId: 'profile-1',
+                        parentKind: 'recommendation',
+                        parentId: r.id,
+                        name: 'Sally',
+                        createdAt: 1,
+                      ),
+                  ],
+              titleOf: (_) => null,
+              addFriend: (_) async => null,
+              linkRows: (_, _) async {},
+            ),
             searchShows: (_) async => const [],
             onSaveRecommendation: (_) async => true,
             onAcceptRecommendation: (r) async {
@@ -90,6 +111,44 @@ void main() {
   // The web `RecCard` treats a recommendation as already in the library
   // when a show has the same TMDB id or the same title ignoring case, and
   // then offers no Accept.
+  // A friend shows under their current name; a recommendation without
+  // recommenders reads "Anonymous", as on the web.
+  testWidgets('a card names who recommended it', (tester) async {
+    await pump(
+      tester,
+      recommendations: [rec('rec-1', 'Andor'), rec('rec-2', 'Silo')],
+      contacts: const [
+        LocalContact(
+          id: 'c-sid',
+          profileId: 'profile-1',
+          name: 'Sid R',
+          updatedAt: 1,
+        ),
+      ],
+      recommenders: const [
+        LocalRecommender(
+          id: 'recommendation:rec-1:contact:c-sid',
+          profileId: 'profile-1',
+          parentKind: 'recommendation',
+          parentId: 'rec-1',
+          contactId: 'c-sid',
+          name: 'Sid',
+          createdAt: 1,
+        ),
+        LocalRecommender(
+          id: 'recommendation:rec-1:name:uncle bob',
+          profileId: 'profile-1',
+          parentKind: 'recommendation',
+          parentId: 'rec-1',
+          name: 'Uncle Bob',
+          createdAt: 2,
+        ),
+      ],
+    );
+    expect(find.text('SID R, UNCLE BOB'), findsOneWidget);
+    expect(find.text('ANONYMOUS'), findsOneWidget);
+  });
+
   testWidgets('only recommendations not in the library can be accepted', (
     tester,
   ) async {

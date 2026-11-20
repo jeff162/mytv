@@ -15,6 +15,12 @@ export function isRecommenderParentKind(value: unknown): value is RecommenderPar
   return value === "show" || value === "recommendation";
 }
 
+/** A person in a "Recommended by" list: a friend, or a name as text. */
+export interface RecommenderEntry {
+  contactId: string | null;
+  name: string;
+}
+
 export interface RecommenderRow {
   id: string;
   profileId: string;
@@ -41,4 +47,21 @@ export function recommenderId(
   return contactId
     ? `${parentKind}:${parentId}:contact:${contactId}`
     : `${parentKind}:${parentId}:name:${name.trim().toLowerCase()}`;
+}
+
+/**
+ * The friend a name means: the one friend with that name, ignoring case
+ * and surrounding spaces, or null when none or several have it, so a name
+ * several friends share stays text rather than being guessed. Used where a
+ * name arrives without anyone choosing the friend: converting old text and
+ * Import as Recommendations. A wrong link is undone in the "Recommended
+ * by" field.
+ */
+export function matchFriendByName<T extends { id: string; name: string }>(
+  name: string,
+  contacts: T[],
+): T | null {
+  const key = name.trim().toLowerCase();
+  const matches = contacts.filter((contact) => contact.name.trim().toLowerCase() === key);
+  return matches.length === 1 ? matches[0] : null;
 }

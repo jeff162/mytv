@@ -5,6 +5,8 @@
 
 import crypto from "crypto";
 import Database from "better-sqlite3";
+import { matchFriendByName, recommenderId } from "./src/lib/recommenders";
+import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommenderConversion";
 
 /**
  * The current schema version. Bump this when you add a migration
@@ -25,7 +27,7 @@ import Database from "better-sqlite3";
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 33;
+export const LATEST_SCHEMA_VERSION = 34;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -168,7 +170,6 @@ export function buildBaseSchema(db: Database.Database): void {
       userId TEXT NOT NULL,
       profileId TEXT,
       title TEXT NOT NULL,
-      recommender TEXT,
       notes TEXT,
       service TEXT,
       tmdbId INTEGER,
@@ -1517,6 +1518,115 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         DROP TABLE IF EXISTS recommendation_recommenders;
       `);
       createRecommenderTriggers(db);
+    },
+    34: (db) => {
+      // Recommenders kept as text become recommender rows: a
+      // recommendation's free-text recommender, and the "Recommended by"
+      // line Accept wrote into a show's notes, which comes out of the
+      // notes with the quotes around the recommendation's notes
+      // (src/lib/recommenderConversion.ts). A name links to a friend when
+      // exactly one friend of the profile has it. Row ids are derived, so a
+      // person an import already recorded is the same row. Show payloads
+      // in the sync log are converted too, so a device replaying them does
+      // not bring the line back; Flutter's local database version 11
+      // converts the device's own rows the same way. The free-text column
+      // is then dropped.
+      console.log("[DB] Migration v34: Recommenders kept as text become rows");
+      const contactsOf = new Map<string, Array<{ id: string; name: string }>>();
+      const friendsOf = (profileId: string) => {
+        if (!contactsOf.has(profileId)) {
+          contactsOf.set(
+            profileId,
+            db
+              .prepare("SELECT id, name FROM contacts WHERE profileId = ?")
+              .all(profileId) as Array<{
+              id: string;
+              name: string;
+            }>,
+          );
+        }
+        return contactsOf.get(profileId)!;
+      };
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      const addRows = (
+        parent: { id: string; userId: string; profileId: string; createdAt: number },
+        parentKind: "show" | "recommendation",
+        names: string[],
+      ) => {
+        for (const name of names) {
+          const friend = matchFriendByName(name, friendsOf(parent.profileId));
+          insert.run(
+            recommenderId(parentKind, parent.id, friend?.id ?? null, friend?.name ?? name),
+            parent.userId,
+            parent.profileId,
+            parentKind,
+            parent.id,
+            friend?.id ?? null,
+            friend?.name ?? name,
+            parent.createdAt,
+          );
+        }
+      };
+
+      const columns = db.prepare("PRAGMA table_info(recommendations)").all() as Array<{
+        name: string;
+      }>;
+      if (columns.some((column) => column.name === "recommender")) {
+        const recs = db
+          .prepare(
+            "SELECT id, userId, profileId, createdAt, recommender FROM recommendations WHERE profileId IS NOT NULL AND recommender IS NOT NULL",
+          )
+          .all() as Array<{
+          id: string;
+          userId: string;
+          profileId: string;
+          createdAt: number;
+          recommender: string;
+        }>;
+        for (const rec of recs) {
+          addRows(rec, "recommendation", splitRecommenderNames(rec.recommender));
+        }
+        db.exec("ALTER TABLE recommendations DROP COLUMN recommender");
+      }
+
+      const shows = db
+        .prepare(
+          "SELECT id, userId, profileId, createdAt, comments FROM shows WHERE profileId IS NOT NULL AND comments LIKE 'Recommended by %'",
+        )
+        .all() as Array<{
+        id: string;
+        userId: string;
+        profileId: string;
+        createdAt: number;
+        comments: string;
+      }>;
+      const updateComments = db.prepare("UPDATE shows SET comments = ? WHERE id = ?");
+      for (const show of shows) {
+        const converted = convertAcceptNotes(show.comments);
+        if (converted.names.length === 0) continue;
+        addRows(show, "show", converted.names);
+        updateComments.run(converted.comments, show.id);
+      }
+
+      const operations = db
+        .prepare(
+          "SELECT sequence, payload FROM sync_operations WHERE entityType = 'show' AND payload LIKE '%Recommended by %'",
+        )
+        .all() as Array<{ sequence: number; payload: string }>;
+      const updatePayload = db.prepare("UPDATE sync_operations SET payload = ? WHERE sequence = ?");
+      for (const operation of operations) {
+        const parsed: unknown = JSON.parse(operation.payload);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+        const payload = parsed as Record<string, unknown>;
+        if (typeof payload.comments !== "string") continue;
+        const converted = convertAcceptNotes(payload.comments);
+        if (converted.names.length === 0) continue;
+        payload.comments = converted.comments;
+        updatePayload.run(JSON.stringify(payload), operation.sequence);
+      }
     },
   };
 

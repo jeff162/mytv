@@ -429,16 +429,15 @@ function applyRecommendationOperation(
     db.prepare(
       `
       INSERT OR IGNORE INTO recommendations (
-        id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
+        id, userId, profileId, title, notes, service, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
       context.accountId,
       context.profileId,
       payload.title,
-      nullableString(payload.recommender),
       nullableString(payload.notes),
       nullableString(payload.service),
       nullableNumber(payload.tmdbId),

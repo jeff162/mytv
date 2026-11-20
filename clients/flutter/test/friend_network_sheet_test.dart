@@ -19,21 +19,37 @@ void main() {
     );
   }
 
-  LocalRecommendation rec(String recommender) {
-    return LocalRecommendation(
-      id: 'rec-$recommender',
+  LocalRecommender row(String name, {String parentId = 'show-1'}) {
+    return LocalRecommender(
+      id: 'show:$parentId:name:${name.trim().toLowerCase()}',
       profileId: 'me',
-      title: 'Show',
-      updatedAt: 1782864000000,
-      recommender: recommender,
+      parentKind: 'show',
+      parentId: parentId,
+      name: name,
+      createdAt: 1782864000000,
     );
   }
 
   // Same rule as the server's GET /api/contacts/suggestions.
-  test('name suggestions are recommenders who are not friends yet', () {
+  test('name suggestions are text recommenders who are not friends yet', () {
     expect(
       friendNameSuggestions(
-        [rec('Sally, Peter'), rec(' charlie '), rec('Bob'), rec('')],
+        [
+          row('Sally'),
+          row('sally', parentId: 'show-2'),
+          row('Peter'),
+          row(' charlie '),
+          row('Bob'),
+          LocalRecommender(
+            id: 'show:show-1:contact:c-dana',
+            profileId: 'me',
+            parentKind: 'show',
+            parentId: 'show-1',
+            contactId: 'c-dana',
+            name: 'Dana',
+            createdAt: 1,
+          ),
+        ],
         [contact('peter'), contact('Bob')],
       ),
       ['Sally', 'charlie'],
@@ -61,13 +77,16 @@ void main() {
   group('Add Friend', () {
     late List<FriendDraft> added;
     late List<LocalContact> deleted;
+    late List<(List<String>, String)> linked;
 
     Future<void> openForm(
       WidgetTester tester, {
       List<LocalContact> contacts = const [],
+      List<LocalRecommender> recommenders = const [],
     }) async {
       added = [];
       deleted = [];
+      linked = [];
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -77,10 +96,16 @@ void main() {
               loadShareSecret: () async => 'MYSECRET',
               loadData: () async => (
                 contacts: contacts,
-                recommendations: const <LocalRecommendation>[],
+                recommenders: recommenders,
+                titleOf: (LocalRecommender r) => 'Title of ${r.parentId}',
               ),
-              onAddFriend: (draft) async => added.add(draft),
+              onAddFriend: (draft) async {
+                added.add(draft);
+                return contact(draft.name);
+              },
               onRenameFriend: (_, _) async {},
+              onLinkRecommenders: (rows, contactId) async =>
+                  linked.add(([for (final r in rows) r.parentId], contactId)),
               onDeleteFriend: (contact) async => deleted.add(contact),
               checkShareCode: (_) async => const SecretMismatch(),
               importShareCode: (_) async => 0,
@@ -145,6 +170,52 @@ void main() {
       expect(added.single.name, 'Sally');
       expect(added.single.friendProfileId, 'sally');
       expect(added.single.secret, 'S2');
+    });
+
+    // Friends can share a name, so the shows naming the new friend as text
+    // are listed for the user to tick, all ticked to start.
+    testWidgets('a new friend is offered the shows that name them as text', (
+      tester,
+    ) async {
+      await openForm(
+        tester,
+        recommenders: [
+          row('Uncle Bob', parentId: 'show-1'),
+          row('uncle bob', parentId: 'show-2'),
+          row('Sally', parentId: 'show-3'),
+        ],
+      );
+      await fillAndSave(tester, name: 'Uncle Bob');
+
+      expect(find.text('Is this Uncle Bob?'), findsOneWidget);
+      expect(find.text('Title of show-1'), findsOneWidget);
+      expect(find.text('Title of show-3'), findsNothing);
+      await tester.tap(find.text('Clear all'));
+      await tester.pump();
+      await tester.tap(find.text('Title of show-2'));
+      await tester.pump();
+      await tester.tap(find.text('Link'));
+      await tester.pumpAndSettle();
+      expect(linked.single.$1, ['show-2']);
+      expect(linked.single.$2, 'contact-Uncle Bob');
+    });
+
+    testWidgets('Mark all ticks every show again', (tester) async {
+      await openForm(
+        tester,
+        recommenders: [
+          row('Bob'),
+          row('bob', parentId: 'show-2'),
+        ],
+      );
+      await fillAndSave(tester, name: 'Bob');
+      await tester.tap(find.text('Clear all'));
+      await tester.pump();
+      await tester.tap(find.text('Mark all'));
+      await tester.pump();
+      await tester.tap(find.text('Link'));
+      await tester.pumpAndSettle();
+      expect(linked.single.$1.toSet(), {'show-1', 'show-2'});
     });
   });
 }

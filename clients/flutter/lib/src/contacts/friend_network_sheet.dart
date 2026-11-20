@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import '../home/page_header.dart';
 import '../local/local_models.dart';
 import '../recommendations/import_ui.dart';
+import '../recommendations/recommended_by_field.dart';
 import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
 import '../theme/dashed_border.dart';
@@ -31,7 +32,10 @@ class FriendDraft {
 
 typedef FriendNetworkData = ({
   List<LocalContact> contacts,
-  List<LocalRecommendation> recommendations,
+  List<LocalRecommender> recommenders,
+
+  /// The title of a row's show or recommendation, or null when it is gone.
+  String? Function(LocalRecommender row) titleOf,
 });
 
 /// Opens Friend Network, the port of the web `ContactSheet`: this profile's
@@ -45,9 +49,11 @@ Future<void> showFriendNetworkSheet({
   required String profileName,
   required Future<String?> Function() loadShareSecret,
   required Future<FriendNetworkData> Function() loadData,
-  required Future<void> Function(FriendDraft draft) onAddFriend,
+  required Future<LocalContact?> Function(FriendDraft draft) onAddFriend,
   required Future<void> Function(LocalContact contact, String name)
   onRenameFriend,
+  required Future<void> Function(List<LocalRecommender> rows, String contactId)
+  onLinkRecommenders,
   required Future<void> Function(LocalContact contact) onDeleteFriend,
   required Future<ShareImportCheck> Function(ShareEnvelope envelope)
   checkShareCode,
@@ -63,6 +69,7 @@ Future<void> showFriendNetworkSheet({
       loadData: loadData,
       onAddFriend: onAddFriend,
       onRenameFriend: onRenameFriend,
+      onLinkRecommenders: onLinkRecommenders,
       onDeleteFriend: onDeleteFriend,
       checkShareCode: checkShareCode,
       importShareCode: importShareCode,
@@ -72,26 +79,26 @@ Future<void> showFriendNetworkSheet({
 }
 
 /// Names to offer in the Add Friend form, like the server's
-/// `GET /api/contacts/suggestions`: everyone named as a recommender (a
-/// recommender field can list several, separated by commas) who is not
-/// already a friend, compared ignoring case, sorted.
+/// `GET /api/contacts/suggestions`: the names recommenders are recorded
+/// under as text that no friend has, compared ignoring case, each once,
+/// sorted.
 List<String> friendNameSuggestions(
-  List<LocalRecommendation> recommendations,
+  List<LocalRecommender> recommenders,
   List<LocalContact> contacts,
 ) {
   final existing = {
     for (final contact in contacts) contact.name.trim().toLowerCase(),
   };
-  final suggestions = <String>{};
-  for (final recommendation in recommendations) {
-    for (final name in (recommendation.recommender ?? '').split(',')) {
-      final trimmed = name.trim();
-      if (trimmed.isNotEmpty && !existing.contains(trimmed.toLowerCase())) {
-        suggestions.add(trimmed);
-      }
+  final suggestions = <String, String>{};
+  for (final row in recommenders) {
+    if (row.contactId != null) continue;
+    final name = row.name.trim();
+    final key = name.toLowerCase();
+    if (name.isNotEmpty && !existing.contains(key)) {
+      suggestions.putIfAbsent(key, () => name);
     }
   }
-  return suggestions.toList()..sort();
+  return suggestions.values.toList()..sort();
 }
 
 class FriendNetworkSheet extends StatefulWidget {
@@ -103,6 +110,7 @@ class FriendNetworkSheet extends StatefulWidget {
     required this.loadData,
     required this.onAddFriend,
     required this.onRenameFriend,
+    required this.onLinkRecommenders,
     required this.onDeleteFriend,
     required this.checkShareCode,
     required this.importShareCode,
@@ -113,8 +121,15 @@ class FriendNetworkSheet extends StatefulWidget {
   final String profileName;
   final Future<String?> Function() loadShareSecret;
   final Future<FriendNetworkData> Function() loadData;
-  final Future<void> Function(FriendDraft draft) onAddFriend;
+
+  /// Adds the friend and returns them.
+  final Future<LocalContact?> Function(FriendDraft draft) onAddFriend;
   final Future<void> Function(LocalContact contact, String name) onRenameFriend;
+
+  /// Links recommender rows to a friend, for the shows offered when one is
+  /// added.
+  final Future<void> Function(List<LocalRecommender> rows, String contactId)
+  onLinkRecommenders;
   final Future<void> Function(LocalContact contact) onDeleteFriend;
   final Future<ShareImportCheck> Function(ShareEnvelope envelope)
   checkShareCode;
@@ -303,7 +318,8 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       // The server lists friends by name, in plain byte order.
       _data = (
         contacts: [...data.contacts]..sort((a, b) => a.name.compareTo(b.name)),
-        recommendations: data.recommendations,
+        recommenders: data.recommenders,
+        titleOf: data.titleOf,
       );
     });
   }
@@ -386,9 +402,10 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       _saving = true;
       _error = null;
     });
+    LocalContact? added;
     try {
       if (existing != null) await widget.onDeleteFriend(existing);
-      await widget.onAddFriend(
+      added = await widget.onAddFriend(
         FriendDraft(
           name: name,
           friendProfileId: friendProfileId.isEmpty ? null : friendProfileId,
@@ -402,6 +419,23 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+    await _reload();
+    // Shows that name the new friend as text: the user says which mean
+    // them. That includes a friend re-added with a new secret, whose old
+    // entry's links were cleared when it was replaced.
+    final data = _data;
+    if (added == null || data == null || !mounted) return;
+    await offerToLinkFriend(
+      context: context,
+      friend: added,
+      data: RecommendedByContext(
+        contacts: data.contacts,
+        recommenders: data.recommenders,
+        titleOf: data.titleOf,
+        addFriend: (_) async => null,
+        linkRows: widget.onLinkRecommenders,
+      ),
+    );
     await _reload();
   }
 
@@ -607,7 +641,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
         if (_importing) ...[_buildImportForm(), const SizedBox(height: 24)],
         if (_adding) ...[
           _buildAddForm(
-            friendNameSuggestions(data?.recommendations ?? const [], contacts),
+            friendNameSuggestions(data?.recommenders ?? const [], contacts),
           ),
           const SizedBox(height: 24),
         ],

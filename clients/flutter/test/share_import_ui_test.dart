@@ -153,10 +153,12 @@ void main() {
             loadShareSecret: () async => 'MYSECRET',
             loadData: () async => (
               contacts: const <LocalContact>[],
-              recommendations: const <LocalRecommendation>[],
+              recommenders: const <LocalRecommender>[],
+              titleOf: (LocalRecommender _) => null,
             ),
-            onAddFriend: (_) async {},
+            onAddFriend: (_) async => null,
             onRenameFriend: (_, _) async {},
+            onLinkRecommenders: (_, _) async {},
             onDeleteFriend: (_) async {},
             checkShareCode: (_) async => preview,
             importShareCode: (preview) async {

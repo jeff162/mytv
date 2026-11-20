@@ -34,6 +34,8 @@ import 'src/recommendations/household_inbox.dart';
 import 'src/recommendations/share_import_service.dart';
 import 'src/recommendations/recommendation_details_filler.dart';
 import 'src/recommendations/recommendation_mutation_service.dart';
+import 'src/recommendations/recommended_by_field.dart';
+import 'src/recommendations/recommender_rows.dart';
 import 'src/recommendations/sent_record.dart';
 import 'src/recommendations/share_bundle.dart';
 import 'src/recommendations/share_sheet.dart';
@@ -154,6 +156,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final RecommendationMutationService _recommendationMutationService;
   late final ShareImportService _shareImportService;
   late final ContactMutationService _contactMutationService;
+  final _recommenderRows = RecommenderRows(database: LocalDatabase.instance);
   late final SourceMutationService _sourceMutationService;
   late final SessionProfileService _sessionProfileService;
   late final SyncOrchestrator _syncOrchestrator;
@@ -953,6 +956,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           ),
       },
       libraryTitles: [for (final show in data.shows) show.title],
+      recommendedBy: _recommendedBy(data),
     );
 
     if (request == null) return;
@@ -965,6 +969,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       status: request.status,
       tmdbBundle: request.tmdbBundle,
       payloadUpdates: request.payloadUpdates,
+      recommenders: request.recommenders,
     );
   }
 
@@ -1007,10 +1012,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     LocalShow show, {
     required bool reviewOnly,
   }) async {
+    final data = _lastSnapshot;
+    final recommendedBy = data == null ? null : _recommendedBy(data);
     final request = await showArchiveShowDialog(
       context: context,
       show: show,
       reviewOnly: reviewOnly,
+      recommendedBy: recommendedBy,
+      recommenders: recommendedBy == null
+          ? const []
+          : recommenderEntriesOf(recommendedBy, 'show', show.id),
     );
 
     if (request == null) return;
@@ -1022,6 +1033,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       isArchived: request.isArchived,
       payloadUpdates: request.payloadUpdates,
     );
+    if (request.recommenders case final recommenders?) {
+      await _afterLocalChange(
+        _recommenderRows.setFor(
+          profileId: show.profileId,
+          parentKind: 'show',
+          parentId: show.id,
+          entries: recommenders,
+        ),
+      );
+    }
     // No message afterwards: the web's ArchiveModal just closes.
   }
 
@@ -1074,14 +1095,24 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String status,
     TmdbShowBundle? tmdbBundle,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
+    List<RecommenderEntry> recommenders = const [],
   }) async {
-    await _showMutationService.createShow(
+    final showId = await _showMutationService.createShow(
       title: title,
       service: service,
       status: status,
       tmdbBundle: tmdbBundle,
       payloadUpdates: payloadUpdates,
     );
+    if (recommenders.isNotEmpty) {
+      final profileId = await _getStoredActiveProfileId();
+      await _recommenderRows.setFor(
+        profileId: profileId ?? 'flutter-demo-profile',
+        parentKind: 'show',
+        parentId: showId,
+        entries: recommenders,
+      );
+    }
 
     _refreshSnapshot();
     _requestOpportunisticSync();
@@ -1693,7 +1724,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       await _recommendationMutationService.createRecommendation(
         title: draft.title,
-        recommender: draft.recommender,
+        recommenders: draft.recommenders,
         service: draft.service,
         notes: draft.notes,
         tmdbId: draft.tmdbId,
@@ -1729,8 +1760,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// accepted.
   Future<bool> _acceptRecommendation(LocalRecommendation recommendation) async {
     final LocalShow show;
+    final List<RecommenderEntry> recommenders;
     try {
       final data = await _snapshotFuture;
+      // Kept for Undo, which puts them back on the restored recommendation.
+      recommenders = await _recommendationMutationService.recommendersOf(
+        profileId: recommendation.profileId,
+        parentKind: 'recommendation',
+        parentId: recommendation.id,
+      );
       final tmdbBundle = await _fetchTmdbBundleForAccept(recommendation);
       await _maybeCreateServiceSource(recommendation.service, data.sources);
       show = await _recommendationMutationService.acceptRecommendation(
@@ -1748,7 +1786,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) {
       _toasts.undo(
         'Accepted: ${recommendation.title}',
-        () => unawaited(_undoAcceptRecommendation(recommendation, show)),
+        () => unawaited(
+          _undoAcceptRecommendation(recommendation, show, recommenders),
+        ),
       );
     }
     return true;
@@ -1774,11 +1814,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _undoAcceptRecommendation(
     LocalRecommendation recommendation,
     LocalShow show,
+    List<RecommenderEntry> recommenders,
   ) async {
     try {
       await _showMutationService.deleteShow(show);
       await _recommendationMutationService.restoreRecommendation(
         recommendation,
+        recommenders: recommenders,
       );
     } catch (e) {
       _showMessage(
@@ -1825,25 +1867,32 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         if (profileId == null) {
           return (
             contacts: const <LocalContact>[],
-            recommendations: const <LocalRecommendation>[],
+            recommenders: const <LocalRecommender>[],
+            titleOf: (LocalRecommender _) => null,
           );
         }
+        final database = LocalDatabase.instance;
         return (
-          contacts: await LocalDatabase.instance.getContacts(
-            profileId: profileId,
-          ),
-          recommendations: await LocalDatabase.instance.getRecommendations(
-            profileId: profileId,
+          contacts: await database.getContacts(profileId: profileId),
+          recommenders: await database.getRecommenders(profileId: profileId),
+          titleOf: _parentTitles(
+            await database.getShows(profileId: profileId),
+            await database.getRecommendations(profileId: profileId),
           ),
         );
       },
-      onAddFriend: (draft) => _afterLocalChange(
-        _contactMutationService.createContact(
+      onAddFriend: (draft) async {
+        final contact = await _contactMutationService.createContact(
           name: draft.name,
           friendProfileId: draft.friendProfileId,
           secret: draft.secret,
-        ),
-      ),
+        );
+        _refreshSnapshot();
+        _requestOpportunisticSync();
+        return contact;
+      },
+      onLinkRecommenders: (rows, contactId) =>
+          _afterLocalChange(_recommenderRows.relink(rows, contactId)),
       onRenameFriend: (contact, name) => _afterLocalChange(
         _contactMutationService.updateContact(
           contact,
@@ -1859,6 +1908,38 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       initialDraft: draft,
     );
   }
+
+  /// Titles of shows and recommendations, for naming a recommender row's
+  /// parent.
+  String? Function(LocalRecommender row) _parentTitles(
+    List<LocalShow> shows,
+    List<LocalRecommendation> recommendations,
+  ) {
+    final titles = {
+      for (final show in shows) 'show:${show.id}': show.title,
+      for (final rec in recommendations) 'recommendation:${rec.id}': rec.title,
+    };
+    return (row) => titles['${row.parentKind}:${row.parentId}'];
+  }
+
+  /// What the "Recommended by" field needs, from the snapshot on screen.
+  RecommendedByContext _recommendedBy(HomeSnapshot data) =>
+      RecommendedByContext(
+        contacts: [...data.contacts]..sort((a, b) => a.name.compareTo(b.name)),
+        recommenders: data.recommenders,
+        titleOf: _parentTitles(data.shows, data.recommendations),
+        addFriend: (name) async {
+          final contact = await _contactMutationService.createContact(
+            name: name,
+            friendProfileId: null,
+            secret: null,
+          );
+          _requestOpportunisticSync();
+          return contact;
+        },
+        linkRows: (rows, contactId) =>
+            _afterLocalChange(_recommenderRows.relink(rows, contactId)),
+      );
 
   /// Waits for a local write, then refreshes the screen and queues a sync.
   Future<void> _afterLocalChange(Future<void> change) async {
@@ -3365,8 +3446,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       shows: data.shows,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
-      // The web lists friends by name, as the server returns them.
-      friendNames: [for (final contact in data.contacts) contact.name]..sort(),
+      recommendedBy: _recommendedBy(data),
       searchShows: _searchShowsIfConfigured,
       onSaveRecommendation: _saveRecommendation,
       onAcceptRecommendation: _acceptRecommendation,

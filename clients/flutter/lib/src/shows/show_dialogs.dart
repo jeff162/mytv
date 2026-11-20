@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 
 import '../device/native_share.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommended_by_field.dart';
+import '../recommendations/recommender_rows.dart';
 import '../theme/mytv_theme.dart';
 import 'show_payload_helper.dart';
 import 'show_rating.dart';
@@ -36,11 +38,16 @@ class ArchiveShowRequest {
     required this.status,
     required this.isArchived,
     required this.payloadUpdates,
+    this.recommenders,
   });
 
   final String status;
   final bool isArchived;
   final Map<String, Object?> payloadUpdates;
+
+  /// Who recommended the show, as the dialog left the list; null when the
+  /// dialog had no "Recommended by" field.
+  final List<RecommenderEntry>? recommenders;
 }
 
 Future<EditShowRequest?> showEditShowDialog({
@@ -145,6 +152,8 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
   required BuildContext context,
   required LocalShow show,
   required bool reviewOnly,
+  RecommendedByContext? recommendedBy,
+  List<RecommenderEntry> recommenders = const [],
 }) {
   return showDialog<ArchiveShowRequest>(
     context: context,
@@ -152,16 +161,27 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
     // throw away a half-written review.
     barrierDismissible: false,
     barrierColor: MyTvColors.zinc900.withValues(alpha: 0.4),
-    builder: (context) =>
-        _ArchiveShowDialog(show: show, reviewOnly: reviewOnly),
+    builder: (context) => _ArchiveShowDialog(
+      show: show,
+      reviewOnly: reviewOnly,
+      recommendedBy: recommendedBy,
+      recommenders: recommenders,
+    ),
   );
 }
 
 class _ArchiveShowDialog extends StatefulWidget {
-  const _ArchiveShowDialog({required this.show, required this.reviewOnly});
+  const _ArchiveShowDialog({
+    required this.show,
+    required this.reviewOnly,
+    required this.recommendedBy,
+    required this.recommenders,
+  });
 
   final LocalShow show;
   final bool reviewOnly;
+  final RecommendedByContext? recommendedBy;
+  final List<RecommenderEntry> recommenders;
 
   @override
   State<_ArchiveShowDialog> createState() => _ArchiveShowDialogState();
@@ -172,6 +192,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   late int _rating;
   late bool _suggestToOthers;
   late final TextEditingController _comments;
+  late List<RecommenderEntry> _recommenders = widget.recommenders;
+  final _recommendedByKey = GlobalKey<RecommendedByFieldState>();
   bool _copied = false;
   Timer? _copiedTimer;
 
@@ -202,6 +224,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
         : ShowPayloadHelper.isFullyWatched(_payload)
         ? 'completed'
         : 'archived';
+    final recommenders =
+        _recommendedByKey.currentState?.commitTyped() ?? _recommenders;
     Navigator.of(context).pop(
       ArchiveShowRequest(
         status: status,
@@ -211,6 +235,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
           'suggestToOthers': _suggestToOthers,
           'comments': _comments.text,
         },
+        recommenders: widget.recommendedBy == null ? null : recommenders,
       ),
     );
   }
@@ -319,6 +344,22 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                     ),
                   ),
                   const SizedBox(height: 32),
+                  if (widget.recommendedBy case final data?) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      child: Text('RECOMMENDED BY', style: labelStyle),
+                    ),
+                    const SizedBox(height: 8),
+                    RecommendedByField(
+                      key: _recommendedByKey,
+                      entries: _recommenders,
+                      onChanged: (next) => setState(() => _recommenders = next),
+                      data: data,
+                      excludeKind: 'show',
+                      excludeId: show.id,
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                   Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: Text('RATING', style: labelStyle),

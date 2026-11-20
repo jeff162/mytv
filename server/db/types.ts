@@ -82,7 +82,6 @@ export interface RecommendationRow {
   userId: string;
   profileId: string;
   title: string;
-  recommender: string | null;
   notes: string | null;
   service: string | null;
   tmdbId: number | null;

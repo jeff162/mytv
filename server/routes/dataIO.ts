@@ -22,7 +22,7 @@
 //                         friend's library as suggestions rather
 //                         than as your own watch state. A show
 //                         already recommended gets the name added
-//                         to its recommender list (`withRecommender`).
+//                         to its recommenders.
 //
 // Source-list scoping rules:
 //   - Export: sources are queried under the *source scope* in effect
@@ -67,7 +67,7 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
-import { isRecommenderParentKind } from "../../src/lib/recommenders";
+import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
 import { insertRecommender } from "../services/recommenders";
 
 // The fields a Merge copies from a backup's newer copy of a show, recorded
@@ -465,10 +465,28 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
       if (strategy === "recommendations") {
         const insertRec = db.prepare(`
-          INSERT INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         const importedAt = Date.now();
+        // The name means a friend when exactly one friend has it, as the
+        // "Recommended by" field and the conversion of old text decide.
+        const friend = matchFriendByName(
+          importName,
+          db
+            .prepare("SELECT id, name FROM contacts WHERE profileId = ?")
+            .all(req.profileId) as Array<Pick<ContactRow, "id" | "name">>,
+        );
+        const addRecommender = (recommendationId: string) =>
+          insertRecommender({
+            accountId,
+            profileId: req.profileId!,
+            parentKind: "recommendation",
+            parentId: recommendationId,
+            contactId: friend?.id ?? null,
+            name: importName,
+            createdAt: importedAt,
+          });
 
         for (const show of shows) {
           if (!show.tmdbId) continue;
@@ -478,34 +496,19 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           if (existingShow) continue;
 
           const existingRec = db
-            .prepare(
-              "SELECT id, recommender FROM recommendations WHERE profileId = ? AND tmdbId = ?",
-            )
-            .get(req.profileId, show.tmdbId) as
-            Pick<RecommendationRow, "id" | "recommender"> | undefined;
+            .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
+            .get(req.profileId, show.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
           if (existingRec) {
-            const recommender = withRecommender(existingRec.recommender, importName);
-            if (recommender !== existingRec.recommender) {
-              db.prepare(
-                "UPDATE recommendations SET recommender = ?, updatedAt = ? WHERE id = ?",
-              ).run(recommender, importedAt, existingRec.id);
-              recordFieldEdits(
-                req.profileId ?? "",
-                "recommendation",
-                existingRec.id,
-                ["recommender"],
-                importedAt,
-              );
-            }
+            addRecommender(existingRec.id);
             continue;
           }
 
+          const recId = crypto.randomUUID();
           insertRec.run(
-            crypto.randomUUID(),
+            recId,
             accountId,
             req.profileId,
             show.title,
-            importName,
             show.comments || "",
             show.service,
             show.tmdbId,
@@ -513,6 +516,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             importedAt,
             importedAt,
           );
+          addRecommender(recId);
         }
         return; // Stop here, don't import the rest
       }
@@ -694,13 +698,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         const newRecId = crypto.randomUUID();
         if (rec.id) idsHere.recommendation.set(rec.id, newRecId);
         db.prepare(
-          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           newRecId,
           accountId,
           req.profileId,
           rec.title,
-          rec.recommender,
           rec.notes,
           rec.service,
           rec.tmdbId,
@@ -1241,15 +1244,14 @@ function insertRecommendationRaw(r: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO recommendations
-    (id, userId, profileId, title, recommender, notes, service, tmdbId, posterUrl, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     r.id,
     r.userId || "local",
     r.profileId,
     r.title,
-    r.recommender,
     r.notes,
     r.service,
     r.tmdbId,
@@ -1284,18 +1286,6 @@ function insertContactRaw(c: any): void {
 }
 
 export default router;
-
-// The recommender list (names joined by ", ") with [name] added, or the
-// list unchanged when it already holds that name, ignoring case. Shared
-// with Flutter's device import through test/fixtures/backup-recommendations.json.
-function withRecommender(list: string | null, name: string): string {
-  const names = (list ?? "")
-    .split(",")
-    .map((n) => n.trim())
-    .filter(Boolean);
-  if (names.some((n) => n.toLowerCase() === name.toLowerCase())) return list!;
-  return [...names, name].join(", ");
-}
 
 // A profile's share secret from a backup, or null for backups from
 // before schema 21, which carry none.

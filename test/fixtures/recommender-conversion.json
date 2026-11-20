@@ -1,0 +1,63 @@
+{
+  "description": "The one-time conversion of recommenders kept as text into rows (src/lib/recommenderConversion.ts, clients/flutter/lib/src/recommendations/recommender_conversion.dart). `split` is a free-text recommender and its names; `notes` is a show's notes and the names and notes the conversion leaves; `match` is a name, the friends' names, and the index of the one it links to, or null.",
+  "split": [
+    { "text": "Sid", "names": ["Sid"] },
+    { "text": " Sid ,  Alex,,sid", "names": ["Sid", "Alex"] },
+    { "text": "", "names": [] },
+    { "text": null, "names": [] }
+  ],
+  "notes": [
+    {
+      "comments": "Recommended by Sid\n",
+      "names": ["Sid"],
+      "result": null
+    },
+    {
+      "comments": "Recommended by Sid, Alex\n\n\"Watch it with subtitles\"\n",
+      "names": ["Sid", "Alex"],
+      "result": "Watch it with subtitles"
+    },
+    {
+      "comments": "Recommended by Sid\n\n\"Two lines\nof notes\"\nLoved the ending.\n",
+      "names": ["Sid"],
+      "result": "Two lines\nof notes\nLoved the ending."
+    },
+    {
+      "comments": "Recommended by Sid\nMy own thoughts",
+      "names": ["Sid"],
+      "result": "My own thoughts"
+    },
+    {
+      "comments": "Recommended by Sid\n\n\"Kept the quote, lost the newline\"",
+      "names": ["Sid"],
+      "result": "Kept the quote, lost the newline"
+    },
+    {
+      "comments": "Recommended by Sid",
+      "names": ["Sid"],
+      "result": null
+    },
+    {
+      "comments": "Great show. Recommended by Sid",
+      "names": [],
+      "result": "Great show. Recommended by Sid"
+    },
+    {
+      "comments": "recommended by Sid\n",
+      "names": [],
+      "result": "recommended by Sid\n"
+    },
+    {
+      "comments": "Recommended by \nnothing named",
+      "names": [],
+      "result": "Recommended by \nnothing named"
+    },
+    { "comments": null, "names": [], "result": null }
+  ],
+  "match": [
+    { "name": "sid", "friends": ["Sid", "Alex"], "match": 0 },
+    { "name": " Dave ", "friends": ["Dave", "Dave R", "dave"], "match": null },
+    { "name": "Dave R", "friends": ["Dave", "Dave R"], "match": 1 },
+    { "name": "Uncle Bob", "friends": ["Sid"], "match": null }
+  ]
+}

@@ -9,6 +9,7 @@ import '../recommendations/add_recommendation_form.dart';
 import '../recommendations/household_inbox.dart';
 import '../recommendations/household_inbox_panel.dart';
 import '../recommendations/import_recommendation_panel.dart';
+import '../recommendations/recommended_by_field.dart';
 import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
 import '../shows/poster_image.dart';
@@ -29,7 +30,7 @@ class RecsTabContent extends StatefulWidget {
     required this.shows,
     required this.sources,
     required this.posterUrlForPath,
-    required this.friendNames,
+    required this.recommendedBy,
     required this.searchShows,
     required this.onSaveRecommendation,
     required this.onAcceptRecommendation,
@@ -50,7 +51,9 @@ class RecsTabContent extends StatefulWidget {
   final List<LocalShow> shows;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
-  final List<String> friendNames;
+
+  /// Friends and recommender rows, for the cards and the add form.
+  final RecommendedByContext recommendedBy;
   final Future<List<TmdbSearchResult>> Function(String query) searchShows;
 
   /// Returns whether it was saved; the add form closes only if it was.
@@ -160,7 +163,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
         ),
         if (_adding) ...[
           AddRecommendationForm(
-            friendNames: widget.friendNames,
+            recommendedBy: widget.recommendedBy,
             searchShows: widget.searchShows,
             onSave: _save,
           ),
@@ -198,6 +201,11 @@ class _RecsTabContentState extends State<RecsTabContent> {
               // when the list changes.
               key: ValueKey(recommendation.id),
               recommendation: recommendation,
+              recommendedBy: recommendedByNames(
+                widget.recommendedBy,
+                'recommendation',
+                recommendation.id,
+              ),
               existingShow: libraryMatches.find(recommendation),
               sources: widget.sources,
               posterUrlForPath: widget.posterUrlForPath,
@@ -289,6 +297,7 @@ class _RecCard extends StatelessWidget {
   const _RecCard({
     super.key,
     required this.recommendation,
+    required this.recommendedBy,
     required this.existingShow,
     required this.sources,
     required this.posterUrlForPath,
@@ -298,6 +307,9 @@ class _RecCard extends StatelessWidget {
   });
 
   final LocalRecommendation recommendation;
+
+  /// Who recommended it, names joined by ", ".
+  final String recommendedBy;
   final LocalShow? existingShow;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
@@ -330,7 +342,6 @@ class _RecCard extends StatelessWidget {
       recommendation.service,
       sources,
     );
-    final recommender = recommendation.recommender?.trim() ?? '';
     final notes = recommendation.notes?.trim() ?? '';
     final palette = MyTvPalette.of(context);
 
@@ -395,9 +406,9 @@ class _RecCard extends StatelessWidget {
                   const SizedBox(height: 2),
                   _MetaLine(
                     serviceName: serviceName,
-                    recommender: recommender.isEmpty
+                    recommender: recommendedBy.isEmpty
                         ? 'Anonymous'
-                        : recommender,
+                        : recommendedBy,
                   ),
                   if (summary != null)
                     _DetailsLine(summary: summary)

@@ -34,6 +34,8 @@ import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
+import type { RecommenderEntry } from "../lib/recommenders";
+import RecommendedByField from "./RecommendedByField";
 import type { TmdbSearchSuggestion } from "../lib/types";
 
 function RecCard({
@@ -49,7 +51,10 @@ function RecCard({
   onAccept: (id: string) => void | Promise<void>;
 }) {
   const { sources } = useLibrary();
-  const { fillRecommendationDetails } = useRecs();
+  const { fillRecommendationDetails, recommendersFor } = useRecs();
+  const recommendedBy = recommendersFor("recommendation", rec.id)
+    .map((row) => row.name)
+    .join(", ");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
 
@@ -147,7 +152,7 @@ function RecCard({
             </>
           )}
           <User size={10} />
-          <span className="truncate">{rec.recommender || "Anonymous"}</span>
+          <span className="truncate">{recommendedBy || "Anonymous"}</span>
         </div>
 
         {details && (
@@ -185,7 +190,7 @@ function RecCard({
 
 type NewRec = {
   title: string;
-  recommender: string;
+  recommenders: RecommenderEntry[];
   notes: string;
   service: string;
   tmdbId: number | null;
@@ -194,7 +199,7 @@ type NewRec = {
 
 const EMPTY_NEW_REC: NewRec = {
   title: "",
-  recommender: "",
+  recommenders: [],
   notes: "",
   service: "",
   tmdbId: null,
@@ -304,6 +309,8 @@ export default function RecList() {
     addRecommendation,
     deleteRecommendation,
     acceptRecommendation,
+    recommendersFor,
+    saveRecommenders,
     acceptPendingRecommendation,
     declinePendingRecommendation,
   } = useRecs();
@@ -372,10 +379,14 @@ export default function RecList() {
     e.preventDefault();
     if (!activeProfile || !newRec.title) return;
 
-    const created = await addRecommendation(newRec);
+    const { recommenders, ...input } = newRec;
+    const created = await addRecommendation(input);
     if (!created) {
       toast.error("Failed to add recommendation.");
       return;
+    }
+    if (recommenders.length > 0) {
+      await saveRecommenders("recommendation", created.id, recommenders);
     }
     setNewRec(EMPTY_NEW_REC);
     disableSuggestions.current = false;
@@ -659,22 +670,12 @@ export default function RecList() {
                 )}
               </AnimatePresence>
             </div>
+            <RecommendedByField
+              id="rec-recommended-by"
+              value={newRec.recommenders}
+              onChange={(recommenders) => setNewRec({ ...newRec, recommenders })}
+            />
             <div className="flex gap-2">
-              <input
-                id="rec-recommender"
-                name="rec-recommender"
-                aria-label="Recommended by"
-                placeholder="Recommended by"
-                list="recommenders-list"
-                className="flex-1 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base flex-min focus:ring-2 focus:ring-indigo-500 outline-none"
-                value={newRec.recommender}
-                onChange={(e) => setNewRec({ ...newRec, recommender: e.target.value })}
-              />
-              <datalist id="recommenders-list">
-                {contacts.map((c) => (
-                  <option key={c.id} value={c.name} />
-                ))}
-              </datalist>
               <input
                 id="rec-service"
                 name="rec-service"
@@ -864,6 +865,9 @@ export default function RecList() {
               onAccept={async (id) => {
                 // Snapshot the rec so the undo can re-create it if the user changes their mind.
                 const snapshot = recs.find((r) => r.id === id);
+                const snapshotRecommenders = recommendersFor("recommendation", id).map(
+                  ({ contactId, name }) => ({ contactId, name }),
+                );
                 const newShowId = await acceptRecommendation(id);
                 if (!newShowId) {
                   toast.error("Failed to accept recommendation");
@@ -873,14 +877,16 @@ export default function RecList() {
                   toast.undo(`Accepted: ${snapshot.title}`, async () => {
                     try {
                       await api.deleteShow(newShowId);
-                      await addRecommendation({
+                      const restored = await addRecommendation({
                         title: snapshot.title,
-                        recommender: snapshot.recommender,
                         notes: snapshot.notes,
                         service: snapshot.service,
                         tmdbId: snapshot.tmdbId,
                         posterUrl: snapshot.posterUrl,
                       });
+                      if (restored && snapshotRecommenders.length > 0) {
+                        await saveRecommenders("recommendation", restored.id, snapshotRecommenders);
+                      }
                     } catch (undoErr) {
                       console.error("Undo accept failed", undoErr);
                       toast.error(

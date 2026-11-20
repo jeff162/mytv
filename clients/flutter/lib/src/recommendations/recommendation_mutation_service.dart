@@ -26,30 +26,36 @@ class RecommendationMutationService {
     uuid: _uuid,
   );
 
-  /// Adds a recommendation and returns its id.
+  /// Adds a recommendation from [recommenders] and returns its id.
   Future<String> createRecommendation({
     required String title,
-    required String? recommender,
     required String? service,
     required String? notes,
+    List<RecommenderEntry> recommenders = const [],
     int? tmdbId,
     String? posterUrl,
   }) async {
-    return _insertRecommendation(
-      profileId: await profileIdProvider() ?? 'flutter-demo-profile',
+    final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
+    final id = await _insertRecommendation(
+      profileId: profileId,
       title: title,
-      recommender: recommender,
       service: service,
       notes: notes,
       tmdbId: tmdbId,
       posterUrl: posterUrl,
     );
+    await _recommenders.setFor(
+      profileId: profileId,
+      parentKind: 'recommendation',
+      parentId: id,
+      entries: recommenders,
+    );
+    return id;
   }
 
   Future<String> _insertRecommendation({
     required String profileId,
     required String title,
-    required String? recommender,
     required String? service,
     required String? notes,
     int? tmdbId,
@@ -62,7 +68,6 @@ class RecommendationMutationService {
       'id': recommendationId,
       'profileId': profileId,
       'title': title,
-      'recommender': recommender,
       'service': service,
       'notes': notes,
       'tmdbId': ?tmdbId,
@@ -77,7 +82,6 @@ class RecommendationMutationService {
         profileId: profileId,
         title: title,
         updatedAt: now,
-        recommender: recommender,
         service: service,
         notes: notes,
         rawJson: jsonEncode(payload),
@@ -129,8 +133,8 @@ class RecommendationMutationService {
   ///   a bundle (offline, or no TMDB key) it starts from the recommendation's
   ///   stored details, and the scheduled TMDB refresh adds episode dates and
   ///   providers later.
-  /// - Who recommended it, and their notes, go into the show's comments,
-  ///   and its recommender rows are copied to the show.
+  /// - Its notes become the show's notes, and its recommender rows are
+  ///   copied to the show.
   ///
   /// Adding the service to Sources is the caller's job, because it depends
   /// on the source list the caller already holds.
@@ -145,7 +149,6 @@ class RecommendationMutationService {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
     final posterUrl = ShowPayloadHelper.asStringValue(raw['posterUrl']);
-    final recommender = recommendation.recommender;
     final notes = recommendation.notes;
     final storedDetails = recommendation.tmdbData;
     final bundle =
@@ -171,11 +174,7 @@ class RecommendationMutationService {
       payloadUpdates: {
         'tmdbId': ?tmdbId,
         'posterUrl': ?posterUrl,
-        if (recommender != null && recommender.isNotEmpty)
-          'comments':
-              'Recommended by $recommender'
-              '${notes != null && notes.isNotEmpty ? '\n\n"$notes"' : ''}'
-              '\n',
+        if (notes != null && notes.trim().isNotEmpty) 'comments': notes,
       },
     );
     final show = LocalShow(
@@ -214,22 +213,44 @@ class RecommendationMutationService {
     return show;
   }
 
-  /// Puts back a deleted recommendation, for undoing Accept. It gets a new
-  /// id, as on the web, because the server refuses a create for an id it
-  /// has already seen deleted.
-  Future<void> restoreRecommendation(LocalRecommendation recommendation) async {
+  /// Puts back a deleted recommendation with [recommenders], for undoing
+  /// Accept. It gets a new id, as on the web, because the server refuses a
+  /// create for an id it has already seen deleted.
+  Future<void> restoreRecommendation(
+    LocalRecommendation recommendation, {
+    List<RecommenderEntry> recommenders = const [],
+  }) async {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
-    await _insertRecommendation(
+    final id = await _insertRecommendation(
       profileId: recommendation.profileId,
       title: recommendation.title,
-      recommender: recommendation.recommender,
       service: recommendation.service,
       notes: recommendation.notes,
       tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
       posterUrl: ShowPayloadHelper.asStringValue(raw['posterUrl']),
       tmdbData: recommendation.tmdbData,
     );
+    await _recommenders.setFor(
+      profileId: recommendation.profileId,
+      parentKind: 'recommendation',
+      parentId: id,
+      entries: recommenders,
+    );
   }
+
+  /// A parent's people, as the "Recommended by" field lists them.
+  Future<List<RecommenderEntry>> recommendersOf({
+    required String profileId,
+    required String parentKind,
+    required String parentId,
+  }) async => [
+    for (final row in await database.getRecommenders(
+      profileId: profileId,
+      parentKind: parentKind,
+      parentId: parentId,
+    ))
+      (contactId: row.contactId, name: row.name),
+  ];
 
   /// Fetches and stores one recommendation's TMDB details, without changing
   /// its `updatedAt` or queuing a sync: they are cache data, and every

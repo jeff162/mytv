@@ -8,20 +8,22 @@ import 'package:material_ui/material_ui.dart';
 import '../shows/show_payload_helper.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
+import 'recommended_by_field.dart';
+import 'recommender_rows.dart';
 
 /// A recommendation to save, from [AddRecommendationForm].
 class RecommendationDraft {
   const RecommendationDraft({
     required this.title,
-    required this.recommender,
     required this.service,
     required this.notes,
+    this.recommenders = const [],
     this.tmdbId,
     this.posterUrl,
   });
 
   final String title;
-  final String? recommender;
+  final List<RecommenderEntry> recommenders;
   final String? service;
   final String? notes;
 
@@ -31,20 +33,20 @@ class RecommendationDraft {
 }
 
 /// The web `RecList` add form, which opens in the page under the header:
-/// title with show suggestions as you type, who recommended it (friends'
-/// names offered), an optional service, and notes.
+/// title with show suggestions as you type, who recommended it (the shared
+/// "Recommended by" field), an optional service, and notes.
 ///
 /// Picking a suggestion fills in the title and keeps the show's TMDB id and
 /// poster, as on the web; editing the title afterwards drops them.
 class AddRecommendationForm extends StatefulWidget {
   const AddRecommendationForm({
     super.key,
-    required this.friendNames,
+    required this.recommendedBy,
     required this.searchShows,
     required this.onSave,
   });
 
-  final List<String> friendNames;
+  final RecommendedByContext recommendedBy;
   final Future<List<TmdbSearchResult>> Function(String query) searchShows;
 
   /// Saves the recommendation; the page closes the form once it completes.
@@ -62,11 +64,11 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
   static const _maxSuggestions = 5;
 
   final _titleController = TextEditingController();
-  final _recommenderController = TextEditingController();
+  var _recommenders = <RecommenderEntry>[];
+  final _recommendedByKey = GlobalKey<RecommendedByFieldState>();
   final _serviceController = TextEditingController();
   final _notesController = TextEditingController();
   final _titleFocus = FocusNode();
-  final _recommenderFocus = FocusNode();
   final _suggestionsLink = LayerLink();
   final _suggestionsPortal = OverlayPortalController();
 
@@ -90,11 +92,9 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
   void dispose() {
     _searchTimer?.cancel();
     _titleController.dispose();
-    _recommenderController.dispose();
     _serviceController.dispose();
     _notesController.dispose();
     _titleFocus.dispose();
-    _recommenderFocus.dispose();
     super.dispose();
   }
 
@@ -160,7 +160,8 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
       await widget.onSave(
         RecommendationDraft(
           title: title,
-          recommender: optional(_recommenderController),
+          recommenders:
+              _recommendedByKey.currentState?.commitTyped() ?? _recommenders,
           service: optional(_serviceController),
           notes: optional(_notesController),
           tmdbId: _picked?.tmdbId,
@@ -188,18 +189,17 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
           children: [
             _buildTitleField(),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: _buildRecommenderField()),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _FormInput(
-                    controller: _serviceController,
-                    hint: 'Service (optional)',
-                    label: 'Streaming service (optional)',
-                  ),
-                ),
-              ],
+            RecommendedByField(
+              key: _recommendedByKey,
+              entries: _recommenders,
+              onChanged: (next) => setState(() => _recommenders = next),
+              data: widget.recommendedBy,
+            ),
+            const SizedBox(height: 12),
+            _FormInput(
+              controller: _serviceController,
+              hint: 'Service (optional)',
+              label: 'Streaming service (optional)',
             ),
             const SizedBox(height: 12),
             SizedBox(
@@ -288,68 +288,6 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
     final box = context.findRenderObject() as RenderBox?;
     // The form's padding is 16 on each side; the list spans the title field.
     return box == null || !box.hasSize ? 300 : box.size.width - 32;
-  }
-
-  Widget _buildRecommenderField() {
-    // The web offers friends' names through a browser `datalist`: matches by
-    // what has been typed anywhere in the name, ignoring case.
-    return RawAutocomplete<String>(
-      textEditingController: _recommenderController,
-      focusNode: _recommenderFocus,
-      optionsBuilder: (value) {
-        final typed = value.text.trim().toLowerCase();
-        return widget.friendNames.where(
-          (name) => name.toLowerCase().contains(typed) && name != value.text,
-        );
-      },
-      fieldViewBuilder: (context, controller, focusNode, onSubmitted) =>
-          _FormInput(
-            controller: controller,
-            focusNode: focusNode,
-            hint: 'Recommended by',
-            label: 'Recommended by',
-          ),
-      optionsViewBuilder: (context, onSelected, options) => Align(
-        alignment: Alignment.topLeft,
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: _shadowXl,
-          ),
-          child: Material(
-            color: MyTvPalette.of(context).surface,
-            borderRadius: BorderRadius.circular(12),
-            clipBehavior: Clip.antiAlias,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 200, maxWidth: 240),
-              child: ListView(
-                padding: EdgeInsets.zero,
-                shrinkWrap: true,
-                children: [
-                  for (final name in options)
-                    InkWell(
-                      onTap: () => onSelected(name),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 10,
-                        ),
-                        child: Text(
-                          name,
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: MyTvPalette.of(context).text,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
   }
 }
 

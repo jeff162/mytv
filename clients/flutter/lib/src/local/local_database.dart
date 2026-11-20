@@ -6,6 +6,8 @@ import 'dart:convert';
 import 'package:sqflite/sqflite.dart';
 
 import '../config/client_config.dart';
+import '../recommendations/recommender_conversion.dart';
+import '../recommendations/recommender_rows.dart';
 import '../shows/show_rating.dart';
 import 'database_location.dart';
 import 'local_models.dart';
@@ -14,7 +16,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 10;
+  static const int schemaVersion = 11;
   Database? _db;
   Future<void>? _initializing;
 
@@ -80,8 +82,196 @@ class LocalDatabase {
         if (oldVersion < 10) {
           await _createRecommenders(db);
         }
+        if (oldVersion < 11) {
+          await _migrateToVersion11(db);
+        }
       },
     );
+  }
+
+  /// Recommenders kept as text become recommender rows
+  /// (`recommender_conversion.dart`), as the server's migration 34 converts
+  /// its own: a recommendation's free-text recommender, and the
+  /// "Recommended by" line Accept wrote into a show's notes, which comes
+  /// out of the notes with the quotes around the recommendation's notes. A
+  /// name links to a friend when exactly one friend of the profile has it.
+  /// Rows of a show or recommendation with a change still queued are queued
+  /// too, because the server may not have that text; the rest it converts
+  /// itself into the same rows, as row ids are derived. Queued changes lose
+  /// the free-text field and have their notes converted. The `recommender`
+  /// column stays, empty, in a database from before this version, because
+  /// the SQLite on older Android versions cannot drop a column; nothing
+  /// reads it.
+  Future<void> _migrateToVersion11(Database db) async {
+    final friends = <String, List<Map<String, Object?>>>{};
+    Future<List<Map<String, Object?>>> friendsOf(String profileId) async =>
+        friends[profileId] ??= await db.query(
+          'contacts',
+          columns: ['id', 'name'],
+          where: 'profileId = ?',
+          whereArgs: [profileId],
+        );
+    Map<String, Object?>? decode(Object? json) {
+      if (json is! String || json.isEmpty) return null;
+      try {
+        final decoded = jsonDecode(json);
+        return decoded is Map ? decoded.cast<String, Object?>() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    String parentKey(String kind, Object? id) => '$kind:$id';
+    String? parentKind(Object? entityType) {
+      final type = '$entityType'.toLowerCase();
+      if (type == 'show' || type == 'shows') return 'show';
+      if (type == 'recommendation' || type == 'recommendations') {
+        return 'recommendation';
+      }
+      return null;
+    }
+
+    final queued = await db.query('sync_queue', where: 'appliedAt IS NULL');
+    // The latest queued change of each show and recommendation, which a
+    // queued row must come after.
+    final lastQueuedAt = <String, int>{};
+    for (final item in queued) {
+      final kind = parentKind(item['entityType']);
+      if (kind == null) continue;
+      final key = parentKey(kind, item['entityId']);
+      final at = item['createdAt'] as int;
+      if (at > (lastQueuedAt[key] ?? -1)) lastQueuedAt[key] = at;
+    }
+
+    Future<void> addRows({
+      required String kind,
+      required String parentId,
+      required String profileId,
+      required List<String> names,
+      required int createdAt,
+    }) async {
+      for (final name in names) {
+        final friend = matchFriendByName(
+          name,
+          await friendsOf(profileId),
+          (contact) => contact['name'] as String,
+        );
+        final contactId = friend?['id'] as String?;
+        final rowName = (friend?['name'] as String?) ?? name;
+        final row = LocalRecommender(
+          id: recommenderId(
+            parentKind: kind,
+            parentId: parentId,
+            contactId: contactId,
+            name: rowName,
+          ),
+          profileId: profileId,
+          parentKind: kind,
+          parentId: parentId,
+          contactId: contactId,
+          name: rowName,
+          createdAt: createdAt,
+        );
+        final exists = await db.query(
+          'recommenders',
+          columns: ['id'],
+          where: 'id = ?',
+          whereArgs: [row.id],
+        );
+        if (exists.isNotEmpty) continue;
+        await db.insert('recommenders', row.toRow());
+        final queuedAt = lastQueuedAt[parentKey(kind, parentId)];
+        if (queuedAt == null) continue;
+        await db.insert('sync_queue', {
+          'operationId': 'v11-recommender-${row.id}',
+          'profileId': profileId,
+          'entityType': 'recommender',
+          'entityId': row.id,
+          'action': 'create',
+          'payloadJson': jsonEncode(row.toRow()),
+          'createdAt': queuedAt + 1,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+    }
+
+    final hasColumn = (await db.rawQuery(
+      'PRAGMA table_info(recommendations)',
+    )).any((column) => column['name'] == 'recommender');
+    for (final rec in await db.query('recommendations')) {
+      final raw = decode(rec['rawJson']);
+      final column = hasColumn ? rec['recommender'] : null;
+      final text = column is String ? column : raw?['recommender'] as String?;
+      final names = splitRecommenderNames(text);
+      if (names.isNotEmpty) {
+        await addRows(
+          kind: 'recommendation',
+          parentId: rec['id'] as String,
+          profileId: rec['profileId'] as String,
+          names: names,
+          createdAt: _asIntValue(raw?['createdAt']) ?? rec['updatedAt'] as int,
+        );
+      }
+      if (raw != null && raw.containsKey('recommender')) {
+        raw.remove('recommender');
+        await db.update(
+          'recommendations',
+          {'rawJson': jsonEncode(raw)},
+          where: 'id = ?',
+          whereArgs: [rec['id']],
+        );
+      }
+    }
+    if (hasColumn) {
+      await db.update('recommendations', {'recommender': null});
+    }
+
+    for (final show in await db.query('shows')) {
+      final raw = decode(show['rawJson']);
+      final comments = raw?['comments'];
+      if (raw == null || comments is! String) continue;
+      final converted = convertAcceptNotes(comments);
+      if (converted.names.isEmpty) continue;
+      await addRows(
+        kind: 'show',
+        parentId: show['id'] as String,
+        profileId: show['profileId'] as String,
+        names: converted.names,
+        createdAt: _asIntValue(raw['createdAt']) ?? show['updatedAt'] as int,
+      );
+      raw['comments'] = converted.comments;
+      await db.update(
+        'shows',
+        {'rawJson': jsonEncode(raw)},
+        where: 'id = ?',
+        whereArgs: [show['id']],
+      );
+    }
+
+    for (final item in queued) {
+      final kind = parentKind(item['entityType']);
+      final payload = decode(item['payloadJson']);
+      if (kind == null || payload == null) continue;
+      var changed = false;
+      if (kind == 'recommendation' && payload.containsKey('recommender')) {
+        payload.remove('recommender');
+        changed = true;
+      }
+      final comments = payload['comments'];
+      if (kind == 'show' && comments is String) {
+        final converted = convertAcceptNotes(comments);
+        if (converted.names.isNotEmpty) {
+          payload['comments'] = converted.comments;
+          changed = true;
+        }
+      }
+      if (!changed) continue;
+      await db.update(
+        'sync_queue',
+        {'payloadJson': jsonEncode(payload)},
+        where: 'id = ?',
+        whereArgs: [item['id']],
+      );
+    }
   }
 
   /// Ratings move from 5 points to 3 (`show_rating.dart`), in cached show
@@ -395,7 +585,6 @@ class LocalDatabase {
         id TEXT PRIMARY KEY,
         profileId TEXT NOT NULL,
         title TEXT NOT NULL,
-        recommender TEXT,
         notes TEXT,
         service TEXT,
         updatedAt INTEGER NOT NULL,
@@ -611,7 +800,6 @@ class LocalDatabase {
         'id': recommendation.id,
         'profileId': recommendation.profileId,
         'title': recommendation.title,
-        'recommender': recommendation.recommender,
         'notes': recommendation.notes,
         'service': recommendation.service,
         'updatedAt': recommendation.updatedAt,
@@ -1348,6 +1536,12 @@ class LocalDatabase {
     });
   }
 }
+
+int? _asIntValue(Object? value) => switch (value) {
+  int() => value,
+  num() => value.round(),
+  _ => null,
+};
 
 // Version-4 timestamps were UTC text in two shapes: ISO-8601 with a zone,
 // and SQLite CURRENT_TIMESTAMP ("2026-11-01 00:01:12") copied from server

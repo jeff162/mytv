@@ -79,7 +79,6 @@ void main() {
             profileId: rec['profileId'] as String,
             title: rec['title'] as String,
             updatedAt: rec['updatedAt'] as int,
-            recommender: rec['recommender'] as String?,
             notes: rec['notes'] as String?,
             service: rec['service'] as String?,
             rawJson: jsonEncode(rec['rawJson']),

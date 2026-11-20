@@ -9,6 +9,7 @@ export type SyncEntityType =
   | "data"
   | "profile"
   | "recommendation"
+  | "recommender"
   | "share"
   | "show"
   | "source"
@@ -193,6 +194,8 @@ function entityTypeFromResource(resource: string): SyncEntityType {
       return "profile";
     case "recommendations":
       return "recommendation";
+    case "recommenders":
+      return "recommender";
     case "shows":
       return "show";
     case "sources":

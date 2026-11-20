@@ -600,20 +600,10 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
   const nameOf = (id: string | null) =>
     id ? (sources.find((s) => s.id === id)?.name ?? `missing ${id}`) : null;
   const recommendations = db
-    .prepare("SELECT title, tmdbId, recommender, notes FROM recommendations WHERE profileId = ?")
+    .prepare("SELECT title, tmdbId, notes FROM recommendations WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
   const contacts = db
     .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
-    .all(profileId) as Array<Record<string, unknown>>;
-  const recommenders = db
-    .prepare(
-      `SELECT r.parentKind, COALESCE(s.title, rec.title) AS parent, c.name AS friend, r.name
-       FROM recommenders r
-       LEFT JOIN shows s ON r.parentKind = 'show' AND s.id = r.parentId
-       LEFT JOIN recommendations rec ON r.parentKind = 'recommendation' AND rec.id = r.parentId
-       LEFT JOIN contacts c ON c.id = r.contactId
-       WHERE r.profileId = ?`,
-    )
     .all(profileId) as Array<Record<string, unknown>>;
   return {
     shows: shows.sort(byLowerCase("title")),
@@ -629,10 +619,25 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
       .sort(byLowerCase("name")),
     recommendations: recommendations.sort(byLowerCase("title")),
     contacts: contacts.sort(byLowerCase("name")),
-    recommenders: recommenders.sort(
-      (a, b) => byLowerCase("parent")(a, b) || byLowerCase("name")(a, b),
-    ),
+    recommenders: fixtureRecommenders(profileId),
   };
+}
+
+// A profile's recommender rows as the shared fixtures give them: parent
+// title, friend name and name, sorted by parent title then name.
+function fixtureRecommenders(profileId: string) {
+  return (
+    db
+      .prepare(
+        `SELECT r.parentKind, COALESCE(s.title, rec.title) AS parent, c.name AS friend, r.name
+         FROM recommenders r
+         LEFT JOIN shows s ON r.parentKind = 'show' AND s.id = r.parentId
+         LEFT JOIN recommendations rec ON r.parentKind = 'recommendation' AND rec.id = r.parentId
+         LEFT JOIN contacts c ON c.id = r.contactId
+         WHERE r.profileId = ?`,
+      )
+      .all(profileId) as Array<Record<string, unknown>>
+  ).sort((a, b) => byLowerCase("parent")(a, b) || byLowerCase("name")(a, b));
 }
 
 test("a profile merge follows the shared merge fixture", async () => {
@@ -656,15 +661,18 @@ const recommendationsFixture = JSON.parse(
   ),
 ) as {
   recommenderName: string;
-  target: Record<"shows" | "recommendations", Array<Record<string, unknown>>>;
+  target: Record<
+    "shows" | "recommendations" | "contacts" | "recommenders",
+    Array<Record<string, unknown>>
+  >;
   backup: Record<string, unknown>;
-  expected: { recommendations: Array<Record<string, unknown>> };
+  expected: Record<"recommendations" | "recommenders", Array<Record<string, unknown>>>;
 };
 
 test("importing as recommendations follows the shared fixture", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfile(baseUrl, "Recommendations Fixture");
-    for (const table of ["shows", "recommendations"] as const) {
+    for (const table of ["shows", "recommendations", "contacts", "recommenders"] as const) {
       for (const row of recommendationsFixture.target[table])
         insertRow(table, { ...row, profileId });
     }
@@ -678,12 +686,16 @@ test("importing as recommendations follows the shared fixture", async () => {
     assert.equal(response.status, 200, await response.clone().text());
     const recommendations = db
       .prepare(
-        "SELECT title, tmdbId, recommender, notes, service, posterUrl FROM recommendations WHERE profileId = ?",
+        "SELECT title, tmdbId, notes, service, posterUrl FROM recommendations WHERE profileId = ?",
       )
       .all(profileId) as Array<Record<string, unknown>>;
     assert.deepEqual(
       recommendations.sort(byLowerCase("title")),
       recommendationsFixture.expected.recommendations,
+    );
+    assert.deepEqual(
+      fixtureRecommenders(profileId).map(({ parentKind: _, ...row }) => row),
+      recommendationsFixture.expected.recommenders,
     );
     const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
     assert.deepEqual(shows, [{ title: "Severance" }]);

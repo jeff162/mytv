@@ -668,7 +668,6 @@ class LocalSyncService {
     },
     'recommendation': {
       'title': 'title',
-      'recommender': 'recommender',
       'notes': 'notes',
       'service': 'service',
     },
@@ -1489,9 +1488,6 @@ class LocalSyncService {
           _asString(payload['title']) ??
           _asString(existing?['title']) ??
           'Unknown',
-      recommender:
-          _asString(payload['recommender']) ??
-          _asString(existing?['recommender']),
       notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
       service: _asString(payload['service']) ?? _asString(existing?['service']),
       updatedAt: incomingUpdatedAt,

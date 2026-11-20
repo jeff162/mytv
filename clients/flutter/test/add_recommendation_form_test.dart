@@ -2,7 +2,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/home/recs_tab_content.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/add_recommendation_form.dart';
+import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
 void main() {
@@ -37,7 +39,20 @@ void main() {
             shows: const [],
             sources: const [],
             posterUrlForPath: (_) => null,
-            friendNames: const ['Sally'],
+            recommendedBy: RecommendedByContext(
+              contacts: const [
+                LocalContact(
+                  id: 'c-sally',
+                  profileId: 'me',
+                  name: 'Sally',
+                  updatedAt: 1,
+                ),
+              ],
+              recommenders: const [],
+              titleOf: (_) => null,
+              addFriend: (_) async => null,
+              linkRows: (_, _) async {},
+            ),
             searchShows: search,
             onSaveRecommendation: (draft) async {
               saved.add(draft);
@@ -91,12 +106,21 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2022'), findsNothing);
 
-    await tester.enterText(field('Recommended by'), ' Sally ');
+    // Picked from the friends listed as the name is typed.
+    await tester.enterText(field('Recommended by'), 'sal');
+    await tester.pump();
+    await tester.tap(find.widgetWithText(ListTile, 'Sally'));
+    await tester.pump();
+    // Typed and not entered, so kept as text.
+    await tester.enterText(field('Add someone else'), ' Uncle Bob ');
     await tester.tap(find.text('Save Recommendation'));
     await tester.pumpAndSettle();
 
     expect(saved.single.title, 'Severance');
-    expect(saved.single.recommender, 'Sally');
+    expect(saved.single.recommenders, [
+      (contactId: 'c-sally', name: 'Sally'),
+      (contactId: null, name: 'Uncle Bob'),
+    ]);
     expect(saved.single.service, isNull);
     expect(saved.single.notes, isNull);
     expect(saved.single.tmdbId, 95396);

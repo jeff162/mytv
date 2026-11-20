@@ -13,14 +13,15 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 5;
+const backupFormatVersion = 6;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not
 /// restore, so a format 2 profile backup reads as format 3. Format 4 rates
 /// shows out of 3, and restore maps older ratings (`readImportFile`).
 /// Format 5 changed only a full backup's recommender links, so an older
-/// profile backup reads as format 5.
+/// profile backup reads as format 5. Format 6 makes recommenders kept as
+/// text into rows, and restore converts older ones (`readImportFile`).
 const oldestRestorableBackupFormat = 2;
 
 /// What a device can back up: the active profile's view of its data, in the
@@ -245,7 +246,6 @@ Map<String, Object?> serverRecommendationRow(
     'userId': accountId,
     'profileId': rec.profileId,
     'title': rec.title,
-    'recommender': rec.recommender,
     'notes': rec.notes,
     'service': rec.service,
     'tmdbId': ShowPayloadHelper.asIntValue(p['tmdbId']),
