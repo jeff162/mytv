@@ -335,7 +335,7 @@ Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (
 - `shows.rating` holds 0–3 (0 unrated, 1 not for me, 2 OK, 3 liked it), or null, which also reads as unrated. Five points were too many to choose between. The server refuses any other value from every entry point (routes, sync push and backup import), so no client can store a rating the UI cannot show. The stars carry a short label beside them, so one star does not read as "terrible", and tapping the current rating's star clears it, so a rating added by mistake can be taken back.
 - `shows.suggestToOthers` is a boolean, synced like the other show fields. It is separate from the rating because liking a show and wanting to pass it on are different judgements.
 - The dialog is titled "Notes & Review" and its card action reads **Notes**, because it is also how notes and a recommender go on a show still being watched, where "Review" does not fit. For the same reason saving does not need a rating. Its fields are Recommended by, the rating, Suggest to others and the notes. It opens from the Library card's Notes action, the Watch Now card's pencil (see _Show card actions_ in [ui-patterns.md](ui-patterns.md)) and Archive.
-- The Share sheet's show picker has a "Suggestions only" switch in its label row, on both tabs, listing only shows marked "Suggest to others". It is offered only when the picker lists the whole library (Share from the Recs header): from Library share mode the picker lists the shows just chosen, and filtering them would only hide them. It starts on when any show is marked and is hidden when none is, so the picker never opens empty. Picked shows stay listed while it is on, so the "Select Shows" count matches what is shown. The [page filter](backlog/page-filter.md) will read the same fields.
+- The Share sheet's show picker has a "Suggestions only" switch in its label row, on both tabs, listing only shows marked "Suggest to others". It is offered only when the picker lists the whole library (Share from the Recs header): from Library share mode the picker lists the shows just chosen, and filtering them would only hide them. It starts on when any show is marked and is hidden when none is, so the picker never opens empty. Picked shows stay listed while it is on, so the "Select Shows" count matches what is shown. The [page filter](#page-filter) reads the same fields.
 
 **Recommenders.** Who recommended a show or recommendation is one table of rows (`recommenders`, `src/lib/recommenders.ts`, Flutter's `recommender_rows.dart`), one per parent and person: the parent's kind and id, the friend's contact id when the person is a friend, and a name. One table for both kinds lets Accept copy rows from the recommendation to its new show, and sync and backups handle one shape. Rows rather than a list field on the parent, because two devices adding different people then both keep theirs. Rows sync both ways as the `recommender` entity and are only created or deleted, never edited.
 
@@ -379,6 +379,40 @@ _Import as Recommendations_ (the `recommendations` strategy) touches only recomm
 
 - _Replace_ (full) wipes every account-scoped table — `profiles`, `shows`, `sources`, `recommendations`, `contacts`, `account_settings`, and all share cross-reference tables — then bulk-inserts from the backup. A single `db.transaction()` wraps the whole thing so a partway failure leaves the database untouched.
 - _Merge_ (full) walks each profile in the backup and matches by id against the target. If found, the per-profile additive rules fire for that profile's rows (newer-wins for shows, target-wins for sources / recommendations on conflict). If not found, the profile row is inserted with its original id and every row that references it is inserted verbatim. Account-scoped tables follow target-wins-on-conflict (`INSERT OR IGNORE`); share cross-reference tables also use `INSERT OR IGNORE` since their primary keys already enforce uniqueness. A renamed-then-recreated profile (same name, new id on the target) will appear twice after merge — that's an accepted trade-off for keeping the matching rule simple.
+
+### Page filter
+
+One filter, set from a button in the page header, narrows Watch Now, the Library and Recs to what
+matches. It answers questions the lists cannot: "what did Sid recommend", "what did I like", "what would
+I pass on". The rule is `src/lib/pageFilter.ts` and Flutter's `page_filter.dart`, held to the same
+results by `test/fixtures/page-filter.json`, so the clients cannot drift on what "Liked" or "Recommended
+by Sid" means. The sheet and button are `PageFilter.tsx` and `page_filter_sheet.dart`.
+
+- **Groups.** Recommended by (people), Rating (Liked, OK, Not for me, Unrated) and Suggest to others. The
+  criteria are independent, so choices within a group widen the list (Sid _or_ Alex) and groups narrow
+  each other (Sid _and_ liked). Movies will add a Type group ([backlog](backlog/movies.md#recommendations-and-sharing)).
+- **Pages.** Recommendations have no rating or "Suggest to others", so Recs reads only Recommended by. A
+  group a page does not read is hidden in its sheet and ignored, but keeps its setting for the pages
+  that read it, and Clear on a page clears only the groups that page reads. A rating filter on Watch Now
+  usually matches little, because ratings are mostly set on archiving; that is accepted to keep one
+  filter rather than one per page.
+- **Recommended by** reads the recommender rows (see _Recommenders_): a person is matched by friend id
+  when the row has one, else by name ignoring case, so a name never added as a friend can be picked, and
+  a friend and a text name that read the same are separate choices. The sheet lists only people who
+  recommended something in the profile, so no choice matches nothing, and a picked person who no longer
+  recommends anything (a friend deleted, a show removed) is ignored rather than leaving the filter stuck
+  on someone the sheet cannot show.
+- **Showing that it is on.** There is no room for active-filter chips under the header, so the button
+  is tinted with a dot while the filter is on there, and an empty list says "Nothing matches your
+  filter" with Clear in place of the page's empty copy. The empty state matters most: an empty page
+  explained only by a small dot reads as lost data. The Library's tab counts count only what the filter
+  keeps, so they match the list, but whether the Suspended tab is offered reads the whole library, so
+  the tab does not vanish while the filter hides its shows.
+- **Storage.** Per profile, on each device (web `localStorage`, Flutter's settings table), remembered
+  across launches and not synced: it is a view preference, not data about a show, and other devices
+  and household members have no use for it. The header indicator is what makes remembering it safe.
+- The Library's new-episodes filter on its tab control stays separate: it is a quick toggle tied to the
+  tabs' counts, not a question about the show, and folding it in would hide it behind the sheet.
 
 ### Cross-system backup warnings
 

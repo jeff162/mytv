@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { useAuth } from "../lib/AuthContext";
 import { useLibrary } from "../lib/LibraryContext";
 import { useRecs, type PendingRecommendation } from "../lib/RecsContext";
@@ -32,6 +32,9 @@ import { ShareModal } from "./ShareModal";
 import Portal from "./Portal";
 import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
+import { FilterEmptyState, PageFilterButton } from "./PageFilter";
+import { filterRecommendations } from "../lib/pageFilter";
+import { usePageFilter } from "../lib/usePageFilter";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import type { RecommenderEntry } from "../lib/recommenders";
@@ -315,6 +318,11 @@ export default function RecList() {
     declinePendingRecommendation,
   } = useRecs();
   const toast = useToast();
+  const pageFilter = usePageFilter("recs");
+  const visibleRecs = useMemo(
+    () => filterRecommendations(recs, pageFilter.recommenders, pageFilter.filter),
+    [recs, pageFilter.recommenders, pageFilter.filter],
+  );
   const [isAdding, setIsAdding] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   // Offline, the household inbox still lists the sends last fetched, but
@@ -536,6 +544,7 @@ export default function RecList() {
         subtitle="What friends are watching"
         rightContent={
           <>
+            <PageFilterButton page="recs" state={pageFilter} />
             <button
               onClick={() => setShowContacts(true)}
               className="p-1.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-400 rounded-lg hover:bg-zinc-200"
@@ -855,8 +864,8 @@ export default function RecList() {
       </AnimatePresence>
 
       <div className="space-y-4">
-        {recs.length > 0 ? (
-          recs.map((rec) => (
+        {visibleRecs.length > 0 ? (
+          visibleRecs.map((rec) => (
             <RecCard
               key={rec.id}
               rec={rec}
@@ -898,6 +907,8 @@ export default function RecList() {
               }}
             />
           ))
+        ) : pageFilter.isOn ? (
+          <FilterEmptyState onClear={pageFilter.clear} />
         ) : (
           <div className="text-center py-20 px-6">
             <div className="w-20 h-20 bg-indigo-50 dark:bg-indigo-900/20 rounded-full flex items-center justify-center mx-auto mb-6">

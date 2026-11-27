@@ -22,9 +22,8 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. The [page filter](backlog/page-filter.md) for Watch Now, Library and Recs.
-2. [Movies](backlog/movies.md), which adds the page filter's Type group.
-3. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+1. [Movies](backlog/movies.md), which adds the page filter's Type group.
+2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
 
@@ -105,6 +104,7 @@ Primary Flutter surfaces:
 | Available Now section | Watching shows that are not archived or suspended and have an aired episode left, most recently watched (else added) first. A show with no TMDB data is listed, because nothing says it has run out. | matched | Same helper, held to the fixture's cases and `availableNowOrder`. Flutter falls back to the row's last change for a show added on the device that has not synced its creation time yet. |
 | Empty states | Uses server copy and placement for no available shows / no new releases. | matched | Available Now empty copy and its centered italic treatment match the server. When there are no new releases, the section is hidden, as on the web. |
 | Add show action | Opens the same add/search flow semantics as the server. | matched | Opens the shared Add Show dialog; its rows are under Add Show Workflow. |
+| Page filter | A filter button beside Add, tinted with a dot while on, opens the filter sheet: Recommended by pills (a name kept as text has a dashed edge), Rating pills, a Suggest to others switch, Clear and Done; choices apply as they are tapped. While on, an empty Available Now reads "Nothing matches your filter" with Clear Filter. Rules under _Page filter_ in [architecture](architecture.md#page-filter). | matched | `page_filter_sheet.dart`, with the rule in `page_filter.dart` held to the web's by `test/fixtures/page-filter.json`; widget tests in `page_filter_sheet_test.dart`. The same button and sheet serve Library and Recs. Flutter keeps the setting in its settings table (`PageFilterStore`). |
 
 ## Watch Now Cards
 
@@ -128,6 +128,7 @@ Primary Flutter surfaces:
 | Suspended grouping | Groups by the carrier or alias-root name shown on the card; groups alphabetical, watching first within a group. | matched | Covered by the shared fixture, including a carrier (provided-by) and an alias source. Group names sort case-insensitively in both clients. |
 | Source manager access | The Manage Sources button beside the title opens the Sources page. | matched | Opens the same Sources page as Settings; its own rows are under Sources Page. |
 | Empty states | Copy and placement match server sections. | matched | Copy, icon tiles (Active and Archive; Suspended has none, like the web) and centered italic placement are ported. |
+| Page filter | The Watch Now filter button and sheet. Tab counts count only what the filter keeps; whether Suspended is offered reads the whole library. Any empty tab reads "Nothing matches your filter" while it is on. | matched | Filtered before the buckets in `_buildLibraryTab`. |
 
 ## Library Cards
 
@@ -148,6 +149,7 @@ Primary Flutter surfaces:
 | Header | Profile circle, "Recommendations" title, "What friends are watching" subtitle; Friend Network, Share, Import (with a red count of pending household recommendations) and Add buttons. | matched | Shared `PageHeader` with the web's Friend Network, Share, Import and Add buttons (`PageIconButton`), and the red count on Import. |
 | List order | Newest first by when the recommendation was created. | matched | Flutter sorts by last change (`updatedAt`). Neither client can edit a recommendation, so that is the creation time. |
 | Empty state | Users icon in an indigo circle, "No recommendations", italic hint to swap codes with friends. | matched | Copy, icon tile and placement are ported. |
+| Page filter | The Watch Now filter button, first of the header buttons; the sheet offers only Recommended by. While on, an empty list reads "Nothing matches your filter". | matched | |
 | Friend Network | A sheet opened from the header: this profile's connection info, then "Your Friends" with Add Friend, inline rename and tap-twice delete. Add Friend suggests recommender names kept as text that are not friends yet, offers to link the shows that name a new friend as text, refuses the profile itself and a friend already added with the same secret, and replaces a friend whose secret changed. | matched | Ported as `friend_network_sheet.dart`, with widget tests for the add rules and the suggestions. The sheet's Import button belongs to the Import code row. |
 | Friend Network header | The web sheet's header also has the profile button. | intentional | Left out: switching profile under the open sheet would leave it listing the previous profile's friends. |
 | Friend invite | "Generate invite msg" copies an armored invite with the profile's name, id and share secret; the id and secret can also be copied on their own. | matched | Built on the device from the stored share secret (`buildFriendInvite`), so it works offline. Disabled until the profile has a secret, as on the web. |

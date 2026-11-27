@@ -1,0 +1,143 @@
+{
+  "description": "Which shows and recommendations the page filter keeps on each page, and the people its Recommended by group offers. Read by server/tests/pageFilter.test.ts and clients/flutter/test/page_filter_test.dart. Sid is both a friend and, on s4, a name kept as text: the two are separate choices. Alex is text on s2 and s3 in different case, so one choice, shown as first written.",
+  "recommenders": [
+    { "parentKind": "show", "parentId": "s1", "contactId": "c-sid", "name": "Sid", "createdAt": 1 },
+    { "parentKind": "show", "parentId": "s2", "contactId": "c-sid", "name": "Sid", "createdAt": 4 },
+    { "parentKind": "show", "parentId": "s2", "contactId": null, "name": "alex", "createdAt": 5 },
+    { "parentKind": "show", "parentId": "s3", "contactId": null, "name": " Alex ", "createdAt": 2 },
+    { "parentKind": "show", "parentId": "s4", "contactId": null, "name": "Sid", "createdAt": 3 },
+    {
+      "parentKind": "recommendation",
+      "parentId": "r1",
+      "contactId": "c-sid",
+      "name": "Sid",
+      "createdAt": 6
+    },
+    {
+      "parentKind": "recommendation",
+      "parentId": "r2",
+      "contactId": null,
+      "name": "Jo",
+      "createdAt": 7
+    }
+  ],
+  "shows": [
+    { "id": "s1", "rating": 3, "suggestToOthers": 1 },
+    { "id": "s2", "rating": 2, "suggestToOthers": 0 },
+    { "id": "s3", "rating": 1, "suggestToOthers": 0 },
+    { "id": "s4", "rating": 0, "suggestToOthers": 1 },
+    { "id": "s5", "rating": null, "suggestToOthers": 0 }
+  ],
+  "recommendations": [{ "id": "r1" }, { "id": "r2" }, { "id": "r3" }],
+  "choices": [
+    { "key": "name:alex", "name": "Alex", "isFriend": false },
+    { "key": "name:jo", "name": "Jo", "isFriend": false },
+    { "key": "contact:c-sid", "name": "Sid", "isFriend": true },
+    { "key": "name:sid", "name": "Sid", "isFriend": false }
+  ],
+  "cases": [
+    {
+      "id": "no filter keeps everything",
+      "page": "watchNow",
+      "filter": { "recommendedBy": [], "ratings": [], "suggestToOthers": false },
+      "on": false,
+      "expected": ["s1", "s2", "s3", "s4", "s5"]
+    },
+    {
+      "id": "a friend matches the shows they recommended",
+      "page": "library",
+      "filter": { "recommendedBy": ["contact:c-sid"], "ratings": [], "suggestToOthers": false },
+      "on": true,
+      "expected": ["s1", "s2"]
+    },
+    {
+      "id": "people in the group widen the list",
+      "page": "library",
+      "filter": {
+        "recommendedBy": ["contact:c-sid", "name:alex"],
+        "ratings": [],
+        "suggestToOthers": false
+      },
+      "on": true,
+      "expected": ["s1", "s2", "s3"]
+    },
+    {
+      "id": "a name kept as text is not the friend of that name",
+      "page": "library",
+      "filter": { "recommendedBy": ["name:sid"], "ratings": [], "suggestToOthers": false },
+      "on": true,
+      "expected": ["s4"]
+    },
+    {
+      "id": "ratings widen within their group",
+      "page": "watchNow",
+      "filter": { "recommendedBy": [], "ratings": ["liked", "ok"], "suggestToOthers": false },
+      "on": true,
+      "expected": ["s1", "s2"]
+    },
+    {
+      "id": "unrated is 0 and null",
+      "page": "library",
+      "filter": { "recommendedBy": [], "ratings": ["unrated"], "suggestToOthers": false },
+      "on": true,
+      "expected": ["s4", "s5"]
+    },
+    {
+      "id": "suggest to others",
+      "page": "library",
+      "filter": { "recommendedBy": [], "ratings": [], "suggestToOthers": true },
+      "on": true,
+      "expected": ["s1", "s4"]
+    },
+    {
+      "id": "groups narrow each other",
+      "page": "watchNow",
+      "filter": {
+        "recommendedBy": ["contact:c-sid"],
+        "ratings": ["liked", "notForMe"],
+        "suggestToOthers": false
+      },
+      "on": true,
+      "expected": ["s1"]
+    },
+    {
+      "id": "recs reads only recommended by",
+      "page": "recs",
+      "filter": { "recommendedBy": ["contact:c-sid"], "ratings": ["ok"], "suggestToOthers": true },
+      "on": true,
+      "expected": ["r1"]
+    },
+    {
+      "id": "a group recs does not read leaves the filter off there",
+      "page": "recs",
+      "filter": { "recommendedBy": [], "ratings": ["liked"], "suggestToOthers": true },
+      "on": false,
+      "expected": ["r1", "r2", "r3"]
+    },
+    {
+      "id": "a person no longer recommending anything is ignored",
+      "page": "library",
+      "filter": { "recommendedBy": ["contact:c-gone"], "ratings": [], "suggestToOthers": false },
+      "on": false,
+      "expected": ["s1", "s2", "s3", "s4", "s5"]
+    },
+    {
+      "id": "a person still listed matches beside one who is gone",
+      "page": "recs",
+      "filter": {
+        "recommendedBy": ["contact:c-gone", "name:jo"],
+        "ratings": [],
+        "suggestToOthers": false
+      },
+      "on": true,
+      "expected": ["r2"]
+    },
+    {
+      "id": "a person who recommended only recommendations matches no show",
+      "page": "watchNow",
+      "filter": { "recommendedBy": ["name:jo"], "ratings": [], "suggestToOthers": false },
+      "on": true,
+      "expected": []
+    }
+  ]
+}

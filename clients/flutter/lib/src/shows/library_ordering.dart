@@ -44,6 +44,10 @@ class LibraryOrdering {
     return folded != 0 ? folded : a.compareTo(b);
   }
 
+  /// Compares ignoring case and accents alone, with no tie-break: the web's
+  /// `localeCompare` with `sensitivity: "base"`.
+  static int compareFolded(String a, String b) => _fold(a).compareTo(_fold(b));
+
   static List<LocalShow> sortedByTitle(Iterable<LocalShow> shows) {
     return shows.toList()..sort((a, b) => compareNames(a.title, b.title));
   }

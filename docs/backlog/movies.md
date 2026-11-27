@@ -8,7 +8,7 @@ the season/episode position, the Watched button stepping to the next episode, "c
 Now meaning an aired episode is left, and New Releases meaning a new episode or season. A movie has
 none of those, so it needs its own place in the UI as well as a type in the data.
 
-It comes after the [page filter](page-filter.md), and adds the filter's Type group. Everything here lands in both clients.
+It adds a Type group to the [page filter](../architecture.md#page-filter). Everything here lands in both clients.
 
 ## Data
 
@@ -93,7 +93,9 @@ A movie card follows the show card layout agreed in
 - Shares carry the media type with each title, and the repeat-send check and import preview match on
   the pair.
 - The page filter's Type group (TV, Movies, Both) applies on Library Archive and Recs, the two lists
-  that hold both kinds.
+  that hold both kinds. It is left off Watch Now, which has its own Shows / Movies selector, and off
+  Library Active and Suspended, which hold only shows. Like the other groups, it is hidden where it does
+  not apply and keeps its setting there; add its cases to `test/fixtures/page-filter.json`.
 
 ## Questions to settle
 

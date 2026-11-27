@@ -53,6 +53,9 @@ import SourceManager from "./SourceManager";
 import { ShareModal } from "./ShareModal";
 import Portal from "./Portal";
 import ProfileButton from "./ProfileButton";
+import { FilterEmptyState, PageFilterButton } from "./PageFilter";
+import { filterShows } from "../lib/pageFilter";
+import { usePageFilter } from "../lib/usePageFilter";
 
 const ShowCard = memo(
   ({
@@ -312,11 +315,20 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     [isShareMode],
   );
 
+  const pageFilter = usePageFilter("library");
+  const { filter, recommenders } = pageFilter;
+  // The tabs, their counts and the lists all show only what the filter
+  // keeps; only whether the Suspended tab is offered reads the whole library,
+  // so the tab does not vanish while the filter hides its shows.
   const {
     active: activeShows,
     suspended: suspendedShows,
     archived: archivedShows,
-  } = useMemo(() => libraryBuckets(shows), [shows]);
+  } = useMemo(
+    () => libraryBuckets(filterShows(shows, recommenders, filter, "library")),
+    [shows, recommenders, filter],
+  );
+  const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
 
   const filteredShows = useMemo(() => {
     let source = activeShows;
@@ -429,13 +441,16 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               </div>
             </div>
 
-            <button
-              onClick={onAddClick}
-              className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
-              title="Add Show"
-            >
-              <Plus size={20} />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <PageFilterButton page="library" state={pageFilter} />
+              <button
+                onClick={onAddClick}
+                className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
+                title="Add Show"
+              >
+                <Plus size={20} />
+              </button>
+            </div>
           </>
         )}
       </header>
@@ -478,7 +493,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               </span>
             )}
           </button>
-          {suspendedShows.length > 0 && (
+          {hasSuspended && (
             <button
               onClick={() => {
                 if (activeTab === "suspended" && suspendedNewCount > 0)
@@ -591,6 +606,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                 </div>
               </div>
             ))
+          ) : pageFilter.isOn ? (
+            <FilterEmptyState onClear={pageFilter.clear} />
           ) : (
             <div className="text-center py-20 px-6">
               <p className="text-zinc-400 text-sm italic">No suspended shows found.</p>
@@ -633,6 +650,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                 </div>
               );
             })
+          ) : pageFilter.isOn ? (
+            <FilterEmptyState onClear={pageFilter.clear} />
           ) : (
             <div className="text-center py-20 px-6">
               <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">
@@ -660,6 +679,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               isSelectedForShare={shareShowIds.includes(show.id)}
             />
           ))
+        ) : pageFilter.isOn ? (
+          <FilterEmptyState onClear={pageFilter.clear} />
         ) : (
           <div className="text-center py-20 px-6">
             <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">

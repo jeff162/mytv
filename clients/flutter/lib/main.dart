@@ -23,6 +23,8 @@ import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
+import 'src/home/page_filter_sheet.dart';
+import 'src/home/page_filter_store.dart';
 import 'src/home/reload_spinner_timing.dart';
 import 'src/home/recs_tab_content.dart';
 import 'src/home/watch_now_tab_content.dart';
@@ -47,6 +49,7 @@ import 'src/server/sync_banner.dart';
 import 'src/server/sync_collision_dialog.dart';
 import 'src/server/sync_reset_dialog.dart';
 import 'src/shows/library_ordering.dart';
+import 'src/shows/page_filter.dart';
 import 'src/theme/mytv_theme.dart';
 import 'src/theme/toast_stack.dart';
 import 'src/shows/add_show_dialog.dart';
@@ -164,6 +167,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final TmdbService _tmdbService;
   late final RecommendationDetailsFiller _recommendationDetails;
   late final HouseholdInbox _householdInbox;
+  late final PageFilterStore _pageFilters;
   late final WebBuildUpdate _webBuildUpdate;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
@@ -312,6 +316,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           LocalDatabase.instance.setSetting(key: key, value: value),
       isUnreachableError: TaskErrorPolicy.isLikelyOfflineError,
     )..addListener(_onHouseholdInboxChanged);
+    _pageFilters = PageFilterStore(
+      readSetting: LocalDatabase.instance.getSetting,
+      writeSetting: (key, value) =>
+          LocalDatabase.instance.setSetting(key: key, value: value),
+    )..addListener(_onPageFiltersChanged);
     _sessionProfileService = SessionProfileService(
       bootstrapServiceProvider: () => _bootstrapService!,
     );
@@ -843,6 +852,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _homeRebuilt.dispose();
     _householdInbox.dispose();
+    _pageFilters.dispose();
     _webBuildUpdate.dispose();
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
@@ -2195,6 +2205,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _useMdnsDiscovery = ClientAppConfig.defaults.useMdnsDiscovery;
       _selectedTabIndex = 0;
       _libraryBucketIndex = 0;
+      _pageFilters.forgetAll();
       _hasHydratedUiFromSnapshot = false;
       _discoveredServers = const [];
 
@@ -2755,8 +2766,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildWatchNowTab(HomeSnapshot data) {
+    final pageFilter = _pageFilterFor(data, FilterPage.watchNow);
     return WatchNowTabContent(
-      shows: data.shows,
+      shows: filterShows(
+        data.shows,
+        data.recommenders,
+        pageFilter.filter,
+        FilterPage.watchNow,
+      ),
+      filterButton: pageFilter.button,
+      onClearFilter: pageFilter.onClear,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
@@ -2885,14 +2904,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
+    final pageFilter = _pageFilterFor(data, FilterPage.library);
+    // The tabs, their counts and the lists all show only what the filter
+    // keeps; only whether the Suspended tab is offered reads the whole
+    // library, so the tab does not vanish while the filter hides its shows.
     final (
       active: activeShows,
       suspended: suspendedShows,
       archived: archivedShows,
     ) = LibraryOrdering.buckets(
-      data.shows,
+      filterShows(
+        data.shows,
+        data.recommenders,
+        pageFilter.filter,
+        FilterPage.library,
+      ),
       data.sources,
     );
+    final hasSuspendedShows = LibraryOrdering.buckets(
+      data.shows,
+      data.sources,
+    ).suspended.isNotEmpty;
     final bucketShows = <List<LocalShow>>[
       activeShows,
       suspendedShows,
@@ -2913,7 +2945,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               .toList()
         : selectedShows;
     return LibraryTabContent(
-      hasSuspendedShows: suspendedShows.isNotEmpty,
+      hasSuspendedShows: hasSuspendedShows,
+      filterButton: pageFilter.button,
+      onClearFilter: pageFilter.onClear,
       newCounts: newCounts,
       selectedBucketIndex: _libraryBucketIndex,
       filterNewOnly: _libraryFilterNewOnly,
@@ -3265,6 +3299,41 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _onPageFiltersChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The page filter as [page] uses it: the profile's filter, the header
+  /// button that opens its sheet, and Clear while it is on there.
+  ({PageFilter filter, Widget button, VoidCallback? onClear}) _pageFilterFor(
+    HomeSnapshot data,
+    FilterPage page,
+  ) {
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    final filter = profileId == null
+        ? PageFilter.empty
+        : _pageFilters.filterFor(profileId);
+    void save(PageFilter next) {
+      if (profileId != null) _pageFilters.set(profileId, next);
+    }
+
+    final isOn = effectivePageFilter(filter, page, data.recommenders).isOn;
+    return (
+      filter: filter,
+      button: PageFilterButton(
+        isOn: isOn,
+        onPressed: () => showPageFilterSheet(
+          context: context,
+          page: page,
+          filter: filter,
+          recommenders: data.recommenders,
+          onChanged: save,
+        ),
+      ),
+      onClear: isOn ? () => save(filter.clearedOn(page)) : null,
+    );
+  }
+
   void _onWebBuildUpdateChanged() {
     if (mounted) setState(() {});
   }
@@ -3441,8 +3510,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildRecsTab(HomeSnapshot data) {
+    final pageFilter = _pageFilterFor(data, FilterPage.recs);
     return RecsTabContent(
-      recommendations: data.recommendations,
+      recommendations: filterRecommendations(
+        data.recommendations,
+        data.recommenders,
+        pageFilter.filter,
+      ),
+      filterButton: pageFilter.button,
+      onClearFilter: pageFilter.onClear,
       shows: data.shows,
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,

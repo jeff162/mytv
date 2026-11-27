@@ -18,6 +18,7 @@ import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/tap_twice_delete_button.dart';
 import '../tmdb/tmdb_models.dart';
+import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
 /// Recs, styled after the web `RecList` page: an in-page header and the
@@ -45,6 +46,8 @@ class RecsTabContent extends StatefulWidget {
     required this.onAcceptInboxItem,
     required this.onDeclineInboxItem,
     this.profileButton,
+    this.filterButton,
+    this.onClearFilter,
   });
 
   final List<LocalRecommendation> recommendations;
@@ -92,6 +95,13 @@ class RecsTabContent extends StatefulWidget {
   final ValueChanged<HouseholdInboxItem> onDeclineInboxItem;
   final Widget? profileButton;
 
+  /// The page filter's header button, at the left of the header buttons.
+  final Widget? filterButton;
+
+  /// Clears the page filter; given while it is on, when an empty list shows
+  /// that nothing matches it in place of the page's empty copy.
+  final VoidCallback? onClearFilter;
+
   @override
   State<RecsTabContent> createState() => _RecsTabContentState();
 }
@@ -126,6 +136,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
             mainAxisSize: MainAxisSize.min,
             spacing: 8,
             children: [
+              ?widget.filterButton,
               PageIconButton(
                 icon: Icons.people_outline,
                 tooltip: 'Friend Network',
@@ -190,7 +201,9 @@ class _RecsTabContentState extends State<RecsTabContent> {
             const SizedBox(height: 32),
           ],
         ],
-        if (widget.recommendations.isEmpty)
+        if (widget.recommendations.isEmpty && widget.onClearFilter != null)
+          FilterEmptyState(onClear: widget.onClearFilter!)
+        else if (widget.recommendations.isEmpty)
           const _EmptyState()
         else
           for (final (index, recommendation)

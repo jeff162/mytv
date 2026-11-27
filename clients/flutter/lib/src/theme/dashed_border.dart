@@ -3,15 +3,19 @@
 
 import 'package:material_ui/material_ui.dart';
 
-/// Tailwind `border-2 border-dashed rounded-*`, which Flutter's borders
-/// cannot draw. Paint it behind the child with `CustomPaint`.
+/// Tailwind `border-2 border-dashed rounded-*` (or `border` with a
+/// [strokeWidth] of 1), which Flutter's borders cannot draw. Paint it behind
+/// the child with `CustomPaint`.
 class DashedBorderPainter extends CustomPainter {
-  const DashedBorderPainter({required this.color, this.radius = 16});
+  const DashedBorderPainter({
+    required this.color,
+    this.radius = 16,
+    this.strokeWidth = 2,
+  });
 
   final Color color;
   final double radius;
-
-  static const _strokeWidth = 2.0;
+  final double strokeWidth;
   static const _dash = 6.0;
   static const _gap = 4.0;
 
@@ -20,8 +24,8 @@ class DashedBorderPainter extends CustomPainter {
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth;
-    final rect = (Offset.zero & size).deflate(_strokeWidth / 2);
+      ..strokeWidth = strokeWidth;
+    final rect = (Offset.zero & size).deflate(strokeWidth / 2);
     final path = Path()
       ..addRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)));
     for (final metric in path.computeMetrics()) {
@@ -33,5 +37,7 @@ class DashedBorderPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(DashedBorderPainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.radius != radius;
+      oldDelegate.color != color ||
+      oldDelegate.radius != radius ||
+      oldDelegate.strokeWidth != strokeWidth;
 }

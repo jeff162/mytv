@@ -9,6 +9,7 @@ import '../shows/show_payload_helper.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
 /// Watch Now, styled after the web `WatchNow` page: an in-page header,
@@ -29,6 +30,8 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onUpdateProgress,
     required this.onEditNotes,
     this.profileButton,
+    this.filterButton,
+    this.onClearFilter,
   });
 
   final List<LocalShow> shows;
@@ -41,6 +44,13 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onUpdateProgress;
   final ValueChanged<LocalShow> onEditNotes;
   final Widget? profileButton;
+
+  /// The page filter's header button, beside Add.
+  final Widget? filterButton;
+
+  /// Clears the page filter; given while it is on, when an empty list shows
+  /// that nothing matches it in place of the page's empty copy.
+  final VoidCallback? onClearFilter;
 
   @override
   Widget build(BuildContext context) {
@@ -59,9 +69,13 @@ class WatchNowTabContent extends StatelessWidget {
               title: 'Watch Now',
               subtitle: 'Find something to watch now',
               leading: profileButton,
-              trailing: PageAddButton(
-                tooltip: 'Add show',
-                onPressed: onAddShow,
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 8,
+                children: [
+                  ?filterButton,
+                  PageAddButton(tooltip: 'Add show', onPressed: onAddShow),
+                ],
               ),
             ),
           ),
@@ -106,7 +120,11 @@ class WatchNowTabContent extends StatelessWidget {
                 foreground: palette.textTertiary,
               ),
             ),
-            if (activeShows.isEmpty)
+            if (activeShows.isEmpty && onClearFilter != null)
+              SliverToBoxAdapter(
+                child: FilterEmptyState(onClear: onClearFilter!),
+              )
+            else if (activeShows.isEmpty)
               SliverPadding(
                 padding: const EdgeInsets.symmetric(vertical: 32),
                 sliver: SliverToBoxAdapter(

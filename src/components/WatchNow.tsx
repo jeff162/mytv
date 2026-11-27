@@ -36,6 +36,9 @@ import Portal from "./Portal";
 
 import ProfileButton from "./ProfileButton";
 import PageHeader from "./PageHeader";
+import { FilterEmptyState, PageFilterButton } from "./PageFilter";
+import { filterShows } from "../lib/pageFilter";
+import { usePageFilter } from "../lib/usePageFilter";
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } =
@@ -86,7 +89,12 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
       lastWatchedAt: Date.now(),
     });
 
-  const { availableNow, newReleases } = useMemo(() => watchNowSections(shows), [shows]);
+  const pageFilter = usePageFilter("watchNow");
+  const { filter, recommenders } = pageFilter;
+  const { availableNow, newReleases } = useMemo(
+    () => watchNowSections(filterShows(shows, recommenders, filter, "watchNow")),
+    [shows, recommenders, filter],
+  );
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
@@ -96,12 +104,15 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         title="Watch Now"
         subtitle="Find something to watch now"
         rightContent={
-          <button
-            onClick={onAddClick}
-            className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
-          >
-            <Plus size={20} />
-          </button>
+          <>
+            <PageFilterButton page="watchNow" state={pageFilter} />
+            <button
+              onClick={onAddClick}
+              className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
+            >
+              <Plus size={20} />
+            </button>
+          </>
         }
       />
 
@@ -307,6 +318,8 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                   </motion.div>
                 );
               })
+            ) : pageFilter.isOn ? (
+              <FilterEmptyState onClear={pageFilter.clear} />
             ) : (
               <p className="text-sm text-zinc-400 italic text-center py-8">
                 No shows marked as currently watching.

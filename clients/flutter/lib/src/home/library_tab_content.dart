@@ -12,6 +12,7 @@ import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import '../sources/source_helper.dart';
+import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
 class LibraryTabContent extends StatelessWidget {
@@ -39,6 +40,8 @@ class LibraryTabContent extends StatelessWidget {
     required this.onCancelShare,
     required this.onShareSelected,
     this.profileButton,
+    this.filterButton,
+    this.onClearFilter,
   });
 
   /// The web hides the Suspended tab while no show is suspended.
@@ -71,6 +74,13 @@ class LibraryTabContent extends StatelessWidget {
   final VoidCallback onCancelShare;
   final VoidCallback onShareSelected;
   final Widget? profileButton;
+
+  /// The page filter's header button, beside Add.
+  final Widget? filterButton;
+
+  /// Clears the page filter; given while it is on, when an empty list shows
+  /// that nothing matches it in place of the page's empty copy.
+  final VoidCallback? onClearFilter;
 
   static const _bucketLabels = ['Active', 'Suspended', 'Archive'];
   static const _bucketSubtitles = [
@@ -106,9 +116,16 @@ class LibraryTabContent extends StatelessWidget {
                         tooltip: 'Manage Sources',
                         onPressed: onManageSources,
                       ),
-                      trailing: PageAddButton(
-                        tooltip: 'Add show',
-                        onPressed: onAddShow,
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: 8,
+                        children: [
+                          ?filterButton,
+                          PageAddButton(
+                            tooltip: 'Add show',
+                            onPressed: onAddShow,
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -143,7 +160,9 @@ class LibraryTabContent extends StatelessWidget {
             96,
           ),
           sliver: SliverList.list(
-            children: visibleShows.isEmpty
+            children: visibleShows.isEmpty && onClearFilter != null
+                ? [FilterEmptyState(onClear: onClearFilter!)]
+                : visibleShows.isEmpty
                 ? [
                     _EmptyState(
                       message: showsEmptyMessage,
