@@ -15,19 +15,30 @@ import {
   cn,
   firstRegularSeason,
   getLatestEpisodeFromData,
+  getRecommendationDetails,
   getTrackedStatus,
   hasAiredByDate,
   parseTmdbData,
   sortSeasonsByAirDate,
 } from "../lib/utils";
-import type { ShowStatus } from "../lib/types";
+import type { SearchResult, ShowStatus, TmdbSearchSuggestion } from "../lib/types";
 import ServicePicker from "./ServicePicker";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
 import { createLocalEntityId } from "../lib/syncOperations";
 import type { RecommenderEntry } from "../lib/recommenders";
 import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
-import { isSameTmdbTitle } from "../lib/titleIdentity";
+import { isSameTmdbTitle, type MediaType } from "../lib/titleIdentity";
+import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
+
+const EMPTY_CUSTOM_INFO = {
+  season: 1,
+  episode: 0,
+  status: "watching" as ShowStatus,
+  service: "",
+  title: "",
+  mediaType: "tv" as MediaType,
+};
 
 export default function AddShowModal({
   isOpen,
@@ -51,7 +62,7 @@ export default function AddShowModal({
   const [suggestions, setSuggestions] = useState<any[]>([]);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAllResults, setShowAllResults] = useState(false);
-  const [details, setDetails] = useState<any | null>(null);
+  const [details, setDetails] = useState<SearchResult | null>(null);
   const [serviceSuggestions, setServiceSuggestions] = useState<ServiceSuggestions>();
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
@@ -61,15 +72,34 @@ export default function AddShowModal({
     status: ShowStatus;
     service: string;
     title: string;
-  }>({ season: 1, episode: 0, status: "watching", service: "", title: "" });
+    // Manual entry's TV / Movie choice; a TMDB result carries its own.
+    mediaType: MediaType;
+  }>(EMPTY_CUSTOM_INFO);
+  // The search result being added. `details` outlives the confirm step
+  // (Back, then manual entry), so it counts only there: a title entered by
+  // hand takes nothing from an earlier result, least of all its TMDB id
+  // under a different media type.
+  const picked = step === "confirm" ? details : null;
+  const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
+  // A movie has no position to set and no service to pick: its
+  // availability comes from all its TMDB providers (backlog/movies.md).
+  const isMovie = mediaType === "movie";
+  const pickedYear = getRecommendationDetails(picked?.tmdbData)?.year;
 
   // Manual entry has no TMDB id to check, so a title already in the
   // library only warns: titles can repeat (a remake, a foreign original).
-  // Flutter's Add Show does the same (`_sameTitleShow` in `add_show_dialog.dart`).
+  // A series and a film of one name are two titles, so the type must match
+  // too. Flutter's Add Show does the same (`_sameTitleShow` in
+  // `add_show_dialog.dart`).
   const sameTitleShow = useMemo(() => {
     const key = customInfo.title.trim().toLowerCase();
-    return key ? existingShows.find((show) => show.title.trim().toLowerCase() === key) : undefined;
-  }, [customInfo.title, existingShows]);
+    return key
+      ? existingShows.find(
+          (show) =>
+            show.mediaType === customInfo.mediaType && show.title.trim().toLowerCase() === key,
+        )
+      : undefined;
+  }, [customInfo.title, customInfo.mediaType, existingShows]);
 
   // Search goes through the server. Offline the show is entered by hand,
   // which is saved like any other change and syncs later.
@@ -97,10 +127,8 @@ export default function AddShowModal({
           const results = data.results || [];
 
           // Map shows and mark if they are already in the library
-          const mapped = results.map((s: any) => {
-            const existing = existingShows.find((existing) =>
-              isSameTmdbTitle(existing, { mediaType: "tv", tmdbId: s.tmdbId }),
-            );
+          const mapped = results.map((s) => {
+            const existing = existingShows.find((existing) => isSameTmdbTitle(existing, s));
             return {
               ...s,
               isTracking: !!existing,
@@ -124,25 +152,26 @@ export default function AddShowModal({
     return () => clearTimeout(timer);
   }, [titleInput, step, existingShows, goManualOffline]);
 
-  const handleSearch = async (e?: React.FormEvent, manualTitle?: string) => {
-    if (e) e.preventDefault();
-    const query = manualTitle || titleInput;
-    if (!query.trim()) return;
-
+  // Opens the confirm step on a search result, or manual entry with the
+  // title filled in when there is none.
+  const openResult = async (fetchResult: () => Promise<SearchResult>, fallbackTitle: string) => {
     setLoading(true);
     setShowSuggestions(false);
     try {
-      const result = await api.searchShow(query);
+      const result = await fetchResult();
       setDetails(result);
       const initialSeason = firstRegularSeason(result.seasons ?? []) ?? 1;
 
       // A service is picked for the user only when exactly one of their
       // sources carries the show; otherwise the picker offers the choices.
-      const suggestions = suggestServices(parseTmdbData(result.tmdbData), sources);
+      const suggestions =
+        result.mediaType === "movie"
+          ? undefined
+          : suggestServices(parseTmdbData(result.tmdbData), sources);
       setServiceSuggestions(suggestions);
       setCustomInfo((prev) => ({
         ...prev,
-        service: suggestions.matches.length === 1 ? suggestions.matches[0] : "",
+        service: suggestions?.matches.length === 1 ? suggestions.matches[0] : "",
         title: result.title,
         season: initialSeason,
       }));
@@ -150,26 +179,38 @@ export default function AddShowModal({
     } catch (err) {
       if (err instanceof ServerUnreachableError) setSearchOffline(true);
       else console.error(err);
-      setCustomInfo((prev) => ({ ...prev, title: query }));
+      setCustomInfo((prev) => ({ ...prev, title: fallbackTitle }));
       setStep("manual");
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSuggestionClick = (suggestion: any) => {
+  // Enter or the arrow takes TMDB's first result for the typed title,
+  // TV or movie; the confirm step's badge shows which it found.
+  const handleSearch = () => {
+    const query = titleInput;
+    if (!query.trim()) return;
+    void openResult(() => api.searchShow(query), query);
+  };
+
+  const handleSuggestionClick = (suggestion: TmdbSearchSuggestion) => {
     setTitleInput(suggestion.title);
-    handleSearch(undefined, suggestion.title);
+    void openResult(
+      () => api.getSearchResult(suggestion.mediaType, suggestion.tmdbId),
+      suggestion.title,
+    );
   };
 
   // Fetch episodes when details or season changes
   React.useEffect(() => {
-    if (details?.tmdbId && customInfo.season !== undefined) {
+    const tmdbId = details?.mediaType === "movie" ? undefined : details?.tmdbId;
+    if (tmdbId && customInfo.season !== undefined) {
       const fetchEpisodes = async () => {
         setLoadingEpisodes(true);
         setEpisodes([]); // Clear current episodes while fetching
         try {
-          const data = await api.getSeasonDetails(details.tmdbId, customInfo.season);
+          const data = await api.getSeasonDetails(tmdbId, customInfo.season);
           setEpisodes(data.episodes || []);
           // Check if current episode selection is valid for new list
           if (data.episodes?.length > 0 && customInfo.episode > data.episodes.length) {
@@ -184,16 +225,16 @@ export default function AddShowModal({
       };
       fetchEpisodes();
     }
-  }, [details?.tmdbId, customInfo.season]);
+  }, [details?.tmdbId, details?.mediaType, customInfo.season]);
 
   const handleSave = async () => {
     if (!activeProfile) return;
 
     try {
-      const showTitle = step === "manual" ? customInfo.title : details?.title;
+      const showTitle = picked ? picked.title : customInfo.title;
       if (!showTitle) return;
 
-      const selectedService = customInfo.service.trim();
+      const selectedService = isMovie ? "" : customInfo.service.trim();
 
       let finalSeason = customInfo.season;
       let finalEpisode = customInfo.episode;
@@ -201,10 +242,18 @@ export default function AddShowModal({
 
       // For ai-mode results without nested tmdbData, fall back to
       // the search result itself (it carries `seasons` directly).
-      const dataForLatest = details?.tmdbData ? parseTmdbData(details.tmdbData) : (details ?? null);
+      const dataForLatest = picked?.tmdbData ? parseTmdbData(picked.tmdbData) : (picked ?? null);
+
+      // A movie keeps the default position, which nothing reads, whatever
+      // the form held for an earlier TV result.
+      const status: ShowStatus = isMovie ? "watching" : customInfo.status;
+      if (isMovie) {
+        finalSeason = EMPTY_CUSTOM_INFO.season;
+        finalEpisode = EMPTY_CUSTOM_INFO.episode;
+      }
 
       // When "Caught Up" is clicked, ensure we set the currently watched progress to the latest
-      if (customInfo.status === "caught-up") {
+      if (status === "caught-up") {
         const latest = getLatestEpisodeFromData(dataForLatest);
         if (latest) {
           finalSeason = latest.season;
@@ -213,7 +262,7 @@ export default function AddShowModal({
       }
 
       // Also set the lastAcknowledgedEpisode to the latest to suppress immediate notifications
-      if (details) {
+      if (picked && !isMovie) {
         const latest = getLatestEpisodeFromData(dataForLatest);
         if (latest) {
           lastAcknowledged = `S${latest.season}E${latest.episode}`;
@@ -233,17 +282,17 @@ export default function AddShowModal({
         id: showId,
         title: showTitle,
         service: selectedService || null,
-        mediaType: "tv",
-        tmdbId: details?.tmdbId || null,
+        mediaType,
+        tmdbId: picked?.tmdbId || null,
         currentSeason: finalSeason,
         currentEpisode: finalEpisode,
-        status: customInfo.status,
-        posterUrl: details?.posterUrl || "",
-        nextEpisodeReleaseDate: details?.nextEpisodeReleaseDate || null,
-        lastAiredDate: details?.lastAiredDate || null,
-        totalSeasons: details?.totalSeasons || null,
-        totalEpisodes: details?.totalEpisodes || null,
-        tmdbData: details?.tmdbData || details || null,
+        status,
+        posterUrl: picked?.posterUrl || "",
+        nextEpisodeReleaseDate: picked?.nextEpisodeReleaseDate || null,
+        lastAiredDate: picked?.lastAiredDate || null,
+        totalSeasons: picked?.totalSeasons || null,
+        totalEpisodes: picked?.totalEpisodes || null,
+        tmdbData: picked?.tmdbData || picked || null,
         lastAcknowledgedEpisode: lastAcknowledged,
         comments: notes.trim() ? notes : null,
       });
@@ -258,7 +307,7 @@ export default function AddShowModal({
 
   const handleCancelAction = () => {
     if (!enableAI) {
-      setCustomInfo({ season: 1, episode: 0, status: "watching", service: "", title: "" });
+      setCustomInfo(EMPTY_CUSTOM_INFO);
     } else {
       setStep("search");
     }
@@ -354,7 +403,7 @@ export default function AddShowModal({
                         >
                           {visibleSuggestions.map((s) => (
                             <button
-                              key={s.tmdbId}
+                              key={`${s.mediaType}-${s.tmdbId}`}
                               onClick={() => !s.isTracking && handleSuggestionClick(s)}
                               className={cn(
                                 "w-full flex items-center gap-3 p-3 transition-colors text-left group border-b border-zinc-50 dark:border-zinc-700 last:border-0",
@@ -382,7 +431,12 @@ export default function AddShowModal({
                                   {s.title}
                                 </p>
                                 <div className="flex items-center gap-2">
-                                  <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                                  <MediaTypeBadge mediaType={s.mediaType} />
+                                  {s.year && (
+                                    <p className="text-[10px] text-zinc-500 font-medium">
+                                      {s.year}
+                                    </p>
+                                  )}
                                   {s.isTracking && (
                                     <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
                                       {s.existingStatus === "caught-up"
@@ -447,17 +501,25 @@ export default function AddShowModal({
                         <h3 className="font-bold text-base truncate text-zinc-900 dark:text-zinc-100 uppercase tracking-tight leading-none mb-1">
                           {details?.title}
                         </h3>
+                        <div className="flex items-center gap-2 mb-1">
+                          <MediaTypeBadge mediaType={mediaType} />
+                          {pickedYear && (
+                            <p className="text-[10px] text-zinc-500 font-medium">{pickedYear}</p>
+                          )}
+                        </div>
                         <p className="text-[10px] text-zinc-500 line-clamp-2 italic leading-tight">
                           {details?.description ? details.description : "No description available."}
                         </p>
                       </div>
                     </div>
-                    <ServicePicker
-                      value={customInfo.service}
-                      onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
-                      suggestions={serviceSuggestions}
-                      label="Streaming Service"
-                    />
+                    {!isMovie && (
+                      <ServicePicker
+                        value={customInfo.service}
+                        onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                        suggestions={serviceSuggestions}
+                        label="Streaming Service"
+                      />
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -478,148 +540,162 @@ export default function AddShowModal({
                       />
                       {sameTitleShow && (
                         <p className="text-xs font-medium text-orange-500 px-1">
-                          You already have a show called “{sameTitleShow.title}”.
+                          You already have a {isMovie ? "movie" : "show"} called “
+                          {sameTitleShow.title}”.
                         </p>
                       )}
                     </div>
-                    <ServicePicker
-                      value={customInfo.service}
-                      onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                    <MediaTypeChoice
+                      value={customInfo.mediaType}
+                      onChange={(value) => setCustomInfo({ ...customInfo, mediaType: value })}
                     />
+                    {!isMovie && (
+                      <ServicePicker
+                        value={customInfo.service}
+                        onChange={(val) => setCustomInfo({ ...customInfo, service: val })}
+                      />
+                    )}
                   </div>
                 )}
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="add-show-season"
-                      className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                    >
-                      Season
-                    </label>
-                    {details?.tmdbId && details?.seasons?.length > 0 ? (
-                      <select
-                        id="add-show-season"
-                        name="add-show-season"
-                        disabled={customInfo.status === "caught-up"}
-                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
-                        value={customInfo.season}
-                        onChange={(e) =>
-                          setCustomInfo({
-                            ...customInfo,
-                            season: parseInt(e.target.value) || 0,
-                            episode: 0,
-                          })
-                        }
-                      >
-                        {sortSeasonsByAirDate(details.seasons).map((s: any) => (
-                          <option key={s.seasonNumber} value={s.seasonNumber}>
-                            {s.name || `Season ${s.seasonNumber}`}
-                            {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
-                          </option>
-                        ))}
-                      </select>
-                    ) : (
-                      <input
-                        id="add-show-season"
-                        name="add-show-season"
-                        type="number"
-                        min="1"
-                        disabled={customInfo.status === "caught-up"}
-                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
-                        value={customInfo.season || ""}
-                        placeholder="Season #"
-                        onChange={(e) =>
-                          setCustomInfo({
-                            ...customInfo,
-                            season: Math.max(1, parseInt(e.target.value) || 1),
-                          })
-                        }
-                      />
-                    )}
-                  </div>
-                  <div className="space-y-1">
-                    <label
-                      htmlFor="add-show-episode"
-                      className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
-                    >
-                      Last Episode
-                    </label>
-                    {details?.tmdbId ? (
-                      <div className="relative">
-                        <select
-                          id="add-show-episode"
-                          name="add-show-episode"
-                          disabled={loadingEpisodes || customInfo.status === "caught-up"}
-                          className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
-                          value={customInfo.episode}
-                          onChange={(e) =>
-                            setCustomInfo({ ...customInfo, episode: parseInt(e.target.value) || 0 })
-                          }
+                {!isMovie && (
+                  <>
+                    <div className="grid grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-show-season"
+                          className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
                         >
-                          <option value={0}>{loadingEpisodes ? "..." : "Not started"}</option>
-                          {episodes.map((e: any) => {
-                            const isFuture = e.airDate && !hasAiredByDate(e.airDate);
-                            return (
-                              <option key={e.episodeNumber} value={e.episodeNumber}>
-                                Ep {e.episodeNumber}
-                                {isFuture ? ` — ${e.airDate}` : ""}
+                          Season
+                        </label>
+                        {picked?.tmdbId && picked.seasons && picked.seasons.length > 0 ? (
+                          <select
+                            id="add-show-season"
+                            name="add-show-season"
+                            disabled={customInfo.status === "caught-up"}
+                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                            value={customInfo.season}
+                            onChange={(e) =>
+                              setCustomInfo({
+                                ...customInfo,
+                                season: parseInt(e.target.value) || 0,
+                                episode: 0,
+                              })
+                            }
+                          >
+                            {sortSeasonsByAirDate(picked.seasons).map((s: any) => (
+                              <option key={s.seasonNumber} value={s.seasonNumber}>
+                                {s.name || `Season ${s.seasonNumber}`}
+                                {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
                               </option>
-                            );
-                          })}
-                        </select>
+                            ))}
+                          </select>
+                        ) : (
+                          <input
+                            id="add-show-season"
+                            name="add-show-season"
+                            type="number"
+                            min="1"
+                            disabled={customInfo.status === "caught-up"}
+                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                            value={customInfo.season || ""}
+                            placeholder="Season #"
+                            onChange={(e) =>
+                              setCustomInfo({
+                                ...customInfo,
+                                season: Math.max(1, parseInt(e.target.value) || 1),
+                              })
+                            }
+                          />
+                        )}
                       </div>
-                    ) : (
-                      <input
-                        id="add-show-episode"
-                        name="add-show-episode"
-                        type="number"
-                        min="0"
-                        disabled={customInfo.status === "caught-up"}
-                        className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
-                        value={customInfo.episode || ""}
-                        placeholder="Not started"
-                        onChange={(e) =>
+                      <div className="space-y-1">
+                        <label
+                          htmlFor="add-show-episode"
+                          className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
+                        >
+                          Last Episode
+                        </label>
+                        {picked?.tmdbId ? (
+                          <div className="relative">
+                            <select
+                              id="add-show-episode"
+                              name="add-show-episode"
+                              disabled={loadingEpisodes || customInfo.status === "caught-up"}
+                              className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
+                              value={customInfo.episode}
+                              onChange={(e) =>
+                                setCustomInfo({
+                                  ...customInfo,
+                                  episode: parseInt(e.target.value) || 0,
+                                })
+                              }
+                            >
+                              <option value={0}>{loadingEpisodes ? "..." : "Not started"}</option>
+                              {episodes.map((e: any) => {
+                                const isFuture = e.airDate && !hasAiredByDate(e.airDate);
+                                return (
+                                  <option key={e.episodeNumber} value={e.episodeNumber}>
+                                    Ep {e.episodeNumber}
+                                    {isFuture ? ` — ${e.airDate}` : ""}
+                                  </option>
+                                );
+                              })}
+                            </select>
+                          </div>
+                        ) : (
+                          <input
+                            id="add-show-episode"
+                            name="add-show-episode"
+                            type="number"
+                            min="0"
+                            disabled={customInfo.status === "caught-up"}
+                            className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
+                            value={customInfo.episode || ""}
+                            placeholder="Not started"
+                            onChange={(e) =>
+                              setCustomInfo({
+                                ...customInfo,
+                                episode: Math.max(0, parseInt(e.target.value) || 0),
+                              })
+                            }
+                          />
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between px-1 py-1">
+                      <div>
+                        <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">
+                          I'm Caught Up
+                        </p>
+                        <p className="text-[10px] font-bold text-zinc-400 leading-tight">
+                          Archive and wait for new episodes
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => {
+                          const isCaughtUp = customInfo.status === "caught-up";
                           setCustomInfo({
                             ...customInfo,
-                            episode: Math.max(0, parseInt(e.target.value) || 0),
-                          })
-                        }
-                      />
-                    )}
-                  </div>
-                </div>
-
-                <div className="flex items-center justify-between px-1 py-1">
-                  <div>
-                    <p className="text-xs font-black uppercase tracking-widest text-zinc-900 dark:text-zinc-100 leading-none">
-                      I'm Caught Up
-                    </p>
-                    <p className="text-[10px] font-bold text-zinc-400 leading-tight">
-                      Archive and wait for new episodes
-                    </p>
-                  </div>
-                  <button
-                    onClick={() => {
-                      const isCaughtUp = customInfo.status === "caught-up";
-                      setCustomInfo({
-                        ...customInfo,
-                        status: isCaughtUp ? "watching" : "caught-up",
-                      });
-                    }}
-                    className={cn(
-                      "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
-                      customInfo.status === "caught-up"
-                        ? "bg-indigo-600 border-indigo-600"
-                        : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
-                    )}
-                  >
-                    <motion.div
-                      animate={{ x: customInfo.status === "caught-up" ? 20 : 0 }}
-                      className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
-                    />
-                  </button>
-                </div>
+                            status: isCaughtUp ? "watching" : "caught-up",
+                          });
+                        }}
+                        className={cn(
+                          "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
+                          customInfo.status === "caught-up"
+                            ? "bg-indigo-600 border-indigo-600"
+                            : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
+                        )}
+                      >
+                        <motion.div
+                          animate={{ x: customInfo.status === "caught-up" ? 20 : 0 }}
+                          className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
+                        />
+                      </button>
+                    </div>
+                  </>
+                )}
 
                 <div className="space-y-1">
                   <label

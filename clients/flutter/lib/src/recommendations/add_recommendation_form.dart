@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../shows/media_type_widgets.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 import '../theme/mytv_theme.dart';
@@ -36,11 +37,13 @@ class RecommendationDraft {
 }
 
 /// The web `RecList` add form, which opens in the page under the header:
-/// title with show suggestions as you type, who recommended it (the shared
-/// "Recommended by" field), an optional service, and notes.
+/// title with TV and movie suggestions as you type, who recommended it (the
+/// shared "Recommended by" field), an optional service, and notes.
 ///
-/// Picking a suggestion fills in the title and keeps the show's TMDB id and
-/// poster, as on the web; editing the title afterwards drops them.
+/// Picking a suggestion fills in the title and keeps the title's media
+/// type, TMDB id and poster, as on the web; editing the title afterwards
+/// drops the id and poster. A title without a picked suggestion gets a TV /
+/// Movie choice, starting from the last picked type or TV.
 class AddRecommendationForm extends StatefulWidget {
   const AddRecommendationForm({
     super.key,
@@ -83,6 +86,9 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
   /// again; typing clears it.
   TmdbSearchResult? _picked;
   bool get _suggestionPicked => _picked != null;
+
+  /// TV or Movie for a typed title.
+  var _mediaType = MediaType.tv;
   bool _saving = false;
 
   @override
@@ -102,7 +108,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
   }
 
   void _onTitleChanged(String _) {
-    _picked = null;
+    if (_picked != null) setState(() => _picked = null);
     _searchTimer?.cancel();
     _searchTimer = Timer(_searchDelay, _search);
   }
@@ -141,7 +147,10 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
 
   void _pickSuggestion(TmdbSearchResult result) {
     _searchTimer?.cancel();
-    _picked = result;
+    setState(() {
+      _picked = result;
+      _mediaType = result.mediaType;
+    });
     _titleController.text = result.title;
     _updateSuggestionsVisibility();
   }
@@ -167,8 +176,7 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
               _recommendedByKey.currentState?.commitTyped() ?? _recommenders,
           service: optional(_serviceController),
           notes: optional(_notesController),
-          // Suggestions are TV only.
-          mediaType: MediaType.tv,
+          mediaType: _picked?.mediaType ?? _mediaType,
           tmdbId: _picked?.tmdbId,
           posterUrl: _fullSizePosterUrl(_picked?.posterUrl),
         ),
@@ -194,6 +202,13 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
           children: [
             _buildTitleField(),
             const SizedBox(height: 12),
+            if (_picked == null) ...[
+              MediaTypeChoice(
+                value: _mediaType,
+                onChanged: (value) => setState(() => _mediaType = value),
+              ),
+              const SizedBox(height: 12),
+            ],
             RecommendedByField(
               key: _recommendedByKey,
               entries: _recommenders,
@@ -417,13 +432,21 @@ class _SuggestionRow extends StatelessWidget {
                       color: palette.text,
                     ),
                   ),
-                  Text(
-                    result.year ?? '',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.w500,
-                      color: palette.textSecondary,
-                    ),
+                  Row(
+                    children: [
+                      MediaTypeBadge(mediaType: result.mediaType),
+                      if (result.year case final year?) ...[
+                        const SizedBox(width: 8),
+                        Text(
+                          year,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w500,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                 ],
               ),

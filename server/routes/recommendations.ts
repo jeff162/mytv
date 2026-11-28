@@ -8,7 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
-import { fetchShowDetails } from "../services/tmdb";
+import { fetchMovieDetailsWithProviders, fetchShowDetails } from "../services/tmdb";
 import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
@@ -35,12 +35,12 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
   if (rec.tmdbId == null) return res.status(400).json({ error: "Recommendation has no TMDB id" });
-  // Movie details come from TMDB's movie endpoints, which this does not
-  // ask yet.
-  if (rec.mediaType !== "tv") {
-    return res.status(400).json({ error: "Only TV recommendations have details yet" });
-  }
-  const tmdbData = await fillRecommendationDetails(rec.id, activeProfileId, rec.tmdbId);
+  const tmdbData = await fillRecommendationDetails(
+    rec.id,
+    activeProfileId,
+    rec.mediaType,
+    rec.tmdbId,
+  );
   if (!tmdbData) return res.status(502).json({ error: "TMDB details unavailable" });
   res.json({ tmdbData });
 });
@@ -188,17 +188,19 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   let totalEpisodes = null;
 
   if (rec.tmdbId) {
-    // Fresh details have episode dates; the stored ones are the fallback
-    // when TMDB can't be reached. A movie has only its stored ones until
-    // movie details are fetched.
-    const fresh = rec.mediaType === "tv" ? await fetchShowDetails(rec.tmdbId) : null;
+    // Fresh details have episode dates (a movie's, its providers); the
+    // stored ones are the fallback when TMDB can't be reached.
+    const fresh =
+      rec.mediaType === "movie"
+        ? await fetchMovieDetailsWithProviders(rec.tmdbId)
+        : await fetchShowDetails(rec.tmdbId);
     const details = fresh ?? parseJsonColumn(rec.tmdbData);
     if (details) {
       tmdbDataStr = JSON.stringify(details);
       nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
       lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
-      totalSeasons = details.number_of_seasons;
-      totalEpisodes = details.number_of_episodes;
+      totalSeasons = details.number_of_seasons ?? null;
+      totalEpisodes = details.number_of_episodes ?? null;
     }
   }
 

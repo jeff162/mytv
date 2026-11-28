@@ -281,7 +281,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _recommendationDetails = RecommendationDetailsFiller(
       fill: (recommendation) => _recommendationMutationService.fillTmdbDetails(
         recommendation,
-        _tmdbService.fetchShowDetails,
+        _tmdbService.fetchTitleDetails,
       ),
       onFilled: _refreshSnapshot,
     );
@@ -487,7 +487,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         await _showMutationService.refreshTmdbMetadataForActiveProfile() +
         (await _tmdbService.isConfigured()
             ? await _recommendationMutationService.refreshTmdbDetails(
-                _tmdbService.fetchShowDetails,
+                _tmdbService.fetchTitleDetails,
               )
             : 0);
 
@@ -952,23 +952,28 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final request = await showCreateShowDialog(
       context: context,
       searchShows: data.searchForMatchesWhenAddingShows
-          ? _tmdbService.searchShows
+          ? _tmdbService.searchTitles
           : null,
-      fetchShowBundle: _tmdbService.fetchShowBundle,
+      fetchBundle: _tmdbService.fetchTitleBundle,
       fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
       sources: data.sources,
-      // Search finds TV only, so only TV shows can be its results.
-      trackedStatusByTmdbId: {
+      trackedStatusByTitle: {
         for (final show in data.shows)
-          if (ShowPayloadHelper.extractMediaTypeFromShow(show) == MediaType.tv)
-            ?ShowPayloadHelper.extractTmdbIdFromShow(
-              show,
-            ): ShowPayloadHelper.trackedStatus(
-              status: show.status,
-              isArchived: show.isArchived,
-            ),
+          ?tmdbTitleKey(
+            ShowPayloadHelper.extractMediaTypeFromShow(show),
+            ShowPayloadHelper.extractTmdbIdFromShow(show),
+          ): ShowPayloadHelper.trackedStatus(
+            status: show.status,
+            isArchived: show.isArchived,
+          ),
       },
-      libraryTitles: [for (final show in data.shows) show.title],
+      libraryTitles: [
+        for (final show in data.shows)
+          (
+            title: show.title,
+            mediaType: ShowPayloadHelper.extractMediaTypeFromShow(show),
+          ),
+      ],
       recommendedBy: _recommendedBy(data),
     );
 
@@ -1760,7 +1765,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// none, and the title is typed by hand.
   Future<List<TmdbSearchResult>> _searchShowsIfConfigured(String query) async {
     if (!await _tmdbService.isConfigured()) return const [];
-    return _tmdbService.searchShows(query);
+    return _tmdbService.searchTitles(query);
   }
 
   /// The card's tap-twice button is the confirmation, and like the web there
@@ -1816,15 +1821,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   ) async {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
-    // The bundle comes from TMDB's TV endpoints.
-    if (tmdbId == null ||
-        ShowPayloadHelper.mediaTypeOf(raw) != MediaType.tv ||
-        !await _tmdbService.isConfigured()) {
+    if (tmdbId == null || !await _tmdbService.isConfigured()) {
       return null;
     }
     try {
       return await _tmdbService
-          .fetchShowBundle(tmdbId)
+          .fetchTitleBundle(ShowPayloadHelper.mediaTypeOf(raw), tmdbId)
           .timeout(_acceptTmdbWait);
     } catch (_) {
       return null;

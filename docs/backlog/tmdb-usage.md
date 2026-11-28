@@ -12,12 +12,14 @@ below).
 
 Server (`server/services/tmdb.ts` is the only place that reaches `api.themoviedb.org`):
 
-- `POST /api/shows/refresh` refreshes every show with a TMDB id in the profile, and its
+- `POST /api/shows/refresh` refreshes every show and movie with a TMDB id in the profile, and its
   recommendations. Shows are done one at a time, each with the show details and watch providers in
   parallel, then the season details needed for episode dates (`episodeDateSeasonTargets`), so several
-  requests per show. It refreshes on every call.
-- `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season` and
-  `POST /api/search` answer the web's Add Show and Update Progress dialogs live.
+  requests per show. A movie is one request, with its release dates and providers appended. It
+  refreshes on every call.
+- `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season`,
+  `POST /api/search` and `GET /api/search/:mediaType/:tmdbId` answer the web's Add Show and Update
+  Progress dialogs live.
 - `POST /api/recommendations/:id/details` fills a recommendation's details the first time its card
   shows.
 - `/api/image-proxy` fetches posters from `image.tmdb.org` once and caches them on disk.

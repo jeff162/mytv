@@ -18,6 +18,8 @@
 // repeatedly. The unconfigured path falls back to the Gemini AI in
 // `/api/search`; the other routes 400 out.
 
+import type { MediaType } from "../../src/lib/titleIdentity";
+
 export const TMDB_BASE = "https://api.themoviedb.org/3";
 export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
@@ -208,10 +210,121 @@ export async function fetchSeasonDetails(
   return fetchJson(`${TMDB_BASE}/tv/${tmdbId}/season/${season}?api_key=${key}&language=en-US`);
 }
 
-export async function searchShows(query: string): Promise<any | null> {
+// TV and movies in one list, as TMDB ranks them. `/search/multi` also
+// returns people, which `readSearchSuggestions` drops.
+export async function searchTitles(query: string): Promise<any | null> {
   const key = tmdbApiKey();
   if (!key) return null;
   return fetchJson(
-    `${TMDB_BASE}/search/tv?api_key=${key}&query=${encodeURIComponent(query)}&language=en-US`,
+    `${TMDB_BASE}/search/multi?api_key=${key}&query=${encodeURIComponent(query)}&language=en-US`,
   );
+}
+
+export interface TmdbSearchSuggestion {
+  mediaType: MediaType;
+  tmdbId: number;
+  title: string;
+  year: string | null;
+  posterUrl: string | null;
+}
+
+// The titles in a `/search/multi` response, in TMDB's order. TV and movies
+// name their title and first date differently (`name` / `first_air_date`
+// against `title` / `release_date`). Flutter's `TmdbService.readSearchResults`
+// reads them the same way; `test/fixtures/tmdb-search.json` holds both.
+export function readSearchSuggestions(payload: any): TmdbSearchSuggestion[] {
+  const results: unknown[] = Array.isArray(payload?.results) ? payload.results : [];
+  const suggestions: TmdbSearchSuggestion[] = [];
+  for (const result of results) {
+    if (!result || typeof result !== "object") continue;
+    const r = result as Record<string, any>;
+    const mediaType = r.media_type === "tv" || r.media_type === "movie" ? r.media_type : null;
+    const tmdbId = typeof r.id === "number" && r.id > 0 ? r.id : null;
+    if (!mediaType || tmdbId == null) continue;
+    const title = (mediaType === "tv" ? r.name : r.title) || "Unknown";
+    const date = mediaType === "tv" ? r.first_air_date : r.release_date;
+    suggestions.push({
+      mediaType,
+      tmdbId,
+      title,
+      year: typeof date === "string" && date ? date.split("-")[0] : null,
+      posterUrl: r.poster_path ? `${TMDB_IMAGE_BASE}/w92${r.poster_path}` : null,
+    });
+  }
+  return suggestions;
+}
+
+// `/movie/:id` with its release dates, one request. Enough for a
+// recommendation card, like `fetchBasicShowDetails`.
+export async function fetchBasicMovieDetails(
+  tmdbId: number | string,
+  region = tmdbWatchRegion(),
+): Promise<any | null> {
+  const key = tmdbApiKey();
+  if (!key) return null;
+  const details = await fetchJson(
+    `${TMDB_BASE}/movie/${tmdbId}?api_key=${key}&language=en-US&append_to_response=release_dates`,
+  );
+  return details ? withRegionalReleaseDates(details, region) : null;
+}
+
+// A movie's details with its providers, as a show stores them.
+export async function fetchMovieDetailsWithProviders(
+  tmdbId: number | string,
+  region = tmdbWatchRegion(),
+): Promise<any | null> {
+  const key = tmdbApiKey();
+  if (!key) return null;
+  const response = await fetchJson(
+    `${TMDB_BASE}/movie/${tmdbId}?api_key=${key}&language=en-US&append_to_response=release_dates,watch/providers`,
+  );
+  return response ? movieDetailsAsStored(response, region) : null;
+}
+
+// A `/movie/:id` response with `release_dates` and `watch/providers`
+// appended, as a show stores it:
+// - release dates and providers for the watch region only, since other
+//   countries' are never read and would bloat stored data;
+// - the providers under the keys TV details use (`watch_region`,
+//   `watch_providers`), so availability reads one shape;
+// - no `service`: a movie's availability is worked out from all its
+//   providers each time rather than from one picked service
+//   (backlog/movies.md).
+// Flutter's `TmdbService.movieDetailsAsStored` stores the same;
+// `test/fixtures/tmdb-movie-details.json` holds both.
+export function movieDetailsAsStored(response: any, region: string): any {
+  const { "watch/providers": watchProviders, ...details } = response;
+  return {
+    ...withRegionalReleaseDates(details, region),
+    watch_region: region,
+    watch_providers: watchProviders?.results?.[region] ?? null,
+  };
+}
+
+function withRegionalReleaseDates(details: any, region: string): any {
+  const results = details.release_dates?.results;
+  if (!Array.isArray(results)) return details;
+  return {
+    ...details,
+    release_dates: { results: results.filter((entry: any) => entry?.iso_3166_1 === region) },
+  };
+}
+
+// A title's details with providers, as a show stores them.
+export function fetchTitleDetailsWithProviders(
+  mediaType: MediaType,
+  tmdbId: number | string,
+  currentSeason?: number | null,
+): Promise<any | null> {
+  return mediaType === "movie"
+    ? fetchMovieDetailsWithProviders(tmdbId)
+    : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeason);
+}
+
+// A title's details in one request, as a recommendation stores them.
+export function fetchBasicTitleDetails(
+  mediaType: MediaType,
+  tmdbId: number | string,
+): Promise<any | null> {
+  return mediaType === "movie" ? fetchBasicMovieDetails(tmdbId) : fetchBasicShowDetails(tmdbId);
 }

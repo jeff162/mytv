@@ -1,7 +1,7 @@
 # Movies
 
-Track movies as well as TV shows. When a friend recommends a movie today there is nowhere to put it:
-TMDB search in both clients asks only for TV (`/search/tv`), and every show is fetched from `/tv/...`.
+Track movies as well as TV shows. Search finds movies and their details are fetched, but Watch Now,
+the Archive and Recs still treat every title as a show.
 
 This is larger than a search change, because the show model and Watch Now are built around episodes:
 the season/episode position, the Watched button stepping to the next episode, "caught up", Available
@@ -10,28 +10,30 @@ none of those, so it needs its own place in the UI as well as a type in the data
 
 It adds a Type group to the [page filter](../architecture.md#page-filter). Everything here lands in both clients.
 
+## Slices
+
+The work lands in slices, each in both clients and reviewable on its own. The media type, search and
+movie details (slice 1) are in: see
+[architecture.md → Titles: TV and movies](../architecture.md#titles-tv-and-movies).
+
+Until slice 2 lands, a movie falls through the TV code: Watch Now and the Library show it as a show at
+its default position, and the web's Update Progress asks TMDB's TV endpoints for it.
+
+- **Slice 2, Watch Now:** the Shows | Movies selector, its three sections, movie cards and the
+  JustWatch credit (_Where movies live_, _Availability_, _Cards_).
+- **Slice 3, Archive, Recs and sharing:** Watched to the Archive and back, recommendations and Accept,
+  shares, the page filter's Type group, and the _Copy_ changes.
+
 ## Data
 
-The media type is in place in both clients, the server, sync, sharing and backups: see
-[architecture.md → Titles: TV and movies](../architecture.md#titles-tv-and-movies). Movies stay in the
-`shows` table rather than a new one or a rename, because they share the poster, notes, rating,
-recommenders, archive and sync handling. Nothing creates a movie yet, and TMDB is asked only about TV
-titles until movie details are fetched:
+The media type, movie details and their refresh are in place in both clients, the server, sync,
+sharing and backups: see [architecture.md → Titles: TV and movies](../architecture.md#titles-tv-and-movies).
+Movies stay in the `shows` table rather than a new one or a rename, because they share the poster,
+notes, rating, recommenders, archive and sync handling. Their details rarely change after release, but
+their providers do, which is why the daily refresh covers them. Still to add, with slice 2:
 
-- **Movie details** come from `/movie/:id` with its release dates and `/movie/:id/watch/providers`. The
-  season and episode fields are unused for a movie. The daily refresh in
-  [tmdb-usage.md](tmdb-usage.md) covers movies too; their details rarely change after release, but their
-  providers do. Until then, both refreshes, Accept's fresh details and a recommendation card's details
-  skip movies.
 - **The date a movie became available**, a new column on shows, set by the daily refresh when a movie
   first moves into Available, for the NEW strip (see _Where movies live_).
-
-## Search
-
-Add Show and Add Recommendation search TV and movies together with TMDB's `/search/multi`, dropping the
-`person` results it also returns. It ranks both kinds in one list, which two separate searches would
-not. Each result carries a TV or Movie badge and its year, so a remake or a series and its film can be
-told apart.
 
 ## Where movies live
 

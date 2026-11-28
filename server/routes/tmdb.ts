@@ -4,36 +4,33 @@
  */
 
 // Direct TMDB lookups exposed to the frontend for picker UIs:
-// - search suggestions (typeahead)
-// - show details (year, rating, season list)
-// - season details (episode list)
+// - search suggestions (typeahead), TV and movies
+// - show details (year, rating, season list), TV only
+// - season details (episode list), TV only
 //
 // These are stateless — they don't read or write the local database.
 
 import { Router } from "express";
 import { authMiddleware } from "../auth";
-import { searchShows, fetchShowDetails, fetchSeasonDetails, tmdbApiKey } from "../services/tmdb";
+import {
+  fetchShowDetails,
+  fetchSeasonDetails,
+  readSearchSuggestions,
+  searchTitles,
+  tmdbApiKey,
+} from "../services/tmdb";
 
 const router = Router();
 
-// Search for multiple shows (suggestions)
+// Search suggestions: TV and movies, as TMDB ranks them.
 router.get("/api/tmdb/search", authMiddleware, async (req, res) => {
   const query = req.query.q as string;
   if (!tmdbApiKey() || !query) return res.status(400).json({ error: "Invalid search" });
 
   try {
-    const data = await searchShows(query);
+    const data = await searchTitles(query);
     if (!data) throw new Error("TMDB Search Failed");
-
-    const results =
-      data.results?.slice(0, 20).map((s: any) => ({
-        tmdbId: s.id,
-        title: s.name,
-        year: s.first_air_date ? s.first_air_date.split("-")[0] : "N/A",
-        posterUrl: s.poster_path ? `https://image.tmdb.org/t/p/w92${s.poster_path}` : null,
-      })) || [];
-
-    res.json({ results });
+    res.json({ results: readSearchSuggestions(data) });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: "Failed to fetch suggestions" });

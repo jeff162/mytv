@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
 import 'support/test_database.dart';
@@ -24,6 +25,7 @@ void main() {
   Future<(RecommendationMutationService, LocalRecommendation)> seed({
     String? notes = 'Watch it with subtitles',
     Map<String, Object?>? tmdbData,
+    MediaType mediaType = MediaType.tv,
   }) async {
     final profileId = 'profile-${DateTime.now().microsecondsSinceEpoch}';
     final recommendation = LocalRecommendation(
@@ -34,6 +36,7 @@ void main() {
       service: 'HBO Max',
       notes: notes,
       rawJson: jsonEncode({
+        'mediaType': mediaType.name,
         'tmdbId': 111803,
         'posterUrl': 'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
         'tmdbData': ?tmdbData,
@@ -202,8 +205,8 @@ void main() {
       'leaves updatedAt and the sync queue alone', () async {
     final (service, recommendation) = await seed();
     var vote = 7.6;
-    Future<Map<String, Object?>> fetch(int tmdbId) async {
-      expect(tmdbId, 111803);
+    Future<Map<String, Object?>> fetch(MediaType mediaType, int tmdbId) async {
+      expect((mediaType, tmdbId), (MediaType.tv, 111803));
       return {'number_of_seasons': 3, 'vote_average': vote};
     }
 
@@ -224,7 +227,9 @@ void main() {
 
     // When TMDB cannot answer, the refresh keeps what was stored.
     expect(
-      await service.refreshTmdbDetails((_) async => throw Exception('offline')),
+      await service.refreshTmdbDetails(
+        (_, _) async => throw Exception('offline'),
+      ),
       0,
     );
     expect((await stored()).tmdbData?['vote_average'], 8.1);
@@ -233,6 +238,19 @@ void main() {
       await database.getQueuedOperations(profileId: recommendation.profileId),
       isEmpty,
     );
+  });
+
+  test('a movie recommendation asks for its movie details', () async {
+    final (service, recommendation) = await seed(mediaType: MediaType.movie);
+    final asked = <(MediaType, int)>[];
+    expect(
+      await service.fillTmdbDetails(recommendation, (mediaType, tmdbId) async {
+        asked.add((mediaType, tmdbId));
+        return {'release_date': '2023-07-21'};
+      }),
+      isTrue,
+    );
+    expect(asked, [(MediaType.movie, 111803)]);
   });
 
   test('restore after accept puts the recommendation back under a new id '

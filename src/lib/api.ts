@@ -43,6 +43,7 @@ import type {
   TmdbShowDetails,
 } from "./types";
 import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./recommenders";
+import type { MediaType } from "./titleIdentity";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the fixed `local` account
@@ -428,6 +429,10 @@ export const api = {
       { method: "POST", body: JSON.stringify({ title }) },
       { onlineOnly: true },
     );
+  },
+  // The suggestion the user picked, by its media type and TMDB id.
+  async getSearchResult(mediaType: MediaType, tmdbId: number): Promise<SearchResult> {
+    return fetchWithAuth(`/api/search/${mediaType}/${tmdbId}`, {}, { onlineOnly: true });
   },
   async searchSuggestions(query: string): Promise<{ results: TmdbSearchSuggestion[] }> {
     return fetchWithAuth(

@@ -3,23 +3,25 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// `/api/search` is the "user just typed a show name" lookup. It
-// resolves to TMDB when a key is configured and falls back to the
-// Gemini AI when not. The two paths return slightly different
-// shapes — TMDB carries the full `tmdbData` blob and a season
-// list; Gemini returns a minimal stub. Callers branch on the
-// returned `source` field.
+// `/api/search` is the "user just typed a title" lookup: the first TV or
+// movie result TMDB ranks for it. It resolves to TMDB when a key is
+// configured and falls back to the Gemini AI when not. The two paths
+// return slightly different shapes — TMDB carries the full `tmdbData`
+// blob (and a season list for TV); Gemini returns a minimal stub.
+// Callers branch on the returned `source` field, and on `mediaType`.
 
-import { Router } from "express";
+import { Router, type Response } from "express";
 import { Type } from "@google/genai";
 import { ai } from "../ai";
 import { authMiddleware } from "../auth";
 import {
-  searchShows,
-  fetchShowDetailsWithProviders,
+  fetchTitleDetailsWithProviders,
+  readSearchSuggestions,
+  searchTitles,
   tmdbApiKey,
   TMDB_IMAGE_BASE,
 } from "../services/tmdb";
+import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
 const router = Router();
 
@@ -47,7 +49,8 @@ router.post("/api/search", authMiddleware, async (req, res) => {
           },
         },
       });
-      return res.json({ ...JSON.parse(response.text!), source: "ai" });
+      // The AI fallback finds TV only; a movie is entered by hand.
+      return res.json({ ...JSON.parse(response.text!), mediaType: "tv", source: "ai" });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ error: "Failed to fetch show details via AI" });
@@ -55,45 +58,76 @@ router.post("/api/search", authMiddleware, async (req, res) => {
   }
 
   try {
-    const searchData = await searchShows(title);
-    if (!searchData?.results || searchData.results.length === 0) {
-      return res.status(404).json({ error: "Show not found" });
-    }
-
-    const show = searchData.results[0];
-    const details = await fetchShowDetailsWithProviders(show.id);
-    if (!details) return res.status(500).json({ error: "Failed to fetch show details via TMDB" });
-
-    const service = details.service || "Unknown";
-    const nextEpisodeDate = details.next_episode_to_air
-      ? details.next_episode_to_air.air_date
-      : null;
-    const lastAiredDate = details.last_episode_to_air ? details.last_episode_to_air.air_date : null;
-
-    res.json({
-      title: details.name,
-      tmdbId: details.id,
-      service,
-      posterUrl: details.poster_path ? `${TMDB_IMAGE_BASE}/w500${details.poster_path}` : "",
-      nextEpisodeReleaseDate: nextEpisodeDate,
-      lastAiredDate,
-      totalSeasons: details.number_of_seasons,
-      totalEpisodes: details.number_of_episodes,
-      tmdbData: details,
-      description: details.overview,
-      seasons:
-        details.seasons?.map((s: any) => ({
-          seasonNumber: s.season_number,
-          episodeCount: s.episode_count,
-          name: s.name,
-          airDate: s.air_date,
-        })) || [],
-      source: "tmdb",
-    });
+    const searchData = await searchTitles(title);
+    const first = readSearchSuggestions(searchData)[0];
+    if (!first) return res.status(404).json({ error: "Show not found" });
+    await sendSearchResult(res, first.mediaType, first.tmdbId);
   } catch (error) {
     console.error("TMDB Error:", error);
     res.status(500).json({ error: "Failed to fetch show details via TMDB" });
   }
 });
+
+// The same answer as `/api/search` for a suggestion the user picked, so
+// the title they chose is the one opened. Searching its name again could
+// open a different title: a series and its film share a name.
+router.get("/api/search/:mediaType/:tmdbId", authMiddleware, async (req, res) => {
+  if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
+  const mediaType = readMediaType(req.params.mediaType);
+  const tmdbId = Number(req.params.tmdbId);
+  if (!mediaType || !Number.isInteger(tmdbId) || tmdbId <= 0) {
+    return res.status(400).json({ error: "Invalid title" });
+  }
+  try {
+    await sendSearchResult(res, mediaType, tmdbId);
+  } catch (error) {
+    console.error("TMDB Error:", error);
+    res.status(500).json({ error: "Failed to fetch show details via TMDB" });
+  }
+});
+
+async function sendSearchResult(res: Response, mediaType: MediaType, tmdbId: number) {
+  const details = await fetchTitleDetailsWithProviders(mediaType, tmdbId);
+  if (!details) {
+    res.status(500).json({ error: "Failed to fetch show details via TMDB" });
+    return;
+  }
+  const posterUrl = details.poster_path ? `${TMDB_IMAGE_BASE}/w500${details.poster_path}` : "";
+
+  if (mediaType === "movie") {
+    res.json({
+      mediaType,
+      title: details.title,
+      tmdbId: details.id,
+      posterUrl,
+      tmdbData: details,
+      description: details.overview,
+      source: "tmdb",
+    });
+    return;
+  }
+
+  res.json({
+    mediaType,
+    title: details.name,
+    tmdbId: details.id,
+    service: details.service || "Unknown",
+    posterUrl,
+    nextEpisodeReleaseDate: details.next_episode_to_air?.air_date ?? null,
+    lastAiredDate: details.last_episode_to_air?.air_date ?? null,
+    totalSeasons: details.number_of_seasons,
+    totalEpisodes: details.number_of_episodes,
+    tmdbData: details,
+    description: details.overview,
+    seasons:
+      details.seasons?.map((s: any) => ({
+        seasonNumber: s.season_number,
+        episodeCount: s.episode_count,
+        name: s.name,
+        airDate: s.air_date,
+      })) || [],
+    source: "tmdb",
+  });
+}
 
 export default router;

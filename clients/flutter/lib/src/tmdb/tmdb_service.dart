@@ -8,6 +8,7 @@ import 'package:http/http.dart' as http;
 import '../config/dev_env.dart';
 import '../local/local_database.dart';
 import '../security/secure_settings_service.dart';
+import '../shows/title_identity.dart';
 import 'tmdb_models.dart';
 
 class TmdbServiceException implements Exception {
@@ -71,7 +72,8 @@ class TmdbService {
 
   Future<bool> isConfigured() async => (await _apiKey()) != null;
 
-  Future<List<TmdbSearchResult>> searchShows(String query) async {
+  /// TV and movies in one list, as TMDB ranks them.
+  Future<List<TmdbSearchResult>> searchTitles(String query) async {
     final apiKey = await _requireApiKey();
     final normalizedQuery = query.trim();
     if (normalizedQuery.isEmpty) {
@@ -79,44 +81,158 @@ class TmdbService {
     }
 
     final payload = await _getJson(
-      '/search/tv',
+      '/search/multi',
       queryParameters: {
         'api_key': apiKey,
         'query': normalizedQuery,
         'language': 'en-US',
       },
     );
+    return readSearchResults(payload);
+  }
 
+  /// The titles in a `/search/multi` response, in TMDB's order, without the
+  /// people it also returns. TV and movies name their title and first date
+  /// differently (`name` / `first_air_date` against `title` /
+  /// `release_date`). The server's `readSearchSuggestions` reads them the
+  /// same way; `test/fixtures/tmdb-search.json` holds both.
+  static List<TmdbSearchResult> readSearchResults(
+    Map<String, dynamic> payload,
+  ) {
     final results = payload['results'];
     if (results is! List<dynamic>) {
       return const [];
     }
 
-    return results
-        .whereType<Map<String, dynamic>>()
-        .map((result) {
-          final posterPath = result['poster_path']?.toString();
-          return TmdbSearchResult(
-            tmdbId: (result['id'] as num?)?.toInt() ?? 0,
-            title: result['name']?.toString() ?? 'Unknown',
-            year: result['first_air_date']?.toString().split('-').firstOrNull,
-            posterUrl: posterUrlForPath(posterPath, size: 'w92'),
-          );
-        })
-        .where((result) => result.tmdbId > 0)
-        .toList();
+    final read = <TmdbSearchResult>[];
+    for (final result in results.whereType<Map<String, dynamic>>()) {
+      final mediaType = switch (result['media_type']) {
+        'tv' => MediaType.tv,
+        'movie' => MediaType.movie,
+        _ => null,
+      };
+      final id = result['id'];
+      final tmdbId = id is num && id > 0 ? id.toInt() : null;
+      if (mediaType == null || tmdbId == null) continue;
+      final isTv = mediaType == MediaType.tv;
+      final title = (isTv ? result['name'] : result['title'])?.toString();
+      final date = (isTv ? result['first_air_date'] : result['release_date'])
+          ?.toString();
+      final posterPath = result['poster_path']?.toString();
+      read.add(
+        TmdbSearchResult(
+          mediaType: mediaType,
+          tmdbId: tmdbId,
+          title: title == null || title.isEmpty ? 'Unknown' : title,
+          year: date == null || date.isEmpty ? null : date.split('-').first,
+          posterUrl: posterPath == null || posterPath.isEmpty
+              ? null
+              : '$_tmdbImageBase/w92$posterPath',
+        ),
+      );
+    }
+    return read;
   }
 
-  /// TMDB's `/tv/{id}` details in one request, as a recommendation stores
-  /// them. Much lighter than [fetchShowBundle], which also fetches
-  /// providers and episode dates.
-  Future<Map<String, Object?>> fetchShowDetails(int tmdbId) async {
+  /// A title's details in one request, as a recommendation stores them:
+  /// `/tv/{id}`, or `/movie/{id}` with the watch region's release dates.
+  /// Much lighter than [fetchTitleBundle], which also fetches providers and,
+  /// for TV, episode dates.
+  Future<Map<String, Object?>> fetchTitleDetails(
+    MediaType mediaType,
+    int tmdbId,
+  ) async {
     final apiKey = await _requireApiKey();
+    if (mediaType == MediaType.movie) {
+      final details = await _getJson(
+        '/movie/$tmdbId',
+        queryParameters: {
+          'api_key': apiKey,
+          'language': 'en-US',
+          'append_to_response': 'release_dates',
+        },
+      );
+      return _withRegionalReleaseDates(details, await _watchRegion());
+    }
     final details = await _getJson(
       '/tv/$tmdbId',
       queryParameters: {'api_key': apiKey, 'language': 'en-US'},
     );
     return Map<String, Object?>.from(details);
+  }
+
+  /// A title's details with its providers, as a show stores them.
+  Future<TmdbShowBundle> fetchTitleBundle(
+    MediaType mediaType,
+    int tmdbId, {
+    int? currentSeason,
+  }) => mediaType == MediaType.movie
+      ? fetchMovieBundle(tmdbId)
+      : fetchShowBundle(tmdbId, currentSeason: currentSeason);
+
+  /// A movie's details and providers in one request, stored as
+  /// [movieDetailsAsStored] shapes them.
+  Future<TmdbShowBundle> fetchMovieBundle(int tmdbId) async {
+    final apiKey = await _requireApiKey();
+    final response = await _getJson(
+      '/movie/$tmdbId',
+      queryParameters: {
+        'api_key': apiKey,
+        'language': 'en-US',
+        'append_to_response': 'release_dates,watch/providers',
+      },
+    );
+    final posterPath = response['poster_path']?.toString();
+    return TmdbShowBundle(
+      tmdbId: tmdbId,
+      rawDetails: movieDetailsAsStored(response, await _watchRegion()),
+      posterUrl: posterUrlForPath(posterPath),
+    );
+  }
+
+  /// A `/movie/{id}` response, with `release_dates` and `watch/providers`
+  /// appended, as a show stores it:
+  /// - release dates and providers for the watch region only, since other
+  ///   countries' are never read and would bloat stored data;
+  /// - the providers under the keys TV details use (`watch_region`,
+  ///   `watch_providers`), so availability reads one shape;
+  /// - no `service`: a movie's availability is worked out from all its
+  ///   providers each time rather than from one picked service
+  ///   (backlog/movies.md).
+  ///
+  /// The server's `movieDetailsAsStored` stores the same;
+  /// `test/fixtures/tmdb-movie-details.json` holds both.
+  static Map<String, Object?> movieDetailsAsStored(
+    Map<String, dynamic> response,
+    String region,
+  ) {
+    final details = Map<String, Object?>.from(response)
+      ..remove('watch/providers');
+    final providers = response['watch/providers'];
+    return {
+      ..._withRegionalReleaseDates(details, region),
+      'watch_region': region,
+      'watch_providers': providers is Map<String, dynamic>
+          ? _regionalProviders(providers, region)
+          : null,
+    };
+  }
+
+  static Map<String, Object?> _withRegionalReleaseDates(
+    Map<String, Object?> details,
+    String region,
+  ) {
+    final releaseDates = details['release_dates'];
+    final results = releaseDates is Map ? releaseDates['results'] : null;
+    if (results is! List<dynamic>) return Map<String, Object?>.from(details);
+    return {
+      ...details,
+      'release_dates': {
+        'results': results
+            .where((entry) => entry is Map && entry['iso_3166_1'] == region)
+            .toList(),
+      },
+    };
   }
 
   Future<TmdbShowBundle> fetchShowBundle(
@@ -341,6 +457,11 @@ class TmdbService {
   Map<String, dynamic>? _extractRegionalProviders(
     Map<String, dynamic> providers,
     String region,
+  ) => _regionalProviders(providers, region);
+
+  static Map<String, dynamic>? _regionalProviders(
+    Map<String, dynamic> providers,
+    String region,
   ) {
     final results = providers['results'];
     if (results is! Map<String, dynamic>) {
@@ -401,8 +522,4 @@ class TmdbService {
 
     return normalized.first['provider_name']?.toString();
   }
-}
-
-extension _FirstOrNullString on List<String> {
-  String? get firstOrNull => isEmpty ? null : first;
 }

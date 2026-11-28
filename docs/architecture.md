@@ -63,9 +63,24 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   backup holding one is refused whole with a message.
 - **Fixed at creation.** Nothing edits a title's media type, so updates never carry it; Accept copies the
   recommendation's to the show.
-- **TMDB asks are TV only for now.** Both refreshes, Accept's fresh details and a recommendation card's
-  details use TMDB's TV endpoints, so they skip movies until movie details are fetched (see
-  [movies](backlog/movies.md)).
+- **Search finds both kinds.** Add Show and Add Recommendation search with TMDB's `/search/multi`, which
+  ranks TV and movies in one list (two searches could not) and also returns people, who are dropped.
+  Each result carries a TV or Movie badge and its year, so a series and its film can be told apart. A
+  picked result is opened by its media type and TMDB id, never by searching its name again, which could
+  open the other title of that name (the web's `GET /api/search/:mediaType/:tmdbId`). Enter takes
+  TMDB's first result of either kind, and the confirm step's badge shows which it found.
+- **A title typed in by hand says which it is.** Manual entry, and a recommendation saved without a
+  picked suggestion, offer a TV / Movie choice starting at TV, because nothing else can tell and a
+  silent default would misfile movies. The AI fallback used without a TMDB key finds TV only.
+- **Movie details** come from `/movie/:id` with `release_dates` and `watch/providers` appended, one
+  request. A movie stores the watch region's release dates and providers only, the providers under the
+  `watch_region` and `watch_providers` keys TV details use, and no `service`, because its availability
+  is worked out from all its providers rather than one picked service. `movieDetailsAsStored` in
+  `server/services/tmdb.ts` and Flutter's `TmdbService` shape them, held together by
+  `test/fixtures/tmdb-movie-details.json` (search results by `tmdb-search.json`). Both refreshes,
+  Accept's fresh details and a recommendation card's details ask by media type.
+- **A movie has no position.** Add Show offers it no service, season, episode or Caught Up, and its
+  `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
 
 ### Schema evolution
 
@@ -113,7 +128,7 @@ Native clients treat that server flag as "household sources are available," not 
 
 What MyTV gets from TMDB is kept with the row it describes and refreshed on a schedule, instead of being fetched each time a screen shows it. Screens read the stored copy, so they work offline and don't wait on TMDB. Only search asks TMDB live, because its answers can't be known ahead of time.
 
-- **Shows** keep the details in `shows.tmdbData`. **Recommendations** keep TMDB's `/tv/:id` details in `recommendations.tmdbData` (server schema 23) and in the `tmdbData` field of the Flutter row's data (no local schema change).
+- **Shows** keep the details in `shows.tmdbData`. **Recommendations** keep TMDB's `/tv/:id` or `/movie/:id` details in `recommendations.tmdbData` (server schema 23) and in the `tmdbData` field of the Flutter row's data (no local schema change).
 - A recommendation with a TMDB id and no details yet (just added, imported, or from before schema 23) gets them the first time its card is shown: the web calls `POST /api/recommendations/:id/details`, and Flutter fetches them on the device (`RecommendationDetailsFiller`).
 - Refreshing: the server's `POST /api/shows/refresh` covers shows and recommendations, and the web runs it once a day when the app first opens, plus on manual and pull-to-refresh. Flutter refreshes its own copy once a day (the `tmdb-refresh` task).
 - TMDB details are cache data, not user edits. Writing them leaves `updatedAt` alone and logs no sync operation, so a refresh never beats a user's edit. Every device keeps its own copy, and a snapshot gives a device the server's details for any row with no pending local change. An incoming row without details keeps the ones the device has.
@@ -453,7 +468,7 @@ The reason for generalizing the dispatch this way: the original need was disting
 
 ### Library Integrity
 
-When users search for new shows, the system always queries the user's library first, checking TMDB title matches (media type and TMDB id) to filter out duplicates before they can be added. A show entered by hand has no TMDB id, so a title already in the library (ignoring case) is only pointed out, not blocked, because titles can repeat (a remake, a foreign original).
+When users search for new shows, the system always queries the user's library first, checking TMDB title matches (media type and TMDB id) to filter out duplicates before they can be added. A show entered by hand has no TMDB id, so a title of the same media type already in the library (ignoring case) is only pointed out, not blocked, because titles can repeat (a remake, a foreign original).
 
 ### Build-time constants
 

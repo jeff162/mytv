@@ -1,0 +1,101 @@
+{
+  "description": "How a TMDB /search/multi response becomes search suggestions: TV and movies in TMDB's order, people and anything else dropped, each with its media type. Read by server/tests/tmdb.test.ts (readSearchSuggestions) and clients/flutter/test/tmdb_service_test.dart (TmdbService.readSearchResults).",
+  "cases": [
+    {
+      "id": "series-and-film-of-one-name-stay-two-titles",
+      "response": {
+        "results": [
+          {
+            "media_type": "tv",
+            "id": 1399,
+            "name": "Fargo",
+            "first_air_date": "2014-04-15",
+            "poster_path": "/fargo-tv.jpg"
+          },
+          {
+            "media_type": "movie",
+            "id": 275,
+            "title": "Fargo",
+            "release_date": "1996-03-08",
+            "poster_path": "/fargo-film.jpg"
+          }
+        ]
+      },
+      "expected": [
+        {
+          "mediaType": "tv",
+          "tmdbId": 1399,
+          "title": "Fargo",
+          "year": "2014",
+          "posterUrl": "https://image.tmdb.org/t/p/w92/fargo-tv.jpg"
+        },
+        {
+          "mediaType": "movie",
+          "tmdbId": 275,
+          "title": "Fargo",
+          "year": "1996",
+          "posterUrl": "https://image.tmdb.org/t/p/w92/fargo-film.jpg"
+        }
+      ]
+    },
+    {
+      "id": "people-and-unknown-kinds-are-dropped",
+      "response": {
+        "results": [
+          { "media_type": "person", "id": 31, "name": "Tom Hanks", "profile_path": "/hanks.jpg" },
+          { "media_type": "collection", "id": 10, "name": "Star Wars Collection" },
+          { "media_type": "movie", "id": 13, "title": "Forrest Gump", "release_date": "1994-06-23" }
+        ]
+      },
+      "expected": [
+        {
+          "mediaType": "movie",
+          "tmdbId": 13,
+          "title": "Forrest Gump",
+          "year": "1994",
+          "posterUrl": null
+        }
+      ]
+    },
+    {
+      "id": "missing-date-has-no-year",
+      "response": {
+        "results": [
+          { "media_type": "tv", "id": 500, "name": "Untitled Pilot", "first_air_date": "" },
+          { "media_type": "movie", "id": 501, "title": "Announced Film" }
+        ]
+      },
+      "expected": [
+        {
+          "mediaType": "tv",
+          "tmdbId": 500,
+          "title": "Untitled Pilot",
+          "year": null,
+          "posterUrl": null
+        },
+        {
+          "mediaType": "movie",
+          "tmdbId": 501,
+          "title": "Announced Film",
+          "year": null,
+          "posterUrl": null
+        }
+      ]
+    },
+    {
+      "id": "result-without-an-id-is-dropped",
+      "response": {
+        "results": [
+          { "media_type": "tv", "name": "No Id" },
+          { "media_type": "movie", "id": 0, "title": "Zero Id" }
+        ]
+      },
+      "expected": []
+    },
+    {
+      "id": "no-results",
+      "response": {},
+      "expected": []
+    }
+  ]
+}

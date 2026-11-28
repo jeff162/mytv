@@ -1,0 +1,95 @@
+{
+  "description": "How a TMDB /movie/:id response, with release_dates and watch/providers appended, becomes the tmdbData a movie stores: the watch region's release dates and providers only, providers under watch_region / watch_providers as TV details have them, and no service. Read by server/tests/tmdb.test.ts (movieDetailsAsStored) and clients/flutter/test/tmdb_service_test.dart (TmdbService.movieDetailsAsStored).",
+  "cases": [
+    {
+      "id": "region-dates-and-providers-only",
+      "region": "US",
+      "response": {
+        "id": 275,
+        "title": "Fargo",
+        "overview": "A car salesman hires two criminals.",
+        "poster_path": "/fargo-film.jpg",
+        "release_date": "1996-03-08",
+        "runtime": 98,
+        "vote_average": 7.9,
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "GB",
+              "release_dates": [{ "release_date": "1996-05-31T00:00:00.000Z", "type": 3 }]
+            },
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                { "release_date": "1996-03-08T00:00:00.000Z", "type": 3 },
+                { "release_date": "1997-01-14T00:00:00.000Z", "type": 4 }
+              ]
+            }
+          ]
+        },
+        "watch/providers": {
+          "results": {
+            "GB": { "flatrate": [{ "provider_name": "BBC iPlayer", "display_priority": 1 }] },
+            "US": {
+              "link": "https://www.themoviedb.org/movie/275/watch?locale=US",
+              "flatrate": [{ "provider_name": "Netflix", "display_priority": 2 }],
+              "rent": [{ "provider_name": "Apple TV", "display_priority": 4 }]
+            }
+          }
+        }
+      },
+      "expected": {
+        "id": 275,
+        "title": "Fargo",
+        "overview": "A car salesman hires two criminals.",
+        "poster_path": "/fargo-film.jpg",
+        "release_date": "1996-03-08",
+        "runtime": 98,
+        "vote_average": 7.9,
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                { "release_date": "1996-03-08T00:00:00.000Z", "type": 3 },
+                { "release_date": "1997-01-14T00:00:00.000Z", "type": 4 }
+              ]
+            }
+          ]
+        },
+        "watch_region": "US",
+        "watch_providers": {
+          "link": "https://www.themoviedb.org/movie/275/watch?locale=US",
+          "flatrate": [{ "provider_name": "Netflix", "display_priority": 2 }],
+          "rent": [{ "provider_name": "Apple TV", "display_priority": 4 }]
+        }
+      }
+    },
+    {
+      "id": "not-streaming-in-the-region",
+      "region": "US",
+      "response": {
+        "id": 900,
+        "title": "Festival Film",
+        "release_date": "2026-09-01",
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "FR",
+              "release_dates": [{ "release_date": "2026-09-01T00:00:00.000Z", "type": 1 }]
+            }
+          ]
+        },
+        "watch/providers": { "results": {} }
+      },
+      "expected": {
+        "id": 900,
+        "title": "Festival Film",
+        "release_date": "2026-09-01",
+        "release_dates": { "results": [] },
+        "watch_region": "US",
+        "watch_providers": null
+      }
+    }
+  ]
+}

@@ -5,6 +5,7 @@ import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/add_recommendation_form.dart';
 import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
 void main() {
@@ -22,10 +23,18 @@ void main() {
     queries.add(query);
     return const [
       TmdbSearchResult(
+        mediaType: MediaType.tv,
         tmdbId: 95396,
         title: 'Severance',
         year: '2022',
         posterUrl: 'https://image.tmdb.org/t/p/w92/severance.jpg',
+      ),
+      TmdbSearchResult(
+        mediaType: MediaType.movie,
+        tmdbId: 95396,
+        title: 'Severance',
+        year: '2006',
+        posterUrl: null,
       ),
     ];
   }
@@ -148,6 +157,34 @@ void main() {
     expect(saved.single.title, 'Severance UK');
     expect(saved.single.tmdbId, isNull);
     expect(saved.single.posterUrl, isNull);
+  });
+
+  testWidgets('a picked movie saves as a movie, and a typed title saves the '
+      'type chosen for it', (tester) async {
+    await pumpPage(tester);
+    expect(find.text('TV'), findsOneWidget, reason: 'the type choice');
+    await tester.enterText(field('Show Title'), 'seve');
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+    expect(find.text('MOVIE'), findsOneWidget);
+
+    await tester.tap(find.text('2006'));
+    await tester.pumpAndSettle();
+    expect(find.text('Movie'), findsNothing, reason: 'the pick sets the type');
+    await tester.tap(find.text('Save Recommendation'));
+    await tester.pumpAndSettle();
+    expect(saved.single.mediaType, MediaType.movie);
+    expect(saved.single.tmdbId, 95396);
+
+    await tester.tap(find.byTooltip('Add Recommendation'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Movie'));
+    await tester.pump();
+    await tester.enterText(field('Show Title'), 'Home video');
+    await tester.tap(find.text('Save Recommendation'));
+    await tester.pumpAndSettle();
+    expect(saved.last.mediaType, MediaType.movie);
+    expect(saved.last.tmdbId, isNull);
   });
 
   testWidgets('the form stays open when saving fails, and needs a title', (

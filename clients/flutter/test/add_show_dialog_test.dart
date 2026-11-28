@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/shows/add_show_dialog.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
 
 LocalSource _source(String name) => LocalSource(
@@ -17,6 +18,7 @@ LocalSource _source(String name) => LocalSource(
 );
 
 const _result = TmdbSearchResult(
+  mediaType: MediaType.tv,
   tmdbId: 42,
   title: 'Better Things',
   year: '2016',
@@ -24,7 +26,7 @@ const _result = TmdbSearchResult(
 );
 
 /// Specials first in TMDB's list, a season with its episodes stored, and
-/// one with only a count, as `fetchShowBundle` leaves seasons it skipped.
+/// one with only a count, as `fetchTitleBundle` leaves seasons it skipped.
 Map<String, Object?> _details({List<String> providers = const ['Hulu']}) => {
   'name': 'Better Things',
   'overview': 'A working actress raises three daughters.',
@@ -60,9 +62,31 @@ Map<String, Object?> _details({List<String> providers = const ['Hulu']}) => {
   ],
 };
 
+const _movie = TmdbSearchResult(
+  mediaType: MediaType.movie,
+  tmdbId: 42,
+  title: 'Better Things',
+  year: '1999',
+  posterUrl: null,
+);
+
+/// A movie's stored details: no seasons, providers from every kind.
+Map<String, Object?> _movieDetails() => {
+  'title': 'Better Things',
+  'overview': 'A film that shares its name with a series.',
+  'release_date': '1999-05-01',
+  'watch_region': 'US',
+  'watch_providers': {
+    'flatrate': [
+      {'provider_name': 'Hulu', 'display_priority': 1},
+    ],
+  },
+};
+
 class _Harness {
   CreateShowRequest? request;
   final fetchedSeasons = <int>[];
+  final fetchedBundles = <(MediaType, int)>[];
 }
 
 Future<_Harness> _open(
@@ -70,8 +94,10 @@ Future<_Harness> _open(
   bool search = true,
   List<TmdbSearchResult> results = const [_result],
   Map<String, Object?>? details,
+  Map<String, Object?>? movieDetails,
   List<LocalSource>? sources,
-  Map<int, String> tracked = const {},
+  Map<String, String> tracked = const {},
+  List<LibraryTitle> libraryTitles = const [],
   Object? searchError,
   RecommendedByContext? recommendedBy,
 }) async {
@@ -90,11 +116,16 @@ Future<_Harness> _open(
                         return results;
                       }
                     : null,
-                fetchShowBundle: (tmdbId) async => TmdbShowBundle(
-                  tmdbId: tmdbId,
-                  rawDetails: details ?? _details(),
-                  posterUrl: null,
-                ),
+                fetchBundle: (mediaType, tmdbId) async {
+                  harness.fetchedBundles.add((mediaType, tmdbId));
+                  return TmdbShowBundle(
+                    tmdbId: tmdbId,
+                    rawDetails: mediaType == MediaType.movie
+                        ? movieDetails ?? _movieDetails()
+                        : details ?? _details(),
+                    posterUrl: null,
+                  );
+                },
                 fetchSeasonEpisodes: (tmdbId, season) async {
                   harness.fetchedSeasons.add(season);
                   return [
@@ -111,7 +142,8 @@ Future<_Harness> _open(
                   ];
                 },
                 sources: sources ?? [_source('Hulu'), _source('Netflix')],
-                trackedStatusByTmdbId: tracked,
+                trackedStatusByTitle: tracked,
+                libraryTitles: libraryTitles,
                 recommendedBy: recommendedBy,
               );
             },
@@ -326,25 +358,28 @@ void main() {
       tester,
       results: const [
         TmdbSearchResult(
+          mediaType: MediaType.tv,
           tmdbId: 1,
           title: 'Tracked Watching',
           year: '2020',
           posterUrl: null,
         ),
         TmdbSearchResult(
+          mediaType: MediaType.tv,
           tmdbId: 2,
           title: 'Tracked Completed',
           year: '2021',
           posterUrl: null,
         ),
         TmdbSearchResult(
+          mediaType: MediaType.tv,
           tmdbId: 3,
           title: 'New One',
           year: '2022',
           posterUrl: null,
         ),
       ],
-      tracked: const {1: 'watching', 2: 'completed'},
+      tracked: const {'tv:1': 'watching', 'tv:2': 'completed'},
     );
     await _typeAndWait(tester, 'sh');
     expect(find.text('New One'), findsNothing, reason: 'needs 3 characters');
@@ -359,6 +394,91 @@ void main() {
     await _tap(tester, find.text('Tracked Watching'));
     expect(find.text('Search for a show'), findsOneWidget);
     expect(harness.request, isNull);
+  });
+
+  testWidgets('a picked movie opens that movie, with no position, service '
+      'or Caught Up, and saves as a movie', (tester) async {
+    final harness = await _open(tester, results: const [_result, _movie]);
+    await _typeAndWait(tester, 'bet');
+    expect(find.text('TV'), findsOneWidget);
+    expect(find.text('MOVIE'), findsOneWidget);
+    expect(find.text('1999'), findsOneWidget);
+
+    await _tap(tester, find.text('1999'));
+    expect(harness.fetchedBundles, [(MediaType.movie, 42)]);
+    expect(find.text('BETTER THINGS'), findsOneWidget);
+    expect(find.text('MOVIE'), findsOneWidget);
+    expect(find.text('SEASON'), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('Hulu'), findsNothing, reason: 'no service picker');
+
+    await _tap(tester, find.text('ADD TO LIBRARY'));
+    final request = harness.request!;
+    expect(request.mediaType, MediaType.movie);
+    expect(request.title, 'Better Things');
+    expect(request.service, isNull);
+    expect(request.status, 'watching');
+    expect(request.tmdbBundle?.tmdbId, 42);
+    expect(request.payloadUpdates, {'currentSeason': 1, 'currentEpisode': 0});
+  });
+
+  testWidgets('a tracked show does not mark the movie with its TMDB id', (
+    tester,
+  ) async {
+    final harness = await _open(
+      tester,
+      results: const [_result, _movie],
+      tracked: const {'tv:42': 'watching'},
+    );
+    await _typeAndWait(tester, 'bet');
+    await _tap(tester, find.text('SEE ALL 2 RESULTS'));
+    expect(find.text('TRACKING'), findsOneWidget);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(harness.fetchedBundles, [(MediaType.movie, 42)]);
+  });
+
+  testWidgets('manual entry saves the chosen type, and points out only a '
+      'title of that type', (tester) async {
+    final harness = await _open(
+      tester,
+      search: false,
+      libraryTitles: const [(title: 'Fargo', mediaType: MediaType.tv)],
+    );
+    await tester.enterText(find.widgetWithText(TextField, 'Title...'), 'Fargo');
+    await tester.pump();
+    expect(
+      find.text('You already have a show called “Fargo”.'),
+      findsOneWidget,
+    );
+
+    await _tap(tester, find.text('Movie'));
+    expect(find.textContaining('You already have'), findsNothing);
+    expect(find.widgetWithText(TextField, 'Season #'), findsNothing);
+
+    await _tap(tester, find.text('ADD TO LIBRARY'));
+    final request = harness.request!;
+    expect(request.mediaType, MediaType.movie);
+    expect(request.tmdbBundle, isNull);
+    expect(request.service, isNull);
+    expect(request.payloadUpdates, {'currentSeason': 1, 'currentEpisode': 0});
+  });
+
+  testWidgets('a title entered by hand after Back takes nothing from the '
+      'result it left', (tester) async {
+    final harness = await _open(tester);
+    await _typeAndWait(tester, 'bet');
+    await _tap(tester, find.text('Better Things'));
+    await _tap(tester, find.text('BACK'));
+    await _tap(tester, find.text('SKIP SEARCH AND ENTER MANUALLY'));
+    await tester.enterText(find.widgetWithText(TextField, 'Title...'), 'Mine');
+    await _tap(tester, find.text('Movie'));
+    await _tap(tester, find.text('ADD TO LIBRARY'));
+
+    final request = harness.request!;
+    expect(request.mediaType, MediaType.movie);
+    expect(request.tmdbBundle, isNull);
   });
 
   test('tracked labels name each library status', () {

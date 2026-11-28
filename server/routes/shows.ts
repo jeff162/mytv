@@ -10,7 +10,7 @@ import { authMiddleware, type AuthedRequest } from "../auth";
 import { buildUpdateClause, SHOW_UPDATABLE_COLUMNS, sqlExpression } from "../updateClause";
 import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
-import { fetchShowDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
+import { fetchTitleDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listShows } from "../services/profileSnapshot";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
@@ -22,26 +22,29 @@ import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = Router();
 
-// Re-fetch TMDB metadata for every TV show and recommendation in the
-// active profile. Movies are not fetched from TMDB's TV endpoints.
-// Iterates serially — TMDB rate-limits aggressively, and serial
+// Re-fetch TMDB metadata for every show, movie and recommendation in the
+// active profile. A movie's season and episode columns stay empty, so the
+// COALESCEs keep them so. Iterates serially — TMDB rate-limits aggressively, and serial
 // requests keep us under their per-second cap without bookkeeping.
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
 
   const shows = db
     .prepare(
-      "SELECT id, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND mediaType = 'tv' AND tmdbId IS NOT NULL",
+      "SELECT id, mediaType, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
     )
-    .all(req.profileId) as Pick<ShowRow, "id" | "tmdbId" | "title" | "currentSeason">[];
+    .all(req.profileId) as Pick<
+    ShowRow,
+    "id" | "mediaType" | "tmdbId" | "title" | "currentSeason"
+  >[];
 
   let updatedCount = 0;
   for (const show of shows) {
     if (show.tmdbId == null) continue; // SQL filter already handles this; the guard narrows TS.
     try {
-      const details = await fetchShowDetailsWithProviders(
+      const details = await fetchTitleDetailsWithProviders(
+        show.mediaType,
         show.tmdbId,
-        undefined,
         show.currentSeason,
       );
       if (!details) continue;
@@ -76,8 +79,8 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
       updateStmt.run(
         nextEpisodeDate,
         lastAiredDate,
-        details.number_of_seasons,
-        details.number_of_episodes,
+        details.number_of_seasons ?? null,
+        details.number_of_episodes ?? null,
         JSON.stringify(details),
         posterUrl,
         show.id,

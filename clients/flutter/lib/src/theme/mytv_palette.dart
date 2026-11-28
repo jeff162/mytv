@@ -71,6 +71,8 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
     required this.statusCompleted,
     required this.statusNeutral,
     required this.statusUpcoming,
+    required this.mediaTv,
+    required this.mediaMovie,
     required this.shadowSm,
   });
 
@@ -229,6 +231,12 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
   final MyTvTint statusNeutral;
   final MyTvTint statusUpcoming;
 
+  /// The TV and Movie badges on search results, after the web's
+  /// `MediaTypeBadge` (`bg-blue-100 text-blue-700`, `bg-amber-100
+  /// text-amber-700`).
+  final MyTvTint mediaTv;
+  final MyTvTint mediaMovie;
+
   /// Tailwind `shadow-sm` under cards and small buttons. Empty in dark,
   /// where the web drops it too and a shadow on a dark page only muddies it.
   final List<BoxShadow> shadowSm;
@@ -323,6 +331,14 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
       background: Color(0x80E0E7FF), // indigo-100 at 50%
       foreground: MyTvColors.indigo700,
       border: MyTvColors.indigo200,
+    ),
+    mediaTv: MyTvTint(
+      background: MyTvColors.blue100,
+      foreground: MyTvColors.blue700,
+    ),
+    mediaMovie: MyTvTint(
+      background: MyTvColors.amber100,
+      foreground: MyTvColors.amber700,
     ),
     shadowSm: myTvShadowSm,
   );
@@ -419,6 +435,14 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
       foreground: Color(0xFF7D7AFF),
       border: Color(0x735E5CE6),
     ),
+    mediaTv: MyTvTint(
+      background: Color(0x330A84FF),
+      foreground: Color(0xFF409CFF),
+    ),
+    mediaMovie: MyTvTint(
+      background: Color(0x33FF9F0A),
+      foreground: Color(0xFFFF9F0A),
+    ),
     shadowSm: [],
   );
 
@@ -487,6 +511,8 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
       foreground: scheme.primary,
       border: scheme.primary.withValues(alpha: 0.35),
     ),
+    mediaTv: MyTvTint.over(MyTvColors.blue300),
+    mediaMovie: MyTvTint.over(MyTvColors.amber300),
     shadowSm: const [],
   );
 
@@ -552,6 +578,8 @@ class MyTvPalette extends ThemeExtension<MyTvPalette> {
       statusCompleted: tint(statusCompleted, other.statusCompleted),
       statusNeutral: tint(statusNeutral, other.statusNeutral),
       statusUpcoming: tint(statusUpcoming, other.statusUpcoming),
+      mediaTv: tint(mediaTv, other.mediaTv),
+      mediaMovie: tint(mediaMovie, other.mediaMovie),
       shadowSm: BoxShadow.lerpList(shadowSm, other.shadowSm, t) ?? const [],
     );
   }

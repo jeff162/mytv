@@ -336,9 +336,7 @@ class _RecCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
-    // Details come from TMDB's TV endpoints, so a movie has none to ask for.
-    final canAskForDetails =
-        tmdbId != null && ShowPayloadHelper.mediaTypeOf(raw) == MediaType.tv;
+    final canAskForDetails = tmdbId != null;
     final tmdbData = recommendation.tmdbData;
     final summary = tmdbData == null
         ? null

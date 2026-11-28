@@ -55,14 +55,11 @@ class ShowMutationService {
 
     for (final show in shows) {
       final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
-      // The bundle comes from TMDB's TV endpoints.
-      if (tmdbId == null ||
-          ShowPayloadHelper.extractMediaTypeFromShow(show) != MediaType.tv) {
-        continue;
-      }
+      if (tmdbId == null) continue;
 
       final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-      final bundle = await tmdbService.fetchShowBundle(
+      final bundle = await tmdbService.fetchTitleBundle(
+        ShowPayloadHelper.extractMediaTypeFromShow(show),
         tmdbId,
         currentSeason:
             ShowPayloadHelper.asIntValue(existingPayload['currentSeason']) ?? 1,
@@ -71,7 +68,9 @@ class ShowMutationService {
         id: show.id,
         profileId: show.profileId,
         title:
-            ShowPayloadHelper.asStringValue(bundle.rawDetails['name']) ??
+            ShowPayloadHelper.asStringValue(
+              bundle.rawDetails['name'] ?? bundle.rawDetails['title'],
+            ) ??
             show.title,
         // A refresh never picks a service: that is the user's choice.
         service: show.service,

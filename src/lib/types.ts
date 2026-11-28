@@ -221,8 +221,8 @@ export interface Recommendation {
   mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
-  // TMDB's `/tv/:id` details, stored on the server and refreshed with the
-  // shows. Null until the card first fills them in.
+  // TMDB's `/tv/:id` or `/movie/:id` details, stored on the server and
+  // refreshed with the shows. Null until the card first fills them in.
   tmdbData?: TmdbShowData | null;
   createdAt?: number;
 }
@@ -275,7 +275,9 @@ export interface ContactInput {
 
 // What gets persisted into `shows.tmdbData`. This is the raw TMDB
 // `/tv/:id` response (snake_case fields) with our injected `service`
-// suggestion field added at the top level. Older rows may have been
+// suggestion field added at the top level, or for a movie the
+// `/movie/:id` response with its release dates (the watch region's only)
+// and no `service`; both add `watch_region` and `watch_providers`. Older rows may have been
 // written with camelCase season fields, which is why utils.ts
 // helpers fall back via `season_number ?? seasonNumber`.
 export interface TmdbShowData {
@@ -287,6 +289,11 @@ export interface TmdbShowData {
   number_of_seasons?: number;
   number_of_episodes?: number;
   first_air_date?: string;
+  // A movie's title and theatrical release date; TV uses `name` and
+  // `first_air_date`.
+  title?: string;
+  release_date?: string;
+  release_dates?: { results?: TmdbReleaseDates[] };
   vote_average?: number;
   networks?: Array<{ id?: number; name: string }>;
   next_episode_to_air?: TmdbEpisodeRef | null;
@@ -299,6 +306,11 @@ export interface TmdbShowData {
   service?: string | null;
   watch_region?: string;
   watch_providers?: TmdbWatchProviders | null;
+}
+
+export interface TmdbReleaseDates {
+  iso_3166_1: string;
+  release_dates?: Array<{ release_date?: string; type?: number }>;
 }
 
 export interface TmdbWatchProviders {
@@ -347,11 +359,12 @@ export interface TmdbSeasonEpisode {
   name?: string;
 }
 
-// `/api/tmdb/search` results.
+// `/api/tmdb/search` results: TV and movies, as TMDB ranks them.
 export interface TmdbSearchSuggestion {
+  mediaType: MediaType;
   tmdbId: number;
   title: string;
-  year: string;
+  year: string | null;
   posterUrl: string | null;
 }
 
@@ -380,8 +393,10 @@ export interface TmdbSeasonDetails {
 }
 
 // `/api/search` response. The `source` field distinguishes TMDB-backed
-// hits from the Gemini fallback used when no TMDB key is configured.
+// hits from the Gemini fallback used when no TMDB key is configured. A
+// movie has no service, episode dates, totals or seasons.
 export interface SearchResult {
+  mediaType: MediaType;
   title: string;
   tmdbId?: number;
   service?: string;

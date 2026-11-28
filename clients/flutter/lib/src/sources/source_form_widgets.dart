@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/mytv_theme.dart';
+import '../theme/segmented_toggle.dart';
 
 /// The web source form's field: `bg-zinc-50 border-zinc-100 rounded-xl`.
 InputDecoration sourceFieldDecoration(BuildContext context, {String? hint}) {
@@ -50,75 +51,10 @@ class SourceTypeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: MyTvPalette.of(context).surfaceMuted,
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        spacing: 8,
-        children: [
-          for (final (type, label) in const [
-            ('streaming', 'Streaming'),
-            ('ota', 'OTA / Local'),
-          ])
-            Expanded(
-              child: _Segment(
-                label: label,
-                selected: value == type,
-                onTap: () => onChanged(type),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _Segment extends StatelessWidget {
-  const _Segment({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
-    return Semantics(
-      selected: selected,
-      button: true,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: selected ? palette.segmentSelected : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          boxShadow: selected ? palette.shadowSm : null,
-        ),
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(8),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(
-                label,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: selected ? palette.accent : palette.textSecondary,
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return SegmentedToggle<String>(
+      value: value,
+      options: const [('streaming', 'Streaming'), ('ota', 'OTA / Local')],
+      onChanged: onChanged,
     );
   }
 }

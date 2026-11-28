@@ -264,18 +264,18 @@ class RecommendationMutationService {
   /// its `updatedAt` or queuing a sync: they are cache data, and every
   /// device and the server keep their own. Returns false when there is
   /// nothing to fetch or the recommendation is gone; throws when TMDB
-  /// cannot answer. [fetchDetails] asks TMDB's TV endpoints, so a movie has
-  /// nothing to fetch.
+  /// cannot answer.
   Future<bool> fillTmdbDetails(
     LocalRecommendation recommendation,
-    Future<Map<String, Object?>> Function(int tmdbId) fetchDetails,
+    TmdbDetailsFetcher fetchDetails,
   ) async {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
-    if (tmdbId == null || ShowPayloadHelper.mediaTypeOf(raw) != MediaType.tv) {
-      return false;
-    }
-    final details = await fetchDetails(tmdbId);
+    if (tmdbId == null) return false;
+    final details = await fetchDetails(
+      ShowPayloadHelper.mediaTypeOf(raw),
+      tmdbId,
+    );
     return database.storeRecommendationTmdbData(
       id: recommendation.id,
       tmdbData: details,
@@ -285,9 +285,7 @@ class RecommendationMutationService {
   /// Refreshes the stored TMDB details of every recommendation in the active
   /// profile, one at a time to stay under TMDB's rate limit. One that fails
   /// keeps the details it had. Returns how many were updated.
-  Future<int> refreshTmdbDetails(
-    Future<Map<String, Object?>> Function(int tmdbId) fetchDetails,
-  ) async {
+  Future<int> refreshTmdbDetails(TmdbDetailsFetcher fetchDetails) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
     var updated = 0;
     for (final recommendation in await database.getRecommendations(

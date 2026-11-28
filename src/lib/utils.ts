@@ -54,7 +54,8 @@ export function getRecommendationDetails(raw: TmdbShowData | string | null | und
 } | null {
   const data = parseTmdbData(raw);
   if (!data) return null;
-  const year = data.first_air_date ? data.first_air_date.split("-")[0] : undefined;
+  const firstDate = data.first_air_date ?? data.release_date;
+  const year = firstDate ? firstDate.split("-")[0] : undefined;
   const seasons = data.number_of_seasons;
   const vote = data.vote_average;
   return {

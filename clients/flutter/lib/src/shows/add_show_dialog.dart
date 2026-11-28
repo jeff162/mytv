@@ -14,6 +14,7 @@ import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
+import 'media_type_widgets.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
@@ -59,72 +60,80 @@ String trackedShowLabel(String status) {
 /// Add Show, ported from the web `AddShowModal`. Three steps:
 ///
 /// - **Search** (only when [searchShows] is given, the "search for matches"
-///   setting): suggestions appear from three characters, 400 ms after typing
-///   stops. Results already in the library (matched by TMDB id through
-///   [trackedStatusByTmdbId]) show a status badge, are dimmed and cannot be
+///   setting): TV and movie suggestions, each with a TV or Movie badge,
+///   appear from three characters, 400 ms after typing stops. Results
+///   already in the library (matched by media type and TMDB id through
+///   [trackedStatusByTitle]) show a status badge, are dimmed and cannot be
 ///   picked; three show at first, preferring untracked ones, with "See all".
 ///   Enter or the arrow takes the first untracked result. No match, or a
 ///   failed fetch, goes to manual entry with the title filled in.
-/// - **Confirm**: the picked show with its service, season, last episode and
-///   "I'm Caught Up". The service is picked for the user only when exactly
-///   one of their sources carries the show (`SourceHelper.suggestServices`).
-///   Each season's episodes load from TMDB when the stored data has only a
-///   count, as the web fetches them.
-/// - **Manual**: title, service, and season and episode numbers. A title
-///   already among [libraryTitles] (ignoring case and surrounding spaces)
-///   is pointed out but can still be added, since titles can repeat.
+/// - **Confirm**: the picked title with its badge. A show also has its
+///   service, season, last episode and "I'm Caught Up". The service is
+///   picked for the user only when exactly one of their sources carries the
+///   show (`SourceHelper.suggestServices`). Each season's episodes load from
+///   TMDB when the stored data has only a count, as the web fetches them. A
+///   movie has none of these: its availability comes from all its providers
+///   (backlog/movies.md).
+/// - **Manual**: title and TV / Movie, and for TV the service and season
+///   and episode numbers. A title of the same type already among
+///   [libraryTitles] (ignoring case and surrounding spaces) is pointed out
+///   but can still be added, since titles can repeat.
 ///
 /// On save, "I'm Caught Up" moves the position to the latest aired episode,
 /// and a show found on TMDB acknowledges that episode, so it does not show as
-/// new straight away. Differences from the web: a picked suggestion opens
-/// that show (the web searches its title again and takes the first match),
-/// and a new show starts at its first regular season rather than at
-/// Specials, which the season list puts first.
+/// new straight away. A movie keeps the default position, which nothing
+/// reads. Difference from the web: a new show starts at its first regular
+/// season rather than at Specials, which the season list puts first.
 Future<CreateShowRequest?> showCreateShowDialog({
   required BuildContext context,
   required Future<List<TmdbSearchResult>> Function(String query)? searchShows,
-  required Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle,
+  required TmdbBundleFetcher fetchBundle,
   required Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes,
   required List<LocalSource> sources,
-  Map<int, String> trackedStatusByTmdbId = const <int, String>{},
-  List<String> libraryTitles = const <String>[],
+  Map<String, String> trackedStatusByTitle = const <String, String>{},
+  List<LibraryTitle> libraryTitles = const <LibraryTitle>[],
   RecommendedByContext? recommendedBy,
 }) {
   return showDialog<CreateShowRequest>(
     context: context,
     builder: (context) => _AddShowDialog(
       searchShows: searchShows,
-      fetchShowBundle: fetchShowBundle,
+      fetchBundle: fetchBundle,
       fetchSeasonEpisodes: fetchSeasonEpisodes,
       sources: sources,
-      trackedStatusByTmdbId: trackedStatusByTmdbId,
+      trackedStatusByTitle: trackedStatusByTitle,
       libraryTitles: libraryTitles,
       recommendedBy: recommendedBy,
     ),
   );
 }
 
+/// A library title, for manual entry's same-title note.
+typedef LibraryTitle = ({String title, MediaType mediaType});
+
 enum _Step { search, confirm, manual }
 
 class _AddShowDialog extends StatefulWidget {
   const _AddShowDialog({
     required this.searchShows,
-    required this.fetchShowBundle,
+    required this.fetchBundle,
     required this.fetchSeasonEpisodes,
     required this.sources,
-    required this.trackedStatusByTmdbId,
+    required this.trackedStatusByTitle,
     required this.libraryTitles,
     required this.recommendedBy,
   });
 
   final Future<List<TmdbSearchResult>> Function(String query)? searchShows;
-  final Future<TmdbShowBundle> Function(int tmdbId) fetchShowBundle;
+  final TmdbBundleFetcher fetchBundle;
   final Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes;
   final List<LocalSource> sources;
-  final Map<int, String> trackedStatusByTmdbId;
-  final List<String> libraryTitles;
+
+  /// Library titles' statuses by [tmdbTitleKey].
+  final Map<String, String> trackedStatusByTitle;
+  final List<LibraryTitle> libraryTitles;
 
   /// Who recommended it and why, so a show added on a friend's word records
   /// both from the start. Without it the dialog has neither field.
@@ -157,6 +166,12 @@ class _AddShowDialogState extends State<_AddShowDialog> {
 
   TmdbShowBundle? _bundle;
 
+  /// The picked title's type, set with [_bundle].
+  var _bundleMediaType = MediaType.tv;
+
+  /// Manual entry's TV / Movie choice.
+  var _manualMediaType = MediaType.tv;
+
   /// The picked show's TMDB data, with each season's episodes added as
   /// they load. Saved with the show.
   Map<String, Object?>? _tmdbData;
@@ -181,7 +196,12 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   }
 
   bool _isTracked(TmdbSearchResult result) =>
-      widget.trackedStatusByTmdbId.containsKey(result.tmdbId);
+      _trackedStatus(widget.trackedStatusByTitle, result) != null;
+
+  MediaType get _mediaType =>
+      _step == _Step.confirm ? _bundleMediaType : _manualMediaType;
+
+  bool get _isMovie => _mediaType == MediaType.movie;
 
   void _onSearchChanged(String value) {
     _searchTimer?.cancel();
@@ -247,7 +267,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     }
     final match = results.where((result) => !_isTracked(result)).firstOrNull;
     if (match != null) {
-      await _open(match.tmdbId, fallbackTitle: query);
+      await _open(match, fallbackTitle: query);
     } else if (results.isNotEmpty) {
       // Everything found is already in the library: show why.
       setState(() {
@@ -259,7 +279,10 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     }
   }
 
-  Future<void> _open(int tmdbId, {required String fallbackTitle}) async {
+  Future<void> _open(
+    TmdbSearchResult result, {
+    required String fallbackTitle,
+  }) async {
     _searchTimer?.cancel();
     _searchId++;
     setState(() {
@@ -268,7 +291,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     });
     TmdbShowBundle bundle;
     try {
-      bundle = await widget.fetchShowBundle(tmdbId);
+      bundle = await widget.fetchBundle(result.mediaType, result.tmdbId);
     } catch (e) {
       if (mounted) _goManual(fallbackTitle, _searchFailureMessage(e));
       return;
@@ -276,10 +299,13 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     if (!mounted) return;
 
     final tmdbData = Map<String, Object?>.from(bundle.rawDetails);
-    final suggestions = SourceHelper.suggestServices(tmdbData, widget.sources);
+    final suggestions = result.mediaType == MediaType.movie
+        ? ServiceSuggestions.none
+        : SourceHelper.suggestServices(tmdbData, widget.sources);
     setState(() {
       _loading = false;
       _bundle = bundle;
+      _bundleMediaType = result.mediaType;
       _tmdbData = tmdbData;
       _suggestions = suggestions;
       _service = suggestions.single ?? '';
@@ -320,6 +346,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     final tmdbData = _tmdbData;
     final season = _season;
     if (bundle == null ||
+        _bundleMediaType == MediaType.movie ||
         tmdbData == null ||
         hasStoredEpisodes(tmdbData, season)) {
       return;
@@ -359,6 +386,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _episodeController.clear();
       _service = '';
       _caughtUp = false;
+      _manualMediaType = MediaType.tv;
     });
   }
 
@@ -374,8 +402,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     final tmdbData = _step == _Step.confirm ? _tmdbData : null;
     final title = bundle == null
         ? _manualTitleController.text.trim()
-        : ShowPayloadHelper.asStringValue(tmdbData?['name']) ??
-              _searchController.text.trim();
+        : _tmdbTitle(tmdbData) ?? _searchController.text.trim();
+    final isMovie = _isMovie;
 
     var season = _season;
     var episode = _episode;
@@ -383,13 +411,20 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       season = int.tryParse(_seasonController.text.trim()) ?? 1;
       episode = int.tryParse(_episodeController.text.trim()) ?? 0;
     }
-    final latest = ShowPayloadHelper.latestAiredEpisode(tmdbData);
-    if (_caughtUp && latest != null) {
+    final latest = isMovie
+        ? null
+        : ShowPayloadHelper.latestAiredEpisode(tmdbData);
+    final caughtUp = _caughtUp && !isMovie;
+    if (caughtUp && latest != null) {
       season = latest.season;
       episode = latest.episode;
     }
+    if (isMovie) {
+      season = 1;
+      episode = 0;
+    }
 
-    final service = _service.trim();
+    final service = isMovie ? '' : _service.trim();
     final notes = _notesController.text.trim();
     final recommenders =
         _recommendedByKey.currentState?.commitTyped() ?? _recommenders;
@@ -397,9 +432,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       CreateShowRequest(
         title: title,
         service: service.isEmpty ? null : service,
-        status: _caughtUp ? 'caught-up' : 'watching',
-        // Search finds TV only.
-        mediaType: MediaType.tv,
+        status: caughtUp ? 'caught-up' : 'watching',
+        mediaType: _mediaType,
         tmdbBundle: bundle == null
             ? null
             : TmdbShowBundle(
@@ -529,11 +563,11 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           const SizedBox(height: 8),
           _ResultsList(
             results: visible,
-            trackedStatusByTmdbId: widget.trackedStatusByTmdbId,
+            trackedStatusByTitle: widget.trackedStatusByTitle,
             expanded: _showAllResults,
             totalCount: hasHidden ? _results.length : null,
             onPick: (result) =>
-                unawaited(_open(result.tmdbId, fallbackTitle: result.title)),
+                unawaited(_open(result, fallbackTitle: result.title)),
             onShowAll: () => setState(() => _showAllResults = true),
           ),
         ],
@@ -543,14 +577,20 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     );
   }
 
-  /// The library title matching the hand-entered one, if any. The web's
+  /// The library title of the chosen type matching the hand-entered one, if
+  /// any: a series and a film of one name are two titles. The web's
   /// `sameTitleShow` in `AddShowModal.tsx`.
   String? _sameTitleShow() {
     final key = _manualTitleController.text.trim().toLowerCase();
     if (key.isEmpty) return null;
     return widget.libraryTitles
-        .where((title) => title.trim().toLowerCase() == key)
-        .firstOrNull;
+        .where(
+          (entry) =>
+              entry.mediaType == _manualMediaType &&
+              entry.title.trim().toLowerCase() == key,
+        )
+        .firstOrNull
+        ?.title;
   }
 
   Widget _buildDetails() {
@@ -561,6 +601,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
         ? episodeOptionsForSeason(tmdbData, _season)
         : const <EpisodeOption>[];
     final hasSeasonPicker = seasons.isNotEmpty;
+    final isMovie = _isMovie;
     final hasEpisodePicker = confirm && episodes.isNotEmpty;
     // A dropdown's explicit style replaces the theme's font rather than
     // merging with it, so start from the theme.
@@ -573,9 +614,11 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       children: [
         if (confirm)
           _ShowSummary(
-            title:
-                ShowPayloadHelper.asStringValue(tmdbData?['name']) ??
-                _searchController.text.trim(),
+            title: _tmdbTitle(tmdbData) ?? _searchController.text.trim(),
+            mediaType: _bundleMediaType,
+            year: tmdbData == null
+                ? null
+                : TmdbShowSummary.fromDetails(tmdbData).year,
             overview: ShowPayloadHelper.asStringValue(tmdbData?['overview']),
             posterUrl: _bundle?.posterUrl,
           )
@@ -603,7 +646,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             Padding(
               padding: const EdgeInsets.fromLTRB(4, 4, 4, 0),
               child: Text(
-                'You already have a show called “$existing”.',
+                'You already have a ${isMovie ? 'movie' : 'show'} called '
+                '“$existing”.',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
@@ -611,146 +655,155 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                 ),
               ),
             ),
+          const SizedBox(height: 12),
+          MediaTypeChoice(
+            value: _manualMediaType,
+            onChanged: (value) => setState(() => _manualMediaType = value),
+          ),
         ],
-        const SizedBox(height: 16),
-        ServicePicker(
-          value: _service,
-          sources: widget.sources,
-          suggestions: _suggestions,
-          onChanged: (value) => setState(() => _service = value),
-        ),
-        const SizedBox(height: 16),
-        Opacity(
-          opacity: _caughtUp ? 0.3 : 1,
-          child: IgnorePointer(
-            ignoring: _caughtUp,
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const _FieldLabel('Season'),
-                      if (hasSeasonPicker)
-                        DropdownButtonFormField<int>(
-                          isExpanded: true,
-                          initialValue: containsSeason(seasons, _season)
-                              ? _season
-                              : null,
-                          decoration: _fieldDecoration(context),
-                          style: fieldText,
-                          items: [
-                            for (final season in seasons)
+        if (!isMovie) ...[
+          const SizedBox(height: 16),
+          ServicePicker(
+            value: _service,
+            sources: widget.sources,
+            suggestions: _suggestions,
+            onChanged: (value) => setState(() => _service = value),
+          ),
+          const SizedBox(height: 16),
+          Opacity(
+            opacity: _caughtUp ? 0.3 : 1,
+            child: IgnorePointer(
+              ignoring: _caughtUp,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _FieldLabel('Season'),
+                        if (hasSeasonPicker)
+                          DropdownButtonFormField<int>(
+                            isExpanded: true,
+                            initialValue: containsSeason(seasons, _season)
+                                ? _season
+                                : null,
+                            decoration: _fieldDecoration(context),
+                            style: fieldText,
+                            items: [
+                              for (final season in seasons)
+                                DropdownMenuItem(
+                                  value: season.number,
+                                  child: Text(
+                                    season.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                            ],
+                            onChanged: (value) {
+                              if (value == null) return;
+                              setState(() {
+                                _season = value;
+                                _episode = 0;
+                              });
+                              unawaited(_loadEpisodes());
+                            },
+                          )
+                        else
+                          TextField(
+                            controller: _seasonController,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            style: fieldText,
+                            decoration: _fieldDecoration(
+                              context,
+                              hint: 'Season #',
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const _FieldLabel('Last Episode'),
+                        if (confirm && (hasEpisodePicker || _loadingEpisodes))
+                          DropdownButtonFormField<int>(
+                            // Rebuilt per season so the new list's value shows.
+                            key: ValueKey(
+                              'episodes-$_season-${episodes.length}',
+                            ),
+                            isExpanded: true,
+                            initialValue: containsEpisode(episodes, _episode)
+                                ? _episode
+                                : 0,
+                            decoration: _fieldDecoration(context),
+                            style: fieldText,
+                            items: [
                               DropdownMenuItem(
-                                value: season.number,
+                                value: 0,
                                 child: Text(
-                                  season.label,
-                                  overflow: TextOverflow.ellipsis,
+                                  _loadingEpisodes ? '...' : 'Not started',
                                 ),
                               ),
-                          ],
-                          onChanged: (value) {
-                            if (value == null) return;
-                            setState(() {
-                              _season = value;
-                              _episode = 0;
-                            });
-                            unawaited(_loadEpisodes());
-                          },
-                        )
-                      else
-                        TextField(
-                          controller: _seasonController,
-                          keyboardType: TextInputType.number,
-                          textAlign: TextAlign.center,
-                          style: fieldText,
-                          decoration: _fieldDecoration(
-                            context,
-                            hint: 'Season #',
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const _FieldLabel('Last Episode'),
-                      if (confirm && (hasEpisodePicker || _loadingEpisodes))
-                        DropdownButtonFormField<int>(
-                          // Rebuilt per season so the new list's value shows.
-                          key: ValueKey('episodes-$_season-${episodes.length}'),
-                          isExpanded: true,
-                          initialValue: containsEpisode(episodes, _episode)
-                              ? _episode
-                              : 0,
-                          decoration: _fieldDecoration(context),
-                          style: fieldText,
-                          items: [
-                            DropdownMenuItem(
-                              value: 0,
-                              child: Text(
-                                _loadingEpisodes ? '...' : 'Not started',
-                              ),
-                            ),
-                            for (final episode in episodes)
-                              DropdownMenuItem(
-                                value: episode.number,
-                                enabled: episode.isAired,
-                                child: Text(
-                                  episode.label,
-                                  overflow: TextOverflow.ellipsis,
+                              for (final episode in episodes)
+                                DropdownMenuItem(
+                                  value: episode.number,
+                                  enabled: episode.isAired,
+                                  child: Text(
+                                    episode.label,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
                                 ),
+                            ],
+                            onChanged: _loadingEpisodes
+                                ? null
+                                : (value) {
+                                    if (value == null) return;
+                                    setState(() => _episode = value);
+                                  },
+                          )
+                        else if (confirm)
+                          // TMDB has no episodes for this season yet.
+                          DropdownButtonFormField<int>(
+                            isExpanded: true,
+                            initialValue: 0,
+                            decoration: _fieldDecoration(context),
+                            style: fieldText,
+                            items: const [
+                              DropdownMenuItem(
+                                value: 0,
+                                child: Text('Not started'),
                               ),
-                          ],
-                          onChanged: _loadingEpisodes
-                              ? null
-                              : (value) {
-                                  if (value == null) return;
-                                  setState(() => _episode = value);
-                                },
-                        )
-                      else if (confirm)
-                        // TMDB has no episodes for this season yet.
-                        DropdownButtonFormField<int>(
-                          isExpanded: true,
-                          initialValue: 0,
-                          decoration: _fieldDecoration(context),
-                          style: fieldText,
-                          items: const [
-                            DropdownMenuItem(
-                              value: 0,
-                              child: Text('Not started'),
+                            ],
+                            onChanged: (_) {},
+                          )
+                        else
+                          TextField(
+                            controller: _episodeController,
+                            keyboardType: TextInputType.number,
+                            textAlign: TextAlign.center,
+                            style: fieldText,
+                            decoration: _fieldDecoration(
+                              context,
+                              hint: 'Not started',
                             ),
-                          ],
-                          onChanged: (_) {},
-                        )
-                      else
-                        TextField(
-                          controller: _episodeController,
-                          keyboardType: TextInputType.number,
-                          textAlign: TextAlign.center,
-                          style: fieldText,
-                          decoration: _fieldDecoration(
-                            context,
-                            hint: 'Not started',
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        _CaughtUpSwitch(
-          value: _caughtUp,
-          onChanged: (value) => setState(() => _caughtUp = value),
-        ),
+          const SizedBox(height: 12),
+          _CaughtUpSwitch(
+            value: _caughtUp,
+            onChanged: (value) => setState(() => _caughtUp = value),
+          ),
+        ],
         if (widget.recommendedBy case final data?) ...[
           const SizedBox(height: 12),
           const _FieldLabel('Recommended by'),
@@ -801,6 +854,15 @@ class _AddShowDialogState extends State<_AddShowDialog> {
 }
 
 const _fieldText = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+
+String? _trackedStatus(
+  Map<String, String> trackedStatusByTitle,
+  TmdbSearchResult result,
+) => trackedStatusByTitle[tmdbTitleKey(result.mediaType, result.tmdbId)];
+
+/// TV details name the title `name`, movie details `title`.
+String? _tmdbTitle(Map<String, Object?>? tmdbData) =>
+    ShowPayloadHelper.asStringValue(tmdbData?['name'] ?? tmdbData?['title']);
 
 InputDecoration _fieldDecoration(
   BuildContext context, {
@@ -885,7 +947,7 @@ class _ArrowButton extends StatelessWidget {
 class _ResultsList extends StatelessWidget {
   const _ResultsList({
     required this.results,
-    required this.trackedStatusByTmdbId,
+    required this.trackedStatusByTitle,
     required this.expanded,
     required this.totalCount,
     required this.onPick,
@@ -893,7 +955,7 @@ class _ResultsList extends StatelessWidget {
   });
 
   final List<TmdbSearchResult> results;
-  final Map<int, String> trackedStatusByTmdbId;
+  final Map<String, String> trackedStatusByTitle;
   final bool expanded;
 
   /// Set when some results are hidden, for the "See all" button.
@@ -929,7 +991,7 @@ class _ResultsList extends StatelessWidget {
                     Divider(height: 1, color: palette.surfaceInset),
                 itemBuilder: (context, index) {
                   final result = results[index];
-                  final status = trackedStatusByTmdbId[result.tmdbId];
+                  final status = _trackedStatus(trackedStatusByTitle, result);
                   return _ResultRow(
                     result: result,
                     trackedStatus: status,
@@ -1028,14 +1090,18 @@ class _ResultRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Row(
                       children: [
-                        Text(
-                          result.year ?? '',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w500,
-                            color: palette.textSecondary,
+                        MediaTypeBadge(mediaType: result.mediaType),
+                        if (result.year case final year?) ...[
+                          const SizedBox(width: 8),
+                          Text(
+                            year,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w500,
+                              color: palette.textSecondary,
+                            ),
                           ),
-                        ),
+                        ],
                         if (status != null) ...[
                           const SizedBox(width: 8),
                           _TrackedBadge(label: trackedShowLabel(status)),
@@ -1119,11 +1185,15 @@ class _SkipSearchButton extends StatelessWidget {
 class _ShowSummary extends StatelessWidget {
   const _ShowSummary({
     required this.title,
+    required this.mediaType,
+    required this.year,
     required this.overview,
     required this.posterUrl,
   });
 
   final String title;
+  final MediaType mediaType;
+  final String? year;
   final String? overview;
   final String? posterUrl;
 
@@ -1175,6 +1245,23 @@ class _ShowSummary extends StatelessWidget {
                     letterSpacing: -0.4,
                     color: palette.text,
                   ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    MediaTypeBadge(mediaType: mediaType),
+                    if (year case final year?) ...[
+                      const SizedBox(width: 8),
+                      Text(
+                        year,
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: palette.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(

@@ -41,6 +41,7 @@ import type { RecommenderEntry } from "../lib/recommenders";
 import RecommendedByField from "./RecommendedByField";
 import type { TmdbSearchSuggestion } from "../lib/types";
 import { isSameTitle, type MediaType } from "../lib/titleIdentity";
+import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
 
 function RecCard({
   rec,
@@ -74,8 +75,7 @@ function RecCard({
   // The details are stored with the recommendation and refreshed with the
   // shows; a recommendation that has none yet asks for them once.
   const details = getRecommendationDetails(rec.tmdbData);
-  // Details come from TMDB's TV endpoints, so a movie has none to ask for.
-  const needsDetails = rec.mediaType === "tv" && !!rec.tmdbId && !rec.tmdbData;
+  const needsDetails = !!rec.tmdbId && !rec.tmdbData;
   useEffect(() => {
     if (needsDetails) void fillRecommendationDetails(rec.id);
   }, [needsDetails, rec.id, fillRecommendationDetails]);
@@ -643,13 +643,14 @@ export default function RecList() {
                     <div className="max-h-[220px] overflow-y-auto">
                       {suggestions.slice(0, 5).map((s) => (
                         <button
-                          key={s.tmdbId}
+                          key={`${s.mediaType}-${s.tmdbId}`}
                           type="button"
                           onClick={() => {
                             disableSuggestions.current = true;
                             setNewRec({
                               ...newRec,
                               title: s.title,
+                              mediaType: s.mediaType,
                               tmdbId: s.tmdbId,
                               posterUrl: fullSizePosterUrl(s.posterUrl),
                             });
@@ -670,7 +671,12 @@ export default function RecList() {
                             <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate text-sm">
                               {s.title}
                             </p>
-                            <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                            <div className="flex items-center gap-2">
+                              <MediaTypeBadge mediaType={s.mediaType} />
+                              {s.year && (
+                                <p className="text-[10px] text-zinc-500 font-medium">{s.year}</p>
+                              )}
+                            </div>
                           </div>
                         </button>
                       ))}
@@ -679,6 +685,13 @@ export default function RecList() {
                 )}
               </AnimatePresence>
             </div>
+            {/* A picked suggestion sets the type; a typed title says it here. */}
+            {newRec.tmdbId == null && (
+              <MediaTypeChoice
+                value={newRec.mediaType}
+                onChange={(mediaType) => setNewRec({ ...newRec, mediaType })}
+              />
+            )}
             <RecommendedByField
               id="rec-recommended-by"
               value={newRec.recommenders}
