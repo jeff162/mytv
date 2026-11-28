@@ -149,6 +149,11 @@ function writeThreshold(profileId: string | undefined, value: number): void {
   localStorage.setItem(key, String(value));
 }
 
+// How long a recommendation whose details could not be fetched waits
+// before its card asks again (Flutter's `RecommendationDetailsFiller`
+// waits as long).
+const DETAILS_RETRY_AFTER_MS = 5 * 60 * 1000;
+
 // A list loaded from `path`. `set` is for loads from the server, whose
 // request saves its own answer; `change` is for changes made on this page,
 // and also saves the list as the offline copy so a reload while offline
@@ -300,13 +305,27 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     [recs, refetch, changeRecs],
   );
 
+  // A card asks each time it mounts (a tab switch, pull-to-refresh), so
+  // a fill already running is not asked again, and one that failed waits
+  // before trying again rather than asking TMDB on every redraw. Flutter's
+  // `RecommendationDetailsFiller` does the same.
+  const detailsInFlight = useRef(new Set<string>());
+  const detailsFailedAt = useRef(new Map<string, number>());
   const fillRecommendationDetails = useCallback(
     async (id: string) => {
+      if (detailsInFlight.current.has(id)) return;
+      const failedAt = detailsFailedAt.current.get(id);
+      if (failedAt !== undefined && Date.now() - failedAt < DETAILS_RETRY_AFTER_MS) return;
+      detailsInFlight.current.add(id);
       try {
         const { tmdbData } = await api.fillRecommendationDetails(id);
+        detailsFailedAt.current.delete(id);
         changeRecs((prev) => prev.map((r) => (r.id === id ? { ...r, tmdbData } : r)));
       } catch {
         // Offline, no TMDB key, or TMDB doesn't know the show.
+        detailsFailedAt.current.set(id, Date.now());
+      } finally {
+        detailsInFlight.current.delete(id);
       }
     },
     [changeRecs],

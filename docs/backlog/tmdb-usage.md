@@ -13,10 +13,10 @@ below).
 Server (`server/services/tmdb.ts` is the only place that reaches `api.themoviedb.org`):
 
 - `POST /api/shows/refresh` refreshes every show and movie with a TMDB id in the profile, and its
-  recommendations. Shows are done one at a time, each with the show details and watch providers in
-  parallel, then the season details needed for episode dates (`episodeDateSeasonTargets`), so several
-  requests per show. A movie is one request, with its release dates and providers appended. It
-  refreshes on every call.
+  recommendations. Shows are done one at a time, each with one request for the details with providers
+  appended, then one for each season needed for episode dates (`episodeDateSeasonTargets`, at most
+  four). A movie is one request, with its release dates and providers appended. It refreshes on every
+  call.
 - `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season`,
   `POST /api/search` and `GET /api/search/:mediaType/:tmdbId` answer the web's Add Show and Update
   Progress dialogs live.
@@ -28,8 +28,11 @@ Web client:
 
 - Runs the refresh about 1.5 s after Watch Now first loads each day (gated by `last_refresh_date` in
   browser storage), and on the Settings Refresh button and pull-to-refresh.
-- Update Progress fetches the show's details from TMDB every time it opens, though the stored
-  `tmdbData` probably already holds the seasons. Reading the stored seasons would follow
+- Add Show's confirm step reads the chosen season's episodes from the result's details when they hold
+  them, and asks TMDB only for other seasons. Enter on text whose suggestions are already shown opens
+  the first by id instead of searching again (Flutter's Add Show does the same with its own rule).
+- Update Progress fetches the show's details from TMDB every time it opens (one request, without
+  episode dates), though the stored `tmdbData` probably already holds the seasons. Reading the stored seasons would follow
   [TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up) and let
   the dialog work offline. Flutter already reads the stored seasons, and fetches a season's episodes
   only when the stored data has just a count.
@@ -39,7 +42,11 @@ Flutter:
 - Calls TMDB directly with the device's own key (see
   [key provisioning](../architecture.md#tmdb-key-provisioning-for-native-clients)), so it works without
   a server. Its daily `tmdb-refresh` task and Settings Refresh refresh the device's own copy of every
-  show and recommendation, one show at a time; `RecommendationDetailsFiller` fills missing card details.
+  show and recommendation, one show at a time, with the same requests per show as the server. A title
+  TMDB no longer knows is skipped; a rate limit, refused key, TMDB failure or lost connection stops the
+  refresh, and a failed refresh waits 15 minutes before the scheduler tries again.
+  `RecommendationDetailsFiller` fills missing card details, and the web's cards do the same; both skip
+  a fill already running and wait 5 minutes after a failed one.
 - `SyncClient.refreshShowsMetadata` calls the server's refresh but nothing uses it.
 
 ## Problems
@@ -56,8 +63,10 @@ Flutter:
   two refreshes side by side.
 - **The same show is fetched once per profile.** Profiles in one household often share shows, and each
   profile's refresh fetches them again.
-- **No limits or backoff.** Neither the server nor Flutter limits how many TMDB requests run at once or
-  slows down when TMDB answers 429 (too many requests). Flutter's TMDB requests have no timeout.
+- **No limits or backoff.** Neither the server nor Flutter limits how many TMDB requests run at once,
+  and the server does not slow down when TMDB answers 429 (too many requests). Flutter stops a refresh
+  on a 429 and waits before the next try, but does not read `Retry-After`. Flutter's TMDB requests have
+  no timeout.
 
 ## Direction
 

@@ -87,6 +87,7 @@ class _Harness {
   CreateShowRequest? request;
   final fetchedSeasons = <int>[];
   final fetchedBundles = <(MediaType, int)>[];
+  final searches = <String>[];
 }
 
 Future<_Harness> _open(
@@ -112,6 +113,7 @@ Future<_Harness> _open(
                 context: context,
                 searchShows: search
                     ? (query) async {
+                        harness.searches.add(query);
                         if (searchError != null) throw searchError;
                         return results;
                       }
@@ -437,6 +439,27 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(harness.fetchedBundles, [(MediaType.movie, 42)]);
+  });
+
+  testWidgets('Enter opens from results already loaded for the same text, '
+      'and searches when the text has changed', (tester) async {
+    final harness = await _open(tester);
+    await _typeAndWait(tester, 'better');
+    expect(harness.searches, ['better']);
+
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(harness.searches, [
+      'better',
+    ], reason: 'the loaded results answer it');
+    expect(harness.fetchedBundles, [(MediaType.tv, 42)]);
+
+    await _tap(tester, find.text('BACK'));
+    await tester.enterText(find.byType(TextField).first, 'better things');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(harness.searches, ['better', 'better things']);
+    expect(harness.fetchedBundles, [(MediaType.tv, 42), (MediaType.tv, 42)]);
   });
 
   testWidgets('manual entry saves the chosen type, and points out only a '

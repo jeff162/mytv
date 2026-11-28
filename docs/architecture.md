@@ -133,6 +133,7 @@ What MyTV gets from TMDB is kept with the row it describes and refreshed on a sc
 - Refreshing: the server's `POST /api/shows/refresh` covers shows and recommendations, and the web runs it once a day when the app first opens, plus on manual and pull-to-refresh. Flutter refreshes its own copy once a day (the `tmdb-refresh` task).
 - TMDB details are cache data, not user edits. Writing them leaves `updatedAt` alone and logs no sync operation, so a refresh never beats a user's edit. Every device keeps its own copy, and a snapshot gives a device the server's details for any row with no pending local change. An incoming row without details keeps the ones the device has.
 - Accept prefers fresh details from TMDB, which include episode dates and providers, and falls back to the stored ones when TMDB can't be reached.
+- A refresh also takes TMDB's current title for a row with a TMDB id, since that title came from TMDB and is never typed, so a rename on TMDB reaches the library.
 
 The web's Update Progress dialog still asks TMDB for the season list each time it opens; see the [TMDB usage backlog](backlog/tmdb-usage.md).
 

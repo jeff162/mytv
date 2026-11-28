@@ -16,6 +16,7 @@ const profilesRoutes = (await import("../routes/profiles")).default;
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
+const tmdbRoutes = (await import("../routes/tmdb")).default;
 const { decryptBundle, encryptBundle, parseEnvelope } = await import("../services/share");
 const { PROFILE_COLORS } = await import("../../src/lib/profileAvatar");
 
@@ -1895,6 +1896,105 @@ test("sync is refused for a profile the server does not have", async () => {
       title: "Severance",
     });
   } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("Update Progress's season list is one TMDB request", async () => {
+  const { server, baseUrl } = await startApp([tmdbRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  const tmdbRequests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    tmdbRequests.push(new URL(url).pathname);
+    return Response.json({
+      id: 7,
+      name: "Example",
+      last_episode_to_air: { season_number: 2 },
+      seasons: [
+        { season_number: 1, episode_count: 8 },
+        { season_number: 2, episode_count: 10 },
+      ],
+    });
+  }) as typeof fetch;
+  try {
+    const response = await fetch(`${baseUrl}/api/tmdb/show/7`);
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as { seasons: Array<{ episodeCount: number }> };
+    assert.deepEqual(
+      body.seasons.map((season) => season.episodeCount),
+      [8, 10],
+    );
+    assert.deepEqual(tmdbRequests, ["/3/tv/7"]);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+test("accepting a TV recommendation stores its providers, and a refresh takes TMDB's title", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes, showsRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  let name = "Slow Horses";
+  // TMDB answers from here; requests to the test server go through.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    // Providers come appended to the details.
+    return Response.json({
+      id: 95480,
+      name,
+      number_of_seasons: 4,
+      seasons: [],
+      "watch/providers": { results: { US: { flatrate: [{ provider_name: "Apple TV+" }] } } },
+    });
+  }) as typeof fetch;
+  try {
+    db.prepare(
+      "INSERT INTO recommendations (id, userId, profileId, title, tmdbId, updatedAt) VALUES ('rec-providers', 'local', 'primary-user', 'Slow Horses', 95480, 1000)",
+    ).run();
+    const accepted = await fetch(`${baseUrl}/api/recommendations/rec-providers/accept`, {
+      method: "POST",
+    });
+    assert.equal(accepted.status, 200);
+    const { showId } = (await accepted.json()) as { showId: string };
+    const stored = () =>
+      db.prepare("SELECT title, tmdbData, updatedAt FROM shows WHERE id = ?").get(showId) as {
+        title: string;
+        tmdbData: string;
+        updatedAt: number;
+      };
+    assert.deepEqual(JSON.parse(stored().tmdbData).watch_providers, {
+      flatrate: [{ provider_name: "Apple TV+" }],
+    });
+
+    name = "Slow Horses (Renamed)";
+    const updatedAt = stored().updatedAt;
+    const refreshed = await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    assert.equal(refreshed.status, 200);
+    assert.equal(stored().title, "Slow Horses (Renamed)");
+    assert.equal(stored().updatedAt, updatedAt, "cache data must not win last-write-wins");
+
+    // A blank TMDB name keeps the title.
+    name = "  ";
+    await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" });
+    assert.equal(stored().title, "Slow Horses (Renamed)");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+    db.prepare("DELETE FROM shows WHERE tmdbId = 95480").run();
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );

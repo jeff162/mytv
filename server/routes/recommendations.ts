@@ -8,7 +8,7 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
-import { fetchMovieDetailsWithProviders, fetchShowDetails } from "../services/tmdb";
+import { fetchTitleDetailsWithProviders } from "../services/tmdb";
 import { getSourceScopeId } from "../sourceScope";
 import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
@@ -188,12 +188,11 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   let totalEpisodes = null;
 
   if (rec.tmdbId) {
-    // Fresh details have episode dates (a movie's, its providers); the
-    // stored ones are the fallback when TMDB can't be reached.
-    const fresh =
-      rec.mediaType === "movie"
-        ? await fetchMovieDetailsWithProviders(rec.tmdbId)
-        : await fetchShowDetails(rec.tmdbId);
+    // Fresh details have providers (a show's, its episode dates too), as
+    // Add Show stores them; the recommendation's stored details, from
+    // one request without providers, are the fallback when TMDB can't
+    // be reached.
+    const fresh = await fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId);
     const details = fresh ?? parseJsonColumn(rec.tmdbData);
     if (details) {
       tmdbDataStr = JSON.stringify(details);

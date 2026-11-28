@@ -53,13 +53,10 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
   }
 }
 
-export async function fetchShowDetails(tmdbId: number | string): Promise<any | null> {
-  return enrichShowDetailsWithEpisodeDates(await fetchBasicShowDetails(tmdbId));
-}
-
-// Just the `/tv/:id` response, one request, without the per-season
-// episode dates `fetchShowDetails` adds. Enough for a recommendation
-// card (year, seasons, rating).
+// Just the `/tv/:id` response, one request, without providers or the
+// per-season episode dates `fetchShowDetailsWithProviders` adds. Enough
+// for a recommendation card (year, seasons, rating) and for Update
+// Progress's season list.
 export async function fetchBasicShowDetails(tmdbId: number | string): Promise<any | null> {
   const key = tmdbApiKey();
   if (!key) return null;
@@ -140,12 +137,6 @@ function episodeDateSeasonTargets(details: any, currentSeason?: number | null): 
   return [...targets].slice(0, 4);
 }
 
-export async function fetchWatchProviders(tmdbId: number | string): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}/watch/providers?api_key=${key}`);
-}
-
 function pickFirstProvider(providers: any[] | undefined): string | null {
   if (!Array.isArray(providers) || providers.length === 0) return null;
   return (
@@ -182,12 +173,14 @@ export async function fetchShowDetailsWithProviders(
   region = tmdbWatchRegion(),
   currentSeason?: number | null,
 ): Promise<any | null> {
-  const [details, watchProviders] = await Promise.all([
-    fetchShowDetails(tmdbId),
-    fetchWatchProviders(tmdbId),
-  ]);
-
-  if (!details) return null;
+  const key = tmdbApiKey();
+  if (!key) return null;
+  // Providers come appended to the details: one request, not two.
+  const response = await fetchJson(
+    `${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US&append_to_response=watch/providers`,
+  );
+  if (!response) return null;
+  const { "watch/providers": watchProviders, ...details } = response;
   const enrichedDetails = await enrichShowDetailsWithEpisodeDates(details, currentSeason);
 
   const regionalProviders = watchProviders?.results?.[region] ?? null;

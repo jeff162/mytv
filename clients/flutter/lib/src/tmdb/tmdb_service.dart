@@ -12,9 +12,23 @@ import '../shows/title_identity.dart';
 import 'tmdb_models.dart';
 
 class TmdbServiceException implements Exception {
-  TmdbServiceException(this.message);
+  TmdbServiceException(this.message, {this.statusCode});
 
   final String message;
+
+  /// TMDB's HTTP status, when it answered with an error.
+  final int? statusCode;
+
+  /// Whether a refresh should go on to the next title after [error]: TMDB
+  /// answered about this one title, as with an id it no longer knows. A
+  /// rate limit, a refused key, TMDB failing or no connection would fail
+  /// every title the same way, so the refresh stops there and tries again
+  /// later rather than sending the rest of its requests.
+  static bool affectsOnlyThisTitle(Object error) {
+    if (error is! TmdbServiceException) return false;
+    final status = error.statusCode;
+    return status != null && status != 401 && status != 429 && status < 500;
+  }
 
   @override
   String toString() => 'TmdbServiceException: $message';
@@ -241,18 +255,19 @@ class TmdbService {
   }) async {
     final apiKey = await _requireApiKey();
     final watchRegion = await _watchRegion();
-    final detailsFuture = _getJson(
+    // Providers come appended to the details: one request, not two.
+    final details = await _getJson(
       '/tv/$tmdbId',
-      queryParameters: {'api_key': apiKey, 'language': 'en-US'},
+      queryParameters: {
+        'api_key': apiKey,
+        'language': 'en-US',
+        'append_to_response': 'watch/providers',
+      },
     );
-    final providersFuture = _getJson(
-      '/tv/$tmdbId/watch/providers',
-      queryParameters: {'api_key': apiKey},
-    );
-
-    final results = await Future.wait([detailsFuture, providersFuture]);
-    final details = results[0];
-    final providers = results[1];
+    final providersValue = details.remove('watch/providers');
+    final providers = providersValue is Map<String, dynamic>
+        ? providersValue
+        : <String, dynamic>{};
     final suggestedService = _getSuggestedService(
       details,
       providers,
@@ -443,6 +458,7 @@ class TmdbService {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw TmdbServiceException(
         'TMDB request failed: ${response.statusCode} ${response.reasonPhrase}',
+        statusCode: response.statusCode,
       );
     }
 

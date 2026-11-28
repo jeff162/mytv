@@ -13,7 +13,7 @@
 import { Router } from "express";
 import { authMiddleware } from "../auth";
 import {
-  fetchShowDetails,
+  fetchBasicShowDetails,
   fetchSeasonDetails,
   readSearchSuggestions,
   searchTitles,
@@ -76,7 +76,8 @@ router.get("/api/tmdb/show/:id", authMiddleware, async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
 
   try {
-    const details = await fetchShowDetails(req.params.id);
+    // The season list only: episodes come from the season route.
+    const details = await fetchBasicShowDetails(req.params.id);
     if (!details) throw new Error("TMDB Fetch Failed");
 
     res.json({

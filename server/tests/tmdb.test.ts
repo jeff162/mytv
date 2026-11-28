@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  fetchShowDetailsWithProviders,
   movieDetailsAsStored,
   readSearchSuggestions,
   type TmdbSearchSuggestion,
@@ -36,3 +37,41 @@ for (const fixtureCase of movieFixture.cases) {
     );
   });
 }
+
+test("a show's details with providers take one request, plus each season once", async () => {
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  const seasonRequests: string[] = [];
+  const otherRequests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const { pathname } = new URL(String(input instanceof Request ? input.url : input));
+    if (pathname.includes("/season/")) {
+      seasonRequests.push(pathname);
+      return Response.json({
+        episodes: [{ episode_number: 1, name: "One", air_date: "2024-01-01" }],
+      });
+    }
+    otherRequests.push(pathname);
+    return Response.json({
+      "watch/providers": { results: { US: { flatrate: [{ provider_name: "Netflix" }] } } },
+      id: 7,
+      name: "Example",
+      last_episode_to_air: { season_number: 2 },
+      seasons: [{ season_number: 1 }, { season_number: 2 }],
+    });
+  }) as typeof fetch;
+  try {
+    const details = await fetchShowDetailsWithProviders(7, "US", 1);
+    assert.equal(details.seasons[1].episodes[0].air_date, "2024-01-01");
+    assert.deepEqual(seasonRequests.sort(), ["/3/tv/7/season/1", "/3/tv/7/season/2"]);
+    assert.deepEqual(otherRequests, ["/3/tv/7"]);
+    assert.deepEqual(details.watch_providers, { flatrate: [{ provider_name: "Netflix" }] });
+    assert.equal(details.service, "Netflix");
+    assert.equal("watch/providers" in details, false, "stored once, for the region");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});

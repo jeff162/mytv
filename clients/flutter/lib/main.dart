@@ -445,6 +445,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
           // Log but don't crash if a task fails
           debugPrint('Scheduled task ${task.id} failed: $e');
+          // A failed TMDB refresh waits before trying again too. Left due,
+          // it would run again on every resume, repeating its requests to
+          // a TMDB that is refusing them (a rate limit, a bad key).
+          if (task.id == 'tmdb-refresh') {
+            await _schedulerService.deferTask(
+              task.id,
+              retryDelay: TaskErrorPolicy.retryDelayForTask(task.id),
+            );
+          }
         }
       }
     } finally {

@@ -57,8 +57,11 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         : null;
       const posterUrl = tmdbPosterProxyUrl(details.poster_path);
 
-      // The show's service is left alone: it is the user's choice, and
-      // TMDB's top provider may not be one of their sources.
+      // The title follows TMDB's, as Flutter's refresh does: a title
+      // with a TMDB id came from TMDB and is never typed, so a rename
+      // there reaches the library. The show's service is left alone: it
+      // is the user's choice, and TMDB's top provider may not be one of
+      // their sources.
       //
       // Unlike user edits, this deliberately leaves updatedAt alone.
       // updatedAt is the last-write-wins clock for user-editable fields
@@ -68,6 +71,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
       const updateStmt = db.prepare(`
         UPDATE shows
         SET
+          title = COALESCE(NULLIF(TRIM(?), ''), title),
           nextEpisodeReleaseDate = COALESCE(?, nextEpisodeReleaseDate),
           lastAiredDate = COALESCE(?, lastAiredDate),
           totalSeasons = COALESCE(?, totalSeasons),
@@ -77,6 +81,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         WHERE id = ?
       `);
       updateStmt.run(
+        details.name ?? details.title ?? null,
         nextEpisodeDate,
         lastAiredDate,
         details.number_of_seasons ?? null,

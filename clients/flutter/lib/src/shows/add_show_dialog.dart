@@ -157,6 +157,11 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   Timer? _searchTimer;
   var _searchId = 0;
   var _results = const <TmdbSearchResult>[];
+
+  /// The text [_results] were searched for, or null when they answer
+  /// none (cleared, or a failed search). Enter on the same text opens from
+  /// them instead of searching TMDB again.
+  String? _resultsQuery;
   var _showAllResults = false;
   var _loading = false;
   String? _error;
@@ -210,6 +215,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _searchId++;
       setState(() {
         _results = const [];
+        _resultsQuery = null;
         _showAllResults = false;
       });
       return;
@@ -229,6 +235,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       if (!mounted || searchId != _searchId) return;
       setState(() {
         _results = results;
+        _resultsQuery = query;
         _showAllResults = false;
         _error = null;
       });
@@ -236,34 +243,38 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       if (!mounted || searchId != _searchId) return;
       setState(() {
         _results = const [];
+        _resultsQuery = null;
         _error = _searchFailureMessage(e);
       });
     }
   }
 
   /// Enter or the arrow: the first result not already in the library.
+  /// Results already loaded for the same text are used as they are;
+  /// searching again would only repeat the request.
   Future<void> _searchAndOpen() async {
     final searchShows = widget.searchShows;
     final query = _searchController.text.trim();
     if (searchShows == null || query.isEmpty || _loading) return;
     _searchTimer?.cancel();
     final searchId = ++_searchId;
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
     List<TmdbSearchResult> results;
-    String? failure;
-    try {
-      results = await searchShows(query);
-    } catch (e) {
-      results = const [];
-      failure = _searchFailureMessage(e);
-    }
-    if (!mounted || searchId != _searchId) return;
-    if (failure != null) {
-      _goManual(query, failure);
-      return;
+    if (_resultsQuery == query) {
+      results = _results;
+    } else {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+      try {
+        results = await searchShows(query);
+      } catch (e) {
+        if (mounted && searchId == _searchId) {
+          _goManual(query, _searchFailureMessage(e));
+        }
+        return;
+      }
+      if (!mounted || searchId != _searchId) return;
     }
     final match = results.where((result) => !_isTracked(result)).firstOrNull;
     if (match != null) {
@@ -273,6 +284,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       setState(() {
         _loading = false;
         _results = results;
+        _resultsQuery = query;
       });
     } else {
       _goManual(query);
@@ -288,6 +300,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     setState(() {
       _loading = true;
       _results = const [];
+      _resultsQuery = null;
     });
     TmdbShowBundle bundle;
     try {
@@ -331,6 +344,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _manualNote = note;
       _loading = false;
       _results = const [];
+      _resultsQuery = null;
       _bundle = null;
       _tmdbData = null;
       _suggestions = ServiceSuggestions.none;

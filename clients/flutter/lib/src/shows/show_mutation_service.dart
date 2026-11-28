@@ -58,12 +58,21 @@ class ShowMutationService {
       if (tmdbId == null) continue;
 
       final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-      final bundle = await tmdbService.fetchTitleBundle(
-        ShowPayloadHelper.extractMediaTypeFromShow(show),
-        tmdbId,
-        currentSeason:
-            ShowPayloadHelper.asIntValue(existingPayload['currentSeason']) ?? 1,
-      );
+      final TmdbShowBundle bundle;
+      try {
+        bundle = await tmdbService.fetchTitleBundle(
+          ShowPayloadHelper.extractMediaTypeFromShow(show),
+          tmdbId,
+          currentSeason:
+              ShowPayloadHelper.asIntValue(existingPayload['currentSeason']) ??
+              1,
+        );
+      } catch (error) {
+        // One title TMDB can't answer for keeps its stored details, and the
+        // rest still refresh. Anything else stops the refresh.
+        if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
+        rethrow;
+      }
       final mergedPayload = ShowPayloadHelper.buildShowPayload(
         id: show.id,
         profileId: show.profileId,

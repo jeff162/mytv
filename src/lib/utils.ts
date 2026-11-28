@@ -5,7 +5,7 @@
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Show, ShowStatus, TmdbSeason, TmdbShowData } from "./types";
+import type { Show, ShowStatus, TmdbSeason, TmdbSeasonDetails, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
@@ -77,6 +77,27 @@ function normalizeSeason(s: TmdbSeason): TmdbSeason {
       air_date: e.air_date ?? e.airDate ?? null,
     })),
   };
+}
+
+// A season's episodes from stored TMDB details, in the shape the season
+// route (`/api/tmdb/show/:id/season/:season`) answers, or null when only
+// the count is stored. A show's details carry the episodes of the seasons
+// around its latest (`episodeDateSeasonTargets`), so a picker reads them
+// here and asks TMDB only for the others. Flutter's `hasStoredEpisodes`
+// makes the same check.
+export function storedSeasonEpisodes(
+  raw: TmdbShowData | string | null | undefined,
+  seasonNumber: number,
+): TmdbSeasonDetails["episodes"] | null {
+  const season = parseTmdbData(raw)?.seasons?.find((s) => s.season_number === seasonNumber);
+  if (!season?.episodes?.length) return null;
+  return season.episodes
+    .filter((e) => typeof e.episode_number === "number")
+    .map((e) => ({
+      episodeNumber: e.episode_number!,
+      name: e.name || `Episode ${e.episode_number}`,
+      airDate: e.air_date ?? null,
+    }));
 }
 
 export function hasAiredByDate(airDate?: string | null, now = new Date()) {

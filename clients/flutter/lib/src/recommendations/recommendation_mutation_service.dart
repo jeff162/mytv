@@ -10,6 +10,7 @@ import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 import '../tmdb/tmdb_models.dart';
+import '../tmdb/tmdb_service.dart';
 import 'recommender_rows.dart';
 
 class RecommendationMutationService {
@@ -293,8 +294,10 @@ class RecommendationMutationService {
     )) {
       try {
         if (await fillTmdbDetails(recommendation, fetchDetails)) updated++;
-      } catch (_) {
-        // Offline or unknown to TMDB: try again next refresh.
+      } catch (error) {
+        // Unknown to TMDB: try again next refresh. Anything else (offline,
+        // a rate limit) would fail the rest too, so the refresh stops.
+        if (!TmdbServiceException.affectsOnlyThisTitle(error)) rethrow;
       }
     }
     return updated;

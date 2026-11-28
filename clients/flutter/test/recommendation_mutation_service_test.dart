@@ -9,6 +9,7 @@ import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 import 'support/test_database.dart';
 
@@ -225,13 +226,28 @@ void main() {
     expect(await service.refreshTmdbDetails(fetch), 1);
     expect((await stored()).tmdbData?['vote_average'], 8.1);
 
-    // When TMDB cannot answer, the refresh keeps what was stored.
+    // When TMDB no longer knows the title, the refresh keeps what was
+    // stored and goes on.
     expect(
       await service.refreshTmdbDetails(
-        (_, _) async => throw Exception('offline'),
+        (_, _) async =>
+            throw TmdbServiceException('not found', statusCode: 404),
       ),
       0,
     );
+    expect((await stored()).tmdbData?['vote_average'], 8.1);
+
+    // Offline or rate limited, every title would fail the same way, so
+    // the refresh stops and the scheduler tries again later.
+    for (final error in [
+      Exception('offline'),
+      TmdbServiceException('slow down', statusCode: 429),
+    ]) {
+      await expectLater(
+        service.refreshTmdbDetails((_, _) async => throw error),
+        throwsA(same(error)),
+      );
+    }
     expect((await stored()).tmdbData?['vote_average'], 8.1);
     expect((await stored()).updatedAt, recommendation.updatedAt);
     expect(

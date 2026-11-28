@@ -1,9 +1,12 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/security/secure_settings_service.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
@@ -402,5 +405,93 @@ void main() {
         expect(queuedPayload['isArchived'], isFalse);
       },
     );
+
+    group('TMDB refresh', () {
+      // Three shows, TMDB ids 1 to 3; [respond] answers TMDB by id.
+      Future<(ShowMutationService, String, List<String>)> seed(
+        http.Response Function(int tmdbId) respond,
+      ) async {
+        final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+        final profileId = 'refresh-$suffix';
+        for (var tmdbId = 1; tmdbId <= 3; tmdbId++) {
+          await database.upsertShow(
+            LocalShow(
+              id: 'show-$tmdbId-$suffix',
+              profileId: profileId,
+              title: 'Show $tmdbId',
+              status: 'watching',
+              updatedAt: 1000,
+              rawJson: jsonEncode({
+                'id': 'show-$tmdbId-$suffix',
+                'profileId': profileId,
+                'title': 'Show $tmdbId',
+                'tmdbId': tmdbId,
+                'currentSeason': 1,
+                'currentEpisode': 0,
+                'updatedAt': 1000,
+              }),
+            ),
+          );
+        }
+        final requests = <String>[];
+        final client = MockClient((request) async {
+          requests.add(request.url.path);
+          return respond(int.parse(request.url.pathSegments.last));
+        });
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(
+            httpClient: client,
+            database: database,
+            secureSettings: _KeyedSettings(database),
+          ),
+          profileIdProvider: () async => profileId,
+        );
+        return (service, profileId, requests);
+      }
+
+      http.Response renamed(int tmdbId) => http.Response(
+        jsonEncode({'id': tmdbId, 'name': 'Show $tmdbId (TMDB)'}),
+        200,
+      );
+
+      test(
+        'a title TMDB no longer knows is skipped and the rest refresh',
+        () async {
+          final (service, profileId, _) = await seed(
+            (tmdbId) =>
+                tmdbId == 1 ? http.Response('{}', 404) : renamed(tmdbId),
+          );
+
+          expect(await service.refreshTmdbMetadataForActiveProfile(), 2);
+          final titles = {
+            for (final show in await database.getShows(profileId: profileId))
+              show.title,
+          };
+          expect(titles, {'Show 1', 'Show 2 (TMDB)', 'Show 3 (TMDB)'});
+        },
+      );
+
+      for (final status in [401, 429, 500]) {
+        test('a $status stops the refresh before its other requests', () async {
+          final (service, _, requests) = await seed(
+            (_) => http.Response('{}', status),
+          );
+
+          await expectLater(
+            service.refreshTmdbMetadataForActiveProfile(),
+            throwsA(isA<TmdbServiceException>()),
+          );
+          expect(requests, hasLength(1));
+        });
+      }
+    });
   });
+}
+
+class _KeyedSettings extends SecureSettingsService {
+  _KeyedSettings(LocalDatabase database) : super(database: database);
+
+  @override
+  Future<String?> readTmdbApiKey() async => 'test-key';
 }

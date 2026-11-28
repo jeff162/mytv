@@ -2,9 +2,69 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/security/secure_settings_service.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
+import 'support/test_database.dart';
+
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test("a show's bundle takes one request, plus each season once", () async {
+    final database = await initializeTestDatabase();
+    final requests = <String>[];
+    final client = MockClient((request) async {
+      requests.add(request.url.path);
+      if (request.url.path.contains('/season/')) {
+        return http.Response(jsonEncode({'episodes': []}), 200);
+      }
+      return http.Response(
+        jsonEncode({
+          'id': 7,
+          'name': 'Example',
+          'last_episode_to_air': {'season_number': 2},
+          'seasons': [
+            {'season_number': 1},
+            {'season_number': 2},
+          ],
+          'watch/providers': {
+            'results': {
+              'US': {
+                'flatrate': [
+                  {'provider_name': 'Netflix'},
+                ],
+              },
+            },
+          },
+        }),
+        200,
+      );
+    });
+    final service = TmdbService(
+      httpClient: client,
+      database: database,
+      secureSettings: _KeyedSettings(database),
+    );
+
+    final bundle = await service.fetchShowBundle(7, currentSeason: 1);
+
+    expect(requests..sort(), [
+      '/3/tv/7',
+      '/3/tv/7/season/1',
+      '/3/tv/7/season/2',
+    ]);
+    expect(bundle.rawDetails['watch_providers'], {
+      'flatrate': [
+        {'provider_name': 'Netflix'},
+      ],
+    });
+    expect(bundle.rawDetails['service'], 'Netflix');
+    expect(bundle.rawDetails.containsKey('watch/providers'), isFalse);
+  });
+
   for (final fixtureCase in _cases('tmdb-search.json')) {
     test('tmdb search fixture: ${fixtureCase['id']}', () {
       final results = TmdbService.readSearchResults(
@@ -51,4 +111,11 @@ List<Map<String, dynamic>> _cases(String name) {
     }
     directory = parent;
   }
+}
+
+class _KeyedSettings extends SecureSettingsService {
+  _KeyedSettings(LocalDatabase database) : super(database: database);
+
+  @override
+  Future<String?> readTmdbApiKey() async => 'test-key';
 }

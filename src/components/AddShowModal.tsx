@@ -20,8 +20,14 @@ import {
   hasAiredByDate,
   parseTmdbData,
   sortSeasonsByAirDate,
+  storedSeasonEpisodes,
 } from "../lib/utils";
-import type { SearchResult, ShowStatus, TmdbSearchSuggestion } from "../lib/types";
+import type {
+  SearchResult,
+  ShowStatus,
+  TmdbSearchSuggestion,
+  TmdbSeasonDetails,
+} from "../lib/types";
 import ServicePicker from "./ServicePicker";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
@@ -60,6 +66,10 @@ export default function AddShowModal({
   const [titleInput, setTitleInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<any[]>([]);
+  // The text `suggestions` were searched for, or null when they answer
+  // none. Enter on the same text opens from them instead of searching
+  // TMDB again.
+  const [suggestionsFor, setSuggestionsFor] = useState<string | null>(null);
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [showAllResults, setShowAllResults] = useState(false);
   const [details, setDetails] = useState<SearchResult | null>(null);
@@ -118,8 +128,11 @@ export default function AddShowModal({
     if (reachable) setSearchOffline(false);
   }, [reachable]);
 
-  // Debounced suggestion fetch
+  // Debounced suggestion fetch. Not while a result is opening: picking a
+  // suggestion puts its title in the box, and Enter searches already, so
+  // either would otherwise send TMDB a second search for the same title.
   React.useEffect(() => {
+    if (loading) return;
     const timer = setTimeout(async () => {
       if (titleInput.trim().length >= 3 && step === "search") {
         try {
@@ -137,6 +150,7 @@ export default function AddShowModal({
           });
 
           setSuggestions(mapped);
+          setSuggestionsFor(titleInput);
           setShowSuggestions(true);
         } catch (error) {
           if (error instanceof ServerUnreachableError) goManualOffline(titleInput);
@@ -144,13 +158,14 @@ export default function AddShowModal({
         }
       } else {
         setSuggestions([]);
+        setSuggestionsFor(null);
         setShowSuggestions(false);
         setShowAllResults(false);
       }
     }, 400);
 
     return () => clearTimeout(timer);
-  }, [titleInput, step, existingShows, goManualOffline]);
+  }, [titleInput, step, loading, existingShows, goManualOffline]);
 
   // Opens the confirm step on a search result, or manual entry with the
   // title filled in when there is none.
@@ -188,9 +203,24 @@ export default function AddShowModal({
 
   // Enter or the arrow takes TMDB's first result for the typed title,
   // TV or movie; the confirm step's badge shows which it found.
+  // Suggestions already loaded for the same text answer it: the first is
+  // what `/api/search` would open, so it opens by id without searching
+  // again, and none found goes to manual entry as a search with no match
+  // does.
   const handleSearch = () => {
     const query = titleInput;
     if (!query.trim()) return;
+    if (suggestionsFor === query) {
+      const first: TmdbSearchSuggestion | undefined = suggestions[0];
+      if (first) {
+        void openResult(() => api.getSearchResult(first.mediaType, first.tmdbId), query);
+      } else {
+        setShowSuggestions(false);
+        setCustomInfo((prev) => ({ ...prev, title: query }));
+        setStep("manual");
+      }
+      return;
+    }
     void openResult(() => api.searchShow(query), query);
   };
 
@@ -202,20 +232,30 @@ export default function AddShowModal({
     );
   };
 
-  // Fetch episodes when details or season changes
+  // The chosen season's episodes: from the result's details when they
+  // hold them, else from TMDB.
   React.useEffect(() => {
     const tmdbId = details?.mediaType === "movie" ? undefined : details?.tmdbId;
     if (tmdbId && customInfo.season !== undefined) {
+      const showEpisodes = (list: TmdbSeasonDetails["episodes"]) => {
+        setEpisodes(list);
+        // An episode past the new season's end goes back to not started.
+        if (list.length > 0 && customInfo.episode > list.length) {
+          setCustomInfo((prev) => ({ ...prev, episode: 0 }));
+        }
+      };
+      const stored = storedSeasonEpisodes(details?.tmdbData, customInfo.season);
+      if (stored) {
+        setLoadingEpisodes(false);
+        showEpisodes(stored);
+        return;
+      }
       const fetchEpisodes = async () => {
         setLoadingEpisodes(true);
         setEpisodes([]); // Clear current episodes while fetching
         try {
           const data = await api.getSeasonDetails(tmdbId, customInfo.season);
-          setEpisodes(data.episodes || []);
-          // Check if current episode selection is valid for new list
-          if (data.episodes?.length > 0 && customInfo.episode > data.episodes.length) {
-            setCustomInfo((prev) => ({ ...prev, episode: 0 }));
-          }
+          showEpisodes(data.episodes || []);
         } catch (error) {
           console.error("Failed to fetch episodes", error);
           setEpisodes([]);
@@ -225,7 +265,7 @@ export default function AddShowModal({
       };
       fetchEpisodes();
     }
-  }, [details?.tmdbId, details?.mediaType, customInfo.season]);
+  }, [details?.tmdbId, details?.mediaType, details?.tmdbData, customInfo.season]);
 
   const handleSave = async () => {
     if (!activeProfile) return;

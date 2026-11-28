@@ -9,6 +9,7 @@ import {
   getWatchedProgressUpdate,
   hasAiredByDate,
   hasNewContent,
+  storedSeasonEpisodes,
   todayCalendarDate,
 } from "../../src/lib/utils";
 import type { Show } from "../../src/lib/types";
@@ -159,4 +160,33 @@ test("a recommendation card reads year, seasons and rating from stored TMDB deta
     },
   );
   assert.equal(getRecommendationDetails(null), null);
+});
+
+test("a season's stored episodes are read in the season route's shape", () => {
+  const tmdbData = {
+    seasons: [
+      { season_number: 1, episode_count: 8 },
+      {
+        season_number: 2,
+        episode_count: 2,
+        episodes: [
+          { episode_number: 1, name: "Pilot", air_date: "2025-01-01" },
+          { episode_number: 2, name: "", air_date: null },
+        ],
+      },
+      // An older cached row's camelCase.
+      { seasonNumber: 3, episodes: [{ episodeNumber: 1, airDate: "2026-01-01" }] },
+    ],
+  };
+  assert.deepEqual(storedSeasonEpisodes(tmdbData, 2), [
+    { episodeNumber: 1, name: "Pilot", airDate: "2025-01-01" },
+    { episodeNumber: 2, name: "Episode 2", airDate: null },
+  ]);
+  assert.deepEqual(storedSeasonEpisodes(JSON.stringify(tmdbData), 3), [
+    { episodeNumber: 1, name: "Episode 1", airDate: "2026-01-01" },
+  ]);
+  // Only a count: Add Show asks TMDB for these.
+  assert.equal(storedSeasonEpisodes(tmdbData, 1), null);
+  assert.equal(storedSeasonEpisodes(tmdbData, 4), null);
+  assert.equal(storedSeasonEpisodes(null, 1), null);
 });
