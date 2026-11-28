@@ -3,6 +3,7 @@
 
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
+import 'movie_availability.dart';
 import 'show_payload_helper.dart';
 
 typedef LibraryBuckets = ({
@@ -24,6 +25,8 @@ typedef ArchivedGroups = ({
 /// holds both clients to the same result, so change them together.
 /// - Archived wins over suspended: an archived show on a paused source is in
 ///   the archive, not the suspended section.
+/// - Active and Suspended hold shows only: a movie not yet watched lives on
+///   Watch Now's Movies view, and a watched one in the archive.
 /// - Titles and group names sort case-insensitively and accent-aware, so
 ///   "Émile" sorts with E and "fubo" sorts before "Hulu".
 /// - Archive splits into "Completed" (alphabetical;
@@ -62,6 +65,8 @@ class LibraryOrdering {
     for (final show in shows) {
       if (show.isArchived) {
         archived.add(show);
+      } else if (MovieAvailabilityRules.isMovie(show)) {
+        continue;
       } else if (SourceHelper.isShowSuspended(show, sources)) {
         suspended.add(show);
       } else {

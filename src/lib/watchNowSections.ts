@@ -14,8 +14,10 @@
 // - New Releases: every other show with something new (see hasNewContent); a
 //   suspended show counts only what aired after the suspension. Listed in the
 //   order the shows arrive, most recently changed first.
+// - Movies are in neither: they have their own view (movieAvailability.ts).
 
 import type { AnnotatedShow } from "./libraryGroups";
+import { isMovie } from "./titleIdentity";
 import type { Show } from "./types";
 import { getUnwatchedCount, hasAiredSeasonData, hasNewContent, hasNewContentSince } from "./utils";
 
@@ -24,14 +26,14 @@ function isActiveWatching(show: AnnotatedShow) {
 }
 
 export function isAvailableNow(show: AnnotatedShow): boolean {
-  if (!isActiveWatching(show)) return false;
+  if (isMovie(show) || !isActiveWatching(show)) return false;
   return !(getUnwatchedCount(show) === 0 && hasAiredSeasonData(show));
 }
 
 // The latest aired episode when the show is listed under New Releases (what
 // Dismiss acknowledges), otherwise false.
 export function newReleaseEpisode(show: AnnotatedShow) {
-  if (isActiveWatching(show)) return false;
+  if (isMovie(show) || isActiveWatching(show)) return false;
   return show.isSuspended ? hasNewContentSince(show, show.suspendedSince) : hasNewContent(show);
 }
 

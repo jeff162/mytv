@@ -22,7 +22,7 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. [Movies](backlog/movies.md), which adds the page filter's Type group.
+1. [Movies](backlog/movies.md): recommendations, sharing and the page filter's Type group.
 2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; scope it before starting.
@@ -116,6 +116,7 @@ Primary Flutter surfaces:
 | Undo notifications | Multiple watched actions stack notifications from the top of the screen; each has its own undo and dismiss; undoing one restarts the undo window on the rest; undo reverses the change with no further message. | matched | Undo writes the pre-click progress onto the current row (`ShowMutationService.undoWatchedProgress`) so it carries the server's current progress version and is not rejected as stale once the Watched change has synced. Flutter's shared `ToastController`/`ToastStack` ports the web `ToastContext` (position, styling, 5 s undo / 3 s message, timer restart), with widget tests for order and restart. `ToastLayer` draws them above the navigator, so messages show over pages and dialogs too. All Flutter messages, including the former snackbars, use it. |
 | Progress and Notes actions | The "Up Next / Last watched" line opens Update Progress, as on the Library card. The pencil beside the title opens the Notes dialog, because the Watched button leaves no room for an action row. | matched | Same Update Progress dialog as Library, and the same Notes dialog as the Library card's Notes action (see _Show card actions_ in [ui-patterns](ui-patterns.md#show-card-actions)). Widget test in `watch_now_tab_content_test.dart`. |
 | Start watching | Start Watching on a new-release card sets the show watching and unarchived and records the time as last watched, which moves it to the top of Available Now. Disabled while its source is suspended. Dismiss acknowledges the latest aired episode. Neither shows a message. | matched | |
+| Movie cards | The Shows / Movies selector under the header, remembered on the device. Movies in Available, Elsewhere and Coming; a card shows year and runtime, title, the Notes pencil, an availability line that opens every provider by kind (with "Your source" or "Paused" on the profile's sources, Add as source on a service to watch on that is not one, the JustWatch credit and a TMDB link), and Watched, which opens the archive dialog; the NEW strip while the movie became available in the last week. Delete is in the Notes dialog. | matched | Sections, lines and the NEW date come from `movie_availability.dart`, held to the web's `movieAvailability.ts` by `test/fixtures/movie-availability.json`; the view is `movie_watch_list.dart`, with a widget test. |
 
 ## Library Page
 

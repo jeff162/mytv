@@ -34,6 +34,35 @@ class ShowPayloadHelper {
     return <String, Object?>{};
   }
 
+  static const _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// Formats like the web `formatDate` ("May 2, 2026"). An epoch-millisecond
+  /// instant shows its local date, so a late-evening watch keeps its local
+  /// day; a calendar date string such as a season air date is shown as
+  /// written.
+  static String? formatDate(Object? value) {
+    final date = switch (value) {
+      int ms => DateTime.fromMillisecondsSinceEpoch(ms),
+      String text => DateTime.tryParse(text),
+      _ => null,
+    };
+    if (date == null) return null;
+    return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
+  }
+
   static int? asIntValue(Object? value) {
     if (value is int) return value;
     if (value is num) return value.toInt();
@@ -255,6 +284,7 @@ class ShowPayloadHelper {
   /// archiving calls completed. The web's `isFullyWatched` explains the
   /// rule; the show-parity fixture holds both to it.
   static bool isFullyWatched(Map<String, Object?> payload) {
+    if (mediaTypeOf(payload) == MediaType.movie) return true;
     final tmdbData = extractTmdbData(payload);
     final seasonsValue = tmdbData?['seasons'];
     if (seasonsValue is List<dynamic> && seasonsValue.isNotEmpty) {

@@ -572,7 +572,7 @@
     "watching-last-aired-episode"
   ],
   "library": {
-    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed).",
+    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed). Movies are kept out of Active and Suspended (they live on Watch Now's Movies view), and a watched movie is in Completed.",
     "sources": [
       {
         "id": "src-netflix",
@@ -727,6 +727,30 @@
         "status": "caught-up",
         "isArchived": true,
         "service": "Netflix"
+      },
+      {
+        "id": "movie-unwatched",
+        "title": "Aaa Movie",
+        "mediaType": "movie",
+        "status": "watching",
+        "isArchived": false,
+        "service": null
+      },
+      {
+        "id": "movie-on-paused-source",
+        "title": "Bbb Movie",
+        "mediaType": "movie",
+        "status": "watching",
+        "isArchived": false,
+        "service": "fubo"
+      },
+      {
+        "id": "movie-watched",
+        "title": "Nnn Movie",
+        "mediaType": "movie",
+        "status": "completed",
+        "isArchived": true,
+        "service": null
       }
     ],
     "expected": {
@@ -753,6 +777,7 @@
           "completed-angstrom",
           "completed-caught-up",
           "completed-mid",
+          "movie-watched",
           "completed-zeta"
         ]
       }
@@ -995,7 +1020,7 @@
     }
   },
   "archive": {
-    "description": "What archiving a show records: completed when every aired episode has been watched, otherwise archived (Finished Early), which never surfaces new episodes. Read by isFullyWatched in both clients.",
+    "description": "What archiving a show records: completed when every aired episode has been watched, otherwise archived (Finished Early), which never surfaces new episodes. Read by isFullyWatched in both clients. A movie has no episodes, so archiving a watched movie records completed.",
     "cases": [
       {
         "id": "ended-show-fully-watched",
@@ -1264,6 +1289,15 @@
           "totalSeasons": 3
         },
         "expected": "archived"
+      },
+      {
+        "id": "movie",
+        "show": {
+          "mediaType": "movie",
+          "currentSeason": 1,
+          "currentEpisode": 0
+        },
+        "expected": "completed"
       }
     ]
   }

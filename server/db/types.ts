@@ -61,6 +61,7 @@ export interface ShowRow {
   lastWatchedAt: number | null;
   createdAt: number;
   updatedAt: number;
+  availableSince: number | null;
 }
 
 export interface SourceRow {

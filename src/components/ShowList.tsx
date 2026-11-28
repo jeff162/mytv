@@ -40,6 +40,8 @@ import {
   getSeasonLabel,
 } from "../lib/utils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
+import { isMovie } from "../lib/titleIdentity";
+import { MediaTypeBadge } from "./MediaType";
 import {
   groupArchivedShows,
   groupSuspendedShows,
@@ -110,24 +112,30 @@ const ShowCard = memo(
               <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate italic tracking-tight mb-0.5">
                 {show.title}
               </h3>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate max-w-[100px]">
-                  {displayService}
-                </span>
-                <span className="w-1 h-1 bg-zinc-200 dark:bg-zinc-700 rounded-full shrink-0" />
-                <button
-                  onClick={() => setShowUpdateModal(show)}
-                  className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
-                  title="Update Progress"
-                >
-                  {(() => {
-                    const nextEpisode = getNextEpisodeString(show);
-                    return nextEpisode
-                      ? `Up Next: ${nextEpisode}`
-                      : `Last watched: ${getLastWatchedEpisodeString(show)}`;
-                  })()}
-                </button>
-              </div>
+              {/* A movie is only here once watched (in the archive), and has
+                  no service or position to show. */}
+              {isMovie(show) ? (
+                <MediaTypeBadge mediaType="movie" />
+              ) : (
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate max-w-[100px]">
+                    {displayService}
+                  </span>
+                  <span className="w-1 h-1 bg-zinc-200 dark:bg-zinc-700 rounded-full shrink-0" />
+                  <button
+                    onClick={() => setShowUpdateModal(show)}
+                    className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
+                    title="Update Progress"
+                  >
+                    {(() => {
+                      const nextEpisode = getNextEpisodeString(show);
+                      return nextEpisode
+                        ? `Up Next: ${nextEpisode}`
+                        : `Last watched: ${getLastWatchedEpisodeString(show)}`;
+                    })()}
+                  </button>
+                </div>
+              )}
             </div>
             <div className="flex flex-col items-end gap-1">
               {(() => {

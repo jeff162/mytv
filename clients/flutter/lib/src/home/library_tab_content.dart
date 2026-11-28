@@ -8,9 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
 import '../shows/library_ordering.dart';
+import '../shows/media_type_widgets.dart';
+import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
+import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
@@ -665,55 +668,60 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 2,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 100),
-                      child: Text(
-                        presentation.serviceLabel.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 9,
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 0.9,
-                          color: palette.textTertiary,
+                // A movie is only here once watched (in the archive), and
+                // has no service or position to show.
+                if (MovieAvailabilityRules.isMovie(show))
+                  const MediaTypeBadge(mediaType: MediaType.movie)
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 2,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 100),
+                        child: Text(
+                          presentation.serviceLabel.toUpperCase(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 9,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.9,
+                            color: palette.textTertiary,
+                          ),
                         ),
                       ),
-                    ),
-                    Container(
-                      width: 4,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: palette.borderStrong,
-                        shape: BoxShape.circle,
+                      Container(
+                        width: 4,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: palette.borderStrong,
+                          shape: BoxShape.circle,
+                        ),
                       ),
-                    ),
-                    Tooltip(
-                      message: 'Update Progress',
-                      child: InkWell(
-                        onTap: widget.onUpdateProgress,
-                        hoverColor: palette.accentTint,
-                        borderRadius: BorderRadius.circular(4),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          child: Text(
-                            presentation.progressLabel,
-                            style: TextStyle(
-                              fontSize: 10,
-                              height: 1.5,
-                              fontWeight: FontWeight.w900,
-                              color: palette.accent,
+                      Tooltip(
+                        message: 'Update Progress',
+                        child: InkWell(
+                          onTap: widget.onUpdateProgress,
+                          hoverColor: palette.accentTint,
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              presentation.progressLabel,
+                              style: TextStyle(
+                                fontSize: 10,
+                                height: 1.5,
+                                fontWeight: FontWeight.w900,
+                                color: palette.accent,
+                              ),
                             ),
                           ),
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -1062,7 +1070,7 @@ class _LibraryShowPresentation {
     final upcomingLabel = upcoming == null
         ? null
         : upcoming.status == 'scheduled' && upcoming.airDate != null
-        ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${_formatDate(upcoming.airDate)}'
+        ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${ShowPayloadHelper.formatDate(upcoming.airDate)}'
         : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
     final posterUrl = ShowPayloadHelper.posterUrl(
       payload,
@@ -1074,7 +1082,7 @@ class _LibraryShowPresentation {
         .clamp(0, maxRating)
         .toInt();
     final commentsLabel = ShowPayloadHelper.asStringValue(payload['comments']);
-    final lastWatchedLabel = _formatDate(
+    final lastWatchedLabel = ShowPayloadHelper.formatDate(
       ShowPayloadHelper.asIntValue(payload['lastWatchedAt']),
     );
 
@@ -1111,35 +1119,6 @@ class _LibraryShowPresentation {
       lastWatchedLabel: lastWatchedLabel,
       commentsLabel: commentsLabel,
     );
-  }
-
-  static const _monthNames = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec',
-  ];
-
-  /// Formats like the web `formatDate` ("May 2, 2026"). An epoch-millisecond
-  /// instant shows its local date, so a late-evening watch keeps its local
-  /// day; a calendar date string such as a season air date is shown as
-  /// written.
-  static String? _formatDate(Object? value) {
-    final date = switch (value) {
-      int ms => DateTime.fromMillisecondsSinceEpoch(ms),
-      String text => DateTime.tryParse(text),
-      _ => null,
-    };
-    if (date == null) return null;
-    return '${_monthNames[date.month - 1]} ${date.day}, ${date.year}';
   }
 }
 

@@ -472,6 +472,99 @@ void main() {
         },
       );
 
+      test(
+        'a movie that has just become available on a source is marked new',
+        () async {
+          final suffix = DateTime.now().microsecondsSinceEpoch.toString();
+          final profileId = 'refresh-movie-$suffix';
+          await database.upsertSource(
+            LocalSource(
+              id: 'netflix-$suffix',
+              profileId: profileId,
+              name: 'Netflix',
+              type: 'streaming',
+              isActive: true,
+              updatedAt: 1000,
+            ),
+          );
+          Future<void> addMovie(int tmdbId, Map<String, Object?> providers) {
+            return database.upsertShow(
+              LocalShow(
+                id: 'movie-$tmdbId-$suffix',
+                profileId: profileId,
+                title: 'Movie $tmdbId',
+                status: 'watching',
+                updatedAt: 1000,
+                rawJson: jsonEncode({
+                  'id': 'movie-$tmdbId-$suffix',
+                  'mediaType': 'movie',
+                  'tmdbId': tmdbId,
+                  'tmdbData': {'watch_providers': providers},
+                }),
+              ),
+            );
+          }
+
+          await addMovie(1, {
+            'rent': [
+              {'provider_name': 'Apple TV'},
+            ],
+          });
+          await addMovie(2, {
+            'flatrate': [
+              {'provider_name': 'Netflix'},
+            ],
+          });
+          final client = MockClient((request) async {
+            final id = int.parse(request.url.pathSegments.last);
+            return http.Response(
+              jsonEncode({
+                'id': id,
+                'title': 'Movie $id',
+                'watch/providers': {
+                  'results': {
+                    'US': {
+                      'flatrate': [
+                        {'provider_name': 'Netflix'},
+                      ],
+                    },
+                  },
+                },
+              }),
+              200,
+            );
+          });
+          final service = ShowMutationService(
+            database: database,
+            tmdbService: TmdbService(
+              httpClient: client,
+              database: database,
+              secureSettings: _KeyedSettings(database),
+            ),
+            profileIdProvider: () async => profileId,
+          );
+
+          final before = DateTime.now().millisecondsSinceEpoch;
+          await service.refreshTmdbMetadataForActiveProfile();
+          Future<Object?> availableSince(int tmdbId) async =>
+              ShowPayloadHelper.decodeObjectMap(
+                (await database.getShow(
+                  profileId: profileId,
+                  id: 'movie-$tmdbId-$suffix',
+                ))!.rawJson,
+              )['availableSince'];
+          expect(
+            await availableSince(1),
+            isA<int>().having(
+              (since) => since,
+              'since',
+              greaterThanOrEqualTo(before),
+            ),
+          );
+          expect(await availableSince(2), isNull);
+        },
+      );
+
       for (final status in [401, 429, 500]) {
         test('a $status stops the refresh before its other requests', () async {
           final (service, _, requests) = await seed(

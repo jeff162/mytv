@@ -3,6 +3,7 @@
 
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
+import 'movie_availability.dart';
 import 'show_payload_helper.dart';
 
 typedef WatchNowSectionLists = ({
@@ -21,6 +22,8 @@ typedef WatchNowSectionLists = ({
 ///   [ShowPayloadHelper.hasNewContent]); a suspended show counts only what
 ///   aired after the suspension. Listed in the order given, which is most
 ///   recently changed first.
+/// - Movies are in neither: they have their own view
+///   (`movie_availability.dart`).
 class WatchNowSections {
   const WatchNowSections._();
 
@@ -29,7 +32,10 @@ class WatchNowSections {
   }
 
   static bool isAvailableNow(LocalShow show, {required bool suspended}) {
-    if (!_isActiveWatching(show, suspended: suspended)) return false;
+    if (MovieAvailabilityRules.isMovie(show) ||
+        !_isActiveWatching(show, suspended: suspended)) {
+      return false;
+    }
     return ShowPayloadHelper.hasAvailableContent(
       ShowPayloadHelper.decodeObjectMap(show.rawJson),
     );
@@ -41,7 +47,10 @@ class WatchNowSections {
     required bool suspended,
     int? suspendedSince,
   }) {
-    if (_isActiveWatching(show, suspended: suspended)) return false;
+    if (MovieAvailabilityRules.isMovie(show) ||
+        _isActiveWatching(show, suspended: suspended)) {
+      return false;
+    }
     return ShowPayloadHelper.hasNewContent(
       ShowPayloadHelper.decodeObjectMap(show.rawJson),
       since: suspended ? suspendedSince : null,

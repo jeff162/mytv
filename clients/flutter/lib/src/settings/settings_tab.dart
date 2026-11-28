@@ -8,6 +8,7 @@ import '../generated/app_metadata.dart';
 import '../home/home_snapshot.dart';
 import '../home/page_header.dart';
 import '../legal/mytv_legal.dart';
+import '../shows/just_watch_credit.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
 import '../update/web_build_update.dart';
@@ -345,10 +346,13 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
 
   late final TapGestureRecognizer _tmdbLink = TapGestureRecognizer()
     ..onTap = () => widget.onOpenLink(_tmdbUrl);
+  late final TapGestureRecognizer _justWatchLink = TapGestureRecognizer()
+    ..onTap = () => widget.onOpenLink(justWatchUrl);
 
   @override
   void dispose() {
     _tmdbLink.dispose();
+    _justWatchLink.dispose();
     super.dispose();
   }
 
@@ -523,8 +527,19 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
                     mouseCursor: SystemMouseCursors.click,
                   ),
                   const TextSpan(
-                    text: ' API but is not endorsed or certified by TMDB.',
+                    text:
+                        ' API but is not endorsed or certified by TMDB. '
+                        'Where-to-watch data is from ',
                   ),
+                  TextSpan(
+                    text: 'JustWatch',
+                    style: const TextStyle(
+                      decoration: TextDecoration.underline,
+                    ),
+                    recognizer: _justWatchLink,
+                    mouseCursor: SystemMouseCursors.click,
+                  ),
+                  const TextSpan(text: '.'),
                 ],
               ),
               textAlign: TextAlign.center,

@@ -27,7 +27,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 35;
+export const LATEST_SCHEMA_VERSION = 36;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -146,7 +146,8 @@ export function buildBaseSchema(db: Database.Database): void {
       comments TEXT,
       lastWatchedAt INTEGER,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+      updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      availableSince INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS sources (
@@ -1660,6 +1661,13 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
           send.id,
         );
       }
+    },
+    36: (db) => {
+      // When a refresh found a movie newly available on one of the
+      // profile's sources, for its NEW strip (src/lib/movieAvailability.ts).
+      // Flutter keeps it in the show's rawJson, so needs no upgrade.
+      console.log("[DB] Migration v36: Movie availableSince");
+      addColumnIfMissing(db, "shows", "availableSince", "INTEGER");
     },
   };
 

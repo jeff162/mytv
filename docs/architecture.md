@@ -81,6 +81,49 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   Accept's fresh details and a recommendation card's details ask by media type.
 - **A movie has no position.** Add Show offers it no service, season, episode or Caught Up, and its
   `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
+- **Where a movie lives.** A movie is one item, so it has one home at each stage. Not yet watched, it is
+  on Watch Now under the Shows | Movies selector (remembered per browser or device), and Library Active
+  and Suspended, which hold shows only, leave it out. Watched opens the archive dialog, which records it
+  `completed` (a movie has no episodes, so `isFullyWatched` is true for one), and it is listed in the
+  Library Archive with the shows; Unarchive returns it to Watch Now. Shows' Available Now and New
+  Releases leave movies out.
+- **A movie's availability is worked out, not stored.** `src/lib/movieAvailability.ts` and Flutter's
+  `movie_availability.dart` read all of TMDB's providers each time (JustWatch data, the watch region's
+  only), because a movie's value is answering "can I watch this now" as providers change, and
+  `test/fixtures/movie-availability.json` holds both to the same results. Providers match sources as a
+  show's service suggestions do (by name, or an OTA source by network). The Movies view's sections:
+  - **Available**: an included, free or ad-supported provider is one of the profile's sources that is
+    on. Most recently added first.
+  - **Elsewhere**: released but not on a source that is on. The card's line gives the easiest way to
+    watch, in order: a source of yours that is paused, free (or with ads) on any service, rent, a
+    subscription service you do not have, buy, or not streaming. Free comes first because adding a free
+    service costs nothing, and rent comes before a subscription because renting one movie is more likely
+    than signing up for a service. Rent and buy name a store that is one of your sources first, else
+    TMDB's first: a store becomes one by making it an alias of the service it belongs to ("Apple TV
+    Store" as Same as "Apple TV"), and since stores only ever appear under rent and buy, that alias
+    never makes a movie Available. Most recently added first.
+  - **Coming**: not released. Any provider at all means released. Without one, the digital release date
+    (TMDB release type 4) decides, because a movie only in cinemas cannot be watched from a source; with
+    no digital date, a movie is coming while its theatrical release is ahead or within
+    `COMING_AFTER_THEATRICAL_DAYS`, since it is still in cinemas, and otherwise not streaming. Soonest
+    date first, undated last.
+
+  The provider list offers **Add as source** on a service to watch on (subscription, free or with
+  ads) that is not a source, which adds it as a streaming source that is on, so a movie found free on
+  Pluto TV can move to Available in one tap. Stores to rent or buy from do not offer it, because they
+  are not somewhere a show or movie is watched.
+
+  TMDB's data cannot say what the user's plan covers (a paid channel on Prime, say), which the movie's
+  notes are for, and it can lag reality by a few days.
+- **The NEW strip on a movie** marks one that became available in the last week. Providers are
+  refreshed, not logged, so each refresh records it in `shows.availableSince` (`availableSinceAfterRefresh`):
+  the refresh time when the stored and new TMDB data, judged against the same current sources, go from
+  not available to available; kept while it stays available; cleared when it is not. Turning a source
+  on therefore marks nothing new: NEW means newly streaming. It is metadata the refresh owns, like
+  `lastAiredDate`, so no edit or sync operation carries it; devices take the server's from the profile
+  snapshot and work out their own when they refresh, and backups carry it.
+- **JustWatch is credited wherever its data shows**, as TMDB's terms require: the movie provider list,
+  the Movies view, the service picker's suggestions and the About text.
 
 ### Schema evolution
 

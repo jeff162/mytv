@@ -200,6 +200,10 @@ void main() {
             onEditNotes: (show) {
               notesShow = show;
             },
+            onArchiveMovie: (show) {},
+            onAddMovieSource: (name) async {},
+            view: WatchNowView.shows,
+            onViewChanged: (view) {},
           ),
         ),
       ),
@@ -300,6 +304,10 @@ void main() {
               onMarkShowWatched: (show) {},
               onUpdateProgress: (show) {},
               onEditNotes: (show) {},
+              onArchiveMovie: (show) {},
+              onAddMovieSource: (name) async {},
+              view: WatchNowView.shows,
+              onViewChanged: (view) {},
             ),
           ),
         ),
@@ -307,6 +315,134 @@ void main() {
 
       expect(find.text('Aired After Pause'), findsOneWidget);
       expect(find.text('Aired Before Pause'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'the Movies view lists movies by section and keeps them off the Shows view',
+    (tester) async {
+      LocalShow movie(String id, String title, Map<String, Object?> tmdbData) =>
+          LocalShow(
+            id: id,
+            profileId: 'profile-1',
+            title: title,
+            status: 'watching',
+            updatedAt: 1782864000000,
+            rawJson: jsonEncode({
+              'id': id,
+              'mediaType': 'movie',
+              'createdAt': 1782864000000,
+              'tmdbData': tmdbData,
+            }),
+          );
+      final shows = [
+        movie('on-netflix', 'Streaming Film', {
+          'release_date': '2020-05-01',
+          'runtime': 125,
+          'watch_providers': {
+            'flatrate': [
+              {'provider_name': 'Netflix'},
+            ],
+            'rent': [
+              {'provider_name': 'Apple TV'},
+            ],
+          },
+        }),
+        movie('to-rent', 'Rental Film', {
+          'watch_providers': {
+            'rent': [
+              {'provider_name': 'Apple TV'},
+            ],
+          },
+        }),
+        movie('free', 'Free Film', {
+          'watch_providers': {
+            'ads': [
+              {'provider_name': 'Pluto TV'},
+            ],
+          },
+        }),
+        movie('coming', 'Future Film', {'release_date': '2999-01-01'}),
+      ];
+      final sources = [
+        const LocalSource(
+          id: 'netflix',
+          profileId: 'profile-1',
+          name: 'Netflix',
+          type: 'streaming',
+          isActive: true,
+          updatedAt: 1782864000000,
+        ),
+      ];
+      var view = WatchNowView.shows;
+      LocalShow? watched;
+      String? addedSource;
+      // Tall enough to build every section of the lazy list.
+      tester.view.physicalSize = const Size(800, 2000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => WatchNowTabContent(
+                shows: shows,
+                sources: sources,
+                posterUrlForPath: (path) => null,
+                onAddShow: () {},
+                onStartWatchingNewRelease: (show) {},
+                onDismissNewRelease: (show) {},
+                onMarkShowWatched: (show) {},
+                onUpdateProgress: (show) {},
+                onEditNotes: (show) {},
+                onArchiveMovie: (show) => watched = show,
+                onAddMovieSource: (name) async => addedSource = name,
+                view: view,
+                onViewChanged: (next) => setState(() => view = next),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('Streaming Film'), findsNothing);
+
+      await tester.tap(find.text('Movies'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('AVAILABLE'), findsOneWidget);
+      expect(find.text('ELSEWHERE'), findsOneWidget);
+      expect(find.text('COMING'), findsOneWidget);
+      expect(find.text('On Netflix'), findsOneWidget);
+      expect(find.text('Rent on Apple TV'), findsOneWidget);
+      expect(find.text('2020 · 2H 5M'), findsOneWidget);
+
+      await tester.tap(find.text('Watched').first);
+      expect(watched?.id, 'on-netflix');
+
+      await tester.tap(find.text('On Netflix'));
+      await tester.pumpAndSettle();
+      expect(find.text('Where to watch'), findsOneWidget);
+      expect(find.text('YOUR SOURCE'), findsOneWidget);
+      // Apple TV is a store to rent from, not a service to add.
+      expect(find.text('Add as source'), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Rent on Apple TV'));
+      await tester.pumpAndSettle();
+      expect(find.text('Add as source'), findsNothing);
+      await tester.tap(find.byTooltip('Close'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Free on Pluto TV'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Add as source'));
+      await tester.pumpAndSettle();
+      expect(addedSource, 'Pluto TV');
+      expect(find.text('YOUR SOURCE'), findsOneWidget);
+      expect(find.text('Add as source'), findsNothing);
     },
   );
 }

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'just_watch_credit.dart';
 
 /// The streaming-service field of the show dialogs, ported from the web's
 /// `ServicePicker`.
@@ -257,9 +258,33 @@ class _ServicePickerState extends State<ServicePicker> {
                     _buildCustomEntry(),
                   ],
                 )
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(8),
-                  child: _buildListView(),
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.all(8),
+                        child: _buildListView(),
+                      ),
+                    ),
+                    if (widget.suggestions.matches.isNotEmpty ||
+                        widget.suggestions.hint != null)
+                      DecoratedBox(
+                        decoration: BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: palette.border),
+                          ),
+                        ),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: JustWatchCredit(),
+                        ),
+                      ),
+                  ],
                 ),
         ),
       ),

@@ -9,14 +9,20 @@ import '../shows/show_payload_helper.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
-/// Watch Now, styled after the web `WatchNow` page: an in-page header,
-/// pinned "New Releases" and "Available Now" section headers (the web's
-/// sticky headers), and the same card treatments. Sizes come from the web
-/// Tailwind classes, and colors from [MyTvPalette] roles whose light values
-/// are the web's, so the two can be compared directly.
+/// Which of Watch Now's views is shown: shows, or movies (which have no
+/// episodes to step through, so get their own view).
+enum WatchNowView { shows, movies }
+
+/// Watch Now, styled after the web `WatchNow` page: an in-page header, the
+/// Shows | Movies selector, pinned "New Releases" and "Available Now" section
+/// headers (the web's sticky headers), and the same card treatments. Sizes
+/// come from the web Tailwind classes, and colors from [MyTvPalette] roles
+/// whose light values are the web's, so the two can be compared directly.
+/// The Movies view is [MovieWatchList].
 class WatchNowTabContent extends StatelessWidget {
   const WatchNowTabContent({
     super.key,
@@ -29,6 +35,10 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onMarkShowWatched,
     required this.onUpdateProgress,
     required this.onEditNotes,
+    required this.onArchiveMovie,
+    required this.onAddMovieSource,
+    required this.view,
+    required this.onViewChanged,
     this.profileButton,
     this.filterButton,
     this.onClearFilter,
@@ -43,6 +53,14 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onMarkShowWatched;
   final ValueChanged<LocalShow> onUpdateProgress;
   final ValueChanged<LocalShow> onEditNotes;
+
+  /// A movie card's Watched: opens the archive dialog.
+  final ValueChanged<LocalShow> onArchiveMovie;
+
+  /// Add as source in a movie's provider list.
+  final Future<void> Function(String name) onAddMovieSource;
+  final WatchNowView view;
+  final ValueChanged<WatchNowView> onViewChanged;
   final Widget? profileButton;
 
   /// The page filter's header button, beside Add.
@@ -80,77 +98,95 @@ class WatchNowTabContent extends StatelessWidget {
             ),
           ),
         ),
-        if (newReleases.isNotEmpty)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          sliver: SliverToBoxAdapter(
+            child: _ViewTabs(value: view, onChanged: onViewChanged),
+          ),
+        ),
+        if (view == WatchNowView.movies)
+          MovieWatchList(
+            shows: shows,
+            sources: sources,
+            posterUrlForPath: posterUrlForPath,
+            onEditNotes: onEditNotes,
+            onWatched: onArchiveMovie,
+            onAddSource: onAddMovieSource,
+            onClearFilter: onClearFilter,
+          )
+        else ...[
+          if (newReleases.isNotEmpty)
+            SliverMainAxisGroup(
+              slivers: [
+                PinnedHeaderSliver(
+                  child: WatchNowSectionHeader(
+                    label: 'NEW RELEASES',
+                    // Blended onto the page first: content scrolls under this
+                    // pinned header, and a dark palette's tint is see-through.
+                    background: Color.alphaBlend(
+                      palette.accentTint,
+                      palette.page,
+                    ).faded(0.9),
+                    border: palette.accentBorder.faded(0.5),
+                    foreground: palette.accent,
+                    countForeground: palette.onAccent,
+                    showDot: true,
+                    count: newReleases.length,
+                  ),
+                ),
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+                  sliver: SliverList.separated(
+                    itemCount: newReleases.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 12),
+                    itemBuilder: (context, index) =>
+                        _buildNewReleaseCard(context, newReleases[index]),
+                  ),
+                ),
+              ],
+            ),
           SliverMainAxisGroup(
             slivers: [
               PinnedHeaderSliver(
-                child: _SectionHeader(
-                  label: 'NEW RELEASES',
-                  // Blended onto the page first: content scrolls under this
-                  // pinned header, and a dark palette's tint is see-through.
-                  background: Color.alphaBlend(
-                    palette.accentTint,
-                    palette.page,
-                  ).faded(0.9),
-                  border: palette.accentBorder.faded(0.5),
-                  foreground: palette.accent,
-                  countForeground: palette.onAccent,
-                  showDot: true,
-                  count: newReleases.length,
+                child: WatchNowSectionHeader(
+                  label: 'AVAILABLE NOW',
+                  background: palette.page.faded(0.9),
+                  border: palette.border.faded(0.5),
+                  foreground: palette.textTertiary,
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-                sliver: SliverList.separated(
-                  itemCount: newReleases.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) =>
-                      _buildNewReleaseCard(context, newReleases[index]),
-                ),
-              ),
-            ],
-          ),
-        SliverMainAxisGroup(
-          slivers: [
-            PinnedHeaderSliver(
-              child: _SectionHeader(
-                label: 'AVAILABLE NOW',
-                background: palette.page.faded(0.9),
-                border: palette.border.faded(0.5),
-                foreground: palette.textTertiary,
-              ),
-            ),
-            if (activeShows.isEmpty && onClearFilter != null)
-              SliverToBoxAdapter(
-                child: FilterEmptyState(onClear: onClearFilter!),
-              )
-            else if (activeShows.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.symmetric(vertical: 32),
-                sliver: SliverToBoxAdapter(
-                  child: Text(
-                    'No shows marked as currently watching.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontStyle: FontStyle.italic,
-                      color: palette.textTertiary,
+              if (activeShows.isEmpty && onClearFilter != null)
+                SliverToBoxAdapter(
+                  child: FilterEmptyState(onClear: onClearFilter!),
+                )
+              else if (activeShows.isEmpty)
+                SliverPadding(
+                  padding: const EdgeInsets.symmetric(vertical: 32),
+                  sliver: SliverToBoxAdapter(
+                    child: Text(
+                      'No shows marked as currently watching.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontStyle: FontStyle.italic,
+                        color: palette.textTertiary,
+                      ),
                     ),
                   ),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+                  sliver: SliverList.separated(
+                    itemCount: activeShows.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 16),
+                    itemBuilder: (context, index) =>
+                        _buildWatchNowCard(context, activeShows[index]),
+                  ),
                 ),
-              )
-            else
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
-                sliver: SliverList.separated(
-                  itemCount: activeShows.length,
-                  separatorBuilder: (_, _) => const SizedBox(height: 16),
-                  itemBuilder: (context, index) =>
-                      _buildWatchNowCard(context, activeShows[index]),
-                ),
-              ),
-          ],
-        ),
+            ],
+          ),
+        ],
       ],
     );
   }
@@ -181,7 +217,7 @@ class WatchNowTabContent extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _Poster(
+            WatchNowPoster(
               url: presentation.posterUrl,
               width: 48,
               height: 64,
@@ -339,7 +375,7 @@ class WatchNowTabContent extends StatelessWidget {
           children: [
             Stack(
               children: [
-                _Poster(
+                WatchNowPoster(
                   url: presentation.posterUrl,
                   width: 64,
                   height: 96,
@@ -567,6 +603,70 @@ class WatchNowTabContent extends StatelessWidget {
   }
 }
 
+/// The Shows | Movies selector, styled as the Library's section tabs.
+class _ViewTabs extends StatelessWidget {
+  const _ViewTabs({required this.value, required this.onChanged});
+
+  final WatchNowView value;
+  final ValueChanged<WatchNowView> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    return Container(
+      padding: const EdgeInsets.all(4),
+      decoration: BoxDecoration(
+        color: palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          for (final (option, label) in const [
+            (WatchNowView.shows, 'Shows'),
+            (WatchNowView.movies, 'Movies'),
+          ])
+            Expanded(
+              child: Semantics(
+                selected: option == value,
+                button: true,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () => onChanged(option),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: option == value ? palette.segmentSelected : null,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: option == value ? palette.shadowSm : null,
+                      ),
+                      child: Text(
+                        label,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 16 / 12,
+                          fontWeight: FontWeight.w700,
+                          color: option == value
+                              ? palette.text
+                              : palette.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
 class _SmallBadge extends StatelessWidget {
   const _SmallBadge({
     required this.label,
@@ -606,8 +706,10 @@ class _SmallBadge extends StatelessWidget {
   }
 }
 
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({
+/// A pinned Watch Now section header, as the web's sticky headers.
+class WatchNowSectionHeader extends StatelessWidget {
+  const WatchNowSectionHeader({
+    super.key,
     required this.label,
     required this.background,
     required this.border,
@@ -615,6 +717,7 @@ class _SectionHeader extends StatelessWidget {
     this.countForeground,
     this.showDot = false,
     this.count,
+    this.trailing,
   });
 
   final String label;
@@ -626,6 +729,10 @@ class _SectionHeader extends StatelessWidget {
   final Color? countForeground;
   final bool showDot;
   final int? count;
+
+  /// Plain text at the end, in [foreground], where [count]'s pill is not
+  /// wanted.
+  final String? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -658,6 +765,15 @@ class _SectionHeader extends StatelessWidget {
               ),
             ),
             const Spacer(),
+            if (trailing != null)
+              Text(
+                trailing!,
+                style: TextStyle(
+                  color: foreground,
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             if (count != null)
               DecoratedBox(
                 decoration: BoxDecoration(
@@ -686,8 +802,10 @@ class _SectionHeader extends StatelessWidget {
   }
 }
 
-class _Poster extends StatelessWidget {
-  const _Poster({
+/// A card's poster, with a placeholder (optionally titled) until it loads.
+class WatchNowPoster extends StatelessWidget {
+  const WatchNowPoster({
+    super.key,
     required this.url,
     required this.width,
     required this.height,

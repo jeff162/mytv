@@ -613,8 +613,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // If replace, or additive and it's missing:
         const insertStmt = db.prepare(`
           INSERT OR REPLACE INTO shows
-          (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         const newShowId = crypto.randomUUID();
         if (show.id) idsHere.show.set(show.id, newShowId);
@@ -643,6 +643,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           show.lastWatchedAt,
           show.createdAt,
           show.updatedAt ?? Date.now(),
+          show.availableSince ?? null,
         );
       }
 
@@ -1209,8 +1210,8 @@ function insertShowRaw(s: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO shows
-    (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     s.id,
@@ -1237,6 +1238,7 @@ function insertShowRaw(s: any): void {
     s.lastWatchedAt,
     s.createdAt ?? Date.now(),
     s.updatedAt ?? Date.now(),
+    s.availableSince ?? null,
   );
 }
 

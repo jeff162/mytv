@@ -176,7 +176,9 @@ export interface ServiceSuggestions {
   hint: string | null;
 }
 
-function byDisplayPriority(providers: TmdbWatchProvider[] | undefined): string[] {
+// Provider names in TMDB's display priority; Array.sort is stable, so ties
+// keep TMDB's order.
+export function byDisplayPriority(providers: TmdbWatchProvider[] | undefined): string[] {
   if (!Array.isArray(providers)) return [];
   return [...providers]
     .sort(

@@ -30,6 +30,10 @@ export function readMediaType(value: unknown): MediaType | null {
   return value === "tv" || value === "movie" ? value : null;
 }
 
+export function isMovie(key: Pick<TitleKey, "mediaType">): boolean {
+  return key.mediaType === "movie";
+}
+
 function mediaTypeOf(key: Pick<TitleKey, "mediaType">): MediaType {
   return key.mediaType ?? "tv";
 }

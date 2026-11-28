@@ -257,9 +257,9 @@ class SourceHelper {
     final providers = tmdbData?['watch_providers'];
     final candidates = <String>[
       if (providers is Map) ...[
-        ..._byDisplayPriority(providers['flatrate']),
-        ..._byDisplayPriority(providers['ads']),
-        ..._byDisplayPriority(providers['free']),
+        ...byDisplayPriority(providers['flatrate']),
+        ...byDisplayPriority(providers['ads']),
+        ...byDisplayPriority(providers['free']),
       ],
       if (tmdbData?['networks'] case final List<dynamic> networks)
         for (final network in networks)
@@ -291,7 +291,9 @@ class SourceHelper {
     );
   }
 
-  static List<String> _byDisplayPriority(Object? providers) {
+  /// Provider names in TMDB's display priority, ties in TMDB's order, as
+  /// the web's `byDisplayPriority`.
+  static List<String> byDisplayPriority(Object? providers) {
     if (providers is! List<dynamic>) return const [];
     final entries = providers
         .whereType<Map>()

@@ -169,6 +169,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final RecommendationDetailsFiller _recommendationDetails;
   late final HouseholdInbox _householdInbox;
   late final PageFilterStore _pageFilters;
+  WatchNowView _watchNowView = WatchNowView.shows;
   late final WebBuildUpdate _webBuildUpdate;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
@@ -332,6 +333,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     )..addListener(_onWebBuildUpdateChanged);
     unawaited(_webBuildUpdate.check());
     unawaited(_requestPersistentStorage());
+    unawaited(_loadWatchNowView());
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
   }
@@ -1050,6 +1052,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       recommenders: recommendedBy == null
           ? const []
           : recommenderEntriesOf(recommendedBy, 'show', show.id),
+      onDelete: () => unawaited(_deleteLocalShow(show)),
     );
 
     if (request == null) return;
@@ -2806,7 +2809,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onMarkShowWatched: _markShowWatched,
       onUpdateProgress: _showUpdateProgressDialog,
       onEditNotes: _showNotesDialog,
+      onArchiveMovie: _showArchiveShowDialog,
+      onAddMovieSource: (name) => _createLocalSource(
+        name: name,
+        type: 'streaming',
+        networkName: null,
+        aliasForSourceId: null,
+        providedBySourceId: null,
+        suspendedAt: null,
+      ),
+      view: _watchNowView,
+      onViewChanged: _setWatchNowView,
       profileButton: _buildProfileChooser(data),
+    );
+  }
+
+  /// Remembered on this device, as the web remembers it in the browser.
+  static const _watchNowViewKey = 'watchNow.view';
+
+  Future<void> _loadWatchNowView() async {
+    String? stored;
+    try {
+      stored = await LocalDatabase.instance.getSetting(_watchNowViewKey);
+    } catch (_) {
+      // Unreadable reads as the Shows view; the next change writes it again.
+    }
+    if (!mounted || stored != WatchNowView.movies.name) return;
+    setState(() => _watchNowView = WatchNowView.movies);
+  }
+
+  void _setWatchNowView(WatchNowView view) {
+    setState(() => _watchNowView = view);
+    unawaited(
+      LocalDatabase.instance.setSetting(
+        key: _watchNowViewKey,
+        value: view.name,
+      ),
     );
   }
 

@@ -15,6 +15,7 @@ import {
   type ServiceSuggestions,
 } from "../lib/sourceGraph";
 import type { Source } from "../lib/types";
+import JustWatchCredit from "./JustWatchCredit";
 
 interface ServicePickerProps {
   value: string;
@@ -306,6 +307,9 @@ export default function ServicePicker({
                     )}
                   </AnimatePresence>
                 </div>
+                {(matches.length > 0 || hint) && (
+                  <JustWatchCredit className="px-4 py-2 border-t border-zinc-100 dark:border-zinc-800" />
+                )}
               </motion.div>
             </>
           )}

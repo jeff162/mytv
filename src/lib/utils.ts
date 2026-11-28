@@ -464,8 +464,10 @@ export function getWatchedProgressUpdate(
 // hasNewContent); a completed show does, even a returning series, because
 // its user watched everything there was. Announced seasons with no aired
 // episodes do not count. Without TMDB season data, reaching the last
-// season counts. Mirrored by `ShowPayloadHelper.isFullyWatched` in Flutter.
+// season counts. A movie has no episodes, so watching it is finishing it.
+// Mirrored by `ShowPayloadHelper.isFullyWatched` in Flutter.
 export function isFullyWatched(show: Show) {
+  if (show.mediaType === "movie") return true;
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons && data.seasons.length > 0) {
     return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);

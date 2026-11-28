@@ -74,7 +74,8 @@
           "tmdbData": "{\"name\":\"Café\"}",
           "isArchived": 1,
           "rating": 2,
-          "mediaType": "movie"
+          "mediaType": "movie",
+          "availableSince": 1779000000000
         }
       }
     ],
@@ -192,7 +193,8 @@
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
-          "updatedAt": 1780000000000
+          "updatedAt": 1780000000000,
+          "availableSince": null
         },
         {
           "id": "show-2",
@@ -219,7 +221,8 @@
           "comments": null,
           "lastWatchedAt": null,
           "createdAt": 1780000000001,
-          "updatedAt": 1780000000001
+          "updatedAt": 1780000000001,
+          "availableSince": 1779000000000
         }
       ],
       "sources": [
@@ -322,7 +325,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "4cc1703a509697c06f2c5a146934ca36b57eee196847efe0d87dcf1dab0d3482"
+      "integrityHash": "cfe5cd2e8a851d507aad9bbe6137007cc9bf442068cadb9f063084b85f1edf7a"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
@@ -361,7 +364,8 @@
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
-          "updatedAt": 1780000000000
+          "updatedAt": 1780000000000,
+          "availableSince": null
         },
         {
           "id": "show-2",
@@ -388,7 +392,8 @@
           "comments": null,
           "lastWatchedAt": null,
           "createdAt": 1780000000001,
-          "updatedAt": 1780000000001
+          "updatedAt": 1780000000001,
+          "availableSince": 1779000000000
         }
       ],
       "sources": [],
@@ -412,7 +417,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "b001f4a69ce4ebd8e87af517fc94d6693b73288da7c803add72f32ecd4b8955c"
+      "integrityHash": "12baf9bf6cbdc3979cb7b99918c7b5fb60f8da521f3dcdd2c0af3773b0077e92"
     }
   },
   "hashVectors": [

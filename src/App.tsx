@@ -471,7 +471,16 @@ function Settings({
                   >
                     TMDB
                   </a>{" "}
-                  API but is not endorsed or certified by TMDB.
+                  API but is not endorsed or certified by TMDB. Where-to-watch data is from{" "}
+                  <a
+                    href="https://www.justwatch.com/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-indigo-500"
+                  >
+                    JustWatch
+                  </a>
+                  .
                 </p>
                 {__APP_REPO_URL__ && (
                   <a

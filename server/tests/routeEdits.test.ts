@@ -2001,6 +2001,72 @@ test("accepting a TV recommendation stores its providers, and a refresh takes TM
   }
 });
 
+test("a refresh records when a movie becomes available on a source, and clears it when it leaves", async () => {
+  const { server, baseUrl } = await startApp([showsRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  let providers: Record<string, unknown> = { flatrate: [{ provider_name: "Netflix" }] };
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    const id = Number(new URL(url).pathname.split("/").pop());
+    return Response.json({
+      id,
+      title: `Movie ${id}`,
+      "watch/providers": { results: { US: providers } },
+    });
+  }) as typeof fetch;
+  const stored = (id: string) =>
+    (
+      db.prepare("SELECT availableSince FROM shows WHERE id = ?").get(id) as {
+        availableSince: number | null;
+      }
+    ).availableSince;
+  try {
+    db.prepare(
+      "INSERT INTO sources (id, userId, profileId, name, type) VALUES ('src-avail-netflix', 'local', 'primary-user', 'Netflix', 'streaming')",
+    ).run();
+    const insertMovie = db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, mediaType, tmdbId, tmdbData) VALUES (?, 'local', 'primary-user', ?, 'movie', ?, ?)",
+    );
+    insertMovie.run(
+      "movie-arriving",
+      "Arriving",
+      9101,
+      JSON.stringify({ watch_providers: { rent: [{ provider_name: "Apple TV" }] } }),
+    );
+    insertMovie.run(
+      "movie-already-there",
+      "Already There",
+      9102,
+      JSON.stringify({ watch_providers: { flatrate: [{ provider_name: "Netflix" }] } }),
+    );
+
+    const before = Date.now();
+    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    const since = stored("movie-arriving");
+    assert.ok(since != null && since >= before, "a movie that just arrived is marked new");
+    assert.equal(stored("movie-already-there"), null, "one already available is not");
+
+    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    assert.equal(stored("movie-arriving"), since, "staying available keeps the date");
+
+    providers = { rent: [{ provider_name: "Apple TV" }] };
+    assert.equal((await fetch(`${baseUrl}/api/shows/refresh`, { method: "POST" })).status, 200);
+    assert.equal(stored("movie-arriving"), null, "leaving available clears it");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+    db.prepare("DELETE FROM shows WHERE id IN ('movie-arriving', 'movie-already-there')").run();
+    db.prepare("DELETE FROM sources WHERE id = 'src-avail-netflix'").run();
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("recommendation TMDB details are stored and refreshed without touching updatedAt", async () => {
   const { server, baseUrl } = await startApp([recommendationsRoutes, showsRoutes]);
   const realFetch = globalThis.fetch;

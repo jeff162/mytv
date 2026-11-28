@@ -13,6 +13,7 @@ import '../recommendations/recommender_rows.dart';
 import '../theme/mytv_theme.dart';
 import 'show_payload_helper.dart';
 import 'show_rating.dart';
+import 'title_identity.dart';
 
 const _showStatusOptions = <String>[
   'watching',
@@ -154,6 +155,7 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
   required bool reviewOnly,
   RecommendedByContext? recommendedBy,
   List<RecommenderEntry> recommenders = const [],
+  VoidCallback? onDelete,
 }) {
   return showDialog<ArchiveShowRequest>(
     context: context,
@@ -166,6 +168,7 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
       reviewOnly: reviewOnly,
       recommendedBy: recommendedBy,
       recommenders: recommenders,
+      onDelete: onDelete,
     ),
   );
 }
@@ -176,12 +179,16 @@ class _ArchiveShowDialog extends StatefulWidget {
     required this.reviewOnly,
     required this.recommendedBy,
     required this.recommenders,
+    required this.onDelete,
   });
 
   final LocalShow show;
   final bool reviewOnly;
   final RecommendedByContext? recommendedBy;
   final List<RecommenderEntry> recommenders;
+
+  /// Deletes the show, for a movie not yet watched (see [_offersDelete]).
+  final VoidCallback? onDelete;
 
   @override
   State<_ArchiveShowDialog> createState() => _ArchiveShowDialogState();
@@ -196,6 +203,36 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   final _recommendedByKey = GlobalKey<RecommendedByFieldState>();
   bool _copied = false;
   Timer? _copiedTimer;
+  bool _confirmingDelete = false;
+  Timer? _confirmDeleteTimer;
+
+  bool get _isMovie =>
+      ShowPayloadHelper.mediaTypeOf(_payload) == MediaType.movie;
+
+  String get _noun => _isMovie ? 'movie' : 'show';
+
+  /// A movie not yet watched is only on Watch Now, whose cards have no
+  /// delete rail, so its Delete is here (ui-patterns.md → Show card
+  /// actions), as in the web's `ArchiveModal`. Shows, and watched movies,
+  /// are deleted from their Library card instead.
+  bool get _offersDelete =>
+      widget.onDelete != null &&
+      widget.reviewOnly &&
+      _isMovie &&
+      !widget.show.isArchived;
+
+  void _delete() {
+    _confirmDeleteTimer?.cancel();
+    if (!_confirmingDelete) {
+      setState(() => _confirmingDelete = true);
+      _confirmDeleteTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _confirmingDelete = false);
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+    widget.onDelete!();
+  }
 
   @override
   void initState() {
@@ -212,6 +249,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   @override
   void dispose() {
     _copiedTimer?.cancel();
+    _confirmDeleteTimer?.cancel();
     _comments.dispose();
     super.dispose();
   }
@@ -246,7 +284,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     final finished = !widget.reviewOnly || widget.show.isArchived;
     final label = ratingLabel(_rating);
     final text = [
-      '📺 ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}',
+      '${_isMovie ? '🎬' : '📺'} ${finished ? 'Just finished' : 'Reviewing'}: ${widget.show.title}',
       if (label != null) 'Rating: ${'⭐' * _rating} $label',
       '"${_comments.text}"',
       '',
@@ -397,6 +435,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                   ),
                   const SizedBox(height: 24),
                   _SuggestToOthersSwitch(
+                    noun: _noun,
                     value: _suggestToOthers,
                     onChanged: (value) =>
                         setState(() => _suggestToOthers = value),
@@ -421,7 +460,7 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                           color: palette.text,
                         ),
                         decoration: InputDecoration(
-                          hintText: 'What did you think of the show?',
+                          hintText: 'What did you think of the $_noun?',
                           hintStyle: TextStyle(color: palette.textTertiary),
                           filled: true,
                           fillColor: palette.surfaceInset,
@@ -493,6 +532,8 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                                   ? 'Save'
                                   : show.isArchived
                                   ? 'Update Archive'
+                                  : _isMovie
+                                  ? 'Archive Movie'
                                   : 'Archive Show',
                             ),
                           ),
@@ -530,6 +571,34 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                       ],
                     ),
                   ),
+                  if (_offersDelete) ...[
+                    const SizedBox(height: 12),
+                    TextButton.icon(
+                      onPressed: _delete,
+                      style: TextButton.styleFrom(
+                        backgroundColor: _confirmingDelete
+                            ? palette.danger
+                            : Colors.transparent,
+                        foregroundColor: _confirmingDelete
+                            ? palette.onDanger
+                            : palette.textTertiary,
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                        ),
+                      ),
+                      icon: const Icon(Icons.delete_outline, size: 16),
+                      label: Text(
+                        _confirmingDelete
+                            ? 'Tap again to delete'
+                            : 'Delete movie',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -600,9 +669,16 @@ class _RatingStar extends StatelessWidget {
 
 /// "Suggest to others", laid out like Add Show's "I'm caught up" switch.
 class _SuggestToOthersSwitch extends StatelessWidget {
-  const _SuggestToOthersSwitch({required this.value, required this.onChanged});
+  const _SuggestToOthersSwitch({
+    required this.value,
+    required this.onChanged,
+    required this.noun,
+  });
 
   final bool value;
+
+  /// "show" or "movie".
+  final String noun;
   final ValueChanged<bool> onChanged;
 
   @override
@@ -628,7 +704,7 @@ class _SuggestToOthersSwitch extends StatelessWidget {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    "I'd pass this show on to friends",
+                    "I'd pass this $noun on to friends",
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,

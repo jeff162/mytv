@@ -12,9 +12,12 @@ import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
 import { fetchTitleDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
-import { listShows } from "../services/profileSnapshot";
+import { listShows, listSources } from "../services/profileSnapshot";
+import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
+import { todayCalendarDate } from "../../src/lib/utils";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
+import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
@@ -24,19 +27,22 @@ const router = Router();
 
 // Re-fetch TMDB metadata for every show, movie and recommendation in the
 // active profile. A movie's season and episode columns stay empty, so the
-// COALESCEs keep them so. Iterates serially — TMDB rate-limits aggressively, and serial
+// COALESCEs keep them so. A movie's availableSince is worked out from its
+// stored and new providers (`availableSinceAfterRefresh`), and is the one
+// column here that a refresh clears. Iterates serially — TMDB rate-limits aggressively, and serial
 // requests keep us under their per-second cap without bookkeeping.
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB API Key not configured" });
 
   const shows = db
     .prepare(
-      "SELECT id, mediaType, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
+      "SELECT id, mediaType, tmdbId, title, currentSeason, tmdbData, availableSince FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
     )
     .all(req.profileId) as Pick<
     ShowRow,
-    "id" | "mediaType" | "tmdbId" | "title" | "currentSeason"
+    "id" | "mediaType" | "tmdbId" | "title" | "currentSeason" | "tmdbData" | "availableSince"
   >[];
+  const sources = listSources(req.accountId, req.profileId) as Source[];
 
   let updatedCount = 0;
   for (const show of shows) {
@@ -77,9 +83,21 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
           totalSeasons = COALESCE(?, totalSeasons),
           totalEpisodes = COALESCE(?, totalEpisodes),
           tmdbData = COALESCE(?, tmdbData),
-          posterUrl = COALESCE(?, posterUrl)
+          posterUrl = COALESCE(?, posterUrl),
+          availableSince = ?
         WHERE id = ?
       `);
+      const availableSince =
+        show.mediaType === "movie"
+          ? availableSinceAfterRefresh({
+              previousTmdbData: show.tmdbData,
+              nextTmdbData: details,
+              availableSince: show.availableSince,
+              sources,
+              now: Date.now(),
+              today: todayCalendarDate(),
+            })
+          : null;
       updateStmt.run(
         details.name ?? details.title ?? null,
         nextEpisodeDate,
@@ -88,6 +106,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
         details.number_of_episodes ?? null,
         JSON.stringify(details),
         posterUrl,
+        availableSince,
         show.id,
       );
       updatedCount++;

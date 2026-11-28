@@ -213,6 +213,7 @@ Map<String, Object?> serverShowRow(LocalShow show, String accountId) {
     // it kept a creation time uses its last change.
     'createdAt': ShowPayloadHelper.asIntValue(p['createdAt']) ?? show.updatedAt,
     'updatedAt': show.updatedAt,
+    'availableSince': ShowPayloadHelper.asIntValue(p['availableSince']),
   };
 }
 

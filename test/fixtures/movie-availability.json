@@ -1,0 +1,1144 @@
+{
+  "description": "Where a movie not yet watched is listed on Watch Now's Movies view, what its availability line says, when a refresh marks it newly available, and the order of each section. Read by server/tests/movieAvailability.test.ts (src/lib/movieAvailability.ts) and clients/flutter/test/movie_availability_test.dart (MovieAvailability). Every case is judged on today = 2026-06-15.",
+  "today": "2026-06-15",
+  "cases": [
+    {
+      "id": "included-on-an-active-source",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Netflix",
+              "display_priority": 2
+            }
+          ],
+          "rent": [
+            {
+              "provider_name": "Apple TV",
+              "display_priority": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "Netflix"
+        }
+      }
+    },
+    {
+      "id": "free-with-ads-counts-as-included",
+      "sources": [
+        {
+          "id": "tubi",
+          "name": "Tubi TV"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "ads": [
+            {
+              "provider_name": "Tubi TV"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "Tubi TV"
+        }
+      }
+    },
+    {
+      "id": "an-alias-is-named-by-its-root",
+      "sources": [
+        {
+          "id": "max",
+          "name": "Max"
+        },
+        {
+          "id": "hbo-max",
+          "name": "HBO Max",
+          "aliasForSourceId": "max"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "HBO Max"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "Max"
+        }
+      }
+    },
+    {
+      "id": "a-carried-channel-is-named-by-its-carrier",
+      "sources": [
+        {
+          "id": "fubo",
+          "name": "fuboTV"
+        },
+        {
+          "id": "amc",
+          "name": "AMC",
+          "providedBySourceId": "fubo"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "AMC"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "fuboTV"
+        }
+      }
+    },
+    {
+      "id": "an-active-source-wins-over-a-paused-one-listed-first",
+      "sources": [
+        {
+          "id": "hulu",
+          "name": "Hulu",
+          "isActive": false,
+          "suspendedAt": 1767225600000
+        },
+        {
+          "id": "peacock",
+          "name": "Peacock"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Hulu",
+              "display_priority": 1
+            }
+          ],
+          "ads": [
+            {
+              "provider_name": "Peacock",
+              "display_priority": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "Peacock"
+        }
+      }
+    },
+    {
+      "id": "only-on-a-paused-source",
+      "sources": [
+        {
+          "id": "hulu",
+          "name": "Hulu",
+          "isActive": false,
+          "suspendedAt": 1767225600000
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Disney Plus",
+              "display_priority": 1
+            },
+            {
+              "provider_name": "Hulu",
+              "display_priority": 2
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "paused",
+          "name": "Hulu"
+        }
+      }
+    },
+    {
+      "id": "a-channel-whose-carrier-is-paused",
+      "sources": [
+        {
+          "id": "fubo",
+          "name": "fuboTV",
+          "isActive": false,
+          "suspendedAt": 1767225600000
+        },
+        {
+          "id": "amc",
+          "name": "AMC",
+          "providedBySourceId": "fubo"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "AMC"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "paused",
+          "name": "fuboTV"
+        }
+      }
+    },
+    {
+      "id": "rent-before-a-subscription-to-another-service",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Paramount Plus",
+              "display_priority": 9
+            },
+            {
+              "provider_name": "Hulu",
+              "display_priority": 3
+            }
+          ],
+          "rent": [
+            {
+              "provider_name": "Apple TV",
+              "display_priority": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "rent",
+          "name": "Apple TV"
+        }
+      }
+    },
+    {
+      "id": "free-with-ads-before-rent-and-a-subscription",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Night Flight Plus",
+              "display_priority": 82
+            }
+          ],
+          "ads": [
+            {
+              "provider_name": "Pluto TV",
+              "display_priority": 78
+            }
+          ],
+          "rent": [
+            {
+              "provider_name": "Amazon Video",
+              "display_priority": 12
+            }
+          ],
+          "buy": [
+            {
+              "provider_name": "Amazon Video",
+              "display_priority": 12
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "free",
+          "name": "Pluto TV"
+        }
+      }
+    },
+    {
+      "id": "free-before-free-with-ads",
+      "sources": [],
+      "tmdbData": {
+        "watch_providers": {
+          "ads": [
+            {
+              "provider_name": "Tubi TV",
+              "display_priority": 1
+            }
+          ],
+          "free": [
+            {
+              "provider_name": "Kanopy",
+              "display_priority": 40
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "free",
+          "name": "Kanopy"
+        }
+      }
+    },
+    {
+      "id": "a-subscription-to-another-service-before-buy",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Paramount Plus",
+              "display_priority": 9
+            },
+            {
+              "provider_name": "Hulu",
+              "display_priority": 3
+            }
+          ],
+          "buy": [
+            {
+              "provider_name": "Apple TV",
+              "display_priority": 1
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "streaming",
+          "name": "Hulu"
+        }
+      }
+    },
+    {
+      "id": "a-paused-source-before-free",
+      "sources": [
+        {
+          "id": "hulu",
+          "name": "Hulu",
+          "isActive": false,
+          "suspendedAt": 1767225600000
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            {
+              "provider_name": "Hulu"
+            }
+          ],
+          "ads": [
+            {
+              "provider_name": "Pluto TV"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "paused",
+          "name": "Hulu"
+        }
+      }
+    },
+    {
+      "id": "rent-before-buy",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "buy": [
+            {
+              "provider_name": "Google Play Movies",
+              "display_priority": 1
+            }
+          ],
+          "rent": [
+            {
+              "provider_name": "Fandango At Home",
+              "display_priority": 5
+            },
+            {
+              "provider_name": "Apple TV",
+              "display_priority": 2
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "rent",
+          "name": "Apple TV"
+        }
+      }
+    },
+    {
+      "id": "buy-only",
+      "sources": [],
+      "tmdbData": {
+        "watch_providers": {
+          "buy": [
+            {
+              "provider_name": "Apple TV"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "buy",
+          "name": "Apple TV"
+        }
+      }
+    },
+    {
+      "id": "rent-names-a-store-that-is-a-source-first",
+      "sources": [
+        {
+          "id": "apple",
+          "name": "Apple TV"
+        },
+        {
+          "id": "apple-store",
+          "name": "Apple TV Store",
+          "aliasForSourceId": "apple"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "rent": [
+            {
+              "provider_name": "Amazon Video",
+              "display_priority": 12
+            },
+            {
+              "provider_name": "Apple TV Store",
+              "display_priority": 13
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "rent",
+          "name": "Apple TV"
+        }
+      }
+    },
+    {
+      "id": "buy-names-a-store-that-is-a-source-even-when-paused",
+      "sources": [
+        {
+          "id": "amazon",
+          "name": "Amazon Video",
+          "isActive": false,
+          "suspendedAt": 1767225600000
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "buy": [
+            {
+              "provider_name": "Apple TV Store",
+              "display_priority": 1
+            },
+            {
+              "provider_name": "Amazon Video",
+              "display_priority": 12
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "buy",
+          "name": "Amazon Video"
+        }
+      }
+    },
+    {
+      "id": "a-provider-means-released-whatever-the-dates-say",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2026-09-01",
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                {
+                  "release_date": "2026-10-01T00:00:00.000Z",
+                  "type": 4
+                }
+              ]
+            }
+          ]
+        },
+        "watch_providers": {
+          "buy": [
+            {
+              "provider_name": "Apple TV"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "buy",
+          "name": "Apple TV"
+        }
+      }
+    },
+    {
+      "id": "digital-release-ahead",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "release_date": "2026-05-01",
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                {
+                  "release_date": "2026-05-01T00:00:00.000Z",
+                  "type": 3
+                },
+                {
+                  "release_date": "2026-07-14T00:00:00.000Z",
+                  "type": 4
+                },
+                {
+                  "release_date": "2026-08-20T00:00:00.000Z",
+                  "type": 5
+                }
+              ]
+            }
+          ]
+        },
+        "watch_providers": null
+      },
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": "2026-07-14",
+          "dateKind": "digital"
+        }
+      }
+    },
+    {
+      "id": "digital-release-today-with-no-providers-yet",
+      "sources": [],
+      "tmdbData": {
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                {
+                  "release_date": "2026-06-15T00:00:00.000Z",
+                  "type": 4
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "notStreaming"
+        }
+      }
+    },
+    {
+      "id": "digital-release-passed-with-no-providers",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2026-03-01",
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                {
+                  "release_date": "2026-04-10T00:00:00.000Z",
+                  "type": 4
+                }
+              ]
+            }
+          ]
+        },
+        "watch_providers": {}
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "notStreaming"
+        }
+      }
+    },
+    {
+      "id": "in-cinemas-with-no-digital-date",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2026-04-20",
+        "release_dates": {
+          "results": [
+            {
+              "iso_3166_1": "US",
+              "release_dates": [
+                {
+                  "release_date": "2026-03-02T00:00:00.000Z",
+                  "type": 1
+                },
+                {
+                  "release_date": "2026-05-08T00:00:00.000Z",
+                  "type": 3
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": "2026-05-08",
+          "dateKind": "theatrical"
+        }
+      }
+    },
+    {
+      "id": "theatrical-on-the-last-coming-day",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2025-12-14",
+        "release_dates": {
+          "results": []
+        }
+      },
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": "2025-12-14",
+          "dateKind": "theatrical"
+        }
+      }
+    },
+    {
+      "id": "theatrical-a-day-past-the-coming-window",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2025-12-13",
+        "release_dates": {
+          "results": []
+        }
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "notStreaming"
+        }
+      }
+    },
+    {
+      "id": "an-old-film-with-no-providers",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": {
+        "release_date": "1971-10-07",
+        "watch_providers": null
+      },
+      "expected": {
+        "section": "elsewhere",
+        "line": {
+          "kind": "notStreaming"
+        }
+      }
+    },
+    {
+      "id": "theatrical-ahead-falls-back-to-the-primary-date",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "2026-12-18",
+        "release_dates": {
+          "results": []
+        }
+      },
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": "2026-12-18",
+          "dateKind": "theatrical"
+        }
+      }
+    },
+    {
+      "id": "no-dates-at-all",
+      "sources": [],
+      "tmdbData": {
+        "release_date": "",
+        "release_dates": {
+          "results": []
+        }
+      },
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": null,
+          "dateKind": null
+        }
+      }
+    },
+    {
+      "id": "no-tmdb-data",
+      "sources": [
+        {
+          "id": "netflix",
+          "name": "Netflix"
+        }
+      ],
+      "tmdbData": null,
+      "expected": {
+        "section": "coming",
+        "line": {
+          "kind": "coming",
+          "date": null,
+          "dateKind": null
+        }
+      }
+    },
+    {
+      "id": "an-ota-source-matches-by-network",
+      "sources": [
+        {
+          "id": "antenna",
+          "name": "Antenna",
+          "type": "ota",
+          "networkName": "PBS"
+        }
+      ],
+      "tmdbData": {
+        "watch_providers": {
+          "free": [
+            {
+              "provider_name": "PBS"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "section": "available",
+        "line": {
+          "kind": "on",
+          "name": "Antenna"
+        }
+      }
+    }
+  ],
+  "availableSince": {
+    "description": "What a refresh records in availableSince, at now = 1781524800000. The stored and new TMDB data are both judged against the current sources, so a source just turned on marks nothing new.",
+    "now": 1781524800000,
+    "sources": [
+      {
+        "id": "netflix",
+        "name": "Netflix"
+      },
+      {
+        "id": "hulu",
+        "name": "Hulu",
+        "isActive": false,
+        "suspendedAt": 1767225600000
+      }
+    ],
+    "cases": [
+      {
+        "id": "just-arrived-on-a-source",
+        "previous": {
+          "watch_providers": {
+            "rent": [
+              {
+                "provider_name": "Apple TV"
+              }
+            ]
+          }
+        },
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "availableSince": null,
+        "expected": 1781524800000
+      },
+      {
+        "id": "arrived-from-coming",
+        "previous": {
+          "release_date": "2026-12-01"
+        },
+        "next": {
+          "release_date": "2026-12-01",
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "availableSince": null,
+        "expected": 1781524800000
+      },
+      {
+        "id": "stays-available-keeps-its-date",
+        "previous": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "availableSince": 1781000000000,
+        "expected": 1781000000000
+      },
+      {
+        "id": "was-already-available-gets-none",
+        "previous": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "availableSince": null,
+        "expected": null
+      },
+      {
+        "id": "left-available-is-cleared",
+        "previous": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Hulu"
+              }
+            ]
+          }
+        },
+        "availableSince": 1781000000000,
+        "expected": null
+      },
+      {
+        "id": "moving-to-a-paused-source-is-not-available",
+        "previous": {
+          "watch_providers": {
+            "rent": [
+              {
+                "provider_name": "Apple TV"
+              }
+            ]
+          }
+        },
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Hulu"
+              }
+            ]
+          }
+        },
+        "availableSince": null,
+        "expected": null
+      },
+      {
+        "id": "nothing-stored-to-compare",
+        "previous": null,
+        "next": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        },
+        "availableSince": null,
+        "expected": null
+      }
+    ]
+  },
+  "sections": {
+    "description": "Watch Now's Movies view for one profile: archived movies and TV shows are left out; Available and Elsewhere list the most recently added first; Coming lists the soonest date first, a past theatrical date before future ones, undated last, ties by title (accent-aware).",
+    "sources": [
+      {
+        "id": "netflix",
+        "name": "Netflix"
+      }
+    ],
+    "shows": [
+      {
+        "id": "avail-old",
+        "title": "Old Arrival",
+        "mediaType": "movie",
+        "createdAt": 1700000000000,
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "avail-new",
+        "title": "New Arrival",
+        "mediaType": "movie",
+        "createdAt": 1750000000000,
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "avail-archived",
+        "title": "Watched Already",
+        "mediaType": "movie",
+        "isArchived": true,
+        "createdAt": 1760000000000,
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "a-tv-show",
+        "title": "Series On Netflix",
+        "mediaType": "tv",
+        "createdAt": 1760000000000,
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "else-rent",
+        "title": "Rental",
+        "mediaType": "movie",
+        "createdAt": 1710000000000,
+        "tmdbData": {
+          "watch_providers": {
+            "rent": [
+              {
+                "provider_name": "Apple TV"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "else-none",
+        "title": "Nowhere",
+        "mediaType": "movie",
+        "createdAt": 1720000000000,
+        "tmdbData": {
+          "release_date": "1990-01-01"
+        }
+      },
+      {
+        "id": "coming-undated-b",
+        "title": "Zebra",
+        "mediaType": "movie",
+        "createdAt": 1730000000000,
+        "tmdbData": null
+      },
+      {
+        "id": "coming-undated-a",
+        "title": "Émile",
+        "mediaType": "movie",
+        "createdAt": 1730000000001,
+        "tmdbData": null
+      },
+      {
+        "id": "coming-later",
+        "title": "Later",
+        "mediaType": "movie",
+        "createdAt": 1740000000000,
+        "tmdbData": {
+          "release_date": "2026-11-20"
+        }
+      },
+      {
+        "id": "coming-in-cinemas",
+        "title": "In Cinemas",
+        "mediaType": "movie",
+        "createdAt": 1700000000000,
+        "tmdbData": {
+          "release_date": "2026-05-29"
+        }
+      },
+      {
+        "id": "coming-digital-sooner",
+        "title": "Digital Soon",
+        "mediaType": "movie",
+        "createdAt": 1700000000000,
+        "tmdbData": {
+          "release_date": "2026-04-01",
+          "release_dates": {
+            "results": [
+              {
+                "iso_3166_1": "US",
+                "release_dates": [
+                  {
+                    "release_date": "2026-07-01T00:00:00.000Z",
+                    "type": 4
+                  }
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "expected": {
+      "available": ["avail-new", "avail-old"],
+      "elsewhere": ["else-none", "else-rent"],
+      "coming": [
+        "coming-in-cinemas",
+        "coming-digital-sooner",
+        "coming-later",
+        "coming-undated-a",
+        "coming-undated-b"
+      ]
+    }
+  }
+}

@@ -4,7 +4,7 @@
  */
 
 import React, { useState } from "react";
-import { Star, X, MessageSquare, Archive, Share2, Check } from "lucide-react";
+import { Star, X, MessageSquare, Archive, Share2, Check, Trash2 } from "lucide-react";
 import { motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import { useRecs } from "../lib/RecsContext";
@@ -13,6 +13,7 @@ import RecommendedByField from "./RecommendedByField";
 import { cn, isFullyWatched } from "../lib/utils";
 import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
+import { isMovie } from "../lib/titleIdentity";
 
 interface ArchiveModalProps {
   show: AnnotatedShow;
@@ -31,7 +32,7 @@ export default function ArchiveModal({
   onSuccess,
   mode = "archive",
 }: ArchiveModalProps) {
-  const { updateShow } = useLibrary();
+  const { updateShow, deleteShow } = useLibrary();
   const { recommendersFor, saveRecommenders } = useRecs();
   const [recommenders, setRecommenders] = useState<RecommenderEntry[]>(() =>
     recommendersFor("show", show.id).map(({ contactId, name }) => ({ contactId, name })),
@@ -41,6 +42,23 @@ export default function ArchiveModal({
   const [comments, setComments] = useState(show.comments || "");
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const noun = isMovie(show) ? "movie" : "show";
+  // A movie not yet watched is only on Watch Now, whose cards have no
+  // delete rail, so its Delete is here (ui-patterns.md → Show card
+  // actions). Shows, and watched movies, are deleted from their Library
+  // card instead.
+  const offersDelete = mode === "review" && isMovie(show) && !show.isArchived;
+
+  const handleDelete = async () => {
+    if (!confirmingDelete) {
+      setConfirmingDelete(true);
+      setTimeout(() => setConfirmingDelete(false), 3000);
+      return;
+    }
+    onClose();
+    await deleteShow(show.id);
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -73,7 +91,7 @@ export default function ArchiveModal({
     const heading = mode === "archive" || show.isArchived ? "Just finished" : "Reviewing";
     const label = ratingLabel(rating);
     const text = [
-      `📺 ${heading}: ${show.title}`,
+      `${isMovie(show) ? "🎬" : "📺"} ${heading}: ${show.title}`,
       ...(label ? [`Rating: ${"⭐".repeat(rating)} ${label}`] : []),
       `"${comments}"`,
       "",
@@ -182,7 +200,7 @@ export default function ArchiveModal({
                 Suggest to others
               </p>
               <p className="text-[10px] font-bold text-zinc-400 leading-tight mt-1">
-                I&apos;d pass this show on to friends
+                I&apos;d pass this {noun} on to friends
               </p>
             </div>
             <button
@@ -219,7 +237,7 @@ export default function ArchiveModal({
                 name="archive-comments"
                 value={comments}
                 onChange={(e) => setComments(e.target.value)}
-                placeholder="What did you think of the show?"
+                placeholder={`What did you think of the ${noun}?`}
                 rows={4}
                 className="w-full pl-12 pr-4 py-3 bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl outline-none focus:border-indigo-500 text-sm font-medium transition-all resize-none"
               />
@@ -234,7 +252,13 @@ export default function ArchiveModal({
               disabled={submitting}
               className="flex-1 py-4 bg-zinc-900 dark:bg-white text-white dark:text-zinc-900 rounded-2xl font-bold text-lg shadow-xl shadow-zinc-200 dark:shadow-none hover:scale-[1.02] active:scale-95 disabled:opacity-50 transition-all flex items-center justify-center gap-2"
             >
-              {mode === "review" ? "Save" : show.isArchived ? "Update Archive" : "Archive Show"}
+              {mode === "review"
+                ? "Save"
+                : show.isArchived
+                  ? "Update Archive"
+                  : isMovie(show)
+                    ? "Archive Movie"
+                    : "Archive Show"}
             </button>
 
             {(show.isArchived || mode === "review") && (
@@ -247,6 +271,22 @@ export default function ArchiveModal({
               </button>
             )}
           </div>
+
+          {offersDelete && (
+            <button
+              type="button"
+              onClick={handleDelete}
+              className={cn(
+                "w-full py-2.5 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-colors",
+                confirmingDelete
+                  ? "bg-red-600 text-white"
+                  : "text-zinc-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-500/10",
+              )}
+            >
+              <Trash2 size={14} />
+              {confirmingDelete ? "Tap again to delete" : "Delete movie"}
+            </button>
+          )}
         </form>
       </motion.div>
     </motion.div>

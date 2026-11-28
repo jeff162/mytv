@@ -20,6 +20,7 @@
 //   root), watching shows first within a group, then alphabetical.
 
 import { getBlockingSource, getDisplaySourceName, getSourceByServiceName } from "./sourceGraph";
+import { isMovie } from "./titleIdentity";
 import type { Show, Source } from "./types";
 import { isCompletedArchive } from "./utils";
 
@@ -50,10 +51,12 @@ export function sortByTitle<T extends Show>(shows: T[]): T[] {
   return [...shows].sort((a, b) => compareLibraryNames(a.title, b.title));
 }
 
+// Active and Suspended hold shows only: a movie not yet watched lives on
+// Watch Now's Movies view, and a watched one in the archive with the shows.
 export function libraryBuckets<T extends AnnotatedShow>(shows: T[]) {
   return {
-    active: shows.filter((s) => !s.isArchived && !s.isSuspended),
-    suspended: shows.filter((s) => !s.isArchived && s.isSuspended),
+    active: shows.filter((s) => !s.isArchived && !s.isSuspended && !isMovie(s)),
+    suspended: shows.filter((s) => !s.isArchived && s.isSuspended && !isMovie(s)),
     archived: shows.filter((s) => !!s.isArchived),
   };
 }

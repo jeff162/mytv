@@ -95,7 +95,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     id,
     title: input.title as string,
     service: (input.service as string | null | undefined) ?? null,
-    mediaType: "tv",
+    mediaType: (input.mediaType as Show["mediaType"] | undefined) ?? "tv",
     tmdbId: null,
     currentSeason: input.currentSeason as number,
     currentEpisode: input.currentEpisode as number,

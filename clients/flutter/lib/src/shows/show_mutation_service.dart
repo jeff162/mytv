@@ -9,6 +9,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
+import 'movie_availability.dart';
 import 'show_payload_helper.dart';
 import 'title_identity.dart';
 
@@ -51,6 +52,7 @@ class ShowMutationService {
 
     final activeProfileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final shows = await database.getShows(profileId: activeProfileId);
+    final sources = await database.getSources(profileId: activeProfileId);
     var updatedCount = 0;
 
     for (final show in shows) {
@@ -73,6 +75,7 @@ class ShowMutationService {
         if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
         rethrow;
       }
+      final mediaType = ShowPayloadHelper.extractMediaTypeFromShow(show);
       final mergedPayload = ShowPayloadHelper.buildShowPayload(
         id: show.id,
         profileId: show.profileId,
@@ -88,6 +91,23 @@ class ShowMutationService {
         updatedAt: show.updatedAt,
         existingPayload: existingPayload,
         tmdbBundle: bundle,
+        payloadUpdates: {
+          // A movie's NEW strip, from its stored and new providers, as the
+          // server's refresh records it.
+          if (mediaType == MediaType.movie)
+            'availableSince': MovieAvailabilityRules.availableSinceAfterRefresh(
+              previousTmdbData: ShowPayloadHelper.extractTmdbData(
+                existingPayload,
+              ),
+              nextTmdbData: bundle.rawDetails,
+              availableSince: ShowPayloadHelper.asIntValue(
+                existingPayload['availableSince'],
+              ),
+              sources: sources,
+              now: DateTime.now().millisecondsSinceEpoch,
+              today: MovieAvailabilityRules.todayCalendarDate(),
+            ),
+        },
       );
 
       await database.upsertShow(

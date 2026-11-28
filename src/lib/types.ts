@@ -108,6 +108,10 @@ export interface Show {
   suggestToOthers: 0 | 1;
   comments: string | null;
   lastWatchedAt: number | null;
+  // A movie's: when a refresh found it newly available on one of the
+  // profile's sources, for its NEW strip (movieAvailability.ts). Set only
+  // by the refresh, like the TMDB fields, so no edit or sync carries it.
+  availableSince?: number | null;
   createdAt?: number;
   updatedAt?: number;
 }
@@ -293,6 +297,8 @@ export interface TmdbShowData {
   // `first_air_date`.
   title?: string;
   release_date?: string;
+  // A movie's length in minutes.
+  runtime?: number;
   release_dates?: { results?: TmdbReleaseDates[] };
   vote_average?: number;
   networks?: Array<{ id?: number; name: string }>;

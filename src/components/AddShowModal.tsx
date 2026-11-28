@@ -92,7 +92,8 @@ export default function AddShowModal({
   const picked = step === "confirm" ? details : null;
   const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
   // A movie has no position to set and no service to pick: its
-  // availability comes from all its TMDB providers (backlog/movies.md).
+  // availability comes from all its TMDB providers (architecture.md →
+  // Titles: TV and movies).
   const isMovie = mediaType === "movie";
   const pickedYear = getRecommendationDetails(picked?.tmdbData)?.year;
 
