@@ -29,6 +29,7 @@ import {
   findExistingMatch,
   findLibraryShowId,
   importIncomingShows,
+  readIncomingShows,
 } from "../services/shareImport";
 import type {
   ContactRow,
@@ -87,14 +88,14 @@ router.post("/api/share/sent", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
-type OwnShow = Pick<ShowRow, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
+type OwnShow = Pick<ShowRow, "id" | "title" | "service" | "mediaType" | "tmdbId" | "posterUrl">;
 
 /** The sender's own shows among `showIds`, in that order. */
 function ownShows(profileId: string, showIds: string[]): OwnShow[] {
   const placeholders = showIds.map(() => "?").join(",");
   const rows = db
     .prepare(
-      `SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id IN (${placeholders}) AND profileId = ?`,
+      `SELECT id, title, service, mediaType, tmdbId, posterUrl FROM shows WHERE id IN (${placeholders}) AND profileId = ?`,
     )
     .all(...showIds, profileId) as OwnShow[];
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -375,6 +376,7 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
       shows: shows.map((s) => ({
         title: s.title,
         service: s.service,
+        mediaType: s.mediaType,
         tmdbId: s.tmdbId,
         posterUrl: s.posterUrl,
       })),
@@ -441,7 +443,13 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
         error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})`,
       });
     }
-    const { shows } = result.bundle;
+    const shows = readIncomingShows(Array.isArray(result.bundle.shows) ? result.bundle.shows : []);
+    if (!shows) {
+      return res.status(400).json({
+        error:
+          "This share code holds a title this version of MyTV can't read. Update MyTV and try again.",
+      });
+    }
     const kinds = shows.map((show) =>
       classifyIncomingShow(req.profileId!, envelope.senderId, show),
     );

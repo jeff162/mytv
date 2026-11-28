@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import '../tmdb/tmdb_models.dart';
 import 'recommender_rows.dart';
 
@@ -31,6 +32,7 @@ class RecommendationMutationService {
     required String title,
     required String? service,
     required String? notes,
+    required MediaType mediaType,
     List<RecommenderEntry> recommenders = const [],
     int? tmdbId,
     String? posterUrl,
@@ -41,6 +43,7 @@ class RecommendationMutationService {
       title: title,
       service: service,
       notes: notes,
+      mediaType: mediaType,
       tmdbId: tmdbId,
       posterUrl: posterUrl,
     );
@@ -58,6 +61,7 @@ class RecommendationMutationService {
     required String title,
     required String? service,
     required String? notes,
+    required MediaType mediaType,
     int? tmdbId,
     String? posterUrl,
     Map<String, Object?>? tmdbData,
@@ -70,6 +74,7 @@ class RecommendationMutationService {
       'title': title,
       'service': service,
       'notes': notes,
+      'mediaType': mediaType.name,
       'tmdbId': ?tmdbId,
       'posterUrl': ?posterUrl,
       'tmdbData': ?tmdbData,
@@ -128,11 +133,11 @@ class RecommendationMutationService {
   /// Turns a recommendation into a watching show and deletes the
   /// recommendation, like the server's `POST /api/recommendations/:id/accept`:
   ///
-  /// - The show keeps the recommendation's title, service, TMDB id and
-  ///   poster, and takes the rest of its TMDB data from [tmdbBundle]. Without
-  ///   a bundle (offline, or no TMDB key) it starts from the recommendation's
-  ///   stored details, and the scheduled TMDB refresh adds episode dates and
-  ///   providers later.
+  /// - The show keeps the recommendation's title, service, media type, TMDB
+  ///   id and poster, and takes the rest of its TMDB data from [tmdbBundle].
+  ///   Without a bundle (offline, or no TMDB key) it starts from the
+  ///   recommendation's stored details, and the scheduled TMDB refresh adds
+  ///   episode dates and providers later.
   /// - Its notes become the show's notes, and its recommender rows are
   ///   copied to the show.
   ///
@@ -147,6 +152,7 @@ class RecommendationMutationService {
     final now = DateTime.now().millisecondsSinceEpoch;
     final showId = _uuid.v4();
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    final mediaType = ShowPayloadHelper.mediaTypeOf(raw);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
     final posterUrl = ShowPayloadHelper.asStringValue(raw['posterUrl']);
     final notes = recommendation.notes;
@@ -172,6 +178,7 @@ class RecommendationMutationService {
       existingPayload: const <String, Object?>{},
       tmdbBundle: bundle,
       payloadUpdates: {
+        'mediaType': mediaType.name,
         'tmdbId': ?tmdbId,
         'posterUrl': ?posterUrl,
         if (notes != null && notes.trim().isNotEmpty) 'comments': notes,
@@ -226,6 +233,7 @@ class RecommendationMutationService {
       title: recommendation.title,
       service: recommendation.service,
       notes: recommendation.notes,
+      mediaType: ShowPayloadHelper.mediaTypeOf(raw),
       tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
       posterUrl: ShowPayloadHelper.asStringValue(raw['posterUrl']),
       tmdbData: recommendation.tmdbData,
@@ -256,14 +264,17 @@ class RecommendationMutationService {
   /// its `updatedAt` or queuing a sync: they are cache data, and every
   /// device and the server keep their own. Returns false when there is
   /// nothing to fetch or the recommendation is gone; throws when TMDB
-  /// cannot answer.
+  /// cannot answer. [fetchDetails] asks TMDB's TV endpoints, so a movie has
+  /// nothing to fetch.
   Future<bool> fillTmdbDetails(
     LocalRecommendation recommendation,
     Future<Map<String, Object?>> Function(int tmdbId) fetchDetails,
   ) async {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
-    if (tmdbId == null) return false;
+    if (tmdbId == null || ShowPayloadHelper.mediaTypeOf(raw) != MediaType.tv) {
+      return false;
+    }
     final details = await fetchDetails(tmdbId);
     return database.storeRecommendationTmdbData(
       id: recommendation.id,

@@ -46,13 +46,15 @@ async function post(baseUrl: string, path: string, profileId: string, body?: unk
 /** The shows a client offers in a send: its own rows, by id. */
 function offered(showIds: string[]) {
   return showIds.map((id) =>
-    db.prepare("SELECT id, title, service, tmdbId, posterUrl FROM shows WHERE id = ?").get(id),
+    db
+      .prepare("SELECT id, title, service, mediaType, tmdbId, posterUrl FROM shows WHERE id = ?")
+      .get(id),
   );
 }
 
 /** Sends the same shape a device offers for a private profile's shows. */
 function deviceShow(id: string, title: string, tmdbId: number | null) {
-  return { id, title, service: "Netflix", tmdbId, posterUrl: null };
+  return { id, title, service: "Netflix", mediaType: "tv", tmdbId, posterUrl: null };
 }
 
 async function register(baseUrl: string, profileId: string, body: Record<string, unknown>) {
@@ -88,7 +90,11 @@ test("a household send leaves out what each recipient already has and says who g
     // Carol already has Silo waiting in her inbox from an earlier send.
     db.prepare(
       "INSERT INTO pending_recommendations (id, senderProfileId, recipientProfileId, shows) VALUES ('earlier', 'alice', 'carol', ?)",
-    ).run(JSON.stringify([{ title: "Silo", service: null, tmdbId: 125988, posterUrl: null }]));
+    ).run(
+      JSON.stringify([
+        { title: "Silo", service: null, mediaType: "tv", tmdbId: 125988, posterUrl: null },
+      ]),
+    );
 
     const shows = offered(["severance", "silo", "slow-horses"]);
     const check = await post(baseUrl, "/api/share/household-check", "alice", {
@@ -296,6 +302,41 @@ test("a private profile sends to the household, and the household accepts on the
   }
 });
 
+test("a movie is not the TV show with its TMDB id or title", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    const movie = (id: string, title: string, tmdbId: number | null) => ({
+      id,
+      title,
+      service: null,
+      mediaType: "movie",
+      tmdbId,
+      posterUrl: null,
+    });
+    const check = await post(baseUrl, "/api/share/household-check", "alice", {
+      // Bob has the series with TMDB TV id 95396, and Carol a TV
+      // recommendation called Slow Horses.
+      shows: [movie("heat", "Heat", 95396), movie("slow-horses-film", "Slow Horses", null)],
+      recipientProfileIds: ["bob", "carol"],
+    });
+    assert.equal(check.status, 200);
+    assert.deepEqual(await check.json(), {
+      recipients: [
+        { profileId: "bob", has: [] },
+        { profileId: "carol", has: [] },
+      ],
+    });
+
+    const unreadable = await post(baseUrl, "/api/share/household-check", "alice", {
+      shows: [{ ...movie("heat", "Heat", 1), mediaType: "person" }],
+      recipientProfileIds: ["bob"],
+    });
+    assert.equal(unreadable.status, 400);
+  } finally {
+    server.close();
+  }
+});
+
 test("a send to a private profile is accepted on its device, then reported received", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
@@ -311,8 +352,22 @@ test("a send to a private profile is accepted on its device, then reported recei
     const [item] = await inboxOf(baseUrl, "dana");
     assert.equal(item.senderProfileId, "alice");
     assert.deepEqual(item.shows, [
-      { title: "Severance", service: null, tmdbId: 95396, posterUrl: null, existing: null },
-      { title: "Silo", service: null, tmdbId: 125988, posterUrl: null, existing: null },
+      {
+        title: "Severance",
+        service: null,
+        mediaType: "tv",
+        tmdbId: 95396,
+        posterUrl: null,
+        existing: null,
+      },
+      {
+        title: "Silo",
+        service: null,
+        mediaType: "tv",
+        tmdbId: 125988,
+        posterUrl: null,
+        existing: null,
+      },
     ]);
 
     // A waiting send is all the server can see a private profile has.

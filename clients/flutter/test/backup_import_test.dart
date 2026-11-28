@@ -8,6 +8,7 @@ import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 import 'support/test_database.dart';
 
@@ -127,13 +128,21 @@ void main() {
 
   int byName(String a, String b) => a.toLowerCase().compareTo(b.toLowerCase());
 
+  // A series and a film may share a title, so media type breaks the tie.
+  int byTitle(Map<String, Object?> a, Map<String, Object?> b) {
+    final byTitleName = byName(a['title'] as String, b['title'] as String);
+    return byTitleName != 0
+        ? byTitleName
+        : (a['mediaType'] as String).compareTo(b['mediaType'] as String);
+  }
+
   // The profile's rows in the fixture's expected shape (see the server's
   // importMergeFixture in server/tests/backupImport.test.ts).
   Future<Map<String, Object?>> fixtureRows(String profileId) async {
     final shows = [
       for (final show in await database.getShows(profileId: profileId))
         serverShowRow(show, 'local'),
-    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+    ]..sort(byTitle);
     final sources = await database.getSources(profileId: profileId);
     String? nameOf(String? id) => id == null
         ? null
@@ -145,7 +154,7 @@ void main() {
     final recommendations = [
       for (final rec in await database.getRecommendations(profileId: profileId))
         serverRecommendationRow(rec, 'local'),
-    ]..sort((a, b) => byName(a['title'] as String, b['title'] as String));
+    ]..sort(byTitle);
     final contacts = await database.getContacts(profileId: profileId)
       ..sort((a, b) => byName(a.name, b.name));
     final showTitles = {
@@ -200,6 +209,7 @@ void main() {
         for (final rec in recommendations)
           {
             'title': rec['title'],
+            'mediaType': rec['mediaType'],
             'tmdbId': rec['tmdbId'],
             'notes': rec['notes'],
           },
@@ -679,7 +689,7 @@ void main() {
       final code = await encryptShareBundle(
         const ShareBundle(
           senderName: 'Alice',
-          shows: [ShareBundleShow(title: 'Severance')],
+          shows: [ShareBundleShow(title: 'Severance', mediaType: MediaType.tv)],
           timestamp: 1,
         ),
         senderId: 'alice-profile',

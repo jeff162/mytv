@@ -5,6 +5,7 @@
 
 import { matchFriendByName, recommenderId } from "../src/lib/recommenders";
 import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommenderConversion";
+import { readMediaType } from "../src/lib/titleIdentity";
 
 // Backups carry their own format version, separate from the database
 // schema version. A backup is a document that import reads field by
@@ -38,7 +39,10 @@ import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommende
 // 6: recommenders kept as text (a recommendation's `recommender`, and the
 // "Recommended by" line Accept wrote into a show's `comments`) become
 // recommender rows, converted as migration 34 converts the database.
-export const BACKUP_FORMAT_VERSION = 6;
+// 7: titles carry a media type (`mediaType`, tv or movie; see
+// src/lib/titleIdentity.ts). An older backup holds only TV and reads as it
+// is. The bump keeps an older MyTV from restoring movies as TV shows.
+export const BACKUP_FORMAT_VERSION = 7;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -194,7 +198,50 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
       recommenders,
     };
   },
+  // Every title in an older backup is TV, and a title without a media type
+  // reads as TV (`readBackupMediaTypes`), so nothing changes.
+  7: (backup) => backup,
 };
+
+// The lists of a backup whose rows are titles, each with a media type.
+const TITLE_LISTS = [
+  "shows",
+  "recommendations",
+  "receivedRecommendations",
+  "sentRecommendations",
+] as const;
+
+// Reads the media type of every title in a current-format backup: TV when
+// left out, as everywhere (src/lib/titleIdentity.ts). A backup holding a
+// value that is not a media type is refused, rather than a title restored
+// as the wrong kind or the restore stopping halfway on the database's
+// check.
+export function readBackupMediaTypes(backup: Backup): BackupFormatResult {
+  const read = (row: unknown) => {
+    if (!row || typeof row !== "object") return row;
+    const mediaType = readMediaType((row as Backup).mediaType);
+    if (!mediaType) throw new Error("This backup holds a title MyTV can't read.");
+    return { ...(row as Backup), mediaType };
+  };
+  try {
+    const result: Backup = { ...backup };
+    for (const list of TITLE_LISTS) {
+      if (Array.isArray(backup[list])) result[list] = (backup[list] as unknown[]).map(read);
+    }
+    if (Array.isArray(backup.pendingRecommendations)) {
+      result.pendingRecommendations = (backup.pendingRecommendations as Backup[]).map((pending) => {
+        if (typeof pending?.shows !== "string") return pending;
+        const shows: unknown = JSON.parse(pending.shows);
+        return Array.isArray(shows)
+          ? { ...pending, shows: JSON.stringify(shows.map(read)) }
+          : pending;
+      });
+    }
+    return { ok: true, backup: result };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : String(e) };
+  }
+}
 
 export type BackupFormatResult = { ok: true; backup: Backup } | { ok: false; error: string };
 

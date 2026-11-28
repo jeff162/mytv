@@ -43,7 +43,7 @@ export function listContacts(profileId: string | undefined): unknown[] {
 export function listReceived(profileId: string | undefined): unknown[] {
   return db
     .prepare(
-      "SELECT id, profileId, tmdbId, contactId, receivedAt, friendProfileId, title FROM received_recommendations WHERE profileId = ? ORDER BY receivedAt",
+      "SELECT id, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title FROM received_recommendations WHERE profileId = ? ORDER BY receivedAt",
     )
     .all(profileId);
 }
@@ -51,7 +51,7 @@ export function listReceived(profileId: string | undefined): unknown[] {
 export function listSent(profileId: string | undefined): unknown[] {
   return db
     .prepare(
-      "SELECT id, profileId, friendProfileId, tmdbId, title, sentAt FROM sent_recommendations WHERE profileId = ? ORDER BY sentAt",
+      "SELECT id, profileId, friendProfileId, mediaType, tmdbId, title, sentAt FROM sent_recommendations WHERE profileId = ? ORDER BY sentAt",
     )
     .all(profileId);
 }

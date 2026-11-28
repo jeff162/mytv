@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/recommendations/household_inbox.dart';
 import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
   LocalRecommendation rec(
@@ -184,14 +185,15 @@ void main() {
           senderName: 'Alice',
           sentAt: 1782864000000,
           shows: [
-            HouseholdInboxShow(title: 'Severance'),
+            HouseholdInboxShow(title: 'Severance', mediaType: MediaType.tv),
             HouseholdInboxShow(
               title: 'Shogun',
+              mediaType: MediaType.tv,
               existing: ExistingShow.watching,
             ),
-            HouseholdInboxShow(title: 'Andor'),
-            HouseholdInboxShow(title: 'The Bear'),
-            HouseholdInboxShow(title: 'Slow Horses'),
+            HouseholdInboxShow(title: 'Andor', mediaType: MediaType.tv),
+            HouseholdInboxShow(title: 'The Bear', mediaType: MediaType.tv),
+            HouseholdInboxShow(title: 'Slow Horses', mediaType: MediaType.tv),
           ],
         ),
       ],
@@ -231,7 +233,9 @@ void main() {
           id: 'send-1',
           senderName: 'Alice',
           sentAt: 1782864000000,
-          shows: [HouseholdInboxShow(title: 'Severance')],
+          shows: [
+            HouseholdInboxShow(title: 'Severance', mediaType: MediaType.tv),
+          ],
         ),
       ],
       householdInboxOffline: true,

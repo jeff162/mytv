@@ -11,6 +11,7 @@ import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import '../shows/show_rating.dart';
 import 'backup_export.dart';
 
@@ -132,7 +133,40 @@ Future<ImportFile> readImportFile(String text) async {
       "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
     );
   }
-  return BackupImportFile(upgraded);
+  // Format 7 gives titles a media type. An older backup holds only TV, and
+  // a title without one reads as TV, so it needs no upgrade step. One that
+  // is not a media type is refused, as the server's
+  // `readBackupMediaTypes` refuses it.
+  final titles = _withMediaTypes(upgraded);
+  if (titles == null) {
+    return const RefusedImportFile(
+      "This backup holds a title MyTV can't read.",
+    );
+  }
+  return BackupImportFile(titles);
+}
+
+/// The backup with every show's and recommendation's media type read, or
+/// null when one is not a media type.
+Map<String, Object?>? _withMediaTypes(Map<String, Object?> backup) {
+  List<Map<String, Object?>>? read(Object? rows) {
+    final result = <Map<String, Object?>>[];
+    for (final row in _list(rows)) {
+      final mediaType = readMediaType(row['mediaType']);
+      if (mediaType == null) return null;
+      result.add({...row, 'mediaType': mediaType.name});
+    }
+    return result;
+  }
+
+  final shows = read(backup['shows']);
+  final recommendations = read(backup['recommendations']);
+  if (shows == null || recommendations == null) return null;
+  return {
+    ...backup,
+    if (backup['shows'] is List) 'shows': shows,
+    if (backup['recommendations'] is List) 'recommendations': recommendations,
+  };
 }
 
 /// Format 4 rates shows out of 3 instead of 5, mapped as the server's
@@ -465,12 +499,16 @@ class _MergeWriter {
   }
 
   Future<(int, int)> mergeShows(List<Map<String, Object?>> rows) async {
-    final byTmdbId = <int, LocalShow>{};
+    // By media type and TMDB id together (`tmdbTitleKey`).
+    final byTmdbTitle = <String, LocalShow>{};
     final handEntered = <LocalShow>[];
     for (final show in await database.getShows(profileId: profileId)) {
-      final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
-      if (tmdbId != null) {
-        byTmdbId[tmdbId] = show;
+      final key = tmdbTitleKey(
+        ShowPayloadHelper.extractMediaTypeFromShow(show),
+        ShowPayloadHelper.extractTmdbIdFromShow(show),
+      );
+      if (key != null) {
+        byTmdbTitle[key] = show;
       } else {
         handEntered.add(show);
       }
@@ -481,11 +519,12 @@ class _MergeWriter {
     for (final row in rows) {
       final title = ShowPayloadHelper.asStringValue(row['title']);
       if (title == null) continue;
-      final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
+      final key = tmdbTitleKey(
+        ShowPayloadHelper.mediaTypeOf(row),
+        ShowPayloadHelper.asIntValue(row['tmdbId']),
+      );
       final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
-      final existing = tmdbId == null
-          ? handEnteredMatches[row]
-          : byTmdbId[tmdbId];
+      final existing = key == null ? handEnteredMatches[row] : byTmdbTitle[key];
       if (existing != null) {
         _mapId('show', row['id'], existing.id);
         if (updatedAt > existing.updatedAt) {
@@ -496,7 +535,7 @@ class _MergeWriter {
       }
       final show = await _addShow(row, title, updatedAt);
       _mapId('show', row['id'], show.id);
-      if (tmdbId != null) byTmdbId[tmdbId] = show;
+      if (key != null) byTmdbTitle[key] = show;
       added++;
     }
     return (added, updated);
@@ -506,9 +545,10 @@ class _MergeWriter {
   /// [handEntered] shows, so merging the same backup again updates them
   /// instead of adding copies. A backup restored into the profile it came
   /// from keeps its row ids, so those match first; any left over match by
-  /// title, ignoring case and surrounding spaces. Each profile show pairs
-  /// at most once, so two shows sharing a title stay two. The server's
-  /// `matchHandEnteredShows` in `server/routes/dataIO.ts`.
+  /// title, ignoring case and surrounding spaces, among shows of the same
+  /// media type. Each profile show pairs at most once, so two shows sharing
+  /// a title stay two. The server's `matchHandEnteredShows` in
+  /// `server/routes/dataIO.ts`.
   Map<Map<String, Object?>, LocalShow> _matchHandEnteredShows(
     List<Map<String, Object?>> rows,
     List<LocalShow> handEntered,
@@ -531,8 +571,10 @@ class _MergeWriter {
     pair((row, show) => row['id'] == show.id);
     pair(
       (row, show) =>
+          ShowPayloadHelper.mediaTypeOf(row) ==
+              ShowPayloadHelper.extractMediaTypeFromShow(show) &&
           titleKey(ShowPayloadHelper.asStringValue(row['title'])) ==
-          titleKey(show.title),
+              titleKey(show.title),
     );
     return matches;
   }
@@ -755,28 +797,37 @@ class _MergeWriter {
     await _enqueue('source', id, 'create', payload);
   }
 
-  Future<int> mergeRecommendations(List<Map<String, Object?>> rows) async {
-    // The first recommendation with each TMDB id, as the server's lookup
-    // takes one.
-    final idByTmdbId = <int, String>{};
+  /// The first recommendation with each TMDB title (`tmdbTitleKey`), as
+  /// the server's lookup takes one.
+  Future<Map<String, String>> _recommendationIdsByTmdbTitle() async {
+    final ids = <String, String>{};
     for (final rec in await database.getRecommendations(profileId: profileId)) {
-      final tmdbId = ShowPayloadHelper.asIntValue(
-        ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
+      final raw = ShowPayloadHelper.decodeObjectMap(rec.rawJson);
+      final key = tmdbTitleKey(
+        ShowPayloadHelper.mediaTypeOf(raw),
+        ShowPayloadHelper.asIntValue(raw['tmdbId']),
       );
-      if (tmdbId != null) idByTmdbId.putIfAbsent(tmdbId, () => rec.id);
+      if (key != null) ids.putIfAbsent(key, () => rec.id);
     }
+    return ids;
+  }
+
+  Future<int> mergeRecommendations(List<Map<String, Object?>> rows) async {
+    final idByTmdbTitle = await _recommendationIdsByTmdbTitle();
     var added = 0;
     for (final row in rows) {
       final title = ShowPayloadHelper.asStringValue(row['title']);
       if (title == null) continue;
+      final mediaType = ShowPayloadHelper.mediaTypeOf(row);
       final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
-      if (idByTmdbId[tmdbId] case final existingId?) {
+      final key = tmdbTitleKey(mediaType, tmdbId);
+      if (idByTmdbTitle[key] case final existingId?) {
         _mapId('recommendation', row['id'], existingId);
         continue;
       }
       final id = uuid.v4();
       _mapId('recommendation', row['id'], id);
-      if (tmdbId != null) idByTmdbId[tmdbId] = id;
+      if (key != null) idByTmdbTitle[key] = id;
       final notes = ShowPayloadHelper.asStringValue(row['notes']);
       final service = ShowPayloadHelper.asStringValue(row['service']);
       final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
@@ -787,6 +838,7 @@ class _MergeWriter {
         'title': title,
         'notes': notes,
         'service': service,
+        'mediaType': mediaType.name,
         'tmdbId': ?tmdbId,
         'posterUrl': ?ShowPayloadHelper.asStringValue(row['posterUrl']),
         'tmdbData': ?tmdbData,
@@ -814,19 +866,14 @@ class _MergeWriter {
     List<Map<String, Object?>> rows,
     String recommenderName,
   ) async {
-    final libraryTmdbIds = <int>{
+    final libraryTmdbTitles = <String>{
       for (final show in await database.getShows(profileId: profileId))
-        ?ShowPayloadHelper.extractTmdbIdFromShow(show),
+        ?tmdbTitleKey(
+          ShowPayloadHelper.extractMediaTypeFromShow(show),
+          ShowPayloadHelper.extractTmdbIdFromShow(show),
+        ),
     };
-    // The first recommendation with each TMDB id, as the server's lookup
-    // takes one.
-    final byTmdbId = <int, String>{};
-    for (final rec in await database.getRecommendations(profileId: profileId)) {
-      final tmdbId = ShowPayloadHelper.asIntValue(
-        ShowPayloadHelper.decodeObjectMap(rec.rawJson)['tmdbId'],
-      );
-      if (tmdbId != null) byTmdbId.putIfAbsent(tmdbId, () => rec.id);
-    }
+    final byTmdbTitle = await _recommendationIdsByTmdbTitle();
     // The name means a friend when exactly one friend has it, as on the
     // server.
     final friend = matchFriendByName(
@@ -850,17 +897,19 @@ class _MergeWriter {
     var added = 0;
     var updated = 0;
     for (final row in rows) {
+      final mediaType = ShowPayloadHelper.mediaTypeOf(row);
       final tmdbId = ShowPayloadHelper.asIntValue(row['tmdbId']);
+      final key = tmdbTitleKey(mediaType, tmdbId);
       final title = ShowPayloadHelper.asStringValue(row['title']);
-      if (tmdbId == null || title == null) continue;
-      if (libraryTmdbIds.contains(tmdbId)) continue;
-      final existing = byTmdbId[tmdbId];
+      if (tmdbId == null || key == null || title == null) continue;
+      if (libraryTmdbTitles.contains(key)) continue;
+      final existing = byTmdbTitle[key];
       if (existing != null) {
         if (await addRecommender(existing)) updated++;
         continue;
       }
-      final id = await _addRecommendation(row, title, tmdbId);
-      byTmdbId[tmdbId] = id;
+      final id = await _addRecommendation(row, title, mediaType, tmdbId);
+      byTmdbTitle[key] = id;
       await addRecommender(id);
       added++;
     }
@@ -872,6 +921,7 @@ class _MergeWriter {
   Future<String> _addRecommendation(
     Map<String, Object?> row,
     String title,
+    MediaType mediaType,
     int tmdbId,
   ) async {
     final id = uuid.v4();
@@ -883,6 +933,7 @@ class _MergeWriter {
       'title': title,
       'notes': notes,
       'service': service,
+      'mediaType': mediaType.name,
       'tmdbId': tmdbId,
       'posterUrl': ?ShowPayloadHelper.asStringValue(row['posterUrl']),
       'createdAt': now,

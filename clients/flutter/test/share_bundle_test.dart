@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 // The same vector is checked by server/tests/shareBundle.test.ts, so a code
 // built by either client opens in the other.
@@ -16,6 +17,7 @@ void main() {
       for (final show in (bundleJson['shows'] as List<dynamic>))
         ShareBundleShow(
           title: show['title'] as String,
+          mediaType: readMediaType(show['mediaType'])!,
           service: show['service'] as String?,
           tmdbId: show['tmdbId'] as int?,
           posterUrl: show['posterUrl'] as String?,

@@ -8,16 +8,20 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import 'household_inbox.dart';
 import 'recommendation_mutation_service.dart';
 import 'recommender_rows.dart';
 import 'share_bundle.dart';
 
 /// How an import treats a show from a friend's code. The server's
-/// `classifyIncomingShow` in `server/routes/share.ts` follows the same rules.
+/// `classifyIncomingShow` in `server/services/shareImport.ts` follows the
+/// same rules.
 enum IncomingShowKind {
-  /// Already a recommendation (same TMDB id or title) or a library show (same
-  /// TMDB id). Skipped.
+  /// Already a recommendation (same TMDB title, or the same title) or a
+  /// library show (same TMDB title). Skipped. A TMDB title is a media type
+  /// and TMDB id together, and a title matches only one of the same media
+  /// type (`title_identity.dart`).
   duplicate,
 
   /// This friend sent it before. Imported again, because a re-send is a
@@ -34,51 +38,59 @@ class IncomingShowContext {
     required List<LocalRecommendation> recommendations,
     required List<LocalShow> shows,
     required List<LocalReceivedRecommendation> received,
-  }) : _recommendations = [
+  }) : _received = List.unmodifiable(received),
+       _recommendations = [
          for (final recommendation in recommendations)
-           (
-             id: recommendation.id,
-             tmdbId: ShowPayloadHelper.asIntValue(
-               ShowPayloadHelper.decodeObjectMap(
-                 recommendation.rawJson,
-               )['tmdbId'],
-             ),
-             title: recommendation.title.toLowerCase(),
-           ),
+           (id: recommendation.id, key: _recommendationKey(recommendation)),
        ],
-       _library = {
+       _library = [
          for (final show in shows)
-           ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.isArchived,
-       },
-       _libraryIds = {
-         for (final show in shows)
-           ?ShowPayloadHelper.extractTmdbIdFromShow(show): show.id,
-       },
-       _received = [
-         for (final row in received)
-           (tmdbId: row.tmdbId, title: row.title?.toLowerCase()),
+           (
+             show: show,
+             mediaType: ShowPayloadHelper.extractMediaTypeFromShow(show),
+             tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
+           ),
        ];
 
-  final List<({String id, int? tmdbId, String title})> _recommendations;
+  final List<({String id, TitleKey key})> _recommendations;
+  final List<({LocalShow show, MediaType mediaType, int? tmdbId})> _library;
+  final List<LocalReceivedRecommendation> _received;
 
-  /// Whether each library show, by TMDB id, is archived.
-  final Map<int, bool> _library;
+  static TitleKey _recommendationKey(LocalRecommendation recommendation) {
+    final payload = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    return (
+      title: recommendation.title,
+      mediaType: ShowPayloadHelper.mediaTypeOf(payload),
+      tmdbId: ShowPayloadHelper.asIntValue(payload['tmdbId']),
+    );
+  }
 
-  /// Each library show's id, by TMDB id.
-  final Map<int, String> _libraryIds;
-  final List<({int? tmdbId, String? title})> _received;
+  String? _recommendationId(ShareBundleShow show) => _recommendations
+      .where((row) => isSameTitle(row.key, show.titleKey))
+      .firstOrNull
+      ?.id;
+
+  LocalShow? _libraryShow(ShareBundleShow show) => _library
+      .where(
+        (row) => isSameTmdbTitle(
+          (mediaType: row.mediaType, tmdbId: row.tmdbId),
+          (mediaType: show.mediaType, tmdbId: show.tmdbId),
+        ),
+      )
+      .firstOrNull
+      ?.show;
 
   IncomingShowKind classify(ShareBundleShow show) {
-    final tmdbId = show.tmdbId;
-    final title = show.title.toLowerCase();
-    final isRecommendation = _recommendations.any(
-      (row) => (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
-    );
-    if (isRecommendation || (tmdbId != null && _library.containsKey(tmdbId))) {
+    if (_recommendationId(show) != null || _libraryShow(show) != null) {
       return IncomingShowKind.duplicate;
     }
+    // A receipt from before titles were kept has none, so it matches only
+    // by TMDB title.
     final receivedBefore = _received.any(
-      (row) => (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
+      (row) =>
+          row.mediaType == show.mediaType &&
+          ((show.tmdbId != null && row.tmdbId == show.tmdbId) ||
+              row.title?.toLowerCase() == show.title.toLowerCase()),
     );
     return receivedBefore
         ? IncomingShowKind.receivedBefore
@@ -86,49 +98,32 @@ class IncomingShowContext {
   }
 
   /// What the profile already has that makes [show] a duplicate, for the
-  /// household inbox's marks: a library show (by TMDB id) first, then a
+  /// household inbox's marks: a library show (by TMDB title) first, then a
   /// recommendation, as the server's `findExistingMatch` checks.
   ExistingShow? existing(ShareBundleShow show) {
-    final tmdbId = show.tmdbId;
-    if (tmdbId != null) {
-      if (_library[tmdbId] case final archived?) {
-        return archived ? ExistingShow.archived : ExistingShow.watching;
-      }
+    if (_libraryShow(show) case final libraryShow?) {
+      return libraryShow.isArchived
+          ? ExistingShow.archived
+          : ExistingShow.watching;
     }
-    final title = show.title.toLowerCase();
-    final isRecommendation = _recommendations.any(
-      (row) => (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
-    );
-    return isRecommendation ? ExistingShow.recommendation : null;
+    return _recommendationId(show) != null ? ExistingShow.recommendation : null;
   }
 
   /// What a duplicate [show] duplicates, for recording its recommender: the
   /// recommendation it matches, else the library show, as the server's
   /// import looks (`findRecommendationId`, then `findLibraryShowId`).
   ({String kind, String id})? duplicateOf(ShareBundleShow show) {
-    final tmdbId = show.tmdbId;
-    final title = show.title.toLowerCase();
-    final recommendation = _recommendations
-        .where(
-          (row) =>
-              (tmdbId != null && row.tmdbId == tmdbId) || row.title == title,
-        )
-        .firstOrNull;
-    if (recommendation != null) {
-      return (kind: 'recommendation', id: recommendation.id);
+    if (_recommendationId(show) case final id?) {
+      return (kind: 'recommendation', id: id);
     }
-    final showId = tmdbId == null ? null : _libraryIds[tmdbId];
-    return showId == null ? null : (kind: 'show', id: showId);
+    final libraryShow = _libraryShow(show);
+    return libraryShow == null ? null : (kind: 'show', id: libraryShow.id);
   }
 
   /// Counts a show the import just added as recommendation [id], so a later
   /// copy of it in the same code is a duplicate of it, as on the server.
   void addRecommendation(ShareBundleShow show, String id) {
-    _recommendations.add((
-      id: id,
-      tmdbId: show.tmdbId,
-      title: show.title.toLowerCase(),
-    ));
+    _recommendations.add((id: id, key: show.titleKey));
   }
 }
 
@@ -148,6 +143,12 @@ class UnknownSender extends ShareImportCheck {
 /// The sender is a friend, but none of the stored secrets opens the code.
 class SecretMismatch extends ShareImportCheck {
   const SecretMismatch();
+}
+
+/// The code opened, but holds a title this version cannot read
+/// ([UnreadableShareException]).
+class UnreadableShareCode extends ShareImportCheck {
+  const UnreadableShareCode();
 }
 
 /// The code opened; this is what importing it would do.
@@ -220,6 +221,8 @@ class ShareImportService {
       );
     } on ShareDecryptException {
       return const SecretMismatch();
+    } on UnreadableShareException {
+      return const UnreadableShareCode();
     }
 
     final context = await _context(profileId, envelope.senderId);
@@ -310,6 +313,7 @@ class ShareImportService {
           contactId: contactId,
           friendProfileId: senderId,
           receivedAt: DateTime.now().millisecondsSinceEpoch,
+          mediaType: show.mediaType,
           tmdbId: show.tmdbId,
           title: show.title,
         ),
@@ -326,6 +330,7 @@ class ShareImportService {
         title: show.title,
         service: show.service,
         notes: null,
+        mediaType: show.mediaType,
         tmdbId: show.tmdbId,
         posterUrl: show.posterUrl,
       );

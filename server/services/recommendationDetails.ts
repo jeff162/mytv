@@ -32,11 +32,13 @@ export async function fillRecommendationDetails(
   return details;
 }
 
-// Refreshes every recommendation in the profile that has a TMDB id.
+// Refreshes every TV recommendation in the profile that has a TMDB id.
 // Serial, like the show refresh, to stay under TMDB's rate limit.
 export async function refreshRecommendationDetails(profileId: string): Promise<number> {
   const recs = db
-    .prepare("SELECT id, tmdbId FROM recommendations WHERE profileId = ? AND tmdbId IS NOT NULL")
+    .prepare(
+      "SELECT id, tmdbId FROM recommendations WHERE profileId = ? AND mediaType = 'tv' AND tmdbId IS NOT NULL",
+    )
     .all(profileId) as Pick<RecommendationRow, "id" | "tmdbId">[];
   let updatedCount = 0;
   for (const rec of recs) {

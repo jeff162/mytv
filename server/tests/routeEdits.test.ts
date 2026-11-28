@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { ShareBundleData } from "../services/share";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-route-edits-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
@@ -1570,6 +1571,86 @@ test("share import preview and import agree on duplicates and re-sends", async (
     const again = await send(true);
     assert.equal(again.duplicateCount, 3);
     assert.equal(again.newCount, 0);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
+// TMDB numbers movies and TV separately, so a shared movie is a new title
+// even with a library show's TMDB id or a recommendation's title, and a
+// code with a title of no known media type is refused whole.
+test("a shared movie is not the TV show with its TMDB id or title", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.exec(`
+      INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret)
+        VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile', 'ALICEKEY');
+      INSERT INTO shows (id, userId, profileId, title, tmdbId)
+        VALUES ('show-severance', 'local', 'primary-user', 'Severance', 95396);
+      INSERT INTO recommendations (id, userId, profileId, title, tmdbId)
+        VALUES ('rec-fargo', 'local', 'primary-user', 'Fargo', 60622);
+    `);
+    const code = (shows: ShareBundleData["shows"]) =>
+      encryptBundle({ senderName: "Alice", shows, timestamp: 0 }, "ALICEKEY", "alice-profile");
+    const send = (payload: string) =>
+      fetch(`${baseUrl}/api/share/import`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ payload, dryRun: false }),
+      });
+
+    const imported = await send(
+      code([
+        { title: "Heat", mediaType: "movie", tmdbId: 95396 },
+        { title: "Fargo", mediaType: "movie", tmdbId: 275 },
+        // A code from before movies: TV, so the library show it is.
+        { title: "Severance", tmdbId: 95396 },
+      ]),
+    );
+    assert.equal(imported.status, 200);
+    assert.equal(((await imported.json()) as { count: number }).count, 2);
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT title, mediaType, tmdbId FROM recommendations WHERE profileId = 'primary-user' ORDER BY title, mediaType",
+        )
+        .all(),
+      [
+        { title: "Fargo", mediaType: "movie", tmdbId: 275 },
+        { title: "Fargo", mediaType: "tv", tmdbId: 60622 },
+        { title: "Heat", mediaType: "movie", tmdbId: 95396 },
+      ],
+    );
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT title, mediaType FROM received_recommendations WHERE profileId = 'primary-user' ORDER BY title, mediaType",
+        )
+        .all(),
+      [
+        { title: "Fargo", mediaType: "movie" },
+        { title: "Heat", mediaType: "movie" },
+        { title: "Severance", mediaType: "tv" },
+      ],
+    );
+
+    const unreadable = await send(
+      code([
+        { title: "Dune", mediaType: "movie", tmdbId: 438631 },
+        { title: "Someone", mediaType: "person" as never, tmdbId: 1 },
+      ]),
+    );
+    assert.equal(unreadable.status, 400);
+    assert.equal(
+      (
+        db.prepare("SELECT COUNT(*) AS count FROM recommendations WHERE title = 'Dune'").get() as {
+          count: number;
+        }
+      ).count,
+      0,
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),

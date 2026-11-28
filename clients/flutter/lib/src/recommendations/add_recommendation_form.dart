@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
 import 'recommended_by_field.dart';
@@ -17,6 +18,7 @@ class RecommendationDraft {
     required this.title,
     required this.service,
     required this.notes,
+    required this.mediaType,
     this.recommenders = const [],
     this.tmdbId,
     this.posterUrl,
@@ -26,6 +28,7 @@ class RecommendationDraft {
   final List<RecommenderEntry> recommenders;
   final String? service;
   final String? notes;
+  final MediaType mediaType;
 
   /// From the picked suggestion, if the title was not edited after.
   final int? tmdbId;
@@ -164,6 +167,8 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
               _recommendedByKey.currentState?.commitTyped() ?? _recommenders,
           service: optional(_serviceController),
           notes: optional(_notesController),
+          // Suggestions are TV only.
+          mediaType: MediaType.tv,
           tmdbId: _picked?.tmdbId,
           posterUrl: _fullSizePosterUrl(_picked?.posterUrl),
         ),

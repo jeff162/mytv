@@ -18,11 +18,12 @@ import type { ShowRow } from "../db/types";
 import { findInvalidTimestampField } from "../timestamps";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
+import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = Router();
 
-// Re-fetch TMDB metadata for every show and recommendation in the
-// active profile.
+// Re-fetch TMDB metadata for every TV show and recommendation in the
+// active profile. Movies are not fetched from TMDB's TV endpoints.
 // Iterates serially — TMDB rate-limits aggressively, and serial
 // requests keep us under their per-second cap without bookkeeping.
 router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res) => {
@@ -30,7 +31,7 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
 
   const shows = db
     .prepare(
-      "SELECT id, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND tmdbId IS NOT NULL",
+      "SELECT id, tmdbId, title, currentSeason FROM shows WHERE profileId = ? AND mediaType = 'tv' AND tmdbId IS NOT NULL",
     )
     .all(req.profileId) as Pick<ShowRow, "id" | "tmdbId" | "title" | "currentSeason">[];
 
@@ -102,6 +103,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     id: requestedId,
     title,
     service,
+    mediaType: rawMediaType,
     tmdbId,
     currentSeason,
     currentEpisode,
@@ -121,6 +123,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   if (rating !== undefined && !isValidRating(rating)) {
     return res.status(400).json({ error: RATING_FORMAT_ERROR });
   }
+  const mediaType = readMediaType(rawMediaType);
+  if (!mediaType) return res.status(400).json({ error: "mediaType must be tv or movie" });
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const posterProxy =
     posterUrl && !posterUrl.includes("/api/image-proxy")
@@ -128,8 +132,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       : posterUrl || "";
 
   const stmt = db.prepare(`
-    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
@@ -137,6 +141,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     req.profileId,
     title,
     service,
+    mediaType,
     tmdbId,
     currentSeason,
     currentEpisode,
@@ -167,7 +172,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       requestUrl: req.originalUrl,
     });
   }
-  res.json({ id, ...req.body, posterUrl: posterProxy });
+  res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
 });
 
 router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {

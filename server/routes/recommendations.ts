@@ -20,6 +20,7 @@ import {
   fillRecommendationDetails,
   recommendationPayload,
 } from "../services/recommendationDetails";
+import { readMediaType } from "../../src/lib/titleIdentity";
 
 const router = Router();
 
@@ -34,6 +35,11 @@ router.post("/api/recommendations/:id/details", authMiddleware, async (req: Auth
   const rec = selectRecommendationForSync(req.params.id, activeProfileId);
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
   if (rec.tmdbId == null) return res.status(400).json({ error: "Recommendation has no TMDB id" });
+  // Movie details come from TMDB's movie endpoints, which this does not
+  // ask yet.
+  if (rec.mediaType !== "tv") {
+    return res.status(400).json({ error: "Only TV recommendations have details yet" });
+  }
   const tmdbData = await fillRecommendationDetails(rec.id, activeProfileId, rec.tmdbId);
   if (!tmdbData) return res.status(502).json({ error: "TMDB details unavailable" });
   res.json({ tmdbData });
@@ -44,10 +50,12 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   const activeProfileId = req.profileId || "default";
   // Who recommended it is saved through PUT /api/recommenders.
   const { id: requestedId, title, notes, service, tmdbId, posterUrl } = req.body;
+  const mediaType = readMediaType(req.body.mediaType);
+  if (!mediaType) return res.status(400).json({ error: "mediaType must be tv or movie" });
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const stmt = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
@@ -56,6 +64,7 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
     title,
     notes,
     service,
+    mediaType,
     tmdbId || null,
     posterUrl || null,
   );
@@ -73,7 +82,7 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
       requestUrl: req.originalUrl,
     });
   }
-  res.json({ id, ...req.body });
+  res.json({ id, ...req.body, mediaType });
 });
 
 router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, res) => {
@@ -180,8 +189,10 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
 
   if (rec.tmdbId) {
     // Fresh details have episode dates; the stored ones are the fallback
-    // when TMDB can't be reached.
-    const details = (await fetchShowDetails(rec.tmdbId)) ?? parseJsonColumn(rec.tmdbData);
+    // when TMDB can't be reached. A movie has only its stored ones until
+    // movie details are fetched.
+    const fresh = rec.mediaType === "tv" ? await fetchShowDetails(rec.tmdbId) : null;
+    const details = fresh ?? parseJsonColumn(rec.tmdbData);
     if (details) {
       tmdbDataStr = JSON.stringify(details);
       nextEpisodeDate = details.next_episode_to_air ? details.next_episode_to_air.air_date : null;
@@ -194,8 +205,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   const newShowId = crypto.randomUUID();
   db.prepare(
     `
-    INSERT INTO shows (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, tmdbData, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, comments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     newShowId,
@@ -203,6 +214,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     activeProfileId,
     rec.title,
     rec.service,
+    rec.mediaType,
     rec.tmdbId || null,
     1,
     0,

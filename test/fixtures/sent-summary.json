@@ -1,5 +1,5 @@
 {
-  "description": "Which of the shows picked for a Friends share a tagged friend already got, from the sent record. Read by server/tests/sentSummary.test.ts (src/lib/sentRecord.ts countSentToFriend) and clients/flutter/test/sent_record_test.dart (countSentToFriend in sent_record.dart). A show matches a sent row by TMDB id, or by title ignoring case, as a received row matches an incoming show.",
+  "description": "Which of the shows picked for a Friends share a tagged friend already got, from the sent record. Read by server/tests/sentSummary.test.ts (src/lib/sentRecord.ts countSentToFriend) and clients/flutter/test/sent_record_test.dart (countSentToFriend in sent_record.dart). A title matches a sent row of the same media type by TMDB id, or by title ignoring case, as a received row matches an incoming title (src/lib/titleIdentity.ts isSameTitle). A row or title without a media type is TV.",
   "cases": [
     {
       "id": "matches-by-tmdb-id",
@@ -58,6 +58,47 @@
       ],
       "friends": ["alice"],
       "expected": { "alice": 2 }
+    },
+    {
+      "id": "a-movie-does-not-match-the-tv-show-with-its-tmdb-id",
+      "sent": [
+        { "friendProfileId": "alice", "mediaType": "tv", "tmdbId": 1396, "title": "Breaking Bad" }
+      ],
+      "shows": [{ "title": "Heat", "mediaType": "movie", "tmdbId": 1396 }],
+      "friends": ["alice"],
+      "expected": { "alice": 0 }
+    },
+    {
+      "id": "a-movie-does-not-match-the-series-of-its-title",
+      "sent": [
+        { "friendProfileId": "alice", "mediaType": "tv", "tmdbId": 60622, "title": "Fargo" }
+      ],
+      "shows": [{ "title": "Fargo", "mediaType": "movie", "tmdbId": 275 }],
+      "friends": ["alice"],
+      "expected": { "alice": 0 }
+    },
+    {
+      "id": "a-movie-matches-a-movie",
+      "sent": [
+        { "friendProfileId": "alice", "mediaType": "movie", "tmdbId": 275, "title": "Fargo" },
+        { "friendProfileId": "alice", "mediaType": "movie", "tmdbId": null, "title": "Heat" }
+      ],
+      "shows": [
+        { "title": "Fargo", "mediaType": "movie", "tmdbId": 275 },
+        { "title": "heat", "mediaType": "movie", "tmdbId": 949 }
+      ],
+      "friends": ["alice"],
+      "expected": { "alice": 2 }
+    },
+    {
+      "id": "without-a-media-type-is-tv",
+      "sent": [{ "friendProfileId": "alice", "tmdbId": 95396, "title": "Severance" }],
+      "shows": [
+        { "title": "Severance", "mediaType": "tv", "tmdbId": 95396 },
+        { "title": "Severance", "mediaType": "movie", "tmdbId": 95396 }
+      ],
+      "friends": ["alice"],
+      "expected": { "alice": 1 }
     },
     {
       "id": "nothing-sent-before",

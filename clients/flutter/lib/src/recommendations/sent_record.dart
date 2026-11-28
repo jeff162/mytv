@@ -7,38 +7,32 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../shows/title_identity.dart';
 
 /// A row of the sent record as the Friends share step reads it.
-typedef SentRecord = ({String friendProfileId, int? tmdbId, String title});
-
-/// What identifies a show across profiles.
-typedef ShowKey = ({String title, int? tmdbId});
-
-/// Whether two shows are the same show: the same TMDB id, or the same
-/// title ignoring case, as the web's `isSameShow` in
-/// `src/lib/sentRecord.ts`. Both are held to the same results by
-/// `test/fixtures/sent-summary.json`.
-bool isSameShow(ShowKey a, ShowKey b) {
-  if (a.tmdbId != null && b.tmdbId != null && a.tmdbId == b.tmdbId) {
-    return true;
-  }
-  return a.title.toLowerCase() == b.title.toLowerCase();
-}
+typedef SentRecord = ({
+  String friendProfileId,
+  MediaType mediaType,
+  int? tmdbId,
+  String title,
+});
 
 /// How many of [shows] were sent to the friend before, each show counted
-/// once however many times it went.
+/// once however many times it went, matched as the web's
+/// `countSentToFriend` in `src/lib/sentRecord.ts` matches them
+/// (`isSameTitle`).
 int countSentToFriend(
-  Iterable<ShowKey> shows,
+  Iterable<TitleKey> shows,
   Iterable<SentRecord> sent,
   String friendProfileId,
 ) {
   final toFriend = [
     for (final row in sent)
       if (row.friendProfileId == friendProfileId)
-        (title: row.title, tmdbId: row.tmdbId),
+        (title: row.title, mediaType: row.mediaType, tmdbId: row.tmdbId),
   ];
   return shows
-      .where((show) => toFriend.any((row) => isSameShow(row, show)))
+      .where((show) => toFriend.any((row) => isSameTitle(row, show)))
       .length;
 }
 
@@ -64,7 +58,7 @@ class SentRecordService {
   /// Records one row per show per friend. Returns the rows.
   Future<List<LocalSentRecommendation>> recordSent({
     required String profileId,
-    required Iterable<ShowKey> shows,
+    required Iterable<TitleKey> shows,
     required Iterable<String> friendProfileIds,
   }) async {
     final sentAt = DateTime.now().millisecondsSinceEpoch;
@@ -77,6 +71,7 @@ class SentRecordService {
           friendProfileId: friendProfileId,
           title: show.title,
           sentAt: sentAt,
+          mediaType: show.mediaType,
           tmdbId: show.tmdbId,
         );
         await database.insertSentRecommendation(row);

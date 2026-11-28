@@ -6,6 +6,7 @@
 import { db } from "../db";
 import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
 import { isValidRating } from "../../src/lib/showRating";
+import { readMediaType } from "../../src/lib/titleIdentity";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
@@ -165,6 +166,8 @@ function applyShowOperation(
     if (!payload || typeof payload.title !== "string") {
       return { status: "skipped", reason: "missing show create payload" };
     }
+    const mediaType = readMediaType(payload.mediaType);
+    if (!mediaType) return { status: "skipped", reason: "invalid show media type" };
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale show create after delete" };
     }
@@ -172,12 +175,12 @@ function applyShowOperation(
     db.prepare(
       `
       INSERT OR IGNORE INTO shows (
-        id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode,
+        id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
         progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
         suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -185,6 +188,7 @@ function applyShowOperation(
       context.profileId,
       show.title,
       nullableString(show.service),
+      mediaType,
       nullableNumber(show.tmdbId),
       nullableNumber(show.currentSeason) ?? 1,
       nullableNumber(show.currentEpisode) ?? 0,
@@ -423,15 +427,17 @@ function applyRecommendationOperation(
     if (!payload || typeof payload.title !== "string") {
       return { status: "skipped", reason: "missing recommendation create payload" };
     }
+    const mediaType = readMediaType(payload.mediaType);
+    if (!mediaType) return { status: "skipped", reason: "invalid recommendation media type" };
     if (operationIsStaleAgainstTombstone(operation, context, id, context.profileId)) {
       return { status: "skipped", reason: "stale recommendation create after delete" };
     }
     db.prepare(
       `
       INSERT OR IGNORE INTO recommendations (
-        id, userId, profileId, title, notes, service, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
+        id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt, updatedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -440,6 +446,7 @@ function applyRecommendationOperation(
       payload.title,
       nullableString(payload.notes),
       nullableString(payload.service),
+      mediaType,
       nullableNumber(payload.tmdbId),
       nullableString(payload.posterUrl),
       normalizeJsonText(payload.tmdbData),
@@ -501,17 +508,20 @@ function applyReceivedOperation(
   if (!payload || !contactId || !friendProfileId) {
     return { status: "skipped", reason: "missing received create payload" };
   }
+  const mediaType = readMediaType(payload.mediaType);
+  if (!mediaType) return { status: "skipped", reason: "invalid received media type" };
   db.prepare(
     `
     INSERT OR IGNORE INTO received_recommendations (
-      id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title
+      id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
     context.accountId,
     context.profileId,
+    mediaType,
     nullableNumber(payload.tmdbId),
     contactId,
     nullableNumber(payload.receivedAt) ?? operation.createdAt,
@@ -540,18 +550,21 @@ function applySentOperation(
   if (!payload || !friendProfileId || !title) {
     return { status: "skipped", reason: "missing sent create payload" };
   }
+  const mediaType = readMediaType(payload.mediaType);
+  if (!mediaType) return { status: "skipped", reason: "invalid sent media type" };
   db.prepare(
     `
     INSERT OR IGNORE INTO sent_recommendations (
-      id, userId, profileId, friendProfileId, tmdbId, title, sentAt
+      id, userId, profileId, friendProfileId, mediaType, tmdbId, title, sentAt
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
     context.accountId,
     context.profileId,
     friendProfileId,
+    mediaType,
     nullableNumber(payload.tmdbId),
     title,
     nullableNumber(payload.sentAt) ?? operation.createdAt,

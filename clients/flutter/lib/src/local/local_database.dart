@@ -16,7 +16,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 11;
+  static const int schemaVersion = 12;
   Database? _db;
   Future<void>? _initializing;
 
@@ -84,6 +84,23 @@ class LocalDatabase {
         }
         if (oldVersion < 11) {
           await _migrateToVersion11(db);
+        }
+        if (oldVersion < 12) {
+          // Titles are TV or movies (`title_identity.dart`), as the
+          // server's migration 35 makes them. Every received and sent row
+          // so far is TV. Shows and recommendations keep theirs in rawJson,
+          // where a missing one reads as TV.
+          for (final table in const [
+            'received_recommendations',
+            'sent_recommendations',
+          ]) {
+            await _addColumnIfMissing(
+              db,
+              table: table,
+              column: 'mediaType',
+              definition: _mediaTypeColumn,
+            );
+          }
         }
       },
     );
@@ -644,6 +661,9 @@ class LocalDatabase {
     ''');
   }
 
+  static const _mediaTypeColumn =
+      "TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie'))";
+
   /// Version 6: the received record (see [LocalReceivedRecommendation]).
   Future<void> _createReceivedRecommendations(DatabaseExecutor db) async {
     await db.execute('''
@@ -654,7 +674,8 @@ class LocalDatabase {
         friendProfileId TEXT NOT NULL,
         receivedAt INTEGER NOT NULL,
         tmdbId INTEGER,
-        title TEXT
+        title TEXT,
+        mediaType $_mediaTypeColumn
       )
     ''');
     await db.execute(
@@ -671,7 +692,8 @@ class LocalDatabase {
         friendProfileId TEXT NOT NULL,
         title TEXT NOT NULL,
         sentAt INTEGER NOT NULL,
-        tmdbId INTEGER
+        tmdbId INTEGER,
+        mediaType $_mediaTypeColumn
       )
     ''');
     await db.execute(

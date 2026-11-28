@@ -45,6 +45,7 @@ function insertOwnedRow(table: string, columns: ColumnInfo[], profileId: string,
   const values = columns.map((column) => {
     if (OWNER_COLUMNS.includes(column.name)) return profileId;
     if (column.name === "sequence") return null;
+    if (column.name === "mediaType") return "tv";
     if (/INT|BOOL/i.test(column.type)) return n;
     return `${table}-${column.name}-${profileId}-${n}`;
   });

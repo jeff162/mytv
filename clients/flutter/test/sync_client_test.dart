@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/scheduler/task_error_policy.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
   SyncClient buildClient(http.Response Function(http.Request) handler) {
@@ -180,6 +181,7 @@ void main() {
           shows: const {
             'show-1': ShareBundleShow(
               title: 'Severance',
+              mediaType: MediaType.tv,
               service: 'Apple TV+',
               tmdbId: 95396,
             ),
@@ -197,6 +199,7 @@ void main() {
             'id': 'show-1',
             'title': 'Severance',
             'service': 'Apple TV+',
+            'mediaType': 'tv',
             'tmdbId': 95396,
             'posterUrl': null,
           },

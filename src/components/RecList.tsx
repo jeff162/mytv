@@ -40,6 +40,7 @@ import { getDisplaySourceName } from "../lib/sourceGraph";
 import type { RecommenderEntry } from "../lib/recommenders";
 import RecommendedByField from "./RecommendedByField";
 import type { TmdbSearchSuggestion } from "../lib/types";
+import { isSameTitle, type MediaType } from "../lib/titleIdentity";
 
 function RecCard({
   rec,
@@ -61,11 +62,7 @@ function RecCard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
 
-  const existingShow = userShows.find(
-    (s) =>
-      (s.tmdbId && rec.tmdbId && s.tmdbId === rec.tmdbId) ||
-      (s.title && rec.title && s.title.toLowerCase() === rec.title.toLowerCase()),
-  );
+  const existingShow = userShows.find((s) => isSameTitle(s, rec));
 
   const isArchived = existingShow?.isArchived === 1;
   const duplicateBadge = existingShow
@@ -77,7 +74,8 @@ function RecCard({
   // The details are stored with the recommendation and refreshed with the
   // shows; a recommendation that has none yet asks for them once.
   const details = getRecommendationDetails(rec.tmdbData);
-  const needsDetails = !!rec.tmdbId && !rec.tmdbData;
+  // Details come from TMDB's TV endpoints, so a movie has none to ask for.
+  const needsDetails = rec.mediaType === "tv" && !!rec.tmdbId && !rec.tmdbData;
   useEffect(() => {
     if (needsDetails) void fillRecommendationDetails(rec.id);
   }, [needsDetails, rec.id, fillRecommendationDetails]);
@@ -196,6 +194,7 @@ type NewRec = {
   recommenders: RecommenderEntry[];
   notes: string;
   service: string;
+  mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
 };
@@ -205,6 +204,7 @@ const EMPTY_NEW_REC: NewRec = {
   recommenders: [],
   notes: "",
   service: "",
+  mediaType: "tv",
   tmdbId: null,
   posterUrl: null,
 };
@@ -890,6 +890,7 @@ export default function RecList() {
                         title: snapshot.title,
                         notes: snapshot.notes,
                         service: snapshot.service,
+                        mediaType: snapshot.mediaType,
                         tmdbId: snapshot.tmdbId,
                         posterUrl: snapshot.posterUrl,
                       });

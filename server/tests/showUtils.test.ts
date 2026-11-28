@@ -17,6 +17,7 @@ const baseShow: Show = {
   id: "show-1",
   title: "Scheduled Show",
   service: "Streaming",
+  mediaType: "tv",
   tmdbId: 101,
   currentSeason: 1,
   currentEpisode: 5,

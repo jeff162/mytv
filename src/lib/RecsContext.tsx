@@ -41,6 +41,7 @@ import { useLibrary } from "./LibraryContext";
 import { api, saveOfflineCopy } from "./api";
 import { createLocalEntityId } from "./syncOperations";
 import type { Contact, ContactInput, Recommendation, RecommendationInput } from "./types";
+import type { MediaType } from "./titleIdentity";
 import {
   recommenderId,
   type RecommenderEntry,
@@ -65,6 +66,7 @@ export interface PendingRecommendation {
     title: string;
     posterUrl: string | null;
     service: string | null;
+    mediaType: MediaType;
     tmdbId: number | null;
     existing: "watching" | "archived" | "recommendation" | null;
   }>;

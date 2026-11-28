@@ -8,6 +8,7 @@ import 'package:mytv_flutter/src/recommendations/import_recommendation_panel.dar
 import 'package:mytv_flutter/src/recommendations/import_ui.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
   late String shareCode;
@@ -18,8 +19,8 @@ void main() {
       const ShareBundle(
         senderName: 'Alice',
         shows: [
-          ShareBundleShow(title: 'Severance'),
-          ShareBundleShow(title: 'Shogun'),
+          ShareBundleShow(title: 'Severance', mediaType: MediaType.tv),
+          ShareBundleShow(title: 'Shogun', mediaType: MediaType.tv),
         ],
         timestamp: 1,
       ),

@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by TMDB id (shows, recommendations; a show without one by row id, then by title ignoring case and surrounding spaces); show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6).",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6).",
   "target": {
     "shows": [
       {
@@ -101,6 +101,58 @@
         "lastWatchedAt": null,
         "createdAt": 900,
         "updatedAt": 1000
+      },
+      {
+        "id": "t-heat",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Heat",
+        "service": null,
+        "tmdbId": 83867,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "movie"
+      },
+      {
+        "id": "t-home-movie",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Home Movies Club",
+        "service": null,
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "progressVersion": 1,
+        "status": "watching",
+        "posterUrl": null,
+        "nextEpisodeReleaseDate": null,
+        "lastAiredDate": null,
+        "totalSeasons": null,
+        "totalEpisodes": null,
+        "tmdbData": null,
+        "isArchived": 0,
+        "lastAcknowledgedEpisode": null,
+        "rating": null,
+        "comments": null,
+        "lastWatchedAt": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "movie"
       }
     ],
     "sources": [
@@ -134,6 +186,20 @@
         "tmdbData": null,
         "createdAt": 900,
         "updatedAt": 1000
+      },
+      {
+        "id": "t-ronin",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "title": "Ronin",
+        "notes": null,
+        "service": null,
+        "tmdbId": 95480,
+        "posterUrl": null,
+        "tmdbData": null,
+        "createdAt": 900,
+        "updatedAt": 1000,
+        "mediaType": "movie"
       }
     ],
     "contacts": [
@@ -561,6 +627,7 @@
     "shows": [
       {
         "title": "Andor",
+        "mediaType": "tv",
         "tmdbId": 83867,
         "currentSeason": 2,
         "currentEpisode": 12,
@@ -572,6 +639,7 @@
       },
       {
         "title": "Cabin Fever Diaries",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 5,
@@ -583,6 +651,7 @@
       },
       {
         "title": "Garage Tapes",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 4,
@@ -593,7 +662,32 @@
         "updatedAt": 2500
       },
       {
+        "title": "Heat",
+        "mediaType": "movie",
+        "tmdbId": 83867,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 1000
+      },
+      {
         "title": "Home Movies Club",
+        "mediaType": "movie",
+        "tmdbId": null,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "status": "watching",
+        "isArchived": 0,
+        "rating": null,
+        "comments": null,
+        "updatedAt": 1000
+      },
+      {
+        "title": "Home Movies Club",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 2,
@@ -605,6 +699,7 @@
       },
       {
         "title": "Severance",
+        "mediaType": "tv",
         "tmdbId": 95396,
         "currentSeason": 2,
         "currentEpisode": 1,
@@ -616,6 +711,7 @@
       },
       {
         "title": "The Bear",
+        "mediaType": "tv",
         "tmdbId": 136315,
         "currentSeason": 2,
         "currentEpisode": 5,
@@ -678,12 +774,20 @@
     ],
     "recommendations": [
       {
+        "title": "Ronin",
+        "mediaType": "movie",
+        "tmdbId": 95480,
+        "notes": null
+      },
+      {
         "title": "Shogun",
+        "mediaType": "tv",
         "tmdbId": 126308,
         "notes": null
       },
       {
         "title": "Slow Horses",
+        "mediaType": "tv",
         "tmdbId": 95480,
         "notes": "Watch it"
       }
@@ -743,6 +847,7 @@
     "shows": [
       {
         "title": "Andor",
+        "mediaType": "tv",
         "tmdbId": 83867,
         "currentSeason": 2,
         "currentEpisode": 12,
@@ -754,6 +859,7 @@
       },
       {
         "title": "CABIN FEVER DIARIES",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 5,
@@ -765,6 +871,7 @@
       },
       {
         "title": "Garage Tapes (Remastered)",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 4,
@@ -776,6 +883,7 @@
       },
       {
         "title": "Home Movies Club",
+        "mediaType": "tv",
         "tmdbId": null,
         "currentSeason": 1,
         "currentEpisode": 2,
@@ -787,6 +895,7 @@
       },
       {
         "title": "Severance",
+        "mediaType": "tv",
         "tmdbId": 95396,
         "currentSeason": 2,
         "currentEpisode": 1,
@@ -798,6 +907,7 @@
       },
       {
         "title": "The Bear",
+        "mediaType": "tv",
         "tmdbId": 136315,
         "currentSeason": 3,
         "currentEpisode": 1,
@@ -861,11 +971,13 @@
     "recommendations": [
       {
         "title": "Shogun",
+        "mediaType": "tv",
         "tmdbId": 126308,
         "notes": null
       },
       {
         "title": "Slow Horses",
+        "mediaType": "tv",
         "tmdbId": 95480,
         "notes": "Watch it"
       }

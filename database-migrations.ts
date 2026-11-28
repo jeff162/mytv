@@ -27,7 +27,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 34;
+export const LATEST_SCHEMA_VERSION = 35;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -127,6 +127,7 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT,
       title TEXT NOT NULL,
       service TEXT,
+      mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
       currentSeason INTEGER DEFAULT 1,
       currentEpisode INTEGER DEFAULT 0,
@@ -172,6 +173,7 @@ export function buildBaseSchema(db: Database.Database): void {
       title TEXT NOT NULL,
       notes TEXT,
       service TEXT,
+      mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
       posterUrl TEXT,
       tmdbData TEXT,
@@ -204,6 +206,7 @@ export function buildBaseSchema(db: Database.Database): void {
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
+      mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
       contactId TEXT NOT NULL,
       receivedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
@@ -216,6 +219,7 @@ export function buildBaseSchema(db: Database.Database): void {
       userId TEXT NOT NULL,
       profileId TEXT NOT NULL,
       friendProfileId TEXT NOT NULL,
+      mediaType TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie')),
       tmdbId INTEGER,
       title TEXT NOT NULL,
       sentAt INTEGER NOT NULL DEFAULT ${NOW_MS}
@@ -1626,6 +1630,35 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         if (converted.names.length === 0) continue;
         payload.comments = converted.comments;
         updatePayload.run(JSON.stringify(payload), operation.sequence);
+      }
+    },
+    35: (db) => {
+      // Titles are TV or movies (src/lib/titleIdentity.ts). Every title so
+      // far is TV: the column default gives rows that, and the shows a
+      // household send carries are marked here. Flutter's local database
+      // version 12 adds the same columns.
+      console.log("[DB] Migration v35: Media type");
+      const definition = "TEXT NOT NULL DEFAULT 'tv' CHECK (mediaType IN ('tv', 'movie'))";
+      for (const table of [
+        "shows",
+        "recommendations",
+        "received_recommendations",
+        "sent_recommendations",
+      ]) {
+        addColumnIfMissing(db, table, "mediaType", definition);
+      }
+      const sends = db.prepare("SELECT id, shows FROM pending_recommendations").all() as Array<{
+        id: string;
+        shows: string;
+      }>;
+      const updateSend = db.prepare("UPDATE pending_recommendations SET shows = ? WHERE id = ?");
+      for (const send of sends) {
+        const shows: unknown = JSON.parse(send.shows);
+        if (!Array.isArray(shows)) continue;
+        updateSend.run(
+          JSON.stringify(shows.map((show) => ({ ...show, mediaType: "tv" }))),
+          send.id,
+        );
       }
     },
   };

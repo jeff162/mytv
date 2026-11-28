@@ -19,6 +19,8 @@
 // 'id' | 'name'>` at the call site rather than minting a one-off
 // type per query.
 
+import type { MediaType } from "../../src/lib/titleIdentity";
+
 export interface ProfileRow {
   id: string;
   accountId: string;
@@ -39,6 +41,7 @@ export interface ShowRow {
   profileId: string;
   title: string;
   service: string | null;
+  mediaType: MediaType;
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
@@ -84,6 +87,7 @@ export interface RecommendationRow {
   title: string;
   notes: string | null;
   service: string | null;
+  mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
   // JSON text of TMDB's `/tv/:id` response; see services/recommendationDetails.ts.
@@ -187,6 +191,7 @@ export interface ReceivedRecommendationRow {
   id: string;
   userId: string;
   profileId: string;
+  mediaType: MediaType;
   tmdbId: number | null;
   contactId: string;
   receivedAt: number;
@@ -197,13 +202,14 @@ export interface ReceivedRecommendationRow {
 }
 
 /** "I sent this friend this show": one row per show per tagged friend per
- * send. Keyed by the friend's profile id and the show's TMDB id and title,
- * which outlive the contact row and the library show. */
+ * send. Keyed by the friend's profile id and the show's media type, TMDB id
+ * and title, which outlive the contact row and the library show. */
 export interface SentRecommendationRow {
   id: string;
   userId: string;
   profileId: string;
   friendProfileId: string;
+  mediaType: MediaType;
   tmdbId: number | null;
   title: string;
   sentAt: number;

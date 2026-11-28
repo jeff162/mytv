@@ -31,12 +31,15 @@
 // inside the encrypted blob.
 
 import crypto from "crypto";
+import type { MediaType } from "../../src/lib/titleIdentity";
 
 export interface ShareBundleData {
   senderName: string;
   shows: Array<{
     title: string;
     service?: string | null;
+    // TV when left out, as in a code from before movies.
+    mediaType?: MediaType;
     tmdbId?: number | null;
     posterUrl?: string | null;
   }>;

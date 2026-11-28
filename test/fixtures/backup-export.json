@@ -1,5 +1,5 @@
 {
-  "description": "A device backup and the file it must produce. Flutter builds `expected` from `device`; the server imports `expected` and its own export has the same row fields. `hashVectors` hold the integrity hash on awkward values. Generated with the server's computeIntegrityHash.",
+  "description": "A device backup and the file it must produce. Flutter builds `expected` from `device`; the server imports `expected` and its own export has the same row fields. A show without a media type is TV. `hashVectors` hold the integrity hash on awkward values. Generated with the server's computeIntegrityHash.",
   "exportedAt": 1780000000000,
   "device": {
     "session": {
@@ -73,7 +73,8 @@
           "currentEpisode": 0,
           "tmdbData": "{\"name\":\"Café\"}",
           "isArchived": 1,
-          "rating": 2
+          "rating": 2,
+          "mediaType": "movie"
         }
       }
     ],
@@ -156,7 +157,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 6,
+      "backupFormat": 7,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -172,6 +173,7 @@
           "profileId": "profile-1",
           "title": "Severance",
           "service": "Apple TV+",
+          "mediaType": "tv",
           "tmdbId": 95396,
           "currentSeason": 2,
           "currentEpisode": 3,
@@ -198,6 +200,7 @@
           "profileId": "profile-1",
           "title": "Café Society — Ünïcode",
           "service": null,
+          "mediaType": "movie",
           "tmdbId": null,
           "currentSeason": 1,
           "currentEpisode": 0,
@@ -261,6 +264,7 @@
           "title": "The Bear",
           "notes": "Yes chef",
           "service": "Hulu",
+          "mediaType": "tv",
           "tmdbId": 136315,
           "posterUrl": "/bear.jpg",
           "tmdbData": "{\"name\":\"The Bear\"}",
@@ -318,11 +322,11 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "d35a886cff21c171fae341f920abe84225380326941ff1b4f3771e579e089521"
+      "integrityHash": "4cc1703a509697c06f2c5a146934ca36b57eee196847efe0d87dcf1dab0d3482"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 6,
+      "backupFormat": 7,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -338,6 +342,7 @@
           "profileId": "profile-1",
           "title": "Severance",
           "service": "Apple TV+",
+          "mediaType": "tv",
           "tmdbId": 95396,
           "currentSeason": 2,
           "currentEpisode": 3,
@@ -364,6 +369,7 @@
           "profileId": "profile-1",
           "title": "Café Society — Ünïcode",
           "service": null,
+          "mediaType": "movie",
           "tmdbId": null,
           "currentSeason": 1,
           "currentEpisode": 0,
@@ -406,7 +412,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "ed31c86247382512f193a38ae871a4c582e2056c908b47f16c6c556e6a73e4cb"
+      "integrityHash": "b001f4a69ce4ebd8e87af517fc94d6693b73288da7c803add72f32ecd4b8955c"
     }
   },
   "hashVectors": [

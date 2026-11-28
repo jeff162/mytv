@@ -17,6 +17,11 @@ const backupImportMessage =
 const secretMismatchMessage =
     'Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch.';
 
+/// The server's wording for the same refusal (`POST /api/share/import`).
+const unreadableShareCodeMessage =
+    "This share code holds a title this version of MyTV can't read. "
+    'Update MyTV and try again.';
+
 /// Asks whether to add the unknown sender of a share code as a friend, with
 /// the web's wording.
 Future<bool> confirmAddUnknownSender(

@@ -14,6 +14,7 @@ import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/tap_twice_delete_button.dart';
@@ -278,31 +279,29 @@ class _CountBadge extends StatelessWidget {
 }
 
 /// Finds the library show a recommendation is already tracked as, with the
-/// web `RecCard` rule: the same TMDB id, or the same title ignoring case.
-/// Each show's raw JSON is decoded once per build rather than once per card.
+/// web `RecCard` rule (`isSameTitle`): the same media type, and the same
+/// TMDB id or the same title ignoring case. Each show's raw JSON is decoded
+/// once per build rather than once per card.
 class _LibraryMatcher {
   _LibraryMatcher(List<LocalShow> shows)
     : _shows = [
         for (final show in shows)
-          (
-            show: show,
-            tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
-            title: show.title.toLowerCase(),
-          ),
+          (show: show, key: ShowPayloadHelper.titleKeyOfShow(show)),
       ];
 
-  final List<({LocalShow show, int? tmdbId, String title})> _shows;
+  final List<({LocalShow show, TitleKey key})> _shows;
 
   LocalShow? find(LocalRecommendation recommendation) {
-    final tmdbId = ShowPayloadHelper.asIntValue(
-      ShowPayloadHelper.decodeObjectMap(recommendation.rawJson)['tmdbId'],
+    final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    final key = (
+      title: recommendation.title,
+      mediaType: ShowPayloadHelper.mediaTypeOf(raw),
+      tmdbId: ShowPayloadHelper.asIntValue(raw['tmdbId']),
     );
-    final title = recommendation.title.toLowerCase();
-    for (final entry in _shows) {
-      if (tmdbId != null && entry.tmdbId == tmdbId) return entry.show;
-      if (title.isNotEmpty && entry.title == title) return entry.show;
-    }
-    return null;
+    return _shows
+        .where((entry) => isSameTitle(entry.key, key))
+        .firstOrNull
+        ?.show;
   }
 }
 
@@ -337,6 +336,9 @@ class _RecCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
+    // Details come from TMDB's TV endpoints, so a movie has none to ask for.
+    final canAskForDetails =
+        tmdbId != null && ShowPayloadHelper.mediaTypeOf(raw) == MediaType.tv;
     final tmdbData = recommendation.tmdbData;
     final summary = tmdbData == null
         ? null
@@ -425,7 +427,7 @@ class _RecCard extends StatelessWidget {
                   ),
                   if (summary != null)
                     _DetailsLine(summary: summary)
-                  else if (tmdbId != null)
+                  else if (canAskForDetails)
                     _AskForDetails(
                       onAsk: () => onMissingDetails(recommendation),
                     ),

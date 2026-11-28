@@ -2,13 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { countSentToFriend, type SentRecord, type ShowKey } from "../../src/lib/sentRecord";
+import { countSentToFriend, type SentRecord } from "../../src/lib/sentRecord";
+import type { TitleKey } from "../../src/lib/titleIdentity";
 
 type Fixture = {
   cases: Array<{
     id: string;
     sent: SentRecord[];
-    shows: ShowKey[];
+    shows: TitleKey[];
     friends: string[];
     expected: Record<string, number>;
   }>;

@@ -278,6 +278,11 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 () => _importError =
                     'Failed to import file: $secretMismatchMessage',
               );
+            case UnreadableShareCode():
+              setState(
+                () => _importError =
+                    'Failed to import file: $unreadableShareCodeMessage',
+              );
             case ShareImportPreview():
               setState(() => _preview = check);
           }

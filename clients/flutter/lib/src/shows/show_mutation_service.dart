@@ -10,6 +10,7 @@ import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
 import 'show_payload_helper.dart';
+import 'title_identity.dart';
 
 class ShowMutationService {
   ShowMutationService({
@@ -54,7 +55,9 @@ class ShowMutationService {
 
     for (final show in shows) {
       final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
-      if (tmdbId == null) {
+      // The bundle comes from TMDB's TV endpoints.
+      if (tmdbId == null ||
+          ShowPayloadHelper.extractMediaTypeFromShow(show) != MediaType.tv) {
         continue;
       }
 
@@ -106,6 +109,7 @@ class ShowMutationService {
     required String title,
     required String? service,
     required String status,
+    required MediaType mediaType,
     TmdbShowBundle? tmdbBundle,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) async {
@@ -123,7 +127,7 @@ class ShowMutationService {
       updatedAt: now,
       existingPayload: const <String, Object?>{},
       tmdbBundle: tmdbBundle,
-      payloadUpdates: payloadUpdates,
+      payloadUpdates: {'mediaType': mediaType.name, ...payloadUpdates},
     );
 
     await database.upsertShow(

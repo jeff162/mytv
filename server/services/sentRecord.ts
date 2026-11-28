@@ -11,7 +11,7 @@
 
 import crypto from "crypto";
 import { db } from "../db";
-import type { ShowKey } from "../../src/lib/sentRecord";
+import type { MediaType } from "../../src/lib/titleIdentity";
 import { recordServerSyncOperation } from "./syncLog";
 
 /** A row as devices and the web receive it. */
@@ -19,6 +19,7 @@ export interface SentPayload {
   id: string;
   profileId: string;
   friendProfileId: string;
+  mediaType: MediaType;
   tmdbId: number | null;
   title: string;
   sentAt: number;
@@ -27,7 +28,7 @@ export interface SentPayload {
 export interface RecordSentSharesInput {
   accountId: string;
   profileId: string;
-  shows: ShowKey[];
+  shows: Array<{ title: string; mediaType: MediaType; tmdbId: number | null }>;
   friendProfileIds: string[];
   requestMethod: string;
   requestUrl: string;
@@ -39,8 +40,8 @@ export interface RecordSentSharesInput {
  */
 export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
   const insert = db.prepare(`
-    INSERT INTO sent_recommendations (id, userId, profileId, friendProfileId, tmdbId, title, sentAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO sent_recommendations (id, userId, profileId, friendProfileId, mediaType, tmdbId, title, sentAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const sentAt = Date.now();
   const rows: SentPayload[] = [];
@@ -50,7 +51,8 @@ export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
         id: crypto.randomUUID(),
         profileId: input.profileId,
         friendProfileId,
-        tmdbId: show.tmdbId ?? null,
+        mediaType: show.mediaType,
+        tmdbId: show.tmdbId,
         title: show.title,
         sentAt,
       };
@@ -59,6 +61,7 @@ export function recordSentShares(input: RecordSentSharesInput): SentPayload[] {
         input.accountId,
         row.profileId,
         row.friendProfileId,
+        row.mediaType,
         row.tmdbId,
         row.title,
         row.sentAt,

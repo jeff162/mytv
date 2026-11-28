@@ -4,6 +4,7 @@
  */
 
 import type { RecommenderRow } from "./recommenders";
+import type { MediaType } from "./titleIdentity";
 
 // Domain types for MyTV.
 //
@@ -81,6 +82,8 @@ export interface Show {
   profileId?: ProfileId;
   title: string;
   service: string | null;
+  // TV or a movie; with tmdbId, what names the title (titleIdentity.ts).
+  mediaType: MediaType;
   tmdbId: number | null;
   currentSeason: number;
   currentEpisode: number;
@@ -114,6 +117,7 @@ export interface ShowInput {
   id?: string;
   title: string;
   service?: string | null;
+  mediaType: MediaType;
   tmdbId?: number | null;
   currentSeason?: number;
   currentEpisode?: number;
@@ -214,6 +218,7 @@ export interface Recommendation {
   // Who recommended it is in the recommender rows (`RecommenderRow`).
   notes: string | null;
   service: string | null;
+  mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
   // TMDB's `/tv/:id` details, stored on the server and refreshed with the
@@ -227,6 +232,7 @@ export interface RecommendationInput {
   title: string;
   notes?: string | null;
   service?: string | null;
+  mediaType: MediaType;
   tmdbId?: number | null;
   posterUrl?: string | null;
 }
@@ -408,6 +414,7 @@ export interface SentRecommendation {
   id: string;
   profileId: ProfileId;
   friendProfileId: ProfileId;
+  mediaType: MediaType;
   tmdbId: number | null;
   title: string;
   sentAt: number;
@@ -424,7 +431,10 @@ export interface HouseholdRecipient extends Profile {
 
 // A show offered in a household send. The send carries it as it is now;
 // `id` only names it in the check's answer.
-export type OfferedShow = Pick<Show, "id" | "title" | "service" | "tmdbId" | "posterUrl">;
+export type OfferedShow = Pick<
+  Show,
+  "id" | "title" | "service" | "mediaType" | "tmdbId" | "posterUrl"
+>;
 
 export interface HouseholdSendResult {
   success: true;
@@ -437,6 +447,8 @@ export interface ShareBundle {
   shows: Array<{
     title: string;
     service?: string | null;
+    // TV when left out, as in a code from before movies.
+    mediaType?: MediaType;
     tmdbId?: number | null;
     posterUrl?: string | null;
   }>;

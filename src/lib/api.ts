@@ -304,8 +304,15 @@ async function fetchWithAuth(
 let isProcessingQueue = false;
 
 // The fields a household send carries, without the rest of the show row.
-function offeredShow({ id, title, service, tmdbId, posterUrl }: OfferedShow): OfferedShow {
-  return { id, title, service, tmdbId, posterUrl };
+function offeredShow({
+  id,
+  title,
+  service,
+  mediaType,
+  tmdbId,
+  posterUrl,
+}: OfferedShow): OfferedShow {
+  return { id, title, service, mediaType, tmdbId, posterUrl };
 }
 
 export const api = {

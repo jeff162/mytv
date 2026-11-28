@@ -13,7 +13,7 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 6;
+const backupFormatVersion = 7;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not
@@ -186,6 +186,7 @@ Map<String, Object?> serverShowRow(LocalShow show, String accountId) {
     'profileId': show.profileId,
     'title': show.title,
     'service': show.service,
+    'mediaType': ShowPayloadHelper.mediaTypeOf(p).name,
     'tmdbId': ShowPayloadHelper.asIntValue(p['tmdbId']),
     'currentSeason': ShowPayloadHelper.asIntValue(p['currentSeason']) ?? 1,
     'currentEpisode': ShowPayloadHelper.asIntValue(p['currentEpisode']) ?? 0,
@@ -248,6 +249,7 @@ Map<String, Object?> serverRecommendationRow(
     'title': rec.title,
     'notes': rec.notes,
     'service': rec.service,
+    'mediaType': ShowPayloadHelper.mediaTypeOf(p).name,
     'tmdbId': ShowPayloadHelper.asIntValue(p['tmdbId']),
     'posterUrl': ShowPayloadHelper.asStringValue(p['posterUrl']),
     'tmdbData': _jsonText(p['tmdbData']),

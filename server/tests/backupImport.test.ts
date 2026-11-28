@@ -235,6 +235,42 @@ test("a backup whose format version is not a number is refused", async () => {
   });
 });
 
+test("a backup's movies restore as movies, and an unreadable media type is refused", async () => {
+  await withApp(async (baseUrl) => {
+    const profileId = await createProfileWithShow(baseUrl);
+    const exported = await exportBackup(baseUrl, profileId);
+    const { integrityHash: _, ...payload } = exported;
+    void _;
+    const withShow = (show: Record<string, unknown>) => {
+      const backup = { ...payload, shows: [...payload.shows, show] };
+      return { ...backup, integrityHash: computeIntegrityHash(backup) };
+    };
+    const heat = { ...payload.shows[0], id: "heat", title: "Heat", mediaType: "movie" };
+
+    const refused = await importBackup(baseUrl, profileId, {
+      backup: withShow({ ...heat, mediaType: "person" }),
+      strategy: "replace",
+    });
+    assert.equal(refused.status, 400);
+    assertLibraryUnchanged(profileId);
+
+    const restored = await importBackup(baseUrl, profileId, {
+      backup: withShow(heat),
+      strategy: "replace",
+    });
+    assert.equal(restored.status, 200, await restored.clone().text());
+    assert.deepEqual(
+      db
+        .prepare("SELECT title, mediaType FROM shows WHERE profileId = ? ORDER BY title")
+        .all(profileId),
+      [
+        { title: "Heat", mediaType: "movie" },
+        { title: "Severance", mediaType: "tv" },
+      ],
+    );
+  });
+});
+
 function assertLibraryUnchanged(profileId: string) {
   const shows = db.prepare("SELECT title FROM shows WHERE profileId = ?").all(profileId);
   assert.deepEqual(shows, [{ title: "Severance" }]);
@@ -564,6 +600,10 @@ function insertRow(table: string, row: Record<string, unknown>) {
 const byLowerCase = (key: string) => (a: Record<string, unknown>, b: Record<string, unknown>) =>
   String(a[key]).toLowerCase().localeCompare(String(b[key]).toLowerCase());
 
+// A series and a film may share a title, so media type breaks the tie.
+const byTitle = (a: Record<string, unknown>, b: Record<string, unknown>) =>
+  byLowerCase("title")(a, b) || String(a.mediaType).localeCompare(String(b.mediaType));
+
 // Runs the shared fixture: its target data in a fresh profile, then its
 // backup imported with [strategy]. Returns the rows in the fixture's
 // expected shape.
@@ -589,7 +629,7 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
 
   const shows = db
     .prepare(
-      "SELECT title, tmdbId, currentSeason, currentEpisode, status, isArchived, rating, comments, updatedAt FROM shows WHERE profileId = ?",
+      "SELECT title, mediaType, tmdbId, currentSeason, currentEpisode, status, isArchived, rating, comments, updatedAt FROM shows WHERE profileId = ?",
     )
     .all(profileId) as Array<Record<string, unknown>>;
   const sources = db
@@ -600,13 +640,13 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
   const nameOf = (id: string | null) =>
     id ? (sources.find((s) => s.id === id)?.name ?? `missing ${id}`) : null;
   const recommendations = db
-    .prepare("SELECT title, tmdbId, notes FROM recommendations WHERE profileId = ?")
+    .prepare("SELECT title, mediaType, tmdbId, notes FROM recommendations WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
   const contacts = db
     .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
   return {
-    shows: shows.sort(byLowerCase("title")),
+    shows: shows.sort(byTitle),
     sources: sources
       .map((s) => ({
         name: s.name,
@@ -617,7 +657,7 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
         providedBy: nameOf(s.providedBySourceId),
       }))
       .sort(byLowerCase("name")),
-    recommendations: recommendations.sort(byLowerCase("title")),
+    recommendations: recommendations.sort(byTitle),
     contacts: contacts.sort(byLowerCase("name")),
     recommenders: fixtureRecommenders(profileId),
   };

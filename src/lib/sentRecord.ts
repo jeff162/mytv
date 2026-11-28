@@ -8,38 +8,24 @@
 // Mirrored by `sent_record.dart` in the Flutter client and held to the
 // same results by test/fixtures/sent-summary.json.
 
-export interface SentRecord {
+import { isSameTitle, type TitleKey } from "./titleIdentity";
+
+export interface SentRecord extends TitleKey {
   friendProfileId: string;
-  tmdbId: number | null;
-  title: string;
-}
-
-export interface ShowKey {
-  title: string;
-  tmdbId?: number | null;
-}
-
-// Whether two shows are the same show: the same TMDB id, or the same
-// title ignoring case. The received record matches a show the same way
-// (`classifyIncomingShow`), so a show reads as a repeat on either side of
-// a send by one rule.
-export function isSameShow(a: ShowKey, b: ShowKey): boolean {
-  if (a.tmdbId != null && b.tmdbId != null && a.tmdbId === b.tmdbId) return true;
-  return a.title.toLowerCase() === b.title.toLowerCase();
 }
 
 export function wasSentToFriend(
-  show: ShowKey,
+  show: TitleKey,
   sent: SentRecord[],
   friendProfileId: string,
 ): boolean {
-  return sent.some((row) => row.friendProfileId === friendProfileId && isSameShow(row, show));
+  return sent.some((row) => row.friendProfileId === friendProfileId && isSameTitle(row, show));
 }
 
 // How many of `shows` were sent to the friend before, each show counted
 // once however many times it went.
 export function countSentToFriend(
-  shows: ShowKey[],
+  shows: TitleKey[],
   sent: SentRecord[],
   friendProfileId: string,
 ): number {

@@ -17,14 +17,34 @@ import { recommendationPayload } from "./recommendationDetails";
 import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
+import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
-export type IncomingShow = ShareBundleData["shows"][number];
+export type IncomingShow = Omit<ShareBundleData["shows"][number], "mediaType"> & {
+  mediaType: MediaType;
+};
+
+/**
+ * A share code's shows with their media types read: TV when left out, as
+ * in a code from before movies. Null when one is not a media type, so the
+ * code is refused rather than a title imported as the wrong kind.
+ */
+export function readIncomingShows(shows: ShareBundleData["shows"]): IncomingShow[] | null {
+  const read: IncomingShow[] = [];
+  for (const show of shows) {
+    const mediaType = readMediaType(show.mediaType);
+    if (!mediaType) return null;
+    read.push({ ...show, mediaType });
+  }
+  return read;
+}
 
 /**
  * How an import treats a show from another profile. Flutter's
  * `classifyIncomingShow` follows the same rules.
- * - `duplicate`: already a recommendation (same TMDB id or title) or a
- *   library show (same TMDB id). Skipped.
+ * - `duplicate`: already a recommendation (same TMDB title, or the same
+ *   title) or a library show (same TMDB title). Skipped. A TMDB title is a
+ *   media type and TMDB id together, and a title matches only one of the
+ *   same media type (src/lib/titleIdentity.ts).
  * - `receivedBefore`: this sender sent it before. Imported again, because a
  *   re-send is a deliberate nudge, and the preview says so.
  * - `new`: imported.
@@ -37,9 +57,9 @@ export function classifyIncomingShow(
   if (findExistingMatch(profileId, show)) return "duplicate";
   const received = db
     .prepare(
-      "SELECT id FROM received_recommendations WHERE profileId = ? AND friendProfileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
+      "SELECT id FROM received_recommendations WHERE profileId = ? AND friendProfileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
     )
-    .get(profileId, senderProfileId, show.tmdbId ?? null, show.title);
+    .get(profileId, senderProfileId, show.mediaType, show.tmdbId ?? null, show.title);
   return received ? "receivedBefore" : "new";
 }
 
@@ -54,8 +74,8 @@ export type ExistingMatch = "watching" | "archived" | "recommendation";
 export function findExistingMatch(profileId: string, show: IncomingShow): ExistingMatch | null {
   if (show.tmdbId != null) {
     const libraryShow = db
-      .prepare("SELECT isArchived FROM shows WHERE profileId = ? AND tmdbId = ?")
-      .get(profileId, show.tmdbId) as Pick<ShowRow, "isArchived"> | undefined;
+      .prepare("SELECT isArchived FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?")
+      .get(profileId, show.mediaType, show.tmdbId) as Pick<ShowRow, "isArchived"> | undefined;
     if (libraryShow) return libraryShow.isArchived ? "archived" : "watching";
   }
   return findRecommendationId(profileId, show) ? "recommendation" : null;
@@ -64,17 +84,18 @@ export function findExistingMatch(profileId: string, show: IncomingShow): Existi
 export function findRecommendationId(profileId: string, show: IncomingShow): string | undefined {
   const row = db
     .prepare(
-      "SELECT id FROM recommendations WHERE profileId = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
+      "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND ((tmdbId = ? AND tmdbId IS NOT NULL) OR LOWER(title) = LOWER(?))",
     )
-    .get(profileId, show.tmdbId ?? null, show.title) as Pick<RecommendationRow, "id"> | undefined;
+    .get(profileId, show.mediaType, show.tmdbId ?? null, show.title) as
+    Pick<RecommendationRow, "id"> | undefined;
   return row?.id;
 }
 
 export function findLibraryShowId(profileId: string, show: IncomingShow): string | undefined {
   if (show.tmdbId == null) return undefined;
   const row = db
-    .prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?")
-    .get(profileId, show.tmdbId) as Pick<ShowRow, "id"> | undefined;
+    .prepare("SELECT id FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?")
+    .get(profileId, show.mediaType, show.tmdbId) as Pick<ShowRow, "id"> | undefined;
   return row?.id;
 }
 
@@ -103,12 +124,12 @@ export interface ImportIncomingShowsInput {
 export function importIncomingShows(input: ImportIncomingShowsInput): number {
   const { accountId, profileId, senderProfileId, contactId } = input;
   const insertRec = db.prepare(`
-    INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const insertReceived = db.prepare(`
-    INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO received_recommendations (id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   const logCreate = (entityType: string, entityId: string, payload: Record<string, unknown>) =>
     recordServerSyncOperation({
@@ -142,6 +163,7 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
     const received = {
       id: crypto.randomUUID(),
       profileId,
+      mediaType: show.mediaType,
       tmdbId: show.tmdbId ?? null,
       // The column is required; an empty value means no contact. Matching
       // uses friendProfileId.
@@ -154,6 +176,7 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       received.id,
       accountId,
       profileId,
+      received.mediaType,
       received.tmdbId,
       received.contactId,
       received.receivedAt,
@@ -182,6 +205,7 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       show.title,
       null,
       show.service ?? null,
+      show.mediaType,
       show.tmdbId ?? null,
       show.posterUrl ?? null,
     );

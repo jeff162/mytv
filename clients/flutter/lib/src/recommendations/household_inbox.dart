@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../shows/title_identity.dart';
 import 'share_bundle.dart';
 
 /// What the profile already has that makes a show in a household send a
@@ -36,6 +37,7 @@ enum ExistingShow {
 class HouseholdInboxShow {
   const HouseholdInboxShow({
     required this.title,
+    required this.mediaType,
     this.service,
     this.tmdbId,
     this.posterUrl,
@@ -43,6 +45,7 @@ class HouseholdInboxShow {
   });
 
   final String title;
+  final MediaType mediaType;
   final String? service;
   final int? tmdbId;
   final String? posterUrl;
@@ -51,6 +54,7 @@ class HouseholdInboxShow {
   /// The show as a share code would carry it, for importing on the device.
   ShareBundleShow get bundleShow => ShareBundleShow(
     title: title,
+    mediaType: mediaType,
     service: service,
     tmdbId: tmdbId,
     posterUrl: posterUrl,
@@ -58,6 +62,7 @@ class HouseholdInboxShow {
 
   HouseholdInboxShow withExisting(ExistingShow? existing) => HouseholdInboxShow(
     title: title,
+    mediaType: mediaType,
     service: service,
     tmdbId: tmdbId,
     posterUrl: posterUrl,
@@ -68,13 +73,15 @@ class HouseholdInboxShow {
   bool operator ==(Object other) =>
       other is HouseholdInboxShow &&
       other.title == title &&
+      other.mediaType == mediaType &&
       other.service == service &&
       other.tmdbId == tmdbId &&
       other.posterUrl == posterUrl &&
       other.existing == existing;
 
   @override
-  int get hashCode => Object.hash(title, service, tmdbId, posterUrl, existing);
+  int get hashCode =>
+      Object.hash(title, mediaType, service, tmdbId, posterUrl, existing);
 }
 
 /// What accepting a household send did.
@@ -133,6 +140,8 @@ class HouseholdInboxItem {
           for (final show in shows.whereType<Map<String, dynamic>>())
             HouseholdInboxShow(
               title: show['title'] as String? ?? '',
+              // The server only takes sends whose media types it reads.
+              mediaType: readMediaType(show['mediaType']) ?? MediaType.tv,
               service: show['service'] as String?,
               tmdbId: (show['tmdbId'] as num?)?.toInt(),
               posterUrl: show['posterUrl'] as String?,
@@ -174,6 +183,7 @@ class HouseholdInboxItem {
       for (final show in shows)
         {
           'title': show.title,
+          'mediaType': show.mediaType.name,
           'service': show.service,
           'tmdbId': show.tmdbId,
           'posterUrl': show.posterUrl,

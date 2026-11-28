@@ -91,6 +91,21 @@ Future<void> _writeVersion8Database(String path) async {
             collisionJson TEXT
           )
         ''');
+        // The received and sent records, as version 8 left them.
+        await db.execute('''
+          CREATE TABLE received_recommendations (
+            id TEXT PRIMARY KEY, profileId TEXT NOT NULL,
+            contactId TEXT NOT NULL, friendProfileId TEXT NOT NULL,
+            receivedAt INTEGER NOT NULL, tmdbId INTEGER, title TEXT
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE sent_recommendations (
+            id TEXT PRIMARY KEY, profileId TEXT NOT NULL,
+            friendProfileId TEXT NOT NULL, title TEXT NOT NULL,
+            sentAt INTEGER NOT NULL, tmdbId INTEGER
+          )
+        ''');
 
         final ratings = {
           'r1': 1,

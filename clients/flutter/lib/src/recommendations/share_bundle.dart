@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 
 // Encrypted share codes, ported from server/services/share.ts so Flutter can
 // build and open codes offline with the profiles' share secrets.
@@ -32,6 +33,7 @@ final RegExp _envelopePattern = RegExp(
 class ShareBundleShow {
   const ShareBundleShow({
     required this.title,
+    required this.mediaType,
     this.service,
     this.tmdbId,
     this.posterUrl,
@@ -45,15 +47,23 @@ class ShareBundleShow {
     return ShareBundleShow(
       title: show.title,
       service: show.service,
+      mediaType: ShowPayloadHelper.mediaTypeOf(payload),
       tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
       posterUrl: ShowPayloadHelper.asStringValue(payload['posterUrl']),
     );
   }
 
+  /// A show without a media type is TV, as in a code from before movies.
+  /// One that is not a media type throws [UnreadableShareException], so the
+  /// code is refused rather than a title imported as the wrong kind, as the
+  /// server refuses it.
   factory ShareBundleShow.fromJson(Map<String, Object?> json) {
+    final mediaType = readMediaType(json['mediaType']);
+    if (mediaType == null) throw const UnreadableShareException();
     return ShareBundleShow(
       title: (json['title'] as String?)?.trim() ?? '',
       service: _nonEmptyString(json['service']),
+      mediaType: mediaType,
       tmdbId: ShowPayloadHelper.asIntValue(json['tmdbId']),
       posterUrl: _nonEmptyString(json['posterUrl']),
     );
@@ -61,12 +71,16 @@ class ShareBundleShow {
 
   final String title;
   final String? service;
+  final MediaType mediaType;
   final int? tmdbId;
   final String? posterUrl;
+
+  TitleKey get titleKey => (title: title, mediaType: mediaType, tmdbId: tmdbId);
 
   Map<String, Object?> toJson() => {
     'title': title,
     'service': service,
+    'mediaType': mediaType.name,
     'tmdbId': tmdbId,
     'posterUrl': posterUrl,
   };
@@ -245,6 +259,12 @@ String? _nonEmptyString(Object? value) =>
 /// Thrown when none of the given secrets opens a share code.
 class ShareDecryptException implements Exception {
   const ShareDecryptException();
+}
+
+/// A code that opened but holds a title of no media type this version
+/// knows, which a newer MyTV could send.
+class UnreadableShareException implements Exception {
+  const UnreadableShareException();
 }
 
 /// Opens a share code with the first of [secrets] that works, like the

@@ -27,6 +27,7 @@ import { useRecs } from "../lib/RecsContext";
 import { createLocalEntityId } from "../lib/syncOperations";
 import type { RecommenderEntry } from "../lib/recommenders";
 import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
+import { isSameTmdbTitle } from "../lib/titleIdentity";
 
 export default function AddShowModal({
   isOpen,
@@ -97,7 +98,9 @@ export default function AddShowModal({
 
           // Map shows and mark if they are already in the library
           const mapped = results.map((s: any) => {
-            const existing = existingShows.find((existing) => existing.tmdbId === s.tmdbId);
+            const existing = existingShows.find((existing) =>
+              isSameTmdbTitle(existing, { mediaType: "tv", tmdbId: s.tmdbId }),
+            );
             return {
               ...s,
               isTracking: !!existing,
@@ -230,6 +233,7 @@ export default function AddShowModal({
         id: showId,
         title: showTitle,
         service: selectedService || null,
+        mediaType: "tv",
         tmdbId: details?.tmdbId || null,
         currentSeason: finalSeason,
         currentEpisode: finalEpisode,

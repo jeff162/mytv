@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
+import '../shows/title_identity.dart';
 import 'profile_upload_queue.dart';
 import 'sync_client.dart';
 import 'sync_collisions.dart';
@@ -1104,8 +1105,8 @@ class LocalSyncService {
     );
   }
 
-  /// Stores a sent row from the server. One missing the friend or title
-  /// cannot be matched, so it is skipped.
+  /// Stores a sent row from the server. One missing the friend or title, or
+  /// with no known media type, cannot be matched, so it is skipped.
   Future<bool> _applySent(Map<String, Object?> row) async {
     final sent = _sentFromRow(row);
     if (sent == null) return false;
@@ -1117,19 +1118,27 @@ class LocalSyncService {
     final id = _asString(row['id']);
     final friendProfileId = _asString(row['friendProfileId']);
     final title = _asString(row['title']);
-    if (id == null || friendProfileId == null || title == null) return null;
+    final mediaType = readMediaType(row['mediaType']);
+    if (id == null ||
+        friendProfileId == null ||
+        title == null ||
+        mediaType == null) {
+      return null;
+    }
     return LocalSentRecommendation(
       id: id,
       profileId: profileId,
       friendProfileId: friendProfileId,
       title: title,
       sentAt: _asInt(row['sentAt']) ?? 0,
+      mediaType: mediaType,
       tmdbId: _asInt(row['tmdbId']),
     );
   }
 
-  /// Stores a receipt from the server. One missing the friend or contact
-  /// cannot be matched or pushed back, so it is skipped.
+  /// Stores a receipt from the server. One missing the friend or contact,
+  /// or with no known media type, cannot be matched or pushed back, so it is
+  /// skipped.
   Future<bool> _applyReceived(Map<String, Object?> row) async {
     final received = _receivedFromRow(row);
     if (received == null) return false;
@@ -1141,7 +1150,11 @@ class LocalSyncService {
     final id = _asString(row['id']);
     final contactId = _asString(row['contactId']);
     final friendProfileId = _asString(row['friendProfileId']);
-    if (id == null || contactId == null || friendProfileId == null) {
+    final mediaType = readMediaType(row['mediaType']);
+    if (id == null ||
+        contactId == null ||
+        friendProfileId == null ||
+        mediaType == null) {
       return null;
     }
     return LocalReceivedRecommendation(
@@ -1150,6 +1163,7 @@ class LocalSyncService {
       contactId: contactId,
       friendProfileId: friendProfileId,
       receivedAt: _asInt(row['receivedAt']) ?? 0,
+      mediaType: mediaType,
       tmdbId: _asInt(row['tmdbId']),
       title: _asString(row['title']),
     );

@@ -3,12 +3,14 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 // The version-11 upgrade turns recommenders kept as text into rows, as the
 // server's migration 34 does, and queues the rows of a show or
-// recommendation whose own change is still waiting to sync.
+// recommendation whose own change is still waiting to sync. Version 12
+// makes the received and sent rows TV, as the server's migration 35 does.
 void main() {
   late LocalDatabase database;
 
@@ -43,6 +45,16 @@ void main() {
     }
     final show = await database.getShow(profileId: 'p', id: 's1');
     expect(jsonDecode(show!.rawJson!)['comments'], 'Watch it\nMine.');
+  });
+
+  test('makes the received and sent rows TV', () async {
+    final received = await database.getReceivedRecommendations(
+      profileId: 'p',
+      friendProfileId: 'sid-profile',
+    );
+    final sent = await database.getSentRecommendations(profileId: 'p');
+    expect(received.map((row) => row.mediaType), [MediaType.tv]);
+    expect(sent.map((row) => row.mediaType), [MediaType.tv]);
   });
 
   test('queues the rows of a parent with a waiting change, after it', () async {
@@ -108,6 +120,38 @@ Future<void> _writeVersion10Database(String path) async {
             collisionJson TEXT
           )
         ''');
+        // The received and sent records, as version 8 left them.
+        await db.execute('''
+          CREATE TABLE received_recommendations (
+            id TEXT PRIMARY KEY, profileId TEXT NOT NULL,
+            contactId TEXT NOT NULL, friendProfileId TEXT NOT NULL,
+            receivedAt INTEGER NOT NULL, tmdbId INTEGER, title TEXT
+          )
+        ''');
+        await db.execute('''
+          CREATE TABLE sent_recommendations (
+            id TEXT PRIMARY KEY, profileId TEXT NOT NULL,
+            friendProfileId TEXT NOT NULL, title TEXT NOT NULL,
+            sentAt INTEGER NOT NULL, tmdbId INTEGER
+          )
+        ''');
+        await db.insert('received_recommendations', {
+          'id': 'received-1',
+          'profileId': 'p',
+          'contactId': 'c-sid',
+          'friendProfileId': 'sid-profile',
+          'receivedAt': 1,
+          'tmdbId': 125988,
+          'title': 'Silo',
+        });
+        await db.insert('sent_recommendations', {
+          'id': 'sent-1',
+          'profileId': 'p',
+          'friendProfileId': 'sid-profile',
+          'title': 'Silo',
+          'sentAt': 1,
+          'tmdbId': 125988,
+        });
         for (final (id, name) in [
           ('c-sid', 'Sid'),
           ('c-dave1', 'Dave'),

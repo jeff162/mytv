@@ -14,13 +14,14 @@
 
 import { db } from "../db";
 import type { PendingRecommendationRow, PrivateProfileRow, ProfileRow } from "../db/types";
-import { isSameShow } from "../../src/lib/sentRecord";
+import { isSameTitle, readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 import { findExistingMatch } from "./shareImport";
 
 /** A show as a send carries it. */
 export interface SentShow {
   title: string;
   service: string | null;
+  mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
 }
@@ -35,19 +36,23 @@ export interface OfferedShow extends SentShow {
 
 /**
  * Reads the shows a send or check names. Returns null when the value is
- * not a list of shows each with an id and a title.
+ * not a list of shows each with an id, a title and a media type (TV when
+ * left out).
  */
 export function readOfferedShows(value: unknown): OfferedShow[] | null {
   if (!Array.isArray(value)) return null;
   const shows: OfferedShow[] = [];
   for (const item of value) {
     if (item == null || typeof item !== "object") return null;
-    const { id, title, service, tmdbId, posterUrl } = item as Record<string, unknown>;
+    const { id, title, service, mediaType, tmdbId, posterUrl } = item as Record<string, unknown>;
     if (typeof id !== "string" || !id || typeof title !== "string" || !title.trim()) return null;
+    const readType = readMediaType(mediaType);
+    if (!readType) return null;
     shows.push({
       id,
       title: title.trim(),
       service: typeof service === "string" && service ? service : null,
+      mediaType: readType,
       tmdbId: typeof tmdbId === "number" && Number.isInteger(tmdbId) ? tmdbId : null,
       posterUrl: typeof posterUrl === "string" && posterUrl ? posterUrl : null,
     });
@@ -119,13 +124,13 @@ export function listRecipients(accountId: string, profileId: string | undefined)
  */
 export function recipientHasShow(
   recipientProfileId: string,
-  show: Pick<SentShow, "title" | "tmdbId">,
+  show: Pick<SentShow, "title" | "mediaType" | "tmdbId">,
 ): boolean {
   if (findExistingMatch(recipientProfileId, show)) return true;
   const waiting = db
     .prepare("SELECT shows FROM pending_recommendations WHERE recipientProfileId = ?")
     .all(recipientProfileId) as Pick<PendingRecommendationRow, "shows">[];
-  return waiting.some((pending) => sentShows(pending).some((sent) => isSameShow(sent, show)));
+  return waiting.some((pending) => sentShows(pending).some((sent) => isSameTitle(sent, show)));
 }
 
 export interface HouseholdSendPlan {
@@ -153,7 +158,13 @@ export function planHouseholdSend(
         has: [...has],
         send: shows
           .filter((show) => !has.has(show.id))
-          .map(({ title, service, tmdbId, posterUrl }) => ({ title, service, tmdbId, posterUrl })),
+          .map(({ title, service, mediaType, tmdbId, posterUrl }) => ({
+            title,
+            service,
+            mediaType,
+            tmdbId,
+            posterUrl,
+          })),
       };
     }),
   };

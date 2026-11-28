@@ -12,21 +12,19 @@ It adds a Type group to the [page filter](../architecture.md#page-filter). Every
 
 ## Data
 
-- **A `mediaType` column (`tv` or `movie`) on shows and on recommendations.** Movies stay in the `shows`
-  table rather than a new one or a rename: they share the poster, notes, rating, recommenders, archive
-  and sync handling, and renaming the table would touch everything for no change in behavior.
-- **A title is identified by `mediaType` and `tmdbId` together.** TMDB numbers movies and TV separately,
-  so TV 1234 and movie 1234 are unrelated. Matching on `tmdbId` alone would merge them, so every
-  comparison changes to the pair: the library duplicate check in search, Accept, share-code import,
-  household inbox accept, the sent and received records, sync, backup restore, and the shared parity
-  fixture.
-- **Older data reads as `tv`.** Rows get `tv` in the migration, and a share code, inbox send or backup
-  with no media type is TV, because nothing before this could hold a movie. Bump
-  `BACKUP_FORMAT_VERSION` with a step in `BACKUP_FORMAT_UPGRADES` and Flutter's restore.
+The media type is in place in both clients, the server, sync, sharing and backups: see
+[architecture.md → Titles: TV and movies](../architecture.md#titles-tv-and-movies). Movies stay in the
+`shows` table rather than a new one or a rename, because they share the poster, notes, rating,
+recommenders, archive and sync handling. Nothing creates a movie yet, and TMDB is asked only about TV
+titles until movie details are fetched:
+
 - **Movie details** come from `/movie/:id` with its release dates and `/movie/:id/watch/providers`. The
   season and episode fields are unused for a movie. The daily refresh in
   [tmdb-usage.md](tmdb-usage.md) covers movies too; their details rarely change after release, but their
-  providers do.
+  providers do. Until then, both refreshes, Accept's fresh details and a recommendation card's details
+  skip movies.
+- **The date a movie became available**, a new column on shows, set by the daily refresh when a movie
+  first moves into Available, for the NEW strip (see _Where movies live_).
 
 ## Search
 
@@ -42,9 +40,14 @@ Library Active:
 
 - **Not watched yet: Watch Now**, under a **Shows | Movies** selector like the Library's tab control.
   The Movies view has three sections:
-  - **Available**: included on one of your active sources (see _Availability_).
-  - **Elsewhere**: released, but only to rent or buy, or not streaming on a source you have.
-  - **Coming**: not released yet.
+  - **Available**: included on one of your active sources (see _Availability_). Most recently added
+    first. A movie that moved here from Coming or Elsewhere in the last week carries the NEW strip, as
+    Available Now shows do; the refresh records the date it became available, because providers are
+    refreshed, not logged.
+  - **Elsewhere**: released, but only to rent or buy, or not streaming on a source you have. Most
+    recently added first.
+  - **Coming**: not released yet. Soonest release first, because the question there is what is out
+    next.
 - **Watched: the Library Archive**, which lists shows and movies together. Watched opens the archive
   dialog, as archiving a finished show does. Unarchive returns the movie to Watch Now.
 
@@ -97,12 +100,8 @@ A movie card follows the show card layout agreed in
   Library Active and Suspended, which hold only shows. Like the other groups, it is hidden where it does
   not apply and keeps its setting there; add its cases to `test/fixtures/page-filter.json`.
 
-## Questions to settle
+## Copy
 
-- **Order within the Movies sections:** most recently added first, or by release date in Coming?
-- **Marking a newly available movie:** a movie moving from Coming or Elsewhere to Available is the
-  movie's version of a new release. A NEW strip for a week, as Available Now shows use, would need the
-  date it became available kept on the row, because providers are refreshed, not logged.
-- **Copy:** pages and dialogs that say "show" when they mean either kind ("No shows marked as currently
-  watching", "Add Show"). Decide which become "title" or name both, and which stay because they only
-  ever hold shows.
+Wording changes only where a screen can hold both kinds: search ("Add Show" becomes "Add Title"), Recs,
+the Library Archive and the Watch Now Movies view. Library Active and Suspended keep "show", because they
+only ever hold shows.

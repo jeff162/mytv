@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Shared web/Flutter test vector for encrypted share codes (server/services/share.ts). The IV is fixed here so both encoders must produce exactly this armored text; real codes use a random IV. The title and sender name carry non-ASCII characters to hold the UTF-8 handling to the same bytes.",
+  "description": "Shared web/Flutter test vector for encrypted share codes (server/services/share.ts). The IV is fixed here so both encoders must produce exactly this armored text; real codes use a random IV. The title and sender name carry non-ASCII characters to hold the UTF-8 handling to the same bytes. Each show's keys are in the order both encoders write them, its media type included.",
   "secret": "K7Q2M9XA",
   "senderId": "3f2b8c1e-6d4a-4e7b-9a10-5c8d2e4f7a61",
   "iv": "AAECAwQFBgcICQoL",
@@ -10,18 +10,20 @@
       {
         "title": "Amélie & the Café",
         "service": "Netflix",
+        "mediaType": "tv",
         "tmdbId": 1399,
         "posterUrl": "https://image.tmdb.org/t/p/w342/abc.jpg"
       },
       {
         "title": "Home Video",
         "service": null,
+        "mediaType": "movie",
         "tmdbId": null,
         "posterUrl": null
       }
     ],
     "timestamp": 1793577600000
   },
-  "plaintext": "{\"senderName\":\"Zoë\",\"shows\":[{\"title\":\"Amélie & the Café\",\"service\":\"Netflix\",\"tmdbId\":1399,\"posterUrl\":\"https://image.tmdb.org/t/p/w342/abc.jpg\"},{\"title\":\"Home Video\",\"service\":null,\"tmdbId\":null,\"posterUrl\":null}],\"timestamp\":1793577600000}",
-  "armored": "-----BEGIN MYTV BUNDLE-----\neyJ0eXBlIjoibXl0di1yZWNvbW1lbmRhdGlvbnMtZmlsZSIsInYiOjEsInNlbmRlcklkIjoiM2YyYjhjMWUtNmQ0YS00ZTdiLTlhMTAtNWM4ZDJlNGY3YTYxIiwic2VuZGVyTmFtZSI6Ilpvw6siLCJpdiI6IkFBRUNBd1FGQmdjSUNRb0wiLCJkYXRhIjoiUHpBbmdjYWllc3J0Y3FzOWtVNU5ZUFNkbVgxNEtWbExNRDIybTU2cS9ORG1PN1NTSTlDNFpSbFkxWjhvMUVWMGFsd01WWmNFdUw3WWF1eVI4QlZFU29JZDlyUkVlaHRYN2oxbzRnZG5CNTBiMjdkNkptMmk2VVlqcHdwOWJTb1RWb0duS1lROG9mbms3eGF1a0lpMlJPVUdidmhWbmNacUxEMjZRd2VxdTFCL2llWEExVWZya09aMFJnYW5YeDNKTzEyUUxhbXVMQ3hYN0hoZ0dnaFY3NTQwWExwMU1TQktNWHhScUErUzlIOVFZWk9CRklUVkhNeVdDZFkyTjUzcjdkd2ZveDYwYWpCL1Jsek9NQktVSms1NVI1WDdiMXNrOFJMRmpKSmQ2dElQTUJIZlQ4VVRaZXdhYWdYWDNxSUVPb2x2RzI2SyIsInRhZyI6IjFvbkJkbm5xdFlqdzJjR2J1ZjVrQXc9PSJ9\n-----END MYTV BUNDLE-----"
+  "plaintext": "{\"senderName\":\"Zoë\",\"shows\":[{\"title\":\"Amélie & the Café\",\"service\":\"Netflix\",\"mediaType\":\"tv\",\"tmdbId\":1399,\"posterUrl\":\"https://image.tmdb.org/t/p/w342/abc.jpg\"},{\"title\":\"Home Video\",\"service\":null,\"mediaType\":\"movie\",\"tmdbId\":null,\"posterUrl\":null}],\"timestamp\":1793577600000}",
+  "armored": "-----BEGIN MYTV BUNDLE-----\neyJ0eXBlIjoibXl0di1yZWNvbW1lbmRhdGlvbnMtZmlsZSIsInYiOjEsInNlbmRlcklkIjoiM2YyYjhjMWUtNmQ0YS00ZTdiLTlhMTAtNWM4ZDJlNGY3YTYxIiwic2VuZGVyTmFtZSI6Ilpvw6siLCJpdiI6IkFBRUNBd1FGQmdjSUNRb0wiLCJkYXRhIjoiUHpBbmdjYWllc3J0Y3FzOWtVNU5ZUFNkbVgxNEtWbExNRDIybTU2cS9ORG1PN1NTSTlDNFpSbFkxWjhvMUVWMGFsd01WWmNFdUw3WWF1eVI4QlZFU29JZDlyUkVlaHRYN2oxbzRnZG5CNTBiMjY1eUptYUsyUjFwOHh0K2RuSkhCTUwyS1l3cWxzTHM3eGE5eThYN0dMUk1McVJJbGRWWU8zL3NGRUdnNFV0OW5mQ2IxVjZwaHJJbFdsMnJXUnpKUGwrUUlLQ3RKeUZVdGpnK1VFc05ydmd4UWJoM0dtVlZkbWNhOEVHRXN6Y0VRSitKVTU3dEFNU2ZTdFp1ZUlyczFzNVUraFhqUERJbUNFQ05ZUXVVTUhKcWY4NnhaQXh5dndMMzF0bE1vWk5JTndqYVFQeFZmZWRESmxxT3hiZENaY29yVGl5aSsrdDNNMEZnRHN5dWl2aGc2TGE3M2RYME8wT0lTRXJaOUc4L0FLMmI1ODJOZHAwT25nPT0iLCJ0YWciOiJqQmdpLzRRRzlGajdCYU0zQmhDREhBPT0ifQ==\n-----END MYTV BUNDLE-----"
 }

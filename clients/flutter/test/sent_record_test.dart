@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/recommendations/sent_record.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 import 'support/test_database.dart';
 
@@ -18,6 +19,7 @@ void main() {
                 .cast<Map<String, dynamic>>())
           (
             friendProfileId: row['friendProfileId'] as String,
+            mediaType: readMediaType(row['mediaType'])!,
             tmdbId: row['tmdbId'] as int?,
             title: row['title'] as String,
           ),
@@ -26,7 +28,11 @@ void main() {
         for (final show
             in (fixtureCase['shows'] as List<dynamic>)
                 .cast<Map<String, dynamic>>())
-          (title: show['title'] as String, tmdbId: show['tmdbId'] as int?),
+          (
+            title: show['title'] as String,
+            mediaType: readMediaType(show['mediaType'])!,
+            tmdbId: show['tmdbId'] as int?,
+          ),
       ];
       final actual = {
         for (final friend in (fixtureCase['friends'] as List<dynamic>))
@@ -48,8 +54,8 @@ void main() {
       final rows = await SentRecordService(database: database).recordSent(
         profileId: profileId,
         shows: [
-          (title: 'Severance', tmdbId: 95396),
-          (title: 'Slow Horses', tmdbId: null),
+          (title: 'Severance', mediaType: MediaType.tv, tmdbId: 95396),
+          (title: 'Heat', mediaType: MediaType.movie, tmdbId: null),
         ],
         // A friend named twice is recorded once.
         friendProfileIds: ['alice', 'bob', 'alice'],
@@ -60,12 +66,14 @@ void main() {
         profileId: profileId,
       );
       expect(
-        stored.map((row) => (row.friendProfileId, row.title, row.tmdbId)),
+        stored.map(
+          (row) => (row.friendProfileId, row.title, row.mediaType, row.tmdbId),
+        ),
         unorderedEquals([
-          ('alice', 'Severance', 95396),
-          ('alice', 'Slow Horses', null),
-          ('bob', 'Severance', 95396),
-          ('bob', 'Slow Horses', null),
+          ('alice', 'Severance', MediaType.tv, 95396),
+          ('alice', 'Heat', MediaType.movie, null),
+          ('bob', 'Severance', MediaType.tv, 95396),
+          ('bob', 'Heat', MediaType.movie, null),
         ]),
       );
 

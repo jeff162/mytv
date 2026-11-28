@@ -273,11 +273,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   /// One line per tagged friend who already got some of the picked shows.
   List<({String text, bool allRepeats})> get _friendSummaries {
     final shows = [
-      for (final show in _selectedShows)
-        (
-          title: show.title,
-          tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
-        ),
+      for (final show in _selectedShows) ShowPayloadHelper.titleKeyOfShow(show),
     ];
     return [
       for (final friend in _taggedFriends)
@@ -347,6 +343,7 @@ class _ShareSheetState extends State<_ShareSheet> {
         for (final show in shows)
           (
             friendProfileId: friend.profileId,
+            mediaType: ShowPayloadHelper.extractMediaTypeFromShow(show),
             tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
             title: show.title,
           ),

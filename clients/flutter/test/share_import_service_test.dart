@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/recommendations/household_inbox.dart';
 import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 import 'support/test_database.dart';
 
@@ -71,11 +72,21 @@ void main() {
           shows: [
             ShareBundleShow(
               title: 'Severance',
+              mediaType: MediaType.tv,
               service: 'Apple TV+',
               tmdbId: 95396,
             ),
-            ShareBundleShow(title: 'the bear', service: 'Hulu'),
-            ShareBundleShow(title: 'Shogun', service: 'Hulu', tmdbId: 126308),
+            ShareBundleShow(
+              title: 'the bear',
+              mediaType: MediaType.tv,
+              service: 'Hulu',
+            ),
+            ShareBundleShow(
+              title: 'Shogun',
+              mediaType: MediaType.tv,
+              service: 'Hulu',
+              tmdbId: 126308,
+            ),
           ],
           timestamp: 1782864000000,
         ),
@@ -106,6 +117,7 @@ void main() {
         contactId: 'contact-alice-$profileId',
         friendProfileId: 'alice-profile',
         receivedAt: 1,
+        mediaType: MediaType.tv,
         tmdbId: 126308,
       ),
     );
@@ -159,6 +171,99 @@ void main() {
     expect(again.duplicateCount, 3);
   });
 
+  // The same case as the server's "a shared movie is not the TV show with
+  // its TMDB id or title" route test.
+  test('a shared movie is not the TV show with its TMDB id or title', () async {
+    final (service, profileId) = await seed();
+    await database.upsertShow(
+      LocalShow(
+        id: 'show-severance-$profileId',
+        profileId: profileId,
+        title: 'Severance',
+        status: 'watching',
+        updatedAt: 1,
+        rawJson: jsonEncode({'tmdbId': 95396}),
+      ),
+    );
+    await database.upsertRecommendation(
+      LocalRecommendation(
+        id: 'rec-fargo-$profileId',
+        profileId: profileId,
+        title: 'Fargo',
+        updatedAt: 1,
+        rawJson: jsonEncode({'tmdbId': 60622}),
+      ),
+    );
+    final envelope = parseShareEnvelope(
+      await encryptShareBundle(
+        const ShareBundle(
+          senderName: 'Alice',
+          shows: [
+            ShareBundleShow(
+              title: 'Heat',
+              mediaType: MediaType.movie,
+              tmdbId: 95396,
+            ),
+            ShareBundleShow(
+              title: 'Fargo',
+              mediaType: MediaType.movie,
+              tmdbId: 275,
+            ),
+            ShareBundleShow(
+              title: 'Severance',
+              mediaType: MediaType.tv,
+              tmdbId: 95396,
+            ),
+          ],
+          timestamp: 0,
+        ),
+        secret: 'ALICEKEY',
+        senderId: 'alice-profile',
+      ),
+    )!;
+
+    final preview = await service.check(envelope) as ShareImportPreview;
+    expect(preview.kinds, [
+      IncomingShowKind.fresh,
+      IncomingShowKind.fresh,
+      IncomingShowKind.duplicate,
+    ]);
+    expect(await service.import(preview), 2);
+    final recommendations = [
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        (rec.title, jsonDecode(rec.rawJson!)['mediaType'] ?? 'tv'),
+    ]..sort((a, b) => '$a'.compareTo('$b'));
+    expect(recommendations, [
+      ('Fargo', 'movie'),
+      ('Fargo', 'tv'),
+      ('Heat', 'movie'),
+    ]);
+    final received = await database.getReceivedRecommendations(
+      profileId: profileId,
+      friendProfileId: 'alice-profile',
+    );
+    expect(received.map((row) => (row.title, row.mediaType)).toSet(), {
+      ('Heat', MediaType.movie),
+      ('Fargo', MediaType.movie),
+      ('Severance', MediaType.tv),
+    });
+  });
+
+  test('a code holding a title of no known media type is refused', () async {
+    final (service, _) = await seed();
+    final envelope = parseShareEnvelope(
+      await encryptShareBundle(
+        const _RawBundle([
+          {'title': 'Dune', 'mediaType': 'movie', 'tmdbId': 438631},
+          {'title': 'Someone', 'mediaType': 'person', 'tmdbId': 1},
+        ]),
+        secret: 'ALICEKEY',
+        senderId: 'alice-profile',
+      ),
+    )!;
+    expect(await service.check(envelope), isA<UnreadableShareCode>());
+  });
+
   test('a code from someone who is not a friend asks to add them', () async {
     final (service, _) = await seed();
     final check = await service.check(await code(senderId: 'stranger'));
@@ -179,24 +284,38 @@ void main() {
   // of the server's accept (the "household inbox accept follows the share
   // import rules" route test).
   group('household send to a private profile', () {
-    HouseholdInboxItem send({
-      String senderProfileId = 'alice-profile',
-    }) => HouseholdInboxItem(
-      id: 'send-1',
-      senderProfileId: senderProfileId,
-      senderName: 'Alice Smith',
-      sentAt: 1782864000000,
-      shows: const [
-        HouseholdInboxShow(
-          title: 'Severance',
-          service: 'Apple TV+',
-          tmdbId: 95396,
-        ),
-        HouseholdInboxShow(title: 'The Bear', service: 'Hulu', tmdbId: 136315),
-        HouseholdInboxShow(title: 'shogun', service: 'Hulu'),
-        HouseholdInboxShow(title: 'Andor', service: 'Disney+', tmdbId: 83867),
-      ],
-    );
+    HouseholdInboxItem send({String senderProfileId = 'alice-profile'}) =>
+        HouseholdInboxItem(
+          id: 'send-1',
+          senderProfileId: senderProfileId,
+          senderName: 'Alice Smith',
+          sentAt: 1782864000000,
+          shows: const [
+            HouseholdInboxShow(
+              title: 'Severance',
+              mediaType: MediaType.tv,
+              service: 'Apple TV+',
+              tmdbId: 95396,
+            ),
+            HouseholdInboxShow(
+              title: 'The Bear',
+              mediaType: MediaType.tv,
+              service: 'Hulu',
+              tmdbId: 136315,
+            ),
+            HouseholdInboxShow(
+              title: 'shogun',
+              mediaType: MediaType.tv,
+              service: 'Hulu',
+            ),
+            HouseholdInboxShow(
+              title: 'Andor',
+              mediaType: MediaType.tv,
+              service: 'Disney+',
+              tmdbId: 83867,
+            ),
+          ],
+        );
 
     Future<(ShareImportService, String)> seedLists() async {
       final (service, profileId) = await seed();
@@ -294,4 +413,20 @@ void main() {
       );
     });
   });
+}
+
+/// A bundle whose shows are written as given, for a code another version
+/// of MyTV might send.
+class _RawBundle extends ShareBundle {
+  const _RawBundle(this.rawShows)
+    : super(senderName: 'Alice', shows: const [], timestamp: 0);
+
+  final List<Map<String, Object?>> rawShows;
+
+  @override
+  Map<String, Object?> toJson() => {
+    'senderName': senderName,
+    'shows': rawShows,
+    'timestamp': timestamp,
+  };
 }

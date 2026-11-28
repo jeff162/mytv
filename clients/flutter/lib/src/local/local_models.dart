@@ -3,6 +3,8 @@
 
 import 'dart:convert';
 
+import '../shows/title_identity.dart';
+
 class LocalShow {
   const LocalShow({
     required this.id,
@@ -98,6 +100,10 @@ int? _asInt(Object? value) {
   return null;
 }
 
+// A received or sent row's media type. The database and the server only
+// hold valid ones, so anything else reads as TV like a missing one.
+MediaType _mediaType(Object? value) => readMediaType(value) ?? MediaType.tv;
+
 class LocalRecommendation {
   const LocalRecommendation({
     required this.id,
@@ -149,6 +155,7 @@ class LocalReceivedRecommendation {
     required this.contactId,
     required this.friendProfileId,
     required this.receivedAt,
+    required this.mediaType,
     this.tmdbId,
     this.title,
   });
@@ -163,6 +170,7 @@ class LocalReceivedRecommendation {
   /// which changes when a friend is re-added with a new secret.
   final String friendProfileId;
   final int receivedAt;
+  final MediaType mediaType;
   final int? tmdbId;
   final String? title;
 
@@ -173,6 +181,7 @@ class LocalReceivedRecommendation {
       contactId: row['contactId'] as String,
       friendProfileId: row['friendProfileId'] as String,
       receivedAt: _asInt(row['receivedAt']) ?? 0,
+      mediaType: _mediaType(row['mediaType']),
       tmdbId: _asInt(row['tmdbId']),
       title: row['title'] as String?,
     );
@@ -185,6 +194,7 @@ class LocalReceivedRecommendation {
     'contactId': contactId,
     'friendProfileId': friendProfileId,
     'receivedAt': receivedAt,
+    'mediaType': mediaType.name,
     'tmdbId': tmdbId,
     'title': title,
   };
@@ -192,8 +202,8 @@ class LocalReceivedRecommendation {
 
 /// "I sent this friend this show": one row per show per tagged friend per
 /// Friends share, matching the server's `sent_recommendations`. Keyed by
-/// the friend's profile id and the show's TMDB id and title, which outlive
-/// the contact row and the library show. Rows are only ever created, here
+/// the friend's profile id and the show's media type, TMDB id and title,
+/// which outlive the contact row and the library show. Rows are only ever created, here
 /// or on the server, and sync both ways as the `sent` entity.
 class LocalSentRecommendation {
   const LocalSentRecommendation({
@@ -202,6 +212,7 @@ class LocalSentRecommendation {
     required this.friendProfileId,
     required this.title,
     required this.sentAt,
+    required this.mediaType,
     this.tmdbId,
   });
 
@@ -210,6 +221,7 @@ class LocalSentRecommendation {
   final String friendProfileId;
   final String title;
   final int sentAt;
+  final MediaType mediaType;
   final int? tmdbId;
 
   factory LocalSentRecommendation.fromRow(Map<String, Object?> row) {
@@ -219,6 +231,7 @@ class LocalSentRecommendation {
       friendProfileId: row['friendProfileId'] as String,
       title: row['title'] as String,
       sentAt: _asInt(row['sentAt']) ?? 0,
+      mediaType: _mediaType(row['mediaType']),
       tmdbId: _asInt(row['tmdbId']),
     );
   }
@@ -230,6 +243,7 @@ class LocalSentRecommendation {
     'friendProfileId': friendProfileId,
     'title': title,
     'sentAt': sentAt,
+    'mediaType': mediaType.name,
     'tmdbId': tmdbId,
   };
 }

@@ -17,12 +17,14 @@ import '../tmdb/tmdb_models.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
+import 'title_identity.dart';
 
 class CreateShowRequest {
   const CreateShowRequest({
     required this.title,
     required this.service,
     required this.status,
+    required this.mediaType,
     this.tmdbBundle,
     this.payloadUpdates = const <String, Object?>{},
     this.recommenders = const [],
@@ -31,6 +33,7 @@ class CreateShowRequest {
   final String title;
   final String? service;
   final String status;
+  final MediaType mediaType;
   final TmdbShowBundle? tmdbBundle;
 
   /// Who recommended it, from the "Recommended by" field.
@@ -395,6 +398,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
         title: title,
         service: service.isEmpty ? null : service,
         status: _caughtUp ? 'caught-up' : 'watching',
+        // Search finds TV only.
+        mediaType: MediaType.tv,
         tmdbBundle: bundle == null
             ? null
             : TmdbShowBundle(

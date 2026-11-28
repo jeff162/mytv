@@ -11,9 +11,11 @@
 //                         backup's. Raises the sync generations of
 //                         what it replaced, so devices reload
 //                         (server/services/syncGenerations.ts).
-//   - 'additive'        — merge by tmdbId / lowercase-name match
-//                         (a show without a tmdbId by row id, then
-//                         title: `matchHandEnteredShows`); compares
+//   - 'additive'        — merge by TMDB title (media type and
+//                         tmdbId) / lowercase-name match (a show
+//                         without a tmdbId by row id, then title of
+//                         the same media type:
+//                         `matchHandEnteredShows`); compares
 //                         updatedAt timestamps and skips older rows.
 //   - 'recommendations' — a backup payload of shows is treated as
 //                         a list of recommendations from a named
@@ -53,7 +55,7 @@ import { Router } from "express";
 import crypto from "crypto";
 import { compactDatabase, db } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
-import { BACKUP_FORMAT_VERSION, upgradeBackupFormat } from "../backupFormat";
+import { BACKUP_FORMAT_VERSION, readBackupMediaTypes, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { encryptBundle, type ShareBundleData } from "../services/share";
@@ -69,6 +71,7 @@ import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
 import { insertRecommender } from "../services/recommenders";
+import type { MediaType } from "../../src/lib/titleIdentity";
 
 // The fields a Merge copies from a backup's newer copy of a show, recorded
 // as edited at the backup row's time so newest edit wins still holds for
@@ -287,10 +290,10 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
     if (!mySecret) return res.status(404).json({ error: "Profile not found." });
 
     const shows = db
-      .prepare("SELECT title, service, tmdbId, posterUrl, tmdbData FROM shows WHERE profileId = ?")
+      .prepare("SELECT title, service, mediaType, tmdbId, posterUrl FROM shows WHERE profileId = ?")
       .all(req.profileId) as Pick<
       ShowRow,
-      "title" | "service" | "tmdbId" | "posterUrl" | "tmdbData"
+      "title" | "service" | "mediaType" | "tmdbId" | "posterUrl"
     >[];
     const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
       Pick<ProfileRow, "id" | "name"> | undefined;
@@ -301,6 +304,7 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
       shows: shows.map((s) => ({
         title: s.title,
         service: s.service,
+        mediaType: s.mediaType,
         tmdbId: s.tmdbId,
         posterUrl: s.posterUrl,
       })),
@@ -325,13 +329,14 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
 // that have none, so merging the same backup again updates them instead
 // of adding copies. A backup restored into the profile it came from keeps
 // its row ids, so those match first; any left over match by title,
-// ignoring case and surrounding spaces. Each profile show pairs at most
-// once, so two shows sharing a title stay two. Flutter's device restore
+// ignoring case and surrounding spaces, among shows of the same media
+// type. Each profile show pairs at most once, so two shows sharing a title
+// stay two. Flutter's device restore
 // pairs them the same way (`_matchHandEnteredShows` in
 // `backup_import.dart`), held to `test/fixtures/backup-merge.json`.
 export function matchHandEnteredShows<
-  B extends { id?: unknown; title?: unknown; tmdbId?: unknown },
-  P extends { id: string; title: string },
+  B extends { id?: unknown; title?: unknown; mediaType?: unknown; tmdbId?: unknown },
+  P extends { id: string; title: string; mediaType: MediaType },
 >(backupShows: B[], profileShows: P[]): Map<B, P> {
   const unmatched = backupShows.filter((show) => show.tmdbId == null);
   const available = [...profileShows];
@@ -348,7 +353,11 @@ export function matchHandEnteredShows<
       .trim()
       .toLowerCase();
   pair((backup, profile) => backup.id === profile.id);
-  pair((backup, profile) => titleKey(backup.title) === titleKey(profile.title));
+  pair(
+    (backup, profile) =>
+      (backup.mediaType ?? "tv") === profile.mediaType &&
+      titleKey(backup.title) === titleKey(profile.title),
+  );
   return matches;
 }
 
@@ -378,7 +387,11 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: integrity.reason });
   }
 
-  const backup: Record<string, any> = format.backup;
+  const titles = readBackupMediaTypes(format.backup);
+  if (!titles.ok) {
+    return res.status(400).json({ error: titles.error });
+  }
+  const backup: Record<string, any> = titles.backup;
   if (
     Array.isArray(backup.shows) &&
     backup.shows.some((show: any) => show?.rating !== undefined && !isValidRating(show.rating))
@@ -465,8 +478,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
 
       if (strategy === "recommendations") {
         const insertRec = db.prepare(`
-          INSERT INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl, createdAt, updatedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         const importedAt = Date.now();
         // The name means a friend when exactly one friend has it, as the
@@ -491,13 +504,16 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         for (const show of shows) {
           if (!show.tmdbId) continue;
           const existingShow = db
-            .prepare("SELECT id FROM shows WHERE profileId = ? AND tmdbId = ?")
-            .get(req.profileId, show.tmdbId) as Pick<ShowRow, "id"> | undefined;
+            .prepare("SELECT id FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?")
+            .get(req.profileId, show.mediaType, show.tmdbId) as Pick<ShowRow, "id"> | undefined;
           if (existingShow) continue;
 
           const existingRec = db
-            .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
-            .get(req.profileId, show.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
+            .prepare(
+              "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+            )
+            .get(req.profileId, show.mediaType, show.tmdbId) as
+            Pick<RecommendationRow, "id"> | undefined;
           if (existingRec) {
             addRecommender(existingRec.id);
             continue;
@@ -511,6 +527,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             show.title,
             show.comments || "",
             show.service,
+            show.mediaType,
             show.tmdbId,
             show.posterUrl,
             importedAt,
@@ -535,9 +552,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               shows,
               db
                 .prepare(
-                  "SELECT id, title, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
+                  "SELECT id, title, mediaType, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
                 )
-                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "updatedAt">[],
+                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "mediaType" | "updatedAt">[],
             )
           : new Map();
       for (const show of shows) {
@@ -546,8 +563,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
             show.tmdbId == null
               ? handEnteredMatches.get(show)
               : (db
-                  .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
-                  .get(req.profileId, show.tmdbId) as
+                  .prepare(
+                    "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+                  )
+                  .get(req.profileId, show.mediaType, show.tmdbId) as
                   Pick<ShowRow, "id" | "updatedAt"> | undefined);
           if (existing) {
             if (show.id) idsHere.show.set(show.id, existing.id);
@@ -594,8 +613,8 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // If replace, or additive and it's missing:
         const insertStmt = db.prepare(`
           INSERT OR REPLACE INTO shows
-          (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         const newShowId = crypto.randomUUID();
         if (show.id) idsHere.show.set(show.id, newShowId);
@@ -605,6 +624,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           req.profileId,
           show.title,
           show.service,
+          show.mediaType,
           show.tmdbId,
           show.currentSeason,
           show.currentEpisode,
@@ -688,8 +708,11 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       for (const rec of recommendations) {
         if (strategy === "additive") {
           const existing = db
-            .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
-            .get(req.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
+            .prepare(
+              "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+            )
+            .get(req.profileId, rec.mediaType, rec.tmdbId) as
+            Pick<RecommendationRow, "id"> | undefined;
           if (existing) {
             if (rec.id) idsHere.recommendation.set(rec.id, existing.id);
             continue; // Basic additive for recommendations
@@ -698,7 +721,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         const newRecId = crypto.randomUUID();
         if (rec.id) idsHere.recommendation.set(rec.id, newRecId);
         db.prepare(
-          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, notes, service, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl, tmdbData, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           newRecId,
           accountId,
@@ -706,6 +729,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           rec.title,
           rec.notes,
           rec.service,
+          rec.mediaType,
           rec.tmdbId,
           rec.posterUrl,
           typeof rec.tmdbData === "string" ? rec.tmdbData : null,
@@ -977,11 +1001,12 @@ function importFullBackup(
       }));
       for (const r of receivedRecommendations) {
         db.prepare(
-          "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         ).run(
           r.id,
           r.userId,
           r.profileId,
+          r.mediaType,
           r.tmdbId ?? null,
           r.contactId,
           r.receivedAt ?? Date.now(),
@@ -1038,8 +1063,11 @@ function importFullBackup(
 
     for (const show of shows) {
       const existing = db
-        .prepare("SELECT id, updatedAt FROM shows WHERE profileId = ? AND tmdbId = ?")
-        .get(show.profileId, show.tmdbId) as Pick<ShowRow, "id" | "updatedAt"> | undefined;
+        .prepare(
+          "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+        )
+        .get(show.profileId, show.mediaType, show.tmdbId) as
+        Pick<ShowRow, "id" | "updatedAt"> | undefined;
       idsHere.show.set(show.id, existing?.id ?? show.id);
       if (existing) {
         const existingTime = existing.updatedAt ?? 0;
@@ -1107,8 +1135,10 @@ function importFullBackup(
 
     for (const rec of recommendations) {
       const existing = db
-        .prepare("SELECT id FROM recommendations WHERE profileId = ? AND tmdbId = ?")
-        .get(rec.profileId, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
+        .prepare(
+          "SELECT id FROM recommendations WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+        )
+        .get(rec.profileId, rec.mediaType, rec.tmdbId) as Pick<RecommendationRow, "id"> | undefined;
       idsHere.recommendation.set(rec.id, existing?.id ?? rec.id);
       if (existing) continue;
       insertRecommendationRaw(rec);
@@ -1142,11 +1172,12 @@ function importFullBackup(
     }));
     for (const r of receivedRecommendations) {
       db.prepare(
-        "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT OR IGNORE INTO received_recommendations (id, userId, profileId, mediaType, tmdbId, contactId, receivedAt, friendProfileId, title) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
       ).run(
         r.id,
         r.userId,
         r.profileId,
+        r.mediaType,
         r.tmdbId ?? null,
         r.contactId,
         r.receivedAt ?? Date.now(),
@@ -1178,8 +1209,8 @@ function insertShowRaw(s: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO shows
-    (id, userId, profileId, title, service, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     s.id,
@@ -1187,6 +1218,7 @@ function insertShowRaw(s: any): void {
     s.profileId,
     s.title,
     s.service,
+    s.mediaType,
     s.tmdbId,
     s.currentSeason,
     s.currentEpisode,
@@ -1244,8 +1276,8 @@ function insertRecommendationRaw(r: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO recommendations
-    (id, userId, profileId, title, notes, service, tmdbId, posterUrl, createdAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     r.id,
@@ -1254,6 +1286,7 @@ function insertRecommendationRaw(r: any): void {
     r.title,
     r.notes,
     r.service,
+    r.mediaType,
     r.tmdbId,
     r.posterUrl,
     r.createdAt ?? Date.now(),
@@ -1392,12 +1425,13 @@ function restoreRecommenders(
 function insertSentRaw(r: any): void {
   if (!r?.id || !r.profileId || !r.friendProfileId || !r.title) return;
   db.prepare(
-    "INSERT OR IGNORE INTO sent_recommendations (id, userId, profileId, friendProfileId, tmdbId, title, sentAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    "INSERT OR IGNORE INTO sent_recommendations (id, userId, profileId, friendProfileId, mediaType, tmdbId, title, sentAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
   ).run(
     r.id,
     r.userId || "local",
     r.profileId,
     r.friendProfileId,
+    r.mediaType,
     r.tmdbId ?? null,
     r.title,
     r.sentAt ?? Date.now(),

@@ -125,6 +125,8 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
           }
         case SecretMismatch():
           setState(() => _error = secretMismatchMessage);
+        case UnreadableShareCode():
+          setState(() => _error = unreadableShareCodeMessage);
         case ShareImportPreview():
           if (!await _confirmImport(check)) return;
           final count = await widget.importShareCode(check);

@@ -6,6 +6,7 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/sent_record.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_sheet.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
   final shows = [
@@ -560,9 +561,24 @@ void main() {
         tester,
         friends: friends,
         sent: const [
-          (friendProfileId: 'alice-profile', tmdbId: null, title: 'Alpha'),
-          (friendProfileId: 'alice-profile', tmdbId: null, title: 'beta'),
-          (friendProfileId: 'bob-profile', tmdbId: null, title: 'Alpha'),
+          (
+            friendProfileId: 'alice-profile',
+            mediaType: MediaType.tv,
+            tmdbId: null,
+            title: 'Alpha',
+          ),
+          (
+            friendProfileId: 'alice-profile',
+            mediaType: MediaType.tv,
+            tmdbId: null,
+            title: 'beta',
+          ),
+          (
+            friendProfileId: 'bob-profile',
+            mediaType: MediaType.tv,
+            tmdbId: null,
+            title: 'Alpha',
+          ),
         ],
         onCreateCode: makeCode,
         onRecordSent: (picked, tagged) async => recorded.add(

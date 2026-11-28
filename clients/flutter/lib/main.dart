@@ -57,6 +57,7 @@ import 'src/shows/show_dialogs.dart';
 import 'src/shows/update_progress_dialog.dart';
 import 'src/shows/show_mutation_service.dart';
 import 'src/shows/show_payload_helper.dart';
+import 'src/shows/title_identity.dart';
 import 'src/sources/source_edit_sheet.dart';
 import 'src/sources/source_helper.dart';
 import 'src/sources/source_reactivated_dialog.dart';
@@ -956,14 +957,16 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       fetchShowBundle: _tmdbService.fetchShowBundle,
       fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
       sources: data.sources,
+      // Search finds TV only, so only TV shows can be its results.
       trackedStatusByTmdbId: {
         for (final show in data.shows)
-          ?ShowPayloadHelper.extractTmdbIdFromShow(
-            show,
-          ): ShowPayloadHelper.trackedStatus(
-            status: show.status,
-            isArchived: show.isArchived,
-          ),
+          if (ShowPayloadHelper.extractMediaTypeFromShow(show) == MediaType.tv)
+            ?ShowPayloadHelper.extractTmdbIdFromShow(
+              show,
+            ): ShowPayloadHelper.trackedStatus(
+              status: show.status,
+              isArchived: show.isArchived,
+            ),
       },
       libraryTitles: [for (final show in data.shows) show.title],
       recommendedBy: _recommendedBy(data),
@@ -977,6 +980,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       title: request.title,
       service: request.service,
       status: request.status,
+      mediaType: request.mediaType,
       tmdbBundle: request.tmdbBundle,
       payloadUpdates: request.payloadUpdates,
       recommenders: request.recommenders,
@@ -1103,6 +1107,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     required String title,
     required String? service,
     required String status,
+    required MediaType mediaType,
     TmdbShowBundle? tmdbBundle,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
     List<RecommenderEntry> recommenders = const [],
@@ -1111,6 +1116,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       title: title,
       service: service,
       status: status,
+      mediaType: mediaType,
       tmdbBundle: tmdbBundle,
       payloadUpdates: payloadUpdates,
     );
@@ -1737,6 +1743,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         recommenders: draft.recommenders,
         service: draft.service,
         notes: draft.notes,
+        mediaType: draft.mediaType,
         tmdbId: draft.tmdbId,
         posterUrl: draft.posterUrl,
       );
@@ -1807,10 +1814,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<TmdbShowBundle?> _fetchTmdbBundleForAccept(
     LocalRecommendation recommendation,
   ) async {
-    final tmdbId = ShowPayloadHelper.asIntValue(
-      ShowPayloadHelper.decodeObjectMap(recommendation.rawJson)['tmdbId'],
-    );
-    if (tmdbId == null || !await _tmdbService.isConfigured()) return null;
+    final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+    final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
+    // The bundle comes from TMDB's TV endpoints.
+    if (tmdbId == null ||
+        ShowPayloadHelper.mediaTypeOf(raw) != MediaType.tv ||
+        !await _tmdbService.isConfigured()) {
+      return null;
+    }
     try {
       return await _tmdbService
           .fetchShowBundle(tmdbId)
@@ -3173,6 +3184,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         for (final row in sent)
           (
             friendProfileId: row.friendProfileId,
+            mediaType: row.mediaType,
             tmdbId: row.tmdbId,
             title: row.title,
           ),
@@ -3186,10 +3198,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 profileId: profileId,
                 shows: [
                   for (final show in shows)
-                    (
-                      title: show.title,
-                      tmdbId: ShowPayloadHelper.extractTmdbIdFromShow(show),
-                    ),
+                    ShowPayloadHelper.titleKeyOfShow(show),
                 ],
                 friendProfileIds: [
                   for (final friend in friends) friend.profileId,

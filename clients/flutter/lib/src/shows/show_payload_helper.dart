@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
+import 'title_identity.dart';
 
 /// A show's new-release badge: `season` with the new season's number, or
 /// `episode` with how many new episodes.
@@ -136,6 +137,22 @@ class ShowPayloadHelper {
     return asIntValue(payload['tmdbId']) ??
         asIntValue(extractTmdbData(payload)?['id']);
   }
+
+  /// A show or recommendation payload's media type. A stored row only holds
+  /// one MyTV wrote, which the server checks, so anything else reads as TV
+  /// like a missing one.
+  static MediaType mediaTypeOf(Map<String, Object?> payload) =>
+      readMediaType(payload['mediaType']) ?? MediaType.tv;
+
+  static MediaType extractMediaTypeFromShow(LocalShow show) =>
+      mediaTypeOf(decodeObjectMap(show.rawJson));
+
+  /// What identifies the show across profiles (`title_identity.dart`).
+  static TitleKey titleKeyOfShow(LocalShow show) => (
+    title: show.title,
+    mediaType: extractMediaTypeFromShow(show),
+    tmdbId: extractTmdbIdFromShow(show),
+  );
 
   static int? estimateEpisodesRemaining(
     Map<String, Object?>? tmdbData,
