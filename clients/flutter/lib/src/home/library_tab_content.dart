@@ -29,6 +29,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onBucketSelected,
     required this.onToggleNewFilter,
     required this.visibleShows,
+    required this.onRefresh,
     required this.libraryShows,
     required this.viewKey,
     required this.showsEmptyMessage,
@@ -70,6 +71,9 @@ class LibraryTabContent extends StatelessWidget {
   /// Changes when the page shows another profile or filter, which starts a
   /// new visit for the held layout.
   final String viewKey;
+
+  /// Pull to refresh; the spinner shows until it completes.
+  final Future<void> Function() onRefresh;
   final String showsEmptyMessage;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
@@ -144,91 +148,98 @@ class LibraryTabContent extends StatelessWidget {
   Widget _buildPage(BuildContext context, List<HeldSection> groups) {
     final shareSelection = this.shareSelection;
     final palette = MyTvPalette.of(context);
-    return CustomScrollView(
-      slivers: [
-        // The web pins the Library header while the list scrolls under it.
-        PinnedHeaderSliver(
-          child: ColoredBox(
-            color: palette.page.faded(0.9),
-            child: shareSelection != null
-                ? _ShareModeHeader(
-                    selectedCount: shareSelection.length,
-                    onCancel: onCancelShare,
-                    onNext: onShareSelected,
-                  )
-                : Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: PageHeader(
-                      title: 'My Library',
-                      subtitle: _bucketSubtitles[selectedBucketIndex],
-                      leading: profileButton,
-                      titleAction: PageIconButton.outlined(
-                        icon: Icons.sensors,
-                        tooltip: 'Manage Sources',
-                        onPressed: onManageSources,
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        spacing: 8,
-                        children: [
-                          ?filterButton,
-                          PageAddButton(
-                            tooltip: 'Add title',
-                            onPressed: onAddShow,
-                          ),
-                        ],
+    return RefreshIndicator(
+      onRefresh: onRefresh,
+      color: palette.accent,
+      backgroundColor: palette.surface,
+      // Below the pinned header, which it would otherwise cover.
+      edgeOffset: 72,
+      child: CustomScrollView(
+        slivers: [
+          // The web pins the Library header while the list scrolls under it.
+          PinnedHeaderSliver(
+            child: ColoredBox(
+              color: palette.page.faded(0.9),
+              child: shareSelection != null
+                  ? _ShareModeHeader(
+                      selectedCount: shareSelection.length,
+                      onCancel: onCancelShare,
+                      onNext: onShareSelected,
+                    )
+                  : Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: PageHeader(
+                        title: 'My Library',
+                        subtitle: _bucketSubtitles[selectedBucketIndex],
+                        leading: profileButton,
+                        titleAction: PageIconButton.outlined(
+                          icon: Icons.sensors,
+                          tooltip: 'Manage Sources',
+                          onPressed: onManageSources,
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          spacing: 8,
+                          children: [
+                            ?filterButton,
+                            PageAddButton(
+                              tooltip: 'Add title',
+                              onPressed: onAddShow,
+                            ),
+                          ],
+                        ),
                       ),
                     ),
-                  ),
-          ),
-        ),
-        // The web hides the section tabs in share mode.
-        if (shareSelection == null)
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-            sliver: SliverToBoxAdapter(
-              child: _LibrarySectionTabs(
-                labels: _bucketLabels,
-                visible: [true, hasSuspendedShows, true],
-                newCounts: newCounts,
-                selectedIndex: selectedBucketIndex,
-                filterNewOnly: filterNewOnly,
-                onTap: (index) {
-                  if (selectedBucketIndex == index && newCounts[index] > 0) {
-                    onToggleNewFilter();
-                  } else {
-                    onBucketSelected(index);
-                  }
-                },
-              ),
             ),
           ),
-        SliverPadding(
-          padding: EdgeInsets.fromLTRB(
-            16,
-            shareSelection == null ? 0 : 24,
-            16,
-            96,
+          // The web hides the section tabs in share mode.
+          if (shareSelection == null)
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+              sliver: SliverToBoxAdapter(
+                child: _LibrarySectionTabs(
+                  labels: _bucketLabels,
+                  visible: [true, hasSuspendedShows, true],
+                  newCounts: newCounts,
+                  selectedIndex: selectedBucketIndex,
+                  filterNewOnly: filterNewOnly,
+                  onTap: (index) {
+                    if (selectedBucketIndex == index && newCounts[index] > 0) {
+                      onToggleNewFilter();
+                    } else {
+                      onBucketSelected(index);
+                    }
+                  },
+                ),
+              ),
+            ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              shareSelection == null ? 0 : 24,
+              16,
+              96,
+            ),
+            sliver: SliverList.list(
+              children: groups.isEmpty && onClearFilter != null
+                  ? [FilterEmptyState(onClear: onClearFilter!)]
+                  : groups.isEmpty
+                  ? [
+                      _EmptyState(
+                        message: showsEmptyMessage,
+                        // The web shows no icon for an empty Suspended tab.
+                        icon: switch (selectedBucketIndex) {
+                          0 => Icons.format_list_bulleted,
+                          2 => Icons.archive_outlined,
+                          _ => null,
+                        },
+                      ),
+                    ]
+                  : _buildShowGroups(context, groups),
+            ),
           ),
-          sliver: SliverList.list(
-            children: groups.isEmpty && onClearFilter != null
-                ? [FilterEmptyState(onClear: onClearFilter!)]
-                : groups.isEmpty
-                ? [
-                    _EmptyState(
-                      message: showsEmptyMessage,
-                      // The web shows no icon for an empty Suspended tab.
-                      icon: switch (selectedBucketIndex) {
-                        0 => Icons.format_list_bulleted,
-                        2 => Icons.archive_outlined,
-                        _ => null,
-                      },
-                    ),
-                  ]
-                : _buildShowGroups(context, groups),
-          ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

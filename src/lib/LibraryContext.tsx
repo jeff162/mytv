@@ -35,8 +35,9 @@ import React, {
 } from "react";
 import { useToast } from "./ToastContext";
 import { useAuth } from "./AuthContext";
+import { createDailyRefresh } from "./dailyRefresh";
 import { api, saveOfflineCopy } from "./api";
-import { getWatchedProgressUpdate } from "./utils";
+import { getWatchedProgressUpdate, todayCalendarDate } from "./utils";
 import { getEffectiveActive } from "./sourceGraph";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./syncOperations";
@@ -54,8 +55,10 @@ interface LibraryContextType {
   // listens for `mytv-force-refresh-data` already.
   refetch: () => Promise<void>;
   // TMDB metadata resync (calls /api/shows/refresh) followed by a
-  // refetch. Used by the "refresh" buttons on the home page.
+  // refetch, whenever asked. Used by Settings' Refresh.
   refresh: () => Promise<void>;
+  // The same, only when the profile has not had today's (dailyRefresh.ts).
+  refreshIfDue: () => Promise<void>;
 
   // --- Show mutators ---
   addShow: (input: ShowInput) => Promise<Show | null>;
@@ -81,6 +84,14 @@ interface LibraryContextType {
 }
 
 const LibraryContext = createContext<LibraryContextType | undefined>(undefined);
+
+// Outside the provider, so a refresh still running is joined after a remount.
+const dailyRefresh = createDailyRefresh({
+  read: (key) => localStorage.getItem(key),
+  write: (key, day) => localStorage.setItem(key, day),
+  today: () => todayCalendarDate(),
+  elapsed: () => performance.now(),
+});
 
 export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const { activeProfile } = useAuth();
@@ -374,10 +385,19 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     [refetch, sources, changeSources],
   );
 
-  const refresh = useCallback(async () => {
+  // A refresh the server was too slow to answer is queued rather than
+  // failed (api.ts) and counts as done: the queue sends it again.
+  const profileId = activeProfile?.id;
+  const refreshNow = useCallback(async () => {
     await api.refreshShows();
     await refetch();
   }, [refetch]);
+  const refresh = useCallback(async () => {
+    if (profileId) await dailyRefresh.run(profileId, refreshNow);
+  }, [profileId, refreshNow]);
+  const refreshIfDue = useCallback(async () => {
+    if (profileId) await dailyRefresh.runIfDue(profileId, refreshNow);
+  }, [profileId, refreshNow]);
 
   const value = useMemo<LibraryContextType>(
     () => ({
@@ -387,6 +407,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       error,
       refetch,
       refresh,
+      refreshIfDue,
       addShow,
       updateShow,
       deleteShow,
@@ -404,6 +425,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       error,
       refetch,
       refresh,
+      refreshIfDue,
       addShow,
       updateShow,
       deleteShow,

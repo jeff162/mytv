@@ -20,6 +20,7 @@ void main() {
     VoidCallback? onCancelShare,
     VoidCallback? onShareSelected,
     VoidCallback? onManageSources,
+    Future<void> Function()? onRefresh,
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -33,6 +34,7 @@ void main() {
           visibleShows: shows,
           libraryShows: shows,
           viewKey: '',
+          onRefresh: onRefresh ?? () async {},
           showsEmptyMessage: 'No shows',
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',
@@ -259,6 +261,22 @@ void main() {
       ),
     );
     expect(find.text('NEW EPISODES'), findsOneWidget);
+  });
+
+  testWidgets('a list shorter than the screen can be pulled to refresh', (
+    tester,
+  ) async {
+    var refreshes = 0;
+    await tester.pumpWidget(
+      buildLibrary(shows: const [], onRefresh: () async => refreshes++),
+    );
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, 300),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
   });
 
   testWidgets('source management opens from the library utility control', (

@@ -11,8 +11,8 @@ import '../server/server_connection_service.dart';
 class TaskErrorPolicy {
   const TaskErrorPolicy._();
 
-  static Duration retryDelayForTask(String taskId) {
-    switch (taskId) {
+  static Duration retryDelayForTask(String taskKind) {
+    switch (taskKind) {
       case 'sync':
         return const Duration(minutes: 5);
       case 'tmdb-refresh':

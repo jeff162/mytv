@@ -23,7 +23,6 @@ import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
 import { api } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
-import { todayCalendarDate } from "./lib/utils";
 import type { AccountSettings } from "./lib/types";
 import {
   Tv,
@@ -209,8 +208,6 @@ function Settings({
     setRefreshing(true);
     try {
       await refresh();
-      const today = todayCalendarDate();
-      localStorage.setItem("last_refresh_date", today);
       toast.success("Watchlist updated with latest air dates!");
     } catch (e) {
       console.error(e);
@@ -513,7 +510,7 @@ function Settings({
 // pull-to-refresh interaction without doing a hard browser reload.
 function Main() {
   const { activeProfile, loading, serverConfig } = useAuth();
-  const { refresh } = useLibrary();
+  const { refetch, refreshIfDue } = useLibrary();
   const { pendingDotCount, markPendingSeen } = useRecs();
   const { settings, update: updateSettings } = useAccountSettings();
 
@@ -567,11 +564,12 @@ function Main() {
       // Just a no-op per user request, preventing the spinner from getting stuck
       return;
     }
+    // Reloaded before the page starts its new visit, so the order it holds
+    // (heldLayout.ts) takes in what other devices changed.
+    await refetch();
     setRefreshKey((prev) => prev + 1);
     try {
-      await refresh();
-      const today = todayCalendarDate();
-      localStorage.setItem("last_refresh_date", today);
+      await refreshIfDue();
     } catch (e) {
       console.warn("Pull refresh background update failed", e);
     }

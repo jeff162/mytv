@@ -153,6 +153,7 @@ void main() {
             visibleShows: const [],
             libraryShows: const [],
             viewKey: '',
+            onRefresh: () async {},
             showsEmptyMessage: 'Watchlist is empty.',
             sources: const [],
             posterUrlForPath: (_) => null,

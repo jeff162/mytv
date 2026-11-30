@@ -6,6 +6,41 @@ import 'package:mytv_flutter/src/home/watch_now_tab_content.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
 void main() {
+  testWidgets('an empty page can be pulled to refresh', (tester) async {
+    var refreshes = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WatchNowTabContent(
+            shows: const [],
+            libraryShows: const [],
+            viewKey: '',
+            onRefresh: () async => refreshes++,
+            sources: const [],
+            posterUrlForPath: (path) => null,
+            onAddShow: () {},
+            onStartWatchingNewRelease: (_) {},
+            onDismissNewRelease: (_) {},
+            onMarkShowWatched: (_) {},
+            onUpdateProgress: (_) {},
+            onEditNotes: (_) {},
+            onArchiveMovie: (_) {},
+            onAddMovieSource: (_) async {},
+            view: WatchNowView.shows,
+            onViewChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.fling(
+      find.byType(CustomScrollView),
+      const Offset(0, 300),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    expect(refreshes, 1);
+  });
+
   testWidgets('a card stays in place as its show changes, until a new visit', (
     tester,
   ) async {
@@ -46,6 +81,7 @@ void main() {
                 shows: shows,
                 libraryShows: shows,
                 viewKey: viewKey,
+                onRefresh: () async {},
                 sources: const [],
                 posterUrlForPath: (path) => null,
                 onAddShow: () {},
@@ -261,6 +297,7 @@ void main() {
             shows: shows,
             libraryShows: shows,
             viewKey: '',
+            onRefresh: () async {},
             sources: sources,
             posterUrlForPath: (path) => null,
             onAddShow: () {
@@ -382,6 +419,7 @@ void main() {
                 bravoShow('after-pause', 'Aired After Pause', '2026-09-01'),
               ],
               viewKey: '',
+              onRefresh: () async {},
               sources: sources,
               posterUrlForPath: (path) => null,
               onAddShow: () {},
@@ -476,6 +514,7 @@ void main() {
                 shows: shows,
                 libraryShows: shows,
                 viewKey: '',
+                onRefresh: () async {},
                 sources: sources,
                 posterUrlForPath: (path) => null,
                 onAddShow: () {},

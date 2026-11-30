@@ -34,7 +34,6 @@ import {
   getNextEpisodeString,
   getSeasonLabel,
   parseCalendarDate,
-  todayCalendarDate,
 } from "../lib/utils";
 import {
   isActiveWatching,
@@ -68,10 +67,9 @@ function readStoredView(): WatchNowView {
 }
 
 export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, sources, loading, refresh, markWatched, updateShow, dismissNotification } =
+  const { shows, sources, loading, refreshIfDue, markWatched, updateShow, dismissNotification } =
     useLibrary();
   const toast = useToast();
-  const [refreshing, setRefreshing] = useState(false);
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
   const [showNotesModal, setShowNotesModal] = useState<AnnotatedShow | null>(null);
   const [view, setViewState] = useState<WatchNowView>(readStoredView);
@@ -92,31 +90,20 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     toast.undo(`Marked watched: ${show.title}`, markWatched(show));
   };
 
-  // Once-per-day TMDB resync. The localStorage gate prevents repeated
-  // triggers on tab focus / re-mounts; the actual refresh + state
-  // update is delegated to LibraryContext.
+  // Once-per-day TMDB resync; whether it is due is LibraryContext's.
   useEffect(() => {
     const checkAutoRefresh = async () => {
-      const lastRefresh = localStorage.getItem("last_refresh_date");
-      const today = todayCalendarDate();
-
-      if (lastRefresh !== today) {
-        localStorage.setItem("last_refresh_date", today);
-        setRefreshing(true);
-        try {
-          await refresh();
-        } catch (e) {
-          console.error("Auto-refresh failed", e);
-        } finally {
-          setRefreshing(false);
-        }
+      try {
+        await refreshIfDue();
+      } catch (e) {
+        console.error("Auto-refresh failed", e);
       }
     };
 
     // Delay auto-refresh slightly to prioritize initial content render
     const timeoutId = setTimeout(checkAutoRefresh, 1500);
     return () => clearTimeout(timeoutId);
-  }, [refresh]);
+  }, [refreshIfDue]);
 
   const startWatchingNewRelease = (show: AnnotatedShow) =>
     updateShow(show.id, {

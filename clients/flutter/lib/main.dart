@@ -175,6 +175,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
   late Future<HomeSnapshot> _snapshotFuture;
+  final Map<String, Future<bool>> _tmdbRefreshes = {};
+  bool _evaluateScheduledTasksAgain = false;
+
+  /// Counts pulls to refresh: each starts a new visit for the held layouts.
+  int _visit = 0;
+
+  /// The profile last loaded, to notice a switch.
+  String? _loadedProfileId;
   HomeSnapshot? _lastSnapshot;
   // Whether the screen on display is profile setup. A reload keeps it
   // until fresh data decides otherwise; see the snapshot builder.
@@ -414,31 +422,39 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _evaluateScheduledTasks() async {
     if (_evaluatingScheduledTasks) {
+      // Asked during a run, for a profile that run may not have looked at.
+      _evaluateScheduledTasksAgain = true;
       return;
     }
 
     _evaluatingScheduledTasks = true;
-    final dueTasks = await _schedulerService.checkDueAndReturn();
-
     try {
+      final dueTasks = await _schedulerService.checkDueAndReturn(
+        profileId: await _getStoredActiveProfileId(),
+      );
       for (final task in dueTasks) {
         try {
-          switch (task.id) {
+          switch (task.kind) {
             case 'sync':
               await _handleSyncTask();
               break;
             case 'date-rollover':
               _handleDateRolloverTask();
               break;
-            case 'tmdb-refresh':
-              await _handleTmdbRefreshTask();
+            case SchedulerService.tmdbRefreshKind:
+              // Without a key, or with another profile active by now, there
+              // was no refresh to record, so it stays due.
+              if (!await _tmdbService.isConfigured() ||
+                  !await _refreshTmdb(task.id)) {
+                continue;
+              }
               break;
           }
           await _schedulerService.markTaskComplete(task.id);
         } catch (e) {
           // Reduce offline log noise by backing off retries for network failures.
           if (TaskErrorPolicy.isLikelyOfflineError(e)) {
-            final retryDelay = TaskErrorPolicy.retryDelayForTask(task.id);
+            final retryDelay = TaskErrorPolicy.retryDelayForTask(task.kind);
             await _schedulerService.deferTask(task.id, retryDelay: retryDelay);
             debugPrint(
               'Scheduled task ${task.id} deferred for ${retryDelay.inMinutes}m after network failure: $e',
@@ -451,16 +467,20 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           // A failed TMDB refresh waits before trying again too. Left due,
           // it would run again on every resume, repeating its requests to
           // a TMDB that is refusing them (a rate limit, a bad key).
-          if (task.id == 'tmdb-refresh') {
+          if (task.kind == SchedulerService.tmdbRefreshKind) {
             await _schedulerService.deferTask(
               task.id,
-              retryDelay: TaskErrorPolicy.retryDelayForTask(task.id),
+              retryDelay: TaskErrorPolicy.retryDelayForTask(task.kind),
             );
           }
         }
       }
     } finally {
       _evaluatingScheduledTasks = false;
+      if (_evaluateScheduledTasksAgain) {
+        _evaluateScheduledTasksAgain = false;
+        if (mounted) unawaited(_evaluateScheduledTasks());
+      }
     }
   }
 
@@ -491,12 +511,34 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _refreshSnapshot();
   }
 
-  Future<void> _handleTmdbRefreshTask() async {
-    if (!await _hasStoredActiveProfile()) {
-      return;
-    }
+  /// Refreshes the active profile's TMDB details and records it under
+  /// [taskId], or returns false when that is not the active profile's task.
+  /// One runs at a time for a profile; a second request joins it.
+  Future<bool> _refreshTmdb(String taskId) {
+    return _tmdbRefreshes[taskId] ??= () async {
+      Future<bool> isActive() async {
+        final profileId = await _getStoredActiveProfileId();
+        return profileId != null &&
+            profileId.isNotEmpty &&
+            SchedulerService.tmdbRefreshTaskId(profileId) == taskId;
+      }
+
+      try {
+        if (!await isActive()) return false;
+        await _runTmdbRefresh(isActive);
+        return await isActive();
+      } finally {
+        unawaited(_tmdbRefreshes.remove(taskId));
+      }
+    }();
+  }
+
+  Future<void> _runTmdbRefresh(Future<bool> Function() isActive) async {
+    final updatedShows = await _showMutationService
+        .refreshTmdbMetadataForActiveProfile();
+    if (!await isActive()) return;
     final updatedCount =
-        await _showMutationService.refreshTmdbMetadataForActiveProfile() +
+        updatedShows +
         (await _tmdbService.isConfigured()
             ? await _recommendationMutationService.refreshTmdbDetails(
                 _tmdbService.fetchTitleDetails,
@@ -534,8 +576,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     String message;
     try {
-      await _handleTmdbRefreshTask();
-      await _schedulerService.markTaskComplete('tmdb-refresh');
+      final profileId = await _getStoredActiveProfileId();
+      if (profileId != null && profileId.isNotEmpty) {
+        final taskId = SchedulerService.tmdbRefreshTaskId(profileId);
+        if (await _refreshTmdb(taskId)) {
+          await _schedulerService.markTaskComplete(taskId);
+        }
+      }
       message = 'Watchlist updated with latest air dates!';
     } catch (e) {
       message = TaskErrorPolicy.isLikelyOfflineError(e)
@@ -804,6 +851,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  /// A pull on Watch Now or Library: re-sorts at once, syncs, re-sorts with
+  /// what the sync brought, and runs whatever scheduled task is due, which is
+  /// the TMDB refresh at most once a day. That part is not waited for, since
+  /// it can take long and updates the cards in place.
+  Future<void> _pullToRefresh() async {
+    setState(() => _visit++);
+    try {
+      await _opportunisticSyncService.runNow(bypassRetryGap: true);
+      await _snapshotFuture;
+    } on Object catch (error) {
+      debugPrint('Pull to refresh sync failed: $error');
+    }
+    if (!mounted) return;
+    setState(() => _visit++);
+    unawaited(_evaluateScheduledTasks());
+  }
+
   Future<void> _performSyncNow() async {
     if (!await _hasStoredActiveProfile()) {
       return;
@@ -908,6 +972,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final data = await load();
       _noteServerReachability(data);
+      // A profile switched to may be due its own TMDB refresh.
+      if (data.session.activeProfileId != _loadedProfileId) {
+        _loadedProfileId = data.session.activeProfileId;
+        unawaited(_evaluateScheduledTasks());
+      }
       _announceProfilesKeptOnDevice(data);
       _offerServerSwitch(data.session.serverIdentityChange);
       // The inbox follows the reload's online state, so it goes offline and
@@ -2839,6 +2908,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
+      onRefresh: _pullToRefresh,
       onStartWatchingNewRelease: _startWatchingNewRelease,
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
@@ -3065,6 +3135,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         });
       },
       visibleShows: visibleShows,
+      onRefresh: _pullToRefresh,
       libraryShows: data.shows,
       viewKey: pageFilter.viewKey,
       showsEmptyMessage: _libraryBucketIndex == 0
@@ -3407,7 +3478,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   /// The page filter as [page] uses it: the profile's filter, the header
   /// button that opens its sheet, and Clear while it is on there.
-  /// `viewKey` changes with the profile or what the filter keeps.
+  /// `viewKey` changes with the profile, what the filter keeps or a pull to
+  /// refresh.
   ({PageFilter filter, Widget button, VoidCallback? onClear, String viewKey})
   _pageFilterFor(HomeSnapshot data, FilterPage page) {
     final profileId = _activeProfileId ?? data.session.activeProfileId;
@@ -3433,7 +3505,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         ),
       ),
       onClear: isOn ? () => save(filter.clearedOn(page)) : null,
-      viewKey: '$profileId|${effective.encode()}',
+      viewKey: '$_visit|$profileId|${effective.encode()}',
     );
   }
 

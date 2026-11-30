@@ -31,7 +31,7 @@ On Watch Now and Library, acting on a card does not move or remove it, so the us
 (mark two episodes watched) without hunting for it. The rules that group and sort titles apply when a
 visit starts, and the layout is then held, in both clients:
 
-- **A visit starts** when the page is opened (a tab switch, a reload, the web's pull to refresh), when
+- **A visit starts** when the page is opened (a tab switch, a reload, a pull to refresh), when
   the profile changes, and when the user changes what the page lists (Shows or Movies, a Library tab,
   New only, the page filter), because those ask for a different list.
 - **A held card shows its title's current state.** An action that no longer applies is disabled or
