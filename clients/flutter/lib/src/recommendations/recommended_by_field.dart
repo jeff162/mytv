@@ -483,9 +483,18 @@ class _LinkToFriendDialogState extends State<LinkToFriendDialog> {
                           _ticked.remove(row.id);
                         }
                       }),
-                      title: Text(widget.titleOf(row)!),
-                      subtitle: Text(
-                        row.parentKind == 'show' ? 'Library' : 'Recommendation',
+                      title: Text(
+                        widget.titleOf(row)!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      secondary: Text(
+                        row.parentKind == 'show' ? 'LIBRARY' : 'REC',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: MyTvPalette.of(context).textTertiary,
+                        ),
                       ),
                       controlAffinity: ListTileControlAffinity.leading,
                       dense: true,
