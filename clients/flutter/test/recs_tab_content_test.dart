@@ -285,6 +285,40 @@ void main() {
     expect(find.text('YOUR SOURCE'), findsOneWidget);
   });
 
+  testWidgets('a recommendation can be accepted or deleted from its details', (
+    tester,
+  ) async {
+    const details = {
+      'first_air_date': '2005-09-13',
+      'watch_providers': <String, Object?>{},
+    };
+    final (:accepted, :deleted) = await pump(
+      tester,
+      recommendations: [
+        rec('r1', 'Bones', tmdbId: 1911, tmdbData: details),
+        rec('r2', 'Andor', tmdbId: 83867, tmdbData: details),
+      ],
+    );
+
+    await tester.tap(find.text('Bones'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Accept'));
+    await tester.pumpAndSettle();
+    expect(accepted.map((r) => r.id), ['r1']);
+    expect(find.text('Where to watch'), findsNothing);
+
+    // Delete asks again before it deletes.
+    await tester.tap(find.text('Andor'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    await tester.pump();
+    expect(deleted, isEmpty);
+    await tester.tap(find.widgetWithText(FilledButton, 'Confirm delete'));
+    await tester.pumpAndSettle();
+    expect(deleted.map((r) => r.id), ['r2']);
+    expect(find.text('Where to watch'), findsNothing);
+  });
+
   testWidgets('only recommendations not in the library can be accepted', (
     tester,
   ) async {

@@ -488,6 +488,11 @@ class _RecCard extends StatelessWidget {
         recommendedBy: recommendedBy,
         notes: notes,
       ),
+      actions: (_) => _RecDetailsActions(
+        canAccept: duplicateBadge == null,
+        onAccept: onAccept,
+        onDelete: onDelete,
+      ),
     );
 
     // The web card is `bg-white rounded-2xl border border-zinc-100` with no
@@ -889,6 +894,100 @@ class _AcceptButtonState extends State<_AcceptButton> {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Accept and Delete in a recommendation's details, as the web's
+/// `RecCard` passes to `WhereToWatchModal`. Accepting leaves the details
+/// open until the show is accepted, so a dismissed "Where will you watch
+/// it?" returns to them; Delete asks again before it deletes. Either one
+/// done closes the details.
+class _RecDetailsActions extends StatefulWidget {
+  const _RecDetailsActions({
+    required this.canAccept,
+    required this.onAccept,
+    required this.onDelete,
+  });
+
+  /// False when the title is already in the library, as on the card.
+  final bool canAccept;
+  final Future<bool> Function() onAccept;
+  final VoidCallback onDelete;
+
+  @override
+  State<_RecDetailsActions> createState() => _RecDetailsActionsState();
+}
+
+class _RecDetailsActionsState extends State<_RecDetailsActions> {
+  bool _accepting = false;
+  bool _confirmingDelete = false;
+
+  Future<void> _accept() async {
+    setState(() => _accepting = true);
+    final accepted = await widget.onAccept();
+    if (!mounted) return;
+    if (accepted) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() => _accepting = false);
+    }
+  }
+
+  void _delete() {
+    if (!_confirmingDelete) {
+      setState(() => _confirmingDelete = true);
+      return;
+    }
+    Navigator.of(context).pop();
+    widget.onDelete();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(12),
+    );
+    const padding = EdgeInsets.symmetric(vertical: 12);
+    const label = TextStyle(fontSize: 14, fontWeight: FontWeight.w700);
+    return Row(
+      spacing: 8,
+      children: [
+        if (widget.canAccept)
+          Expanded(
+            child: FilledButton.icon(
+              onPressed: _accepting ? null : _accept,
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.accent,
+                foregroundColor: palette.onAccent,
+                shape: shape,
+                padding: padding,
+                textStyle: label,
+              ),
+              icon: const Icon(Icons.check, size: 16),
+              label: Text(_accepting ? 'Accepting…' : 'Accept'),
+            ),
+          ),
+        Expanded(
+          child: FilledButton.icon(
+            onPressed: _delete,
+            style: FilledButton.styleFrom(
+              backgroundColor: _confirmingDelete
+                  ? palette.danger
+                  : palette.surfaceMuted,
+              foregroundColor: _confirmingDelete
+                  ? palette.onDanger
+                  : palette.textMedium,
+              shape: shape,
+              padding: padding,
+              textStyle: label,
+            ),
+            icon: const Icon(Icons.delete_outline, size: 16),
+            label: Text(_confirmingDelete ? 'Confirm delete' : 'Delete'),
+          ),
+        ),
+      ],
     );
   }
 }

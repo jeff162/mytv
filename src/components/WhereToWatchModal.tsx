@@ -7,7 +7,8 @@
 // every provider by kind, the profile's sources marked, and a service to
 // watch on (not a store) offered as a new source. Opened from a movie's
 // availability line on Watch Now, and from a recommendation's card, which
-// adds the title's details above (`about`). Flutter's
+// adds the title's details above (`about`) and its Accept and Delete
+// buttons below (`actions`). Flutter's
 // `showWhereToWatchDialog` matches it.
 
 import { useState, type ReactNode } from "react";
@@ -35,6 +36,7 @@ export default function WhereToWatchModal({
   tmdbData,
   sources,
   about,
+  actions,
   onClose,
 }: {
   heading: string;
@@ -43,6 +45,8 @@ export default function WhereToWatchModal({
   sources: Source[];
   // Shown above the providers, which then get a "Where to watch" heading.
   about?: ReactNode;
+  // Buttons shown under the providers, above the credits.
+  actions?: ReactNode;
   onClose: () => void;
 }) {
   const { addSource } = useLibrary();
@@ -144,6 +148,7 @@ export default function WhereToWatchModal({
             ))
           )}
         </div>
+        {actions && <div className="mt-4 flex gap-2">{actions}</div>}
         <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
           <JustWatchCredit />
           {tmdbLink && (

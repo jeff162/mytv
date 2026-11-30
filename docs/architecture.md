@@ -209,7 +209,9 @@ the title's providers and this profile's sources, as Add Show does
   (web `WhereToWatchModal`, Flutter `showWhereToWatchDialog`): year, seasons or running time and
   rating, the card's line, the overview, a show's networks, who recommended it with their notes in full,
   then every provider by kind with this profile's sources marked and Add as source on a service to
-  watch on. It is read from the stored details, so opening it costs no TMDB request.
+  watch on. Under the providers are Accept (unless the title is already in the library) and Delete,
+  which asks again; the view stays open while Accept asks which source to watch on, and closes once
+  either is done. It is read from the stored details, so opening it costs no TMDB request.
 - **Accept** gives the show the one source it is on; asks "Where will you watch it?" when it is on
   several, and dismissing that accepts nothing; and leaves the service empty when it is on none, for the
   user to set later. The client sends its choice (`service` in `POST /api/recommendations/:id/accept`),

@@ -179,6 +179,8 @@ function RecCard({
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  // Delete in the details asks again before it deletes, like the card's.
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   const existingShow = userShows.find((s) => isSameTitle(s, rec));
 
@@ -203,6 +205,17 @@ function RecCard({
   const canOpen = !!rec.tmdbData;
   const open = () => {
     if (canOpen) setShowDetails(true);
+  };
+  const closeDetails = () => {
+    setShowDetails(false);
+    setConfirmingDelete(false);
+  };
+  // Accepting from the details leaves them open until the show is
+  // accepted, so a dismissed "Where will you watch it?" returns to them.
+  const accept = async () => {
+    setIsAccepting(true);
+    // Accepted, the card leaves the list.
+    if (!(await onAccept(rec.id))) setIsAccepting(false);
   };
 
   return (
@@ -258,11 +271,9 @@ function RecCard({
             {!duplicateBadge && (
               <button
                 disabled={isAccepting}
-                onClick={async (e) => {
+                onClick={(e) => {
                   e.stopPropagation();
-                  setIsAccepting(true);
-                  // Accepted, the card leaves the list.
-                  if (!(await onAccept(rec.id))) setIsAccepting(false);
+                  void accept();
                 }}
                 className="flex items-center justify-center p-1.5 rounded-lg transition-all text-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/30"
                 title="Accept & Watch Now"
@@ -348,7 +359,42 @@ function RecCard({
               about={
                 <RecommendationAbout rec={rec} recommendedBy={recommendedBy} watchOn={watchOn} />
               }
-              onClose={() => setShowDetails(false)}
+              actions={
+                <>
+                  {!duplicateBadge && (
+                    <button
+                      type="button"
+                      disabled={isAccepting}
+                      onClick={() => void accept()}
+                      className="flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50 transition-colors"
+                    >
+                      <Check size={16} />
+                      {isAccepting ? "Accepting…" : "Accept"}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmingDelete) {
+                        closeDetails();
+                        onDelete(rec.id);
+                      } else {
+                        setConfirmingDelete(true);
+                      }
+                    }}
+                    className={cn(
+                      "flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-sm font-bold transition-colors",
+                      confirmingDelete
+                        ? "bg-red-600 text-white hover:bg-red-700"
+                        : "bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:text-red-600",
+                    )}
+                  >
+                    <Trash2 size={16} />
+                    {confirmingDelete ? "Confirm delete" : "Delete"}
+                  </button>
+                </>
+              }
+              onClose={closeDetails}
             />
           </Portal>
         )}

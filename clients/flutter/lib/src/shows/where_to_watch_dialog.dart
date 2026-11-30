@@ -25,7 +25,9 @@ const _providerKindLabels = {
 /// web's `WhereToWatchModal`: opened from a movie's availability line on
 /// Watch Now, and from a recommendation's card, which adds the title's
 /// details above ([about]; the providers then get a "Where to watch"
-/// heading). A service to watch on (not a store to rent or buy from) that
+/// heading) and its Accept and Delete buttons below the providers
+/// ([actions], built inside the dialog so they can close it). A service
+/// to watch on (not a store to rent or buy from) that
 /// is not a source offers Add as source, through [onAddSource].
 ///
 /// The dialog keeps the [sources] it opened with, as a page over the home
@@ -39,6 +41,7 @@ Future<void> showWhereToWatchDialog({
   required List<LocalSource> sources,
   required Future<void> Function(String name) onAddSource,
   Widget? about,
+  WidgetBuilder? actions,
 }) {
   final added = <String>{};
   String? adding;
@@ -187,6 +190,10 @@ Future<void> showWhereToWatchDialog({
                       ),
                     ),
                   ),
+                  if (actions != null) ...[
+                    const SizedBox(height: 16),
+                    actions(context),
+                  ],
                   const SizedBox(height: 16),
                   Divider(height: 1, color: palette.border),
                   const SizedBox(height: 12),
