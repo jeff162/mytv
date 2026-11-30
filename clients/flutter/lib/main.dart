@@ -23,6 +23,8 @@ import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
+import 'src/home/list_controls_bar.dart';
+import 'src/shows/list_controls.dart';
 import 'src/home/page_filter_sheet.dart';
 import 'src/home/page_filter_store.dart';
 import 'src/home/reload_spinner_timing.dart';
@@ -171,6 +173,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final HouseholdInbox _householdInbox;
   late final PageFilterStore _pageFilters;
   WatchNowView _watchNowView = WatchNowView.shows;
+  final Map<SortList, ListSort> _listSorts = {};
+  ({String? profileId, String text}) _search = (profileId: null, text: '');
   late final WebBuildUpdate _webBuildUpdate;
   HomeSnapshotService? _homeSnapshotService;
   SessionBootstrapService? _bootstrapService;
@@ -343,6 +347,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     unawaited(_webBuildUpdate.check());
     unawaited(_requestPersistentStorage());
     unawaited(_loadWatchNowView());
+    unawaited(_loadListSorts());
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
   }
@@ -2838,6 +2843,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 _selectedTabIndex = index;
                 // Share mode belongs to the Library page, as on the web.
                 _libraryShareSelection = null;
+                _search = (profileId: null, text: '');
               });
               // Offline, a tab switch tries the server again (within the
               // sync service's retry gap), so the app reconnects soon after
@@ -2909,6 +2915,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
       onRefresh: _pullToRefresh,
+      controls: _listControls(data, SortList.watchNow),
       onStartWatchingNewRelease: _startWatchingNewRelease,
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
@@ -2924,6 +2931,45 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   /// Remembered on this device, as the web remembers it in the browser.
   static const _watchNowViewKey = 'watchNow.view';
+
+  ListSort _sortOf(SortList list) => _listSorts[list] ?? list.choices.first;
+
+  /// [list]'s search and sort. The search belongs to the page and profile it
+  /// was typed on; each list's sort is remembered on this device, as the web
+  /// remembers it in the browser.
+  ListControls _listControls(HomeSnapshot data, SortList list) {
+    final profileId = _activeProfileId ?? data.session.activeProfileId;
+    return ListControls(
+      search: _search.profileId == profileId ? _search.text : '',
+      onSearch: (text) =>
+          setState(() => _search = (profileId: profileId, text: text)),
+      sort: _sortOf(list),
+      onSort: (sort) {
+        setState(() => _listSorts[list] = sort);
+        unawaited(
+          LocalDatabase.instance.setSetting(
+            key: _listSortKey(list),
+            value: sort.name,
+          ),
+        );
+      },
+    );
+  }
+
+  static String _listSortKey(SortList list) => 'listSort.${list.name}';
+
+  Future<void> _loadListSorts() async {
+    for (final list in SortList.values) {
+      String? stored;
+      try {
+        stored = await LocalDatabase.instance.getSetting(_listSortKey(list));
+      } catch (_) {
+        // Unreadable reads as the usual order; the next change writes it.
+      }
+      if (!mounted) return;
+      setState(() => _listSorts[list] ??= list.parse(stored));
+    }
+  }
 
   Future<void> _loadWatchNowView() async {
     String? stored;
@@ -3135,6 +3181,19 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         });
       },
       visibleShows: visibleShows,
+      controls: _listControls(
+        data,
+        const [
+          SortList.active,
+          SortList.suspended,
+          SortList.archive,
+        ][_libraryBucketIndex],
+      ),
+      searchable: [
+        (key: 'Active', shows: activeShows),
+        (key: 'Suspended', shows: suspendedShows),
+        (key: 'Archive', shows: archivedShows),
+      ],
       onRefresh: _pullToRefresh,
       libraryShows: data.shows,
       viewKey: pageFilter.viewKey,

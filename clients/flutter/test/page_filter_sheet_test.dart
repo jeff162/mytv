@@ -5,6 +5,8 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mytv_flutter/src/home/library_tab_content.dart';
 import 'package:mytv_flutter/src/home/page_filter_sheet.dart';
 import 'package:mytv_flutter/src/home/page_filter_store.dart';
+import 'package:mytv_flutter/src/home/list_controls_bar.dart';
+import 'package:mytv_flutter/src/shows/list_controls.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/page_filter.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
@@ -154,6 +156,13 @@ void main() {
             libraryShows: const [],
             viewKey: '',
             onRefresh: () async {},
+            controls: ListControls(
+              search: '',
+              onSearch: (_) {},
+              sort: ListSort.title,
+              onSort: (_) {},
+            ),
+            searchable: const [],
             showsEmptyMessage: 'Watchlist is empty.',
             sources: const [],
             posterUrlForPath: (_) => null,

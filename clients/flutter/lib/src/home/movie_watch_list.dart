@@ -10,6 +10,7 @@ import '../shows/movie_availability.dart';
 import '../shows/show_payload_helper.dart';
 import '../theme/mytv_theme.dart';
 import 'held_layout_builder.dart';
+import 'list_controls_bar.dart';
 import 'page_filter_sheet.dart';
 import 'watch_now_tab_content.dart';
 
@@ -52,6 +53,7 @@ class MovieWatchList extends StatelessWidget {
     required this.onEditNotes,
     required this.onWatched,
     required this.onAddSource,
+    required this.searching,
     this.onClearFilter,
   });
 
@@ -74,6 +76,9 @@ class MovieWatchList extends StatelessWidget {
   /// Makes a provider one of the profile's sources (a streaming source that
   /// is on), from the provider list.
   final Future<void> Function(String name) onAddSource;
+
+  /// A search lists only the sections that hold a match.
+  final bool searching;
 
   /// Given while the page filter is on, as on the Shows view.
   final VoidCallback? onClearFilter;
@@ -129,7 +134,9 @@ class MovieWatchList extends StatelessWidget {
 
     if (total == 0) {
       return SliverToBoxAdapter(
-        child: onClearFilter != null
+        child: searching
+            ? SearchEmptyState(onClearFilter: onClearFilter)
+            : onClearFilter != null
             ? FilterEmptyState(onClear: onClearFilter!)
             : Padding(
                 padding: const EdgeInsets.symmetric(vertical: 32),
@@ -196,11 +203,12 @@ class MovieWatchList extends StatelessWidget {
 
     return SliverMainAxisGroup(
       slivers: [
-        section(
-          'AVAILABLE',
-          sections.available,
-          empty: 'Nothing on your sources yet.',
-        ),
+        if (!searching || sections.available.isNotEmpty)
+          section(
+            'AVAILABLE',
+            sections.available,
+            empty: 'Nothing on your sources yet.',
+          ),
         if (sections.elsewhere.isNotEmpty)
           section('ELSEWHERE', sections.elsewhere),
         if (sections.coming.isNotEmpty) section('COMING', sections.coming),

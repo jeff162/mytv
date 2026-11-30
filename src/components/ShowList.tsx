@@ -60,6 +60,9 @@ import Portal from "./Portal";
 import ProfileButton from "./ProfileButton";
 import { FilterEmptyState, PageFilterButton } from "./PageFilter";
 import { filterShows } from "../lib/pageFilter";
+import { LetterStrip, ListControls, SearchEmptyState } from "./ListControls";
+import { matchesSearch, sortTitles } from "../lib/listControls";
+import { useListSort } from "../lib/useListSort";
 import { useHeldLayout } from "../lib/useHeldLayout";
 import { usePageFilter } from "../lib/usePageFilter";
 
@@ -83,8 +86,9 @@ const ShowCard = memo(
     return (
       <motion.div
         layout
+        data-title-id={show.id}
         className={cn(
-          "bg-white dark:bg-zinc-800 rounded-3xl overflow-hidden border shadow-sm flex items-stretch group transition-colors",
+          "scroll-mt-36 bg-white dark:bg-zinc-800 rounded-3xl overflow-hidden border shadow-sm flex items-stretch group transition-colors",
           isSelectedForShare
             ? "border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-100 dark:ring-indigo-900/40"
             : "border-zinc-100 dark:border-zinc-700 hover:border-indigo-100 dark:hover:border-indigo-900",
@@ -351,25 +355,50 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   );
   const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
 
-  // The open tab's groups by the rules; Active is one group.
+  // A search covers every tab, whichever is open, and ignores New only.
+  const [search, setSearch] = useState("");
+  const searching = search.trim() !== "";
+  const sortList = activeTab === "archived" ? "archive" : activeTab;
+  const { sort, setSort } = useListSort(sortList);
+
+  // The groups by the rules. A group has a heading unless it is the whole
+  // list, which is any sort but the standard one.
   const liveLayout = useMemo(() => {
-    const tabShows = { active: activeShows, suspended: suspendedShows, archived: archivedShows }[
-      activeTab
-    ];
-    const listed = filterNewOnly ? tabShows.filter(hasUnacknowledgedContent) : tabShows;
     const group = (key: string, groupShows: AnnotatedShow[]) => ({
       key,
       ids: groupShows.map((show) => show.id),
     });
+    if (searching) {
+      const found = (tabShows: AnnotatedShow[]) =>
+        sortByTitle(tabShows.filter((show) => matchesSearch(show.title, search)));
+      return [
+        group("Active", found(activeShows)),
+        group("Suspended", found(suspendedShows)),
+        group("Archive", found(archivedShows)),
+      ];
+    }
+    const tabShows = { active: activeShows, suspended: suspendedShows, archived: archivedShows }[
+      activeTab
+    ];
+    const listed = filterNewOnly ? tabShows.filter(hasUnacknowledgedContent) : tabShows;
+    if (sort !== "standard") return [group("All", sortTitles(listed, sort, sources))];
     if (activeTab === "suspended") {
       return groupSuspendedShows(listed, sources).map((g) => group(g.name, g.shows));
     }
-    if (activeTab === "archived") {
-      const { finishedEarly, completed } = groupArchivedShows(listed);
-      return [group("Finished Early", finishedEarly), group("Completed", completed)];
-    }
-    return [group("Active", sortByTitle(listed))];
-  }, [activeTab, filterNewOnly, activeShows, suspendedShows, archivedShows, sources]);
+    const { finishedEarly, completed } = groupArchivedShows(listed);
+    return [group("Finished Early", finishedEarly), group("Completed", completed)];
+  }, [
+    activeTab,
+    filterNewOnly,
+    activeShows,
+    suspendedShows,
+    archivedShows,
+    sources,
+    search,
+    searching,
+    sort,
+  ]);
+  const showHeadings = searching || sort === "standard";
 
   // Looked up in the whole library, so a card held for the visit
   // (heldLayout.ts) is found whatever tab or filter its show now falls under.
@@ -378,10 +407,9 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const groups = useHeldLayout(
     liveLayout,
     presentIds,
-    `${activeTab}|${filterNewOnly}|${pageFilter.viewKey}`,
+    `${activeTab}|${filterNewOnly}|${sort}|${search.trim()}|${pageFilter.viewKey}`,
     !loading,
   ).map(({ key, ids }) => ({ name: key, shows: ids.flatMap((id) => showsById.get(id) ?? []) }));
-  const listedActive = activeTab === "active" ? groups.flatMap((group) => group.shows) : [];
 
   const getNewCount = (showsList: any[]) => {
     return showsList.filter((s) => hasUnacknowledgedContent(s)).length;
@@ -398,10 +426,10 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     <div className="p-4 pb-24">
       <header
         className={cn(
-          "sticky top-0 z-40 bg-zinc-50/90 dark:bg-zinc-900/90 backdrop-blur-md pb-6 -mx-4 px-4 flex justify-between items-start gap-4 transition-all duration-300 -mt-4 pt-4",
+          "sticky top-0 z-40 bg-zinc-50/90 dark:bg-zinc-900/90 backdrop-blur-md pb-4 -mx-4 px-4 transition-all duration-300 -mt-4 pt-4",
           isShareMode
-            ? "border-b border-zinc-200 dark:border-zinc-800 items-center shadow-sm py-4 mb-6"
-            : "mb-6",
+            ? "border-b border-zinc-200 dark:border-zinc-800 shadow-sm py-4 mb-6"
+            : "mb-2",
         )}
       >
         {isShareMode ? (
@@ -437,48 +465,56 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
           </div>
         ) : (
           <>
-            <div className="flex-1 min-w-0 flex items-start gap-3">
-              <div className="mt-1">
-                <ProfileButton />
-              </div>
-              <div className="flex-1 min-w-0 mt-0.5">
-                <div className="flex items-center gap-2 mb-1">
-                  <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">
-                    My Library
-                  </h1>
-                  <button
-                    onClick={() => setIsSourceManagerOpen(true)}
-                    className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
-                    title="Manage Sources"
-                  >
-                    <Radio size={14} />
-                  </button>
+            <div className="flex justify-between items-start gap-4">
+              <div className="flex-1 min-w-0 flex items-start gap-3">
+                <div className="mt-1">
+                  <ProfileButton />
                 </div>
-                <div className="text-[10px] text-zinc-500 font-bold tracking-widest truncate pb-1">
-                  {activeTab === "active"
-                    ? "Currently tracking"
-                    : activeTab === "archived"
-                      ? "Completed collection"
-                      : "Temporarily unavailable"}
+                <div className="flex-1 min-w-0 mt-0.5">
+                  <div className="flex items-center gap-2 mb-1">
+                    <h1 className="text-2xl font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight truncate">
+                      My Library
+                    </h1>
+                    <button
+                      onClick={() => setIsSourceManagerOpen(true)}
+                      className="p-1.5 text-zinc-400 hover:text-indigo-600 transition-colors bg-white dark:bg-zinc-800 border border-zinc-100 dark:border-zinc-700 rounded-lg shadow-sm shrink-0"
+                      title="Manage Sources"
+                    >
+                      <Radio size={14} />
+                    </button>
+                  </div>
+                  <div className="text-[10px] text-zinc-500 font-bold tracking-widest truncate pb-1">
+                    {activeTab === "active"
+                      ? "Currently tracking"
+                      : activeTab === "archived"
+                        ? "Completed collection"
+                        : "Temporarily unavailable"}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="flex items-center gap-2 shrink-0">
-              <PageFilterButton page={filterPage} state={pageFilter} />
-              <button
-                onClick={onAddClick}
-                className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
-                title="Add Title"
-              >
-                <Plus size={20} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <PageFilterButton page={filterPage} state={pageFilter} />
+                <button
+                  onClick={onAddClick}
+                  className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
+                  title="Add Title"
+                >
+                  <Plus size={20} />
+                </button>
+              </div>
             </div>
+            <ListControls
+              search={search}
+              onSearch={setSearch}
+              sort={searching ? undefined : { list: sortList, value: sort, onChange: setSort }}
+              className="mt-3"
+            />
           </>
         )}
       </header>
 
-      {!isShareMode && (
+      {!isShareMode && !searching && (
         <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mb-4 overflow-x-auto">
           <button
             onClick={() => {
@@ -596,109 +632,50 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
       )}
 
       <div className="space-y-4">
-        {activeTab === "suspended" ? (
-          groups.length > 0 ? (
-            groups.map(({ name: service, shows: groupShows }) => (
-              <div key={service} className="space-y-3">
+        {!searching && sort === "title" && (
+          <LetterStrip titles={groups.flatMap((group) => group.shows)} />
+        )}
+        {groups.length > 0 ? (
+          groups.map(({ name, shows: groupShows }) => (
+            <div key={name} className="space-y-3">
+              {showHeadings && (
                 <div className="sticky top-0 z-10 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm py-2 px-1">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">
                     <span className="w-4 h-[1px] bg-zinc-200 dark:bg-zinc-800" />
-                    {service}
+                    {name}
                     <span className="flex-1 h-[1px] bg-zinc-200 dark:bg-zinc-800" />
                   </h2>
                 </div>
-                <div className="space-y-4">
-                  {groupShows.map((show: any) => (
-                    <ShowCard
-                      key={show.id}
-                      show={show}
-                      isFullyWatched={isFullyWatched}
-                      setShowArchiveModal={setShowArchiveModal}
-                      setArchiveMode={setArchiveMode}
-                      setShowUpdateModal={setShowUpdateModal}
-                      restoreShow={restore}
-                      deleteShow={deleteShow}
-                      deletingId={deletingId}
-                      setDeletingId={setDeletingId}
-                      onShare={handleShareClick}
-                      isShareMode={isShareMode}
-                      isSelectedForShare={shareShowIds.includes(show.id)}
-                    />
-                  ))}
-                </div>
+              )}
+              <div className="space-y-4">
+                {groupShows.map((show) => (
+                  <ShowCard
+                    key={show.id}
+                    show={show}
+                    isFullyWatched={isFullyWatched}
+                    setShowArchiveModal={setShowArchiveModal}
+                    setArchiveMode={setArchiveMode}
+                    setShowUpdateModal={setShowUpdateModal}
+                    restoreShow={restore}
+                    deleteShow={deleteShow}
+                    deletingId={deletingId}
+                    setDeletingId={setDeletingId}
+                    onShare={handleShareClick}
+                    isShareMode={isShareMode}
+                    isSelectedForShare={shareShowIds.includes(show.id)}
+                  />
+                ))}
               </div>
-            ))
-          ) : pageFilter.isOn ? (
-            <FilterEmptyState onClear={pageFilter.clear} />
-          ) : (
-            <div className="text-center py-20 px-6">
-              <p className="text-zinc-400 text-sm italic">No suspended shows found.</p>
             </div>
-          )
-        ) : activeTab === "archived" ? (
-          groups.length > 0 ? (
-            groups.map(({ name: groupName, shows: groupShows }) => {
-              return (
-                <div key={groupName} className="space-y-3">
-                  <div className="sticky top-0 z-10 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm py-2 px-1">
-                    <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">
-                      <span className="w-4 h-[1px] bg-zinc-200 dark:bg-zinc-800" />
-                      {groupName}
-                      <span className="flex-1 h-[1px] bg-zinc-200 dark:bg-zinc-800" />
-                    </h2>
-                  </div>
-                  <div className="space-y-4">
-                    {groupShows.map((show: any) => (
-                      <ShowCard
-                        key={show.id}
-                        show={show}
-                        isFullyWatched={isFullyWatched}
-                        setShowArchiveModal={setShowArchiveModal}
-                        setArchiveMode={setArchiveMode}
-                        setShowUpdateModal={setShowUpdateModal}
-                        restoreShow={restore}
-                        deleteShow={deleteShow}
-                        deletingId={deletingId}
-                        setDeletingId={setDeletingId}
-                        onShare={handleShareClick}
-                        isShareMode={isShareMode}
-                        isSelectedForShare={shareShowIds.includes(show.id)}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })
-          ) : pageFilter.isOn ? (
-            <FilterEmptyState onClear={pageFilter.clear} />
-          ) : (
-            <div className="text-center py-20 px-6">
-              <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">
-                <Archive className="text-zinc-300" size={32} />
-              </div>
-              <p className="text-zinc-400 text-sm italic">Archive is empty.</p>
-            </div>
-          )
-        ) : listedActive.length > 0 ? (
-          listedActive.map((show) => (
-            <ShowCard
-              key={show.id}
-              show={show}
-              isFullyWatched={isFullyWatched}
-              setShowArchiveModal={setShowArchiveModal}
-              setArchiveMode={setArchiveMode}
-              setShowUpdateModal={setShowUpdateModal}
-              restoreShow={restore}
-              deleteShow={deleteShow}
-              deletingId={deletingId}
-              setDeletingId={setDeletingId}
-              onShare={handleShareClick}
-              isShareMode={isShareMode}
-              isSelectedForShare={shareShowIds.includes(show.id)}
-            />
           ))
+        ) : searching ? (
+          <SearchEmptyState onClearFilter={pageFilter.isOn ? pageFilter.clear : undefined} />
         ) : pageFilter.isOn ? (
           <FilterEmptyState onClear={pageFilter.clear} />
+        ) : activeTab === "suspended" ? (
+          <div className="text-center py-20 px-6">
+            <p className="text-zinc-400 text-sm italic">No suspended shows found.</p>
+          </div>
         ) : (
           <div className="text-center py-20 px-6">
             <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">

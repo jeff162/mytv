@@ -53,6 +53,9 @@ import { filterShows } from "../lib/pageFilter";
 import { usePageFilter } from "../lib/usePageFilter";
 import { cn } from "../lib/utils";
 import MovieWatchList from "./MovieWatchList";
+import { LetterStrip, ListControls, SearchEmptyState } from "./ListControls";
+import { matchesSearch, SORT_CHOICES, sortTitles } from "../lib/listControls";
+import { useListSort } from "../lib/useListSort";
 
 type WatchNowView = "shows" | "movies";
 
@@ -114,22 +117,36 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
   const pageFilter = usePageFilter("watchNow");
   const { filter, recommenders } = pageFilter;
-  const filteredShows = useMemo(
-    () => filterShows(shows, recommenders, filter, "watchNow"),
-    [shows, recommenders, filter],
+  const [search, setSearch] = useState("");
+  const searching = search.trim() !== "";
+  const { sort, setSort } = useListSort("watchNow");
+  const listedShows = useMemo(
+    () =>
+      filterShows(shows, recommenders, filter, "watchNow").filter((show) =>
+        matchesSearch(show.title, search),
+      ),
+    [shows, recommenders, filter, search],
   );
+  // Choosing what to list starts a new visit.
+  const viewKey = `${sort}|${search.trim()}|${pageFilter.viewKey}`;
   const liveLayout = useMemo(() => {
-    const sections = watchNowSections(filteredShows);
+    const sections = watchNowSections(listedShows);
+    // Last watched is the rule's own order, which counts a show never
+    // watched from when it was added.
+    const availableNow =
+      sort === SORT_CHOICES.watchNow[0]
+        ? sections.availableNow
+        : sortTitles(sections.availableNow, sort, sources);
     return [
       { key: "newReleases", ids: sections.newReleases.map((show) => show.id) },
-      { key: "availableNow", ids: sections.availableNow.map((show) => show.id) },
+      { key: "availableNow", ids: availableNow.map((show) => show.id) },
     ];
-  }, [filteredShows]);
+  }, [listedShows, sort, sources]);
   // Looked up in the whole library, so an edit that takes a show out of the
   // page filter leaves its card in place.
   const showsById = useMemo(() => new Map(shows.map((show) => [show.id, show])), [shows]);
   const presentIds = useMemo(() => new Set(showsById.keys()), [showsById]);
-  const layout = useHeldLayout(liveLayout, presentIds, `${view}|${pageFilter.viewKey}`, !loading);
+  const layout = useHeldLayout(liveLayout, presentIds, `${view}|${viewKey}`, !loading);
   const sectionShows = (key: string) =>
     (layout.find((section) => section.key === key)?.ids ?? []).flatMap(
       (id) => showsById.get(id) ?? [],
@@ -157,6 +174,13 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         }
       />
 
+      <ListControls
+        search={search}
+        onSearch={setSearch}
+        sort={view === "shows" ? { list: "watchNow", value: sort, onChange: setSort } : undefined}
+        className="-mt-2 mb-4"
+      />
+
       <div
         role="tablist"
         aria-label="Shows or movies"
@@ -182,12 +206,15 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
       {view === "movies" ? (
         <MovieWatchList
-          key={pageFilter.viewKey}
-          movies={filteredShows}
+          key={viewKey}
+          movies={listedShows}
+          searching={searching}
           library={shows}
           sources={sources}
           emptyState={
-            pageFilter.isOn ? (
+            searching ? (
+              <SearchEmptyState onClearFilter={pageFilter.isOn ? pageFilter.clear : undefined} />
+            ) : pageFilter.isOn ? (
               <FilterEmptyState onClear={pageFilter.clear} />
             ) : (
               <p className="text-sm text-zinc-400 italic text-center py-8">
@@ -198,6 +225,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
         />
       ) : (
         <>
+          {sort === "title" && <LetterStrip titles={availableNow} />}
           {newReleases.length > 0 && (
             <section className="mb-10">
               <div className="sticky top-0 -mx-4 px-4 py-3 bg-indigo-50/90 dark:bg-indigo-950/90 backdrop-blur-md z-20 mb-4 border-b border-indigo-100/50 dark:border-indigo-900/50 flex items-center justify-between">
@@ -332,7 +360,8 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95 }}
                         key={show.id}
-                        className="bg-white dark:bg-zinc-800 rounded-2xl p-3 shadow-sm border border-zinc-100 dark:border-zinc-700 flex gap-4 overflow-hidden"
+                        data-title-id={show.id}
+                        className="scroll-mt-14 bg-white dark:bg-zinc-800 rounded-2xl p-3 shadow-sm border border-zinc-100 dark:border-zinc-700 flex gap-4 overflow-hidden"
                       >
                         <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-700 rounded-xl overflow-hidden flex-shrink-0 relative shadow-inner">
                           {show.posterUrl ? (
@@ -414,6 +443,13 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                       </motion.div>
                     );
                   })
+                ) : searching ? (
+                  // Nothing is said while New Releases above has the match.
+                  newReleases.length === 0 && (
+                    <SearchEmptyState
+                      onClearFilter={pageFilter.isOn ? pageFilter.clear : undefined}
+                    />
+                  )
                 ) : pageFilter.isOn ? (
                   <FilterEmptyState onClear={pageFilter.clear} />
                 ) : (

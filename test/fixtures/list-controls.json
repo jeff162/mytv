@@ -1,0 +1,205 @@
+{
+  "sources": [
+    {
+      "id": "fubo",
+      "name": "fubo"
+    },
+    {
+      "id": "bravo",
+      "name": "Bravo",
+      "providedBySourceId": "fubo"
+    },
+    {
+      "id": "hulu",
+      "name": "Hulu"
+    }
+  ],
+  "shows": [
+    {
+      "id": "a",
+      "title": "The Bear",
+      "service": "Hulu",
+      "lastWatchedAt": 100,
+      "createdAt": 30,
+      "lastAiredDate": "2026-06-01",
+      "currentSeason": 1,
+      "currentEpisode": 1,
+      "tmdbData": {
+        "seasons": [
+          {
+            "season_number": 1,
+            "episode_count": 5,
+            "air_date": "2020-01-01"
+          }
+        ],
+        "last_episode_to_air": {
+          "season_number": 1,
+          "episode_number": 5,
+          "air_date": "2020-01-03"
+        }
+      }
+    },
+    {
+      "id": "b",
+      "title": "Émile",
+      "service": "Bravo",
+      "lastWatchedAt": 300,
+      "createdAt": 10,
+      "lastAiredDate": "2026-09-01",
+      "currentSeason": 1,
+      "currentEpisode": 3,
+      "tmdbData": {
+        "seasons": [
+          {
+            "season_number": 1,
+            "episode_count": 4,
+            "air_date": "2020-01-01"
+          }
+        ],
+        "last_episode_to_air": {
+          "season_number": 1,
+          "episode_number": 4,
+          "air_date": "2020-01-03"
+        }
+      }
+    },
+    {
+      "id": "c",
+      "title": "Zorro",
+      "service": null,
+      "createdAt": 20,
+      "currentSeason": 1,
+      "currentEpisode": 0
+    },
+    {
+      "id": "d",
+      "title": "Andor",
+      "service": "Hulu",
+      "lastWatchedAt": 100,
+      "createdAt": 40,
+      "lastAiredDate": "2025-05-13",
+      "currentSeason": 1,
+      "currentEpisode": 0,
+      "tmdbData": {
+        "seasons": [
+          {
+            "season_number": 1,
+            "episode_count": 8,
+            "air_date": "2020-01-01"
+          }
+        ],
+        "last_episode_to_air": {
+          "season_number": 1,
+          "episode_number": 8,
+          "air_date": "2020-01-03"
+        }
+      }
+    },
+    {
+      "id": "f",
+      "title": "Andor",
+      "service": "Hulu",
+      "createdAt": 40,
+      "currentSeason": 1,
+      "currentEpisode": 0
+    },
+    {
+      "id": "e",
+      "title": "24",
+      "service": "",
+      "createdAt": 5,
+      "currentSeason": 1,
+      "currentEpisode": 0
+    }
+  ],
+  "sorted": {
+    "title": ["e", "d", "f", "b", "a", "c"],
+    "lastWatched": ["b", "d", "a", "e", "f", "c"],
+    "recentlyAdded": ["d", "f", "a", "c", "b", "e"],
+    "recentlyAired": ["b", "a", "d", "e", "f", "c"],
+    "episodesLeft": ["b", "a", "d", "e", "f", "c"],
+    "service": ["b", "d", "f", "a", "e", "c"]
+  },
+  "search": [
+    {
+      "search": "",
+      "expected": ["a", "b", "c", "d", "f", "e"]
+    },
+    {
+      "search": "  ",
+      "expected": ["a", "b", "c", "d", "f", "e"]
+    },
+    {
+      "search": "emi",
+      "expected": ["b"]
+    },
+    {
+      "search": "ÉMILE",
+      "expected": ["b"]
+    },
+    {
+      "search": "bear the",
+      "expected": ["a"]
+    },
+    {
+      "search": "ndo",
+      "expected": ["d", "f"]
+    },
+    {
+      "search": "bear x",
+      "expected": []
+    }
+  ],
+  "letters": [
+    {
+      "title": "Émile",
+      "letter": "E"
+    },
+    {
+      "title": " the Bear",
+      "letter": "T"
+    },
+    {
+      "title": "24",
+      "letter": "#"
+    },
+    {
+      "title": "“Quoted”",
+      "letter": "#"
+    },
+    {
+      "title": "Øster",
+      "letter": "O"
+    },
+    {
+      "title": "",
+      "letter": "#"
+    },
+    {
+      "title": "進撃",
+      "letter": "#"
+    }
+  ],
+  "stored": [
+    {
+      "list": "archive",
+      "stored": null,
+      "expected": "standard"
+    },
+    {
+      "list": "archive",
+      "stored": "title",
+      "expected": "title"
+    },
+    {
+      "list": "active",
+      "stored": "standard",
+      "expected": "title"
+    },
+    {
+      "list": "watchNow",
+      "stored": "nonsense",
+      "expected": "lastWatched"
+    }
+  ]
+}

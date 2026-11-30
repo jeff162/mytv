@@ -33,7 +33,7 @@ visit starts, and the layout is then held, in both clients:
 
 - **A visit starts** when the page is opened (a tab switch, a reload, a pull to refresh), when
   the profile changes, and when the user changes what the page lists (Shows or Movies, a Library tab,
-  New only, the page filter), because those ask for a different list.
+  New only, the page filter, the search, the sort), because those ask for a different list.
 - **A held card shows its title's current state.** An action that no longer applies is disabled or
   replaced by what happened (Caught Up, Watching, Dismissed, Archived); on Library an archived card
   offers Unarchive whichever tab it is in.
@@ -42,6 +42,25 @@ visit starts, and the layout is then held, in both clients:
 
 `holdLayout` (`src/lib/heldLayout.ts`, `clients/flutter/lib/src/shows/held_layout.dart`) is the rule; a
 page uses it through `useHeldLayout` or `HeldLayoutBuilder`.
+
+### Search and sort
+
+Watch Now and Library have a search box and a sort under their header, in both clients, with the same
+rules (`src/lib/listControls.ts`, `clients/flutter/lib/src/shows/list_controls.dart`, held together by
+`test/fixtures/list-controls.json`).
+
+- **Search narrows the list as the user types.** On Library it covers every tab, whichever is open, and
+  ignores New only, because it answers "where is that show?". The tabs and the sort are hidden meanwhile,
+  having nothing to act on. The page filter still applies, and an empty result says so when it is on,
+  with Clear Filter. A search is not remembered: leaving the page clears it, so a list is never
+  short for a reason the user has forgotten.
+- **Each list has its own sort**, remembered on the device: Watch Now's Available Now, and Library's
+  Active, Suspended and Archive. The first choice is the list's usual order. Suspended and Archive are in
+  groups only in that order; any other is one list, since the order would otherwise start over in each
+  group. New Releases and Movies keep their own order.
+- **The letter strip** shows down the right edge of a long list sorted by title. A tap or drag jumps to
+  the first title of a letter. It is drawn outside the scroll view, so a drag on it is not a pull to
+  refresh or a page swipe.
 
 ## Modals & Overlays
 

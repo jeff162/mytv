@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/home/library_tab_content.dart';
+import 'package:mytv_flutter/src/home/held_layout_builder.dart';
+import 'package:mytv_flutter/src/home/list_controls_bar.dart';
+import 'package:mytv_flutter/src/shows/list_controls.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
 void main() {
@@ -21,6 +24,8 @@ void main() {
     VoidCallback? onShareSelected,
     VoidCallback? onManageSources,
     Future<void> Function()? onRefresh,
+    ListControls? controls,
+    List<HeldSection> searchable = const [],
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -32,9 +37,23 @@ void main() {
           onBucketSelected: (_) {},
           onToggleNewFilter: () {},
           visibleShows: shows,
-          libraryShows: shows,
+          libraryShows: [
+            ...shows,
+            for (final section in searchable) ...section.shows,
+          ],
           viewKey: '',
           onRefresh: onRefresh ?? () async {},
+          controls:
+              controls ??
+              ListControls(
+                search: '',
+                onSearch: (_) {},
+                sort: selectedBucketIndex == 0
+                    ? ListSort.title
+                    : ListSort.standard,
+                onSort: (_) {},
+              ),
+          searchable: searchable,
           showsEmptyMessage: 'No shows',
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',
@@ -277,6 +296,68 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(refreshes, 1);
+  });
+
+  LocalShow titled(String title, {bool archived = false}) => LocalShow(
+    id: title,
+    profileId: 'profile-1',
+    title: title,
+    status: 'watching',
+    isArchived: archived,
+    updatedAt: 0,
+  );
+
+  testWidgets('a search covers every bucket', (tester) async {
+    var search = 'bear';
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder: (context, setState) => buildLibrary(
+          shows: [titled('The Bear'), titled('Andor')],
+          controls: ListControls(
+            search: search,
+            onSearch: (text) => setState(() => search = text),
+            sort: ListSort.title,
+            onSort: (_) {},
+          ),
+          searchable: [
+            (key: 'Active', shows: [titled('The Bear'), titled('Andor')]),
+            (key: 'Archive', shows: [titled('Bear Park', archived: true)]),
+          ],
+        ),
+      ),
+    );
+    expect(find.text('The Bear'), findsOneWidget);
+    // Both buckets' shows are in the library, but only those listed are drawn.
+    expect(find.text('Andor'), findsNothing);
+    expect(find.text('ACTIVE'), findsOneWidget);
+    expect(find.text('ARCHIVE'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'nothing like it');
+    await tester.pump();
+    expect(find.text('No titles match your search.'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Clear search'));
+    await tester.pump();
+    expect(find.text('Andor'), findsOneWidget);
+  });
+
+  testWidgets('the letter strip reaches a card far outside the screen', (
+    tester,
+  ) async {
+    final shows = [
+      for (final letter in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''))
+        for (var i = 0; i < 8; i++) titled('$letter show $i'),
+    ];
+    await tester.pumpWidget(buildLibrary(shows: shows));
+    for (final letter in ['R', 'B', 'M', 'A']) {
+      final strip = find.text(letter);
+      await tester.tap(strip);
+      await tester.pumpAndSettle();
+      final card = find.text('$letter show 0');
+      expect(card, findsOneWidget, reason: letter);
+      // Below the pinned header, and in the top half of the screen.
+      expect(tester.getTopLeft(card).dy, inInclusiveRange(100, 300));
+    }
   });
 
   testWidgets('source management opens from the library utility control', (

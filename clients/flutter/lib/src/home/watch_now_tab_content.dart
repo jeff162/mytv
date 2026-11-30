@@ -4,12 +4,15 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../local/local_models.dart';
+import '../shows/list_controls.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import 'held_layout_builder.dart';
+import 'letter_strip.dart';
+import 'list_controls_bar.dart';
 import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
@@ -31,6 +34,7 @@ class WatchNowTabContent extends StatelessWidget {
     super.key,
     required this.shows,
     required this.onRefresh,
+    required this.controls,
     required this.libraryShows,
     required this.viewKey,
     required this.sources,
@@ -62,6 +66,8 @@ class WatchNowTabContent extends StatelessWidget {
 
   /// Pull to refresh; the spinner shows until it completes.
   final Future<void> Function() onRefresh;
+
+  final ListControls controls;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
@@ -89,22 +95,29 @@ class WatchNowTabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final live = WatchNowSections.sections(shows, sources);
+    final listed = [
+      for (final show in shows)
+        if (matchesSearch(show.title, controls.search)) show,
+    ];
+    final live = WatchNowSections.sections(listed, sources);
+    // Last watched is the rule's own order, which counts a show never
+    // watched from when it was added.
+    final availableNow = controls.sort == SortList.watchNow.choices.first
+        ? live.availableNow
+        : sortTitles(live.availableNow, controls.sort, sources);
     return HeldLayoutBuilder(
-      viewKey: '${view.name}|$viewKey',
+      viewKey: '${view.name}|${controls.viewKey}|$viewKey',
       live: [
         (
           key: 'newReleases',
           ids: [for (final show in live.newReleases) show.id],
         ),
-        (
-          key: 'availableNow',
-          ids: [for (final show in live.availableNow) show.id],
-        ),
+        (key: 'availableNow', ids: [for (final show in availableNow) show.id]),
       ],
       libraryShows: libraryShows,
       builder: (context, sections) => _buildPage(
         context,
+        listed: listed,
         newReleases: heldSectionShows(sections, 'newReleases'),
         activeShows: heldSectionShows(sections, 'availableNow'),
       ),
@@ -113,127 +126,158 @@ class WatchNowTabContent extends StatelessWidget {
 
   Widget _buildPage(
     BuildContext context, {
+    required List<LocalShow> listed,
     required List<LocalShow> newReleases,
     required List<LocalShow> activeShows,
   }) {
     final palette = MyTvPalette.of(context);
 
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      color: palette.accent,
-      backgroundColor: palette.surface,
-      child: CustomScrollView(
-        slivers: [
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-            sliver: SliverToBoxAdapter(
-              child: PageHeader(
-                title: 'Watch Now',
-                subtitle: 'Find something to watch now',
-                leading: profileButton,
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  spacing: 8,
+    return LetterStripLayer(
+      titles: view == WatchNowView.shows && controls.sort == ListSort.title
+          ? activeShows
+          : const [],
+      builder: (jumper) => RefreshIndicator(
+        onRefresh: onRefresh,
+        color: palette.accent,
+        backgroundColor: palette.surface,
+        child: CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              sliver: SliverToBoxAdapter(
+                child: PageHeader(
+                  title: 'Watch Now',
+                  subtitle: 'Find something to watch now',
+                  leading: profileButton,
+                  trailing: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    spacing: 8,
+                    children: [
+                      ?filterButton,
+                      PageAddButton(tooltip: 'Add title', onPressed: onAddShow),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              sliver: SliverToBoxAdapter(
+                child: Column(
+                  spacing: 16,
                   children: [
-                    ?filterButton,
-                    PageAddButton(tooltip: 'Add title', onPressed: onAddShow),
+                    ListControlsBar(
+                      controls: controls,
+                      sortList: view == WatchNowView.shows
+                          ? SortList.watchNow
+                          : null,
+                    ),
+                    _ViewTabs(value: view, onChanged: onViewChanged),
                   ],
                 ),
               ),
             ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            sliver: SliverToBoxAdapter(
-              child: _ViewTabs(value: view, onChanged: onViewChanged),
-            ),
-          ),
-          if (view == WatchNowView.movies)
-            MovieWatchList(
-              shows: shows,
-              libraryShows: libraryShows,
-              viewKey: viewKey,
-              sources: sources,
-              posterUrlForPath: posterUrlForPath,
-              onEditNotes: onEditNotes,
-              onWatched: onArchiveMovie,
-              onAddSource: onAddMovieSource,
-              onClearFilter: onClearFilter,
-            )
-          else ...[
-            if (newReleases.isNotEmpty)
+            if (view == WatchNowView.movies)
+              MovieWatchList(
+                shows: listed,
+                searching: controls.searching,
+                libraryShows: libraryShows,
+                viewKey: '${controls.viewKey}|$viewKey',
+                sources: sources,
+                posterUrlForPath: posterUrlForPath,
+                onEditNotes: onEditNotes,
+                onWatched: onArchiveMovie,
+                onAddSource: onAddMovieSource,
+                onClearFilter: onClearFilter,
+              )
+            else ...[
+              if (newReleases.isNotEmpty)
+                SliverMainAxisGroup(
+                  slivers: [
+                    PinnedHeaderSliver(
+                      child: WatchNowSectionHeader(
+                        label: 'NEW RELEASES',
+                        // Blended onto the page first: content scrolls under this
+                        // pinned header, and a dark palette's tint is see-through.
+                        background: Color.alphaBlend(
+                          palette.accentTint,
+                          palette.page,
+                        ).faded(0.9),
+                        border: palette.accentBorder.faded(0.5),
+                        foreground: palette.accent,
+                        countForeground: palette.onAccent,
+                        showDot: true,
+                        count: newReleases.length,
+                      ),
+                    ),
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+                      sliver: SliverList.separated(
+                        itemCount: newReleases.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 12),
+                        itemBuilder: (context, index) =>
+                            _buildNewReleaseCard(context, newReleases[index]),
+                      ),
+                    ),
+                  ],
+                ),
               SliverMainAxisGroup(
                 slivers: [
                   PinnedHeaderSliver(
                     child: WatchNowSectionHeader(
-                      label: 'NEW RELEASES',
-                      // Blended onto the page first: content scrolls under this
-                      // pinned header, and a dark palette's tint is see-through.
-                      background: Color.alphaBlend(
-                        palette.accentTint,
-                        palette.page,
-                      ).faded(0.9),
-                      border: palette.accentBorder.faded(0.5),
-                      foreground: palette.accent,
-                      countForeground: palette.onAccent,
-                      showDot: true,
-                      count: newReleases.length,
+                      label: 'AVAILABLE NOW',
+                      background: palette.page.faded(0.9),
+                      border: palette.border.faded(0.5),
+                      foreground: palette.textTertiary,
                     ),
                   ),
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-                    sliver: SliverList.separated(
-                      itemCount: newReleases.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) =>
-                          _buildNewReleaseCard(context, newReleases[index]),
-                    ),
-                  ),
-                ],
-              ),
-            SliverMainAxisGroup(
-              slivers: [
-                PinnedHeaderSliver(
-                  child: WatchNowSectionHeader(
-                    label: 'AVAILABLE NOW',
-                    background: palette.page.faded(0.9),
-                    border: palette.border.faded(0.5),
-                    foreground: palette.textTertiary,
-                  ),
-                ),
-                if (activeShows.isEmpty && onClearFilter != null)
-                  SliverToBoxAdapter(
-                    child: FilterEmptyState(onClear: onClearFilter!),
-                  )
-                else if (activeShows.isEmpty)
-                  SliverPadding(
-                    padding: const EdgeInsets.symmetric(vertical: 32),
-                    sliver: SliverToBoxAdapter(
-                      child: Text(
-                        'No shows marked as currently watching.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontStyle: FontStyle.italic,
-                          color: palette.textTertiary,
+                  if (activeShows.isEmpty && controls.searching)
+                    // Nothing is said while New Releases above has the match.
+                    SliverToBoxAdapter(
+                      child: newReleases.isEmpty
+                          ? SearchEmptyState(onClearFilter: onClearFilter)
+                          : const SizedBox(height: 32),
+                    )
+                  else if (activeShows.isEmpty && onClearFilter != null)
+                    SliverToBoxAdapter(
+                      child: FilterEmptyState(onClear: onClearFilter!),
+                    )
+                  else if (activeShows.isEmpty)
+                    SliverPadding(
+                      padding: const EdgeInsets.symmetric(vertical: 32),
+                      sliver: SliverToBoxAdapter(
+                        child: Text(
+                          'No shows marked as currently watching.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontStyle: FontStyle.italic,
+                            color: palette.textTertiary,
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
+                      sliver: SliverList.separated(
+                        itemCount: activeShows.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 16),
+                        itemBuilder: (context, index) => TitleAnchor(
+                          jumper: jumper,
+                          id: activeShows[index].id,
+                          child: _buildWatchNowCard(
+                            context,
+                            activeShows[index],
+                          ),
                         ),
                       ),
                     ),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
-                    sliver: SliverList.separated(
-                      itemCount: activeShows.length,
-                      separatorBuilder: (_, _) => const SizedBox(height: 16),
-                      itemBuilder: (context, index) =>
-                          _buildWatchNowCard(context, activeShows[index]),
-                    ),
-                  ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

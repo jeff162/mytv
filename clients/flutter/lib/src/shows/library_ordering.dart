@@ -43,13 +43,13 @@ class LibraryOrdering {
   /// case is ignored. Dart has no built-in collation, and a plain
   /// `compareTo` puts every accented title after Z.
   static int compareNames(String a, String b) {
-    final folded = _fold(a).compareTo(_fold(b));
+    final folded = fold(a).compareTo(fold(b));
     return folded != 0 ? folded : a.compareTo(b);
   }
 
   /// Compares ignoring case and accents alone, with no tie-break: the web's
   /// `localeCompare` with `sensitivity: "base"`.
-  static int compareFolded(String a, String b) => _fold(a).compareTo(_fold(b));
+  static int compareFolded(String a, String b) => fold(a).compareTo(fold(b));
 
   static List<LocalShow> sortedByTitle(Iterable<LocalShow> shows) {
     return shows.toList()..sort((a, b) => compareNames(a.title, b.title));
@@ -136,7 +136,7 @@ class LibraryOrdering {
     return ShowPayloadHelper.asIntValue(payload['lastWatchedAt']) ?? 0;
   }
 
-  static String _fold(String value) {
+  static String fold(String value) {
     final buffer = StringBuffer();
     for (final rune in value.toLowerCase().runes) {
       final char = String.fromCharCode(rune);

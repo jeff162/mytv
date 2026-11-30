@@ -164,6 +164,7 @@ export default function MovieWatchList({
   movies,
   library,
   sources,
+  searching,
   emptyState,
 }: {
   // The profile's titles after the page filter; anything not a movie is
@@ -173,6 +174,8 @@ export default function MovieWatchList({
   // the filter or the rules no longer list it.
   library: AnnotatedShow[];
   sources: Source[];
+  // A search lists only the sections that hold a match.
+  searching: boolean;
   // Shown in place of the sections when no movie is listed.
   emptyState: ReactNode;
 }) {
@@ -204,7 +207,7 @@ export default function MovieWatchList({
                 movie,
                 availability: movieAvailability(movie.tmdbData, sources, today),
               }));
-            if (listings.length === 0 && !empty) return null;
+            if (listings.length === 0 && (searching || !empty)) return null;
             return (
               <section key={key} className="mb-10">
                 <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50 flex items-center justify-between">

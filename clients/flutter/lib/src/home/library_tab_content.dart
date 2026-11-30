@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
 import '../shows/library_ordering.dart';
+import '../shows/list_controls.dart';
 import '../shows/media_type_widgets.dart';
 import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
@@ -16,6 +17,8 @@ import '../shows/show_rating.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import 'held_layout_builder.dart';
+import 'letter_strip.dart';
+import 'list_controls_bar.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
@@ -30,6 +33,8 @@ class LibraryTabContent extends StatelessWidget {
     required this.onToggleNewFilter,
     required this.visibleShows,
     required this.onRefresh,
+    required this.controls,
+    required this.searchable,
     required this.libraryShows,
     required this.viewKey,
     required this.showsEmptyMessage,
@@ -74,6 +79,12 @@ class LibraryTabContent extends StatelessWidget {
 
   /// Pull to refresh; the spinner shows until it completes.
   final Future<void> Function() onRefresh;
+
+  final ListControls controls;
+
+  /// Every bucket's shows by its label, which a search covers whichever is
+  /// open.
+  final List<HeldSection> searchable;
   final String showsEmptyMessage;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
@@ -112,7 +123,8 @@ class LibraryTabContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return HeldLayoutBuilder(
-      viewKey: '$selectedBucketIndex|$filterNewOnly|$viewKey',
+      viewKey:
+          '$selectedBucketIndex|$filterNewOnly|${controls.viewKey}|$viewKey',
       live: [
         for (final (:key, :shows) in _liveGroups())
           (key: key, ids: [for (final show in shows) show.id]),
@@ -122,8 +134,35 @@ class LibraryTabContent extends StatelessWidget {
     );
   }
 
-  /// The open bucket's groups by the rules; Active is one group.
+  static const _sortLists = [
+    SortList.active,
+    SortList.suspended,
+    SortList.archive,
+  ];
+
+  /// A group has a heading unless it is the whole list, which is any sort
+  /// but the standard one.
+  bool get _showHeadings =>
+      controls.searching || controls.sort == ListSort.standard;
+
+  /// What is listed, in its groups, by the rules. A search ignores New only.
   List<HeldSection> _liveGroups() {
+    if (controls.searching) {
+      return [
+        for (final (:key, :shows) in searchable)
+          (
+            key: key,
+            shows: LibraryOrdering.sortedByTitle(
+              shows.where((show) => matchesSearch(show.title, controls.search)),
+            ),
+          ),
+      ];
+    }
+    if (controls.sort != ListSort.standard) {
+      return [
+        (key: 'All', shows: sortTitles(visibleShows, controls.sort, sources)),
+      ];
+    }
     if (selectedBucketIndex == 1) {
       return [
         for (final group in LibraryOrdering.suspendedGroups(
@@ -133,112 +172,128 @@ class LibraryTabContent extends StatelessWidget {
           (key: group.name, shows: group.shows),
       ];
     }
-    if (selectedBucketIndex == 2) {
-      final (:finishedEarly, :completed) = LibraryOrdering.archivedGroups(
-        visibleShows,
-      );
-      return [
-        (key: 'Finished Early', shows: finishedEarly),
-        (key: 'Completed', shows: completed),
-      ];
-    }
-    return [(key: 'Active', shows: visibleShows)];
+    final (:finishedEarly, :completed) = LibraryOrdering.archivedGroups(
+      visibleShows,
+    );
+    return [
+      (key: 'Finished Early', shows: finishedEarly),
+      (key: 'Completed', shows: completed),
+    ];
   }
 
   Widget _buildPage(BuildContext context, List<HeldSection> groups) {
     final shareSelection = this.shareSelection;
     final palette = MyTvPalette.of(context);
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      color: palette.accent,
-      backgroundColor: palette.surface,
-      // Below the pinned header, which it would otherwise cover.
-      edgeOffset: 72,
-      child: CustomScrollView(
-        slivers: [
-          // The web pins the Library header while the list scrolls under it.
-          PinnedHeaderSliver(
-            child: ColoredBox(
-              color: palette.page.faded(0.9),
-              child: shareSelection != null
-                  ? _ShareModeHeader(
-                      selectedCount: shareSelection.length,
-                      onCancel: onCancelShare,
-                      onNext: onShareSelected,
-                    )
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                      child: PageHeader(
-                        title: 'My Library',
-                        subtitle: _bucketSubtitles[selectedBucketIndex],
-                        leading: profileButton,
-                        titleAction: PageIconButton.outlined(
-                          icon: Icons.sensors,
-                          tooltip: 'Manage Sources',
-                          onPressed: onManageSources,
-                        ),
-                        trailing: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          spacing: 8,
+    return LetterStripLayer(
+      titles: !controls.searching && controls.sort == ListSort.title
+          ? [for (final group in groups) ...group.shows]
+          : const [],
+      builder: (jumper) => RefreshIndicator(
+        onRefresh: onRefresh,
+        color: palette.accent,
+        backgroundColor: palette.surface,
+        // Below the pinned header, which it would otherwise cover.
+        edgeOffset: 120,
+        child: CustomScrollView(
+          slivers: [
+            // The web pins the Library header while the list scrolls under it.
+            PinnedHeaderSliver(
+              child: ColoredBox(
+                color: palette.page.faded(0.9),
+                child: shareSelection != null
+                    ? _ShareModeHeader(
+                        selectedCount: shareSelection.length,
+                        onCancel: onCancelShare,
+                        onNext: onShareSelected,
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                        child: Column(
+                          spacing: 4,
                           children: [
-                            ?filterButton,
-                            PageAddButton(
-                              tooltip: 'Add title',
-                              onPressed: onAddShow,
+                            PageHeader(
+                              title: 'My Library',
+                              subtitle: _bucketSubtitles[selectedBucketIndex],
+                              leading: profileButton,
+                              titleAction: PageIconButton.outlined(
+                                icon: Icons.sensors,
+                                tooltip: 'Manage Sources',
+                                onPressed: onManageSources,
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                spacing: 8,
+                                children: [
+                                  ?filterButton,
+                                  PageAddButton(
+                                    tooltip: 'Add title',
+                                    onPressed: onAddShow,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            ListControlsBar(
+                              controls: controls,
+                              sortList: controls.searching
+                                  ? null
+                                  : _sortLists[selectedBucketIndex],
                             ),
                           ],
                         ),
                       ),
-                    ),
-            ),
-          ),
-          // The web hides the section tabs in share mode.
-          if (shareSelection == null)
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
-              sliver: SliverToBoxAdapter(
-                child: _LibrarySectionTabs(
-                  labels: _bucketLabels,
-                  visible: [true, hasSuspendedShows, true],
-                  newCounts: newCounts,
-                  selectedIndex: selectedBucketIndex,
-                  filterNewOnly: filterNewOnly,
-                  onTap: (index) {
-                    if (selectedBucketIndex == index && newCounts[index] > 0) {
-                      onToggleNewFilter();
-                    } else {
-                      onBucketSelected(index);
-                    }
-                  },
-                ),
               ),
             ),
-          SliverPadding(
-            padding: EdgeInsets.fromLTRB(
-              16,
-              shareSelection == null ? 0 : 24,
-              16,
-              96,
+            // The web hides the section tabs in share mode.
+            if (shareSelection == null && !controls.searching)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                sliver: SliverToBoxAdapter(
+                  child: _LibrarySectionTabs(
+                    labels: _bucketLabels,
+                    visible: [true, hasSuspendedShows, true],
+                    newCounts: newCounts,
+                    selectedIndex: selectedBucketIndex,
+                    filterNewOnly: filterNewOnly,
+                    onTap: (index) {
+                      if (selectedBucketIndex == index &&
+                          newCounts[index] > 0) {
+                        onToggleNewFilter();
+                      } else {
+                        onBucketSelected(index);
+                      }
+                    },
+                  ),
+                ),
+              ),
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                16,
+                shareSelection == null && !controls.searching ? 0 : 24,
+                16,
+                96,
+              ),
+              sliver: SliverList.list(
+                children: groups.isEmpty && controls.searching
+                    ? [SearchEmptyState(onClearFilter: onClearFilter)]
+                    : groups.isEmpty && onClearFilter != null
+                    ? [FilterEmptyState(onClear: onClearFilter!)]
+                    : groups.isEmpty
+                    ? [
+                        _EmptyState(
+                          message: showsEmptyMessage,
+                          // The web shows no icon for an empty Suspended tab.
+                          icon: switch (selectedBucketIndex) {
+                            0 => Icons.format_list_bulleted,
+                            2 => Icons.archive_outlined,
+                            _ => null,
+                          },
+                        ),
+                      ]
+                    : _buildShowGroups(context, groups, jumper),
+              ),
             ),
-            sliver: SliverList.list(
-              children: groups.isEmpty && onClearFilter != null
-                  ? [FilterEmptyState(onClear: onClearFilter!)]
-                  : groups.isEmpty
-                  ? [
-                      _EmptyState(
-                        message: showsEmptyMessage,
-                        // The web shows no icon for an empty Suspended tab.
-                        icon: switch (selectedBucketIndex) {
-                          0 => Icons.format_list_bulleted,
-                          2 => Icons.archive_outlined,
-                          _ => null,
-                        },
-                      ),
-                    ]
-                  : _buildShowGroups(context, groups),
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -246,11 +301,18 @@ class LibraryTabContent extends StatelessWidget {
   List<Widget> _buildShowGroups(
     BuildContext context,
     List<HeldSection> groups,
+    TitleJumper jumper,
   ) {
     return [
       for (final (:key, :shows) in groups)
-        if (selectedBucketIndex == 0)
-          ...shows.map(_buildShowCard)
+        if (!_showHeadings)
+          for (final show in shows)
+            TitleAnchor(
+              key: ValueKey(show.id),
+              jumper: jumper,
+              id: show.id,
+              child: _buildShowCard(show),
+            )
         else
           _buildGroup(context, key, shows),
     ];

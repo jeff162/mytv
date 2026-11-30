@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/home/watch_now_tab_content.dart';
+import 'package:mytv_flutter/src/home/list_controls_bar.dart';
+import 'package:mytv_flutter/src/shows/list_controls.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
 void main() {
@@ -16,6 +18,12 @@ void main() {
             libraryShows: const [],
             viewKey: '',
             onRefresh: () async => refreshes++,
+            controls: ListControls(
+              search: '',
+              onSearch: (_) {},
+              sort: ListSort.lastWatched,
+              onSort: (_) {},
+            ),
             sources: const [],
             posterUrlForPath: (path) => null,
             onAddShow: () {},
@@ -82,6 +90,12 @@ void main() {
                 libraryShows: shows,
                 viewKey: viewKey,
                 onRefresh: () async {},
+                controls: ListControls(
+                  search: '',
+                  onSearch: (_) {},
+                  sort: ListSort.lastWatched,
+                  onSort: (_) {},
+                ),
                 sources: const [],
                 posterUrlForPath: (path) => null,
                 onAddShow: () {},
@@ -124,6 +138,11 @@ void main() {
   testWidgets('renders available-now and new-release cards with callbacks', (
     tester,
   ) async {
+    // Tall enough to hold every card.
+    tester.view.physicalSize = const Size(800, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
     var addTapped = false;
     LocalShow? startedShow;
     LocalShow? dismissedShow;
@@ -298,6 +317,12 @@ void main() {
             libraryShows: shows,
             viewKey: '',
             onRefresh: () async {},
+            controls: ListControls(
+              search: '',
+              onSearch: (_) {},
+              sort: ListSort.lastWatched,
+              onSort: (_) {},
+            ),
             sources: sources,
             posterUrlForPath: (path) => null,
             onAddShow: () {
@@ -420,6 +445,12 @@ void main() {
               ],
               viewKey: '',
               onRefresh: () async {},
+              controls: ListControls(
+                search: '',
+                onSearch: (_) {},
+                sort: ListSort.lastWatched,
+                onSort: (_) {},
+              ),
               sources: sources,
               posterUrlForPath: (path) => null,
               onAddShow: () {},
@@ -515,6 +546,12 @@ void main() {
                 libraryShows: shows,
                 viewKey: '',
                 onRefresh: () async {},
+                controls: ListControls(
+                  search: '',
+                  onSearch: (_) {},
+                  sort: ListSort.lastWatched,
+                  onSort: (_) {},
+                ),
                 sources: sources,
                 posterUrlForPath: (path) => null,
                 onAddShow: () {},

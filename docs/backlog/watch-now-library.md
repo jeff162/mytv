@@ -4,8 +4,8 @@ Watch Now becomes the shows the user is watching, whether or not an episode is o
 everything, with a filter for each state, and both pages get better ways to find a title. Both clients
 get the same design.
 
-The design under [Settled](#settled) is agreed and not built. [To settle](#to-settle) lists what the
-design leaves open, each with a recommendation.
+The design under [Settled](#settled) is agreed. Search, sort and the letter strip are built, on today's
+pages; the rest is not. [To settle](#to-settle) lists what the design leaves open.
 
 ## Why
 
@@ -15,7 +15,6 @@ design leaves open, each with a recommendation.
   Active lists everything Watch Now does, so neither page answers "what am I watching?"
 - **A caught-up show can go missing.** New Releases drops a show with more than one unwatched episode, so
   a followed show that gets two before the user acts is on neither section of Watch Now.
-- **Long lists are hard to move through.** Neither page has a search, a choice of order or a way to jump.
 
 ## Settled
 
@@ -68,41 +67,34 @@ which keeps the page about what to watch next without hiding the rest.
 
 Movies not yet watched are under Want to Watch, as well as on Watch Now's Movies tab.
 
-### Finding things
+Search and sort carry over (_Search and sort_ in [ui-patterns.md](../ui-patterns.md#search-and-sort)): a
+search covers every state, and each state keeps a sort of its own. Choosing a tab or state starts a new
+visit.
 
-- **Search** in the page header, narrowing the list as the user types. On Library it covers every state,
-  whichever filter is chosen.
-- **Sort**, remembered for each page on the device. Watch Now: last watched, recently aired, title,
-  episodes left. Library: title, recently added, service.
-- **A letter strip** down the edge while sorted by title, to jump through a long list on a phone.
+### Details
 
-Choosing a tab, state, search or sort starts a new visit, so the list re-sorts then and otherwise holds
-still (_Lists hold still during a visit_ in
-[ui-patterns.md](../ui-patterns.md#lists-hold-still-during-a-visit)).
+- **Shows with no TMDB data.** Nothing says what has aired, so they would always be Available. Their cards
+  get "I'm caught up", which holds them in Caught Up until the user marks the next episode watched or says
+  there is one. This is the one case of caught up that is stored.
+- **Want to Watch on a paused source** stays under Want to Watch with a paused badge, and Suspended lists
+  only watching shows. Otherwise pausing a source takes its shows out of the list of things to watch
+  next, which is the list that shows what turning it on would bring.
+- **Unarchive** puts a show in Want to Watch, because unarchiving shows interest and not a decision to
+  start. Undoing an archive still restores the state it had.
+- **Update Progress** changes only the position, with a shortcut to the latest aired episode. Saving a new
+  position on a Want to Watch show starts it.
+- **Source reactivation goes.** Turning a source on unarchives the archived `caught-up` shows with
+  something new, and `caught-up` is no longer stored. New Releases already lists a completed show with
+  something new, and archiving is the user's decision.
 
 ## To settle
 
-1. **Shows with no TMDB data.** Nothing says what has aired, so they would always be Available.
-   Recommended: their cards get "I'm caught up", which holds them in Caught Up until the user marks the
-   next episode watched or says there is one. This is the one case that still needs to be stored.
-2. **Want to Watch on a paused source.** Recommended: it stays under Want to Watch with a paused badge,
-   and Suspended lists only watching shows. Otherwise pausing a source empties it out of the list of
-   things to watch next, which is the list that shows what turning it on would bring.
-3. **Where Unarchive puts a show.** It sets `watching` today. Recommended: Want to Watch, because
-   unarchiving shows interest and not a decision to start. Undoing an archive still restores the state
-   it had.
-4. **Update Progress.** It sets Watching or Caught Up today. Recommended: it changes only the position,
-   with a shortcut to the latest aired episode, and saving a new position on a Want to Watch show starts
-   it.
-5. **Source reactivation.** Turning a source on unarchives the archived `caught-up` shows with something
-   new, and `caught-up` would no longer be stored. Recommended: drop it, since New Releases already lists
-   a completed show with something new, and archiving is the user's decision.
-6. **Edits that meet in sync.** Watch Later on one device and Watched on another can both be waiting.
+1. **Edits that meet in sync.** Watch Later on one device and Watched on another can both be waiting.
    Watched carries a position and a progress version; a status change alone does not. Decide which wins,
    and confirm neither loses the position.
-7. **Caught Up when an ended show returns.** Recommended: nothing special. TMDB's status and dates decide
+2. **Caught Up when an ended show returns.** Recommended: nothing special. TMDB's status and dates decide
    its group each time.
-8. **The page filter with the state filter.** Library reads different filter groups on Archive than on
+3. **The page filter with the state filter.** Library reads different filter groups on Archive than on
    its other tabs (_Page filter_ in [architecture.md](../architecture.md#page-filter)). Recommended: All,
    Want to Watch and Archive offer Type, because they hold movies too.
 
@@ -127,8 +119,7 @@ should not be built at the same time.
 
 ## Order of work
 
-1. **Search, sort and the letter strip** on today's pages. They do not depend on the states.
-2. **The status and its rules:** the migration, sync, the shared rules and their fixtures, in both
+1. **The status and its rules:** the migration, sync, the shared rules and their fixtures, in both
    clients and the server together, because a client that does not know Want to Watch would misplace it.
-3. **The pages:** Watch Now's tabs and Library's state filter, each tried in both clients before the next.
+2. **The pages:** Watch Now's tabs and Library's state filter, each tried in both clients before the next.
    Until this lands, today's pages need a place for Want to Watch: Library Active.
