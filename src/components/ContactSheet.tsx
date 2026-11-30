@@ -27,6 +27,8 @@ import LinkToFriendDialog, { textRecommendersNamed } from "./LinkToFriendDialog"
 import { cn } from "../lib/utils";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import type { Contact } from "../lib/types";
+import { MediaTypeBadge } from "./MediaType";
+import { FRIEND_SECRET_REQUIRED, unreadableCodeStep } from "../lib/friendSecret";
 
 export const ContactSheet = ({
   isOpen,
@@ -154,6 +156,12 @@ export const ContactSheet = ({
 
     if (activeProfile?.id && newProfileId && activeProfile.id === newProfileId) {
       setError("You cannot add yourself to your friend network.");
+      return;
+    }
+
+    // A share code from this friend opens only with their secret.
+    if (newProfileId.trim() && !newSecret.trim()) {
+      setError(FRIEND_SECRET_REQUIRED);
       return;
     }
 
@@ -296,20 +304,22 @@ export const ContactSheet = ({
             setError("Failed to analyze bundle.");
           }
         } catch (err: any) {
-          if (
-            (err instanceof Error && err.message.includes("Friend ID not recognized")) ||
-            err.unrecognizedProfileId
-          ) {
-            const wantToAdd = window.confirm(
-              `This recommendation is from an unrecognized friend (${err.senderName || friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`,
-            );
-            if (wantToAdd) {
+          if (err.unrecognizedProfileId || err.missingSecret) {
+            const step = await unreadableCodeStep({
+              name: err.senderName || friendName,
+              profileId: err.unrecognizedProfileId || err.friendProfileId || parsedData.senderId,
+              alreadyFriend: !!err.missingSecret,
+            });
+            if (step.kind === "addFriend") {
               setIsImporting(false);
-              // do NOT clear importPayload so they can just switch back
+              // The pasted code stays, so it can be imported once the
+              // friend is saved.
               setIsAdding(true);
-              setNewName(err.senderName || friendName);
-              setNewProfileId(err.unrecognizedProfileId || parsedData.senderId);
-              setNewSecret("");
+              setNewName(step.draft.name);
+              setNewProfileId(step.draft.profileId);
+              setNewSecret(step.draft.secret);
+            } else if (step.kind === "error") {
+              setError(step.message);
             }
           } else if (err instanceof ServerUnreachableError) {
             setError(IMPORT_NEEDS_SERVER);
@@ -582,9 +592,10 @@ export const ContactSheet = ({
                           {previewData.shows.slice(0, 5).map((s: any, i: number) => (
                             <div
                               key={i}
-                              className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded truncate max-w-[100px]"
+                              className="text-[10px] bg-zinc-100 dark:bg-zinc-800 px-2 py-1 rounded flex items-center gap-1 max-w-[140px]"
                             >
-                              {s.title}
+                              <MediaTypeBadge mediaType={s.mediaType} />
+                              <span className="truncate">{s.title}</span>
                             </div>
                           ))}
                           {previewData.shows.length > 5 && (
@@ -693,7 +704,8 @@ export const ContactSheet = ({
                       htmlFor="contact-friend-secret"
                       className="text-[9px] font-black text-zinc-500 uppercase"
                     >
-                      Shared Secret <span className="opacity-60">(Optional)</span>
+                      Shared Secret{" "}
+                      {!newProfileId.trim() && <span className="opacity-60">(Optional)</span>}
                     </label>
                     <input
                       id="contact-friend-secret"

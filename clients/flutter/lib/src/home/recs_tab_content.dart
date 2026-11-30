@@ -12,13 +12,18 @@ import '../recommendations/import_recommendation_panel.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
+import '../shows/just_watch_credit.dart';
+import '../shows/media_type_widgets.dart';
+import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
+import '../shows/where_to_watch_dialog.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import '../theme/tap_twice_delete_button.dart';
 import '../tmdb/tmdb_models.dart';
+import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
@@ -42,6 +47,8 @@ class RecsTabContent extends StatefulWidget {
     required this.onOpenFriendNetwork,
     required this.checkShareCode,
     required this.importShareCode,
+    this.loadHouseholdSecret,
+    required this.onAddSource,
     required this.householdInbox,
     this.householdInboxOffline = false,
     required this.onAcceptInboxItem,
@@ -85,6 +92,13 @@ class RecsTabContent extends StatefulWidget {
   checkShareCode;
   final Future<int> Function(ShareImportPreview preview) importShareCode;
 
+  /// Another household profile's share secret, offered when that profile
+  /// sends a code this one can't open yet. Null without a server.
+  final Future<String?> Function(String profileId)? loadHouseholdSecret;
+
+  /// Makes a service a source, from a card's Where to watch dialog.
+  final Future<void> Function(String name) onAddSource;
+
   /// Household sends waiting for this profile, listed in the import panel.
   /// Empty without a server.
   final List<HouseholdInboxItem> householdInbox;
@@ -125,6 +139,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
     final widget = this.widget;
     final libraryMatches = _LibraryMatcher(widget.shows);
     final palette = MyTvPalette.of(context);
+    final today = MovieAvailabilityRules.todayCalendarDate();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -185,6 +200,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
           ImportRecommendationPanel(
             checkShareCode: widget.checkShareCode,
             importShareCode: widget.importShareCode,
+            loadHouseholdSecret: widget.loadHouseholdSecret,
             onAddFriend: widget.onOpenFriendNetwork,
             onClose: () {
               if (mounted) setState(() => _panel = _RecsPanel.none);
@@ -222,15 +238,106 @@ class _RecsTabContentState extends State<RecsTabContent> {
               ),
               existingShow: libraryMatches.find(recommendation),
               sources: widget.sources,
+              today: today,
               posterUrlForPath: widget.posterUrlForPath,
               onMissingDetails: widget.onMissingDetails,
+              onAddSource: widget.onAddSource,
               onAccept: () => widget.onAcceptRecommendation(recommendation),
               onDelete: () => widget.onDeleteRecommendation(recommendation),
             ),
           ],
+        // The cards' watch lines are JustWatch data, credited as the web
+        // credits it under the list.
+        if (widget.recommendations.any((rec) => rec.tmdbData != null))
+          const Padding(
+            padding: EdgeInsets.only(top: 16),
+            child: JustWatchCredit(textAlign: TextAlign.center),
+          ),
       ],
     );
   }
+}
+
+/// A source's name as a card shows it, marked when it is paused.
+String sourceLabel(String name, List<LocalSource> sources) {
+  final source = SourceHelper.sourceByServiceName(sources, name);
+  final label = SourceHelper.displaySourceName(name, sources);
+  return source != null && !SourceHelper.effectiveActive(source, sources)
+      ? '$label · paused'
+      : label;
+}
+
+/// The web `watchLine`: where this profile can watch a recommendation, for
+/// its card. A movie's availability line as the Movies view writes it, or
+/// the sources a show is on, or where else it is when it is on none of them
+/// ([SourceHelper.elsewhereAvailability]); never the recommendation's own
+/// service, which is where the recommender watches it
+/// ([SourceHelper.recommendationServices]). Null when nothing is known.
+String? recommendationWatchLine(
+  LocalRecommendation recommendation,
+  List<LocalSource> sources,
+  String today,
+) {
+  final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
+  final mediaType = ShowPayloadHelper.mediaTypeOf(raw);
+  final tmdbData = recommendation.tmdbData;
+  if (mediaType == MediaType.movie) {
+    if (tmdbData == null) return null;
+    final availability = MovieAvailabilityRules.availability(
+      tmdbData,
+      sources,
+      today,
+    );
+    return movieAvailabilityText(availability.line, today);
+  }
+  final names = SourceHelper.recommendationServices(
+    mediaType: mediaType,
+    service: recommendation.service,
+    tmdbData: tmdbData,
+    sources: sources,
+  );
+  if (names.isNotEmpty) {
+    return 'On ${names.map((name) => sourceLabel(name, sources)).join(', ')}';
+  }
+  final elsewhere = SourceHelper.elsewhereAvailability(tmdbData);
+  switch (elsewhere?.kind) {
+    case ElsewhereKind.streaming:
+      final all = elsewhere!.names;
+      final shown = all.take(_elsewhereNamesShown).join(', ');
+      final more = all.length - _elsewhereNamesShown;
+      return 'Not on your sources · streaming on $shown'
+          '${more > 0 ? ' +$more' : ''}';
+    case ElsewhereKind.rentOrBuy:
+      return 'Not on your sources · rent or buy';
+    case ElsewhereKind.notStreaming:
+      return 'Not streaming';
+    case null:
+      return null;
+  }
+}
+
+/// Services named on a card before "+N"; the rest are in Where to watch.
+const _elsewhereNamesShown = 2;
+
+/// The web `recommendationDetailsLine`: the line under a recommendation's
+/// title in its Where to watch dialog. Year, then seasons for a show or
+/// running time for a movie, then TMDB's rating.
+String? recommendationDetailsLine(
+  MediaType mediaType,
+  Map<String, Object?> tmdbData,
+) {
+  final summary = TmdbShowSummary.fromDetails(tmdbData);
+  final runtime = ShowPayloadHelper.asIntValue(tmdbData['runtime']);
+  final seasons = summary.seasonsCount;
+  final parts = [
+    ?summary.year,
+    if (mediaType == MediaType.movie && runtime != null && runtime > 0)
+      '${runtime ~/ 60}h ${runtime % 60}m',
+    if (mediaType != MediaType.movie && seasons != null)
+      '$seasons Season${seasons == 1 ? '' : 's'}',
+    if (summary.rating != null) '${summary.rating}% on TMDB',
+  ];
+  return parts.isEmpty ? null : parts.join(' · ');
 }
 
 /// The web's red count on the header's Import button: how many household
@@ -312,8 +419,10 @@ class _RecCard extends StatelessWidget {
     required this.recommendedBy,
     required this.existingShow,
     required this.sources,
+    required this.today,
     required this.posterUrlForPath,
     required this.onMissingDetails,
+    required this.onAddSource,
     required this.onAccept,
     required this.onDelete,
   });
@@ -324,11 +433,17 @@ class _RecCard extends StatelessWidget {
   final String recommendedBy;
   final LocalShow? existingShow;
   final List<LocalSource> sources;
+
+  /// The local calendar date, for a movie's availability line.
+  final String today;
   final String? Function(String? path) posterUrlForPath;
 
   /// Asks for TMDB details for a recommendation that has none stored, so
   /// its card can show the details line. The page reloads once they are.
   final void Function(LocalRecommendation recommendation) onMissingDetails;
+
+  /// Makes a service a source, from the Where to watch dialog.
+  final Future<void> Function(String name) onAddSource;
   final Future<bool> Function() onAccept;
   final VoidCallback onDelete;
 
@@ -351,105 +466,217 @@ class _RecCard extends StatelessWidget {
         : existingShow!.isArchived
         ? 'Already Watched'
         : 'Already Watching';
-    final serviceName = SourceHelper.displaySourceName(
-      recommendation.service,
-      sources,
-    );
+    final watchLine = recommendationWatchLine(recommendation, sources, today);
     final notes = recommendation.notes?.trim() ?? '';
     final palette = MyTvPalette.of(context);
 
+    final mediaType = ShowPayloadHelper.mediaTypeOf(raw);
+
+    // A card with TMDB details opens them, with where the title can be
+    // watched; one typed in by hand has nothing more to show.
+    void openDetails() => showWhereToWatchDialog(
+      context: context,
+      heading: recommendation.title,
+      subheading: recommendationDetailsLine(mediaType, tmdbData!),
+      tmdbData: tmdbData,
+      sources: sources,
+      onAddSource: onAddSource,
+      about: _RecommendationAbout(
+        mediaType: mediaType,
+        tmdbData: tmdbData,
+        watchLine: watchLine,
+        recommendedBy: recommendedBy,
+        notes: notes,
+      ),
+    );
+
     // The web card is `bg-white rounded-2xl border border-zinc-100` with no
     // shadow, unlike the shared [SurfaceCard].
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
+    return Material(
+      color: palette.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.border),
+        side: BorderSide(color: palette.border),
       ),
-      child: Padding(
-        padding: const EdgeInsets.all(12),
-        child: Row(
-          children: [
-            _RecPoster(url: posterUrl),
-            const SizedBox(width: 16),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                recommendation.title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  height: 1.25,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.text,
-                                ),
-                              ),
-                              if (duplicateBadge != null)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: ExistingShowBadge(
-                                    label: duplicateBadge,
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: tmdbData == null ? null : openDetails,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              _RecPoster(url: posterUrl),
+              const SizedBox(width: 16),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  recommendation.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 16,
+                                    height: 1.25,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.text,
                                   ),
                                 ),
-                            ],
+                                // TV or Movie, since a series and a film can
+                                // share a name.
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Row(
+                                    spacing: 6,
+                                    children: [
+                                      MediaTypeBadge(
+                                        mediaType:
+                                            ShowPayloadHelper.mediaTypeOf(raw),
+                                      ),
+                                      if (duplicateBadge != null)
+                                        ExistingShowBadge(
+                                          label: duplicateBadge,
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (duplicateBadge == null)
+                          _AcceptButton(onAccept: onAccept),
+                        const SizedBox(width: 4),
+                        TapTwiceDeleteButton(
+                          tooltip: 'Delete recommendation',
+                          onDelete: onDelete,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    _MetaLine(
+                      watchLine: watchLine,
+                      recommender: recommendedBy.isEmpty
+                          ? 'Anonymous'
+                          : recommendedBy,
+                    ),
+                    if (summary != null)
+                      _DetailsLine(summary: summary)
+                    else if (canAskForDetails)
+                      _AskForDetails(
+                        onAsk: () => onMissingDetails(recommendation),
+                      ),
+                    if (notes.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: Text(
+                          '"$notes"',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.625,
+                            fontStyle: FontStyle.italic,
+                            color: palette.textSecondary,
                           ),
                         ),
                       ),
-                      if (duplicateBadge == null)
-                        _AcceptButton(onAccept: onAccept),
-                      const SizedBox(width: 4),
-                      TapTwiceDeleteButton(
-                        tooltip: 'Delete recommendation',
-                        onDelete: onDelete,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 2),
-                  _MetaLine(
-                    serviceName: serviceName,
-                    recommender: recommendedBy.isEmpty
-                        ? 'Anonymous'
-                        : recommendedBy,
-                  ),
-                  if (summary != null)
-                    _DetailsLine(summary: summary)
-                  else if (canAskForDetails)
-                    _AskForDetails(
-                      onAsk: () => onMissingDetails(recommendation),
-                    ),
-                  if (notes.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 4),
-                      child: Text(
-                        '"$notes"',
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.625,
-                          fontStyle: FontStyle.italic,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The web `RecommendationAbout`: what a recommendation's Where to watch
+/// dialog shows above the providers. The card's watch line, the overview,
+/// a show's networks, and who recommended it with their notes in full.
+class _RecommendationAbout extends StatelessWidget {
+  const _RecommendationAbout({
+    required this.mediaType,
+    required this.tmdbData,
+    required this.watchLine,
+    required this.recommendedBy,
+    required this.notes,
+  });
+
+  final MediaType mediaType;
+  final Map<String, Object?> tmdbData;
+  final String? watchLine;
+  final String recommendedBy;
+  final String notes;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    final overview = ShowPayloadHelper.asStringValue(tmdbData['overview']);
+    final networks = mediaType == MediaType.movie
+        ? const <String>[]
+        : [
+            for (final network
+                in (tmdbData['networks'] as List<dynamic>? ?? const []))
+              if (network is Map &&
+                  network['name'] is String &&
+                  (network['name'] as String).isNotEmpty)
+                network['name'] as String,
+          ];
+    final small = TextStyle(fontSize: 12, color: palette.textSecondary);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [
+        if (watchLine != null)
+          Text(
+            watchLine!,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w900,
+              color: palette.accent,
+            ),
+          ),
+        if (overview != null && overview.isNotEmpty)
+          Text(
+            overview,
+            style: TextStyle(fontSize: 14, height: 1.6, color: palette.text),
+          ),
+        if (networks.isNotEmpty)
+          Text(
+            '${networks.length == 1 ? 'Network' : 'Networks'}: '
+            '${networks.join(', ')}',
+            style: small,
+          ),
+        Row(
+          spacing: 4,
+          children: [
+            Icon(Icons.person_outline, size: 12, color: palette.textSecondary),
+            Expanded(
+              child: Text(
+                'Recommended by '
+                '${recommendedBy.isEmpty ? 'Anonymous' : recommendedBy}',
+                style: small,
               ),
             ),
           ],
         ),
-      ),
+        if (notes.isNotEmpty)
+          Text(
+            '"$notes"',
+            style: small.copyWith(fontStyle: FontStyle.italic, height: 1.6),
+          ),
+      ],
     );
   }
 }
@@ -576,9 +803,10 @@ class _RecPoster extends StatelessWidget {
 
 /// The indigo line under the title: service, then who recommended it.
 class _MetaLine extends StatelessWidget {
-  const _MetaLine({required this.serviceName, required this.recommender});
+  const _MetaLine({required this.watchLine, required this.recommender});
 
-  final String serviceName;
+  /// Where this profile can watch it ([recommendationWatchLine]).
+  final String? watchLine;
   final String recommender;
 
   @override
@@ -592,10 +820,10 @@ class _MetaLine extends StatelessWidget {
     );
     return Row(
       children: [
-        if (serviceName.isNotEmpty) ...[
+        if (watchLine != null) ...[
           Flexible(
             child: Text(
-              serviceName.toUpperCase(),
+              watchLine!.toUpperCase(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: style,

@@ -1,5 +1,5 @@
 {
-  "description": "Where a movie not yet watched is listed on Watch Now's Movies view, what its availability line says, when a refresh marks it newly available, and the order of each section. Read by server/tests/movieAvailability.test.ts (src/lib/movieAvailability.ts) and clients/flutter/test/movie_availability_test.dart (MovieAvailability). Every case is judged on today = 2026-06-15.",
+  "description": "Where a movie not yet watched is listed on Watch Now's Movies view, what its availability line says, when a refresh marks it newly available, the order of each section, and what the archive dialog's Watched on field offers (watchedOn). Read by server/tests/movieAvailability.test.ts (src/lib/movieAvailability.ts) and clients/flutter/test/movie_availability_test.dart (MovieAvailability). Every case is judged on today = 2026-06-15.",
   "today": "2026-06-15",
   "cases": [
     {
@@ -1083,7 +1083,7 @@
       },
       {
         "id": "coming-undated-a",
-        "title": "Émile",
+        "title": "\u00c9mile",
         "mediaType": "movie",
         "createdAt": 1730000000001,
         "tmdbData": null
@@ -1140,5 +1140,132 @@
         "coming-undated-b"
       ]
     }
+  },
+  "watchedOn": {
+    "cases": [
+      {
+        "id": "one-included-source-is-the-prefill-and-a-store-follows",
+        "sources": [
+          {
+            "id": "netflix",
+            "name": "Netflix"
+          },
+          {
+            "id": "apple",
+            "name": "Apple TV"
+          },
+          {
+            "id": "apple-store",
+            "name": "Apple TV Store",
+            "aliasForSourceId": "apple"
+          }
+        ],
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix",
+                "display_priority": 3
+              }
+            ],
+            "rent": [
+              {
+                "provider_name": "Apple TV Store",
+                "display_priority": 1
+              }
+            ]
+          }
+        },
+        "expected": {
+          "matches": ["Netflix", "Apple TV"],
+          "prefill": "Netflix"
+        }
+      },
+      {
+        "id": "several-included-sources-have-no-prefill",
+        "sources": [
+          {
+            "id": "netflix",
+            "name": "Netflix"
+          },
+          {
+            "id": "tubi",
+            "name": "Tubi TV"
+          }
+        ],
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Netflix"
+              }
+            ],
+            "ads": [
+              {
+                "provider_name": "Tubi TV"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "matches": ["Netflix", "Tubi TV"],
+          "prefill": null
+        }
+      },
+      {
+        "id": "a-paused-source-follows-and-is-not-the-prefill",
+        "sources": [
+          {
+            "id": "hulu",
+            "name": "Hulu",
+            "isActive": false
+          },
+          {
+            "id": "peacock",
+            "name": "Peacock"
+          }
+        ],
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              {
+                "provider_name": "Hulu",
+                "display_priority": 1
+              },
+              {
+                "provider_name": "Peacock",
+                "display_priority": 2
+              }
+            ]
+          }
+        },
+        "expected": {
+          "matches": ["Peacock", "Hulu"],
+          "prefill": "Peacock"
+        }
+      },
+      {
+        "id": "none-of-the-sources",
+        "sources": [
+          {
+            "id": "netflix",
+            "name": "Netflix"
+          }
+        ],
+        "tmdbData": {
+          "watch_providers": {
+            "rent": [
+              {
+                "provider_name": "Amazon Video"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "matches": [],
+          "prefill": null
+        }
+      }
+    ]
   }
 }

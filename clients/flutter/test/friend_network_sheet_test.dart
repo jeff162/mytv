@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/contacts/friend_network_sheet.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+import 'package:mytv_flutter/src/recommendations/import_ui.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
 
 void main() {
@@ -153,6 +154,20 @@ void main() {
       await fillAndSave(tester, name: 'Sal', profileId: 'sally', secret: 'S1');
       expect(added, isEmpty);
       expect(deleted, isEmpty);
+    });
+
+    testWidgets('a profile ID needs a secret', (tester) async {
+      await openForm(tester);
+      final secretOptional = find.text(
+        'SHARED SECRET (OPTIONAL)',
+        findRichText: true,
+      );
+      expect(secretOptional, findsOneWidget);
+      await fillAndSave(tester, name: 'Dana', profileId: 'dana');
+      expect(added, isEmpty);
+      expect(find.text(friendSecretRequiredMessage), findsOneWidget);
+      // With an ID entered, the secret is no longer marked optional.
+      expect(secretOptional, findsNothing);
     });
 
     testWidgets('a known friend with a new secret replaces the old entry', (

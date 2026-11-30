@@ -35,7 +35,12 @@
 //   streaming. The theatrical date is the region's (types 2 and 3), else
 //   TMDB's primary release date.
 
-import { byDisplayPriority, getDisplaySourceName, getEffectiveActive } from "./sourceGraph";
+import {
+  byDisplayPriority,
+  getAliasRootSource,
+  getDisplaySourceName,
+  getEffectiveActive,
+} from "./sourceGraph";
 import { isMovie } from "./titleIdentity";
 import { compareLibraryNames } from "./libraryGroups";
 import type { Show, Source, TmdbShowData, TmdbWatchProvider } from "./types";
@@ -107,8 +112,8 @@ export interface MovieProvider {
   source: { name: string; active: boolean } | null;
 }
 
-// Every provider by kind, for the card's provider list. Kinds with none
-// are left out.
+// Every provider by kind, for the Where to watch list (a movie's, or a
+// recommended show's). Kinds with none are left out.
 export function movieProviders(
   tmdbData: Show["tmdbData"] | TmdbShowData | null | undefined,
   sources: Source[],
@@ -129,6 +134,43 @@ export function movieProviders(
       };
     }),
   })).filter((group) => group.providers.length > 0);
+}
+
+export interface WatchedOnSuggestions {
+  // The profile's sources the movie is on, each named by its alias root:
+  // first those that are on with it included (subscription, free or with
+  // ads), then the rest (a paused source, a store to rent or buy from that
+  // is a source), each group in the provider list's order.
+  matches: string[];
+  // The field's starting value: the source it is included on, when there
+  // is exactly one, since that is where it was almost certainly watched.
+  prefill: string | null;
+}
+
+// Where a watched movie may have been watched, for the archive dialog's
+// "Watched on" field. Once watched, the place is recorded as the movie's
+// service, because availability no longer matters and where it was
+// watched does not change (architecture.md → Titles: TV and movies).
+export function watchedOnSuggestions(
+  tmdbData: Show["tmdbData"] | TmdbShowData | null | undefined,
+  sources: Source[],
+): WatchedOnSuggestions {
+  const providers = parseTmdbData(tmdbData)?.watch_providers;
+  const included: string[] = [];
+  const others: string[] = [];
+  const seen = new Set<string>();
+  for (const kind of MOVIE_PROVIDER_KINDS) {
+    for (const name of providerNames(providers?.[kind])) {
+      const source = sourceForProvider(name, sources);
+      if (!source) continue;
+      const root = getAliasRootSource(source, sources);
+      if (seen.has(root.id)) continue;
+      seen.add(root.id);
+      const isIncluded = INCLUDED_KINDS.includes(kind) && getEffectiveActive(source, sources);
+      (isIncluded ? included : others).push(root.name);
+    }
+  }
+  return { matches: [...included, ...others], prefill: included.length === 1 ? included[0] : null };
 }
 
 function earliestDate(dates: Array<string | undefined>): string | null {

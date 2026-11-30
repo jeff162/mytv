@@ -74,6 +74,7 @@ void main() {
 
     final show = await service.acceptRecommendation(
       recommendation,
+      service: 'Max',
       tmdbBundle: bundle,
     );
 
@@ -83,7 +84,9 @@ void main() {
     final payload = payloadOf(stored);
     expect(stored.id, show.id);
     expect(stored.title, 'The White Lotus');
-    expect(stored.service, 'HBO Max');
+    // The source picked for this profile, not where the recommender
+    // watches it.
+    expect(stored.service, 'Max');
     expect(stored.status, 'watching');
     expect(stored.isArchived, isFalse);
     expect(payload['currentSeason'], 1);
@@ -143,7 +146,10 @@ void main() {
       );
     }
 
-    final show = await service.acceptRecommendation(recommendation);
+    final show = await service.acceptRecommendation(
+      recommendation,
+      service: null,
+    );
 
     // The recommendation's own went with it.
     final rows = await database.getRecommenders(profileId: profileId);
@@ -173,12 +179,29 @@ void main() {
       'and leaves comments empty with no notes', () async {
     final (service, recommendation) = await seed(notes: null);
 
-    final show = await service.acceptRecommendation(recommendation);
+    final show = await service.acceptRecommendation(
+      recommendation,
+      service: null,
+    );
 
     final payload = payloadOf(show);
     expect(payload['tmdbId'], 111803);
     expect(payload['tmdbData'], isNull);
     expect(payload.containsKey('comments'), isFalse);
+  });
+
+  test('accept gives a movie no service, and a show with none picked none, '
+      'whatever the recommendation names', () async {
+    final (movies, movie) = await seed(mediaType: MediaType.movie);
+    expect(
+      (await movies.acceptRecommendation(movie, service: 'Max')).service,
+      isNull,
+    );
+    final (shows, show) = await seed();
+    expect(
+      (await shows.acceptRecommendation(show, service: ' ')).service,
+      isNull,
+    );
   });
 
   test('accept offline starts the show from the stored TMDB details', () async {
@@ -191,7 +214,7 @@ void main() {
     );
 
     final payload = payloadOf(
-      await service.acceptRecommendation(recommendation),
+      await service.acceptRecommendation(recommendation, service: null),
     );
     expect(payload['tmdbId'], 111803);
     expect(payload['totalSeasons'], 3);
@@ -274,7 +297,7 @@ void main() {
     final (service, recommendation) = await seed(
       tmdbData: {'number_of_seasons': 3},
     );
-    await service.acceptRecommendation(recommendation);
+    await service.acceptRecommendation(recommendation, service: null);
 
     await service.restoreRecommendation(
       recommendation,

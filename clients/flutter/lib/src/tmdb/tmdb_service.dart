@@ -148,31 +148,35 @@ class TmdbService {
     return read;
   }
 
-  /// A title's details in one request, as a recommendation stores them:
-  /// `/tv/{id}`, or `/movie/{id}` with the watch region's release dates.
-  /// Much lighter than [fetchTitleBundle], which also fetches providers and,
-  /// for TV, episode dates.
+  /// A title's details in one request, as a recommendation stores them: a
+  /// movie's as [fetchMovieBundle] stores them, and a show's with its
+  /// providers but without the episode dates [fetchShowBundle] adds. The
+  /// providers say which of the profile's sources it can be watched on. The
+  /// server's `fetchRecommendationDetails` stores the same.
   Future<Map<String, Object?>> fetchTitleDetails(
     MediaType mediaType,
     int tmdbId,
   ) async {
-    final apiKey = await _requireApiKey();
     if (mediaType == MediaType.movie) {
-      final details = await _getJson(
-        '/movie/$tmdbId',
-        queryParameters: {
-          'api_key': apiKey,
-          'language': 'en-US',
-          'append_to_response': 'release_dates',
-        },
-      );
-      return _withRegionalReleaseDates(details, await _watchRegion());
+      return (await fetchMovieBundle(tmdbId)).rawDetails;
     }
+    final region = await _watchRegion();
     final details = await _getJson(
       '/tv/$tmdbId',
-      queryParameters: {'api_key': apiKey, 'language': 'en-US'},
+      queryParameters: {
+        'api_key': await _requireApiKey(),
+        'language': 'en-US',
+        'append_to_response': 'watch/providers',
+      },
     );
-    return Map<String, Object?>.from(details);
+    final providers = details.remove('watch/providers');
+    return {
+      ...details,
+      'watch_region': region,
+      'watch_providers': providers is Map<String, dynamic>
+          ? _regionalProviders(providers, region)
+          : null,
+    };
   }
 
   /// A title's details with its providers, as a show stores them.

@@ -38,7 +38,7 @@ Core entities:
 - **Profiles**: Represents an end user. Includes `accountId`, `name`, and its picture as `initials` and `color`, which each client draws itself (`src/lib/profileAvatar.ts` and Flutter's `profile_avatar.dart`, held together by `test/fixtures/profile-avatar.json`). Null `initials` means the name's own, so a rename updates them.
 - **Shows**: The primary object. Contains TMDB metadata (ID, poster, total seasons/episodes, last or next air date), user watch state (`currentSeason`, `currentEpisode`, `status`), rating, and comments. The cached TMDB blob carries the show's current watch providers for `TMDB_WATCH_REGION` and its original networks. A show's `service` is the user's choice: when a show is added, both clients suggest it by matching those providers and networks against the profile's sources (see [decision ADR-018](decisions.md)), and a TMDB refresh never changes it.
 - **Sources**: Represents the streaming services (e.g., Netflix, Hulu) the user has access to. Sources can now also point at one another in two ways: `aliasForSourceId` for true synonyms like `HBO Max` and `Max`, and `providedBySourceId` for channels that ride on top of a base provider like DirecTV, Fubo, or YouTube TV. Availability flows through that chain, so suspending a base provider also suspends the channels mapped to it, while deleting the base provider clears the relationship and leaves the child source standing on its own again. Sources can be scoped per-profile or shared across the whole account — see _Source scoping (per-profile vs household)_ below.
-- **Recommendations**: Hand-curated or received recommendations for new shows, storing title, notes, and TMDB context: the TMDB id, poster, and the stored TMDB details (`tmdbData`) its card shows as year, seasons and rating.
+- **Recommendations**: Hand-curated or received recommendations for new shows, storing title, notes, and TMDB context: the TMDB id, poster, and the stored TMDB details (`tmdbData`) its card shows as year, seasons, rating and where the profile can watch it. A recommendation's `service` is where the recommender watches it, which says nothing about where this profile can, so neither the card nor Accept reads it as the profile's service; see _Where a recommendation can be watched_ below.
 - **Recommenders**: Who recommended a show or a recommendation, one row per parent and person, linked to a friend when the person is one. See _Recommenders_ below.
 - **Contacts**: Stores links to other user profiles to enable sharing or recommending. Profile-scoped (since v12) — each profile keeps its own friends list, including its own per-friend shared secret used to decrypt incoming bundles. Bob's friends and his decryption keys aren't visible from Alice's profile, even within the same account. The v12 migration backfilled the existing per-account contacts by duplicating each row across every profile in its account, so no friend access was lost during the move.
 - **Account Settings**: A generic account-scoped key/value table (`accountId`, `key`, JSON-encoded `value`) for preferences that aren't tied to a single profile. Today it holds `householdSources`, `enableAI`, and `showRecommendations`. Lives here rather than in `localStorage` so the values survive a wipe-and-restore on a new device — they ride along in the backup payload.
@@ -87,6 +87,15 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   `completed` (a movie has no episodes, so `isFullyWatched` is true for one), and it is listed in the
   Library Archive with the shows; Unarchive returns it to Watch Now. Shows' Available Now and New
   Releases leave movies out.
+- **A watched movie records where it was watched.** The archive dialog's Watched on field saves it as
+  the movie's `service`, and the Archive card shows it, because once watched the place is a fact about
+  the movie rather than a question of availability. The field starts from the one source the movie is
+  included on (subscription, free or with ads) and on, when there is exactly one, and otherwise starts
+  empty with the profile's sources it is on listed first (`watchedOnSuggestions`, held by the
+  `watchedOn` cases of `test/fixtures/movie-availability.json`). It is also offered in the Notes dialog
+  of a watched movie, starting from what was saved, but not before the movie is watched, when its
+  availability is worked out instead (below), and nothing reads its `service` on Watch Now. Saving it
+  adds no source.
 - **A movie's availability is worked out, not stored.** `src/lib/movieAvailability.ts` and Flutter's
   `movie_availability.dart` read all of TMDB's providers each time (JustWatch data, the watch region's
   only), because a movie's value is answering "can I watch this now" as providers change, and
@@ -171,11 +180,41 @@ Native clients treat that server flag as "household sources are available," not 
 
 What MyTV gets from TMDB is kept with the row it describes and refreshed on a schedule, instead of being fetched each time a screen shows it. Screens read the stored copy, so they work offline and don't wait on TMDB. Only search asks TMDB live, because its answers can't be known ahead of time.
 
-- **Shows** keep the details in `shows.tmdbData`. **Recommendations** keep TMDB's `/tv/:id` or `/movie/:id` details in `recommendations.tmdbData` (server schema 23) and in the `tmdbData` field of the Flutter row's data (no local schema change).
+- **Shows** keep the details in `shows.tmdbData`. **Recommendations** keep TMDB's `/tv/:id` or `/movie/:id` details with the watch region's providers in `recommendations.tmdbData` (server schema 23) and in the `tmdbData` field of the Flutter row's data (no local schema change). The providers ride on the details request (`append_to_response`), so they cost no extra call; a show's per-season episode dates are left out, because a card does not show them.
 - A recommendation with a TMDB id and no details yet (just added, imported, or from before schema 23) gets them the first time its card is shown: the web calls `POST /api/recommendations/:id/details`, and Flutter fetches them on the device (`RecommendationDetailsFiller`).
 - Refreshing: the server's `POST /api/shows/refresh` covers shows and recommendations, and the web runs it once a day when the app first opens, plus on manual and pull-to-refresh. Flutter refreshes its own copy once a day (the `tmdb-refresh` task).
 - TMDB details are cache data, not user edits. Writing them leaves `updatedAt` alone and logs no sync operation, so a refresh never beats a user's edit. Every device keeps its own copy, and a snapshot gives a device the server's details for any row with no pending local change. An incoming row without details keeps the ones the device has.
-- Accept prefers fresh details from TMDB, which include episode dates and providers, and falls back to the stored ones when TMDB can't be reached.
+- Accept prefers fresh details from TMDB, which include episode dates, and falls back to the stored ones when TMDB can't be reached.
+
+### Where a recommendation can be watched
+
+A recommendation arrives with the recommender's service, which is where they watch it. What matters to
+the person receiving it is where _they_ can watch it, so both the card and Accept work that out from
+the title's providers and this profile's sources, as Add Show does
+(`recommendationServices` in `src/lib/sourceGraph.ts` and Flutter's
+`SourceHelper.recommendationServices`, held by `test/fixtures/recommendation-services.json`).
+
+- **A show** is on the sources `suggestServices` matches. The recommender's service counts only when
+  TMDB matched none and it is one of this profile's sources, which is how a title typed in by hand, with
+  no TMDB data, can still name one.
+- **A movie** has no service. Its card shows the availability line Watch Now's Movies view would
+  (_Titles: TV and movies_ above).
+- **The card** says which sources a show is on (a paused one is marked), or the movie's line, in place
+  of the recommender's service. A show on none of them says where else it is: "Not on your sources ·
+  streaming on" the first two services, "+N" for the rest; "rent or buy" when it can only be rented or
+  bought; "Not streaming" when it has no providers (`elsewhereAvailability`, held by the `elsewhere`
+  cases in the same fixture). No line means nothing is known yet. The list carries the JustWatch
+  credit, since the line is its data.
+- **Tapping a card** that has TMDB details opens them in the Where to watch view Watch Now's movies use
+  (web `WhereToWatchModal`, Flutter `showWhereToWatchDialog`): year, seasons or running time and
+  rating, the card's line, the overview, a show's networks, who recommended it with their notes in full,
+  then every provider by kind with this profile's sources marked and Add as source on a service to
+  watch on. It is read from the stored details, so opening it costs no TMDB request.
+- **Accept** gives the show the one source it is on; asks "Where will you watch it?" when it is on
+  several, and dismissing that accepts nothing; and leaves the service empty when it is on none, for the
+  user to set later. The client sends its choice (`service` in `POST /api/recommendations/:id/accept`),
+  because the pick is the user's. The server never copies the recommendation's service and never adds a
+  source: a recommender's "Netflix" would otherwise add a service the user may not have.
 - A refresh also takes TMDB's current title for a row with a TMDB id, since that title came from TMDB and is never typed, so a rename on TMDB reaches the library.
 
 The web's Update Progress dialog still asks TMDB for the season list each time it opens; see the [TMDB usage backlog](backlog/tmdb-usage.md).
@@ -404,6 +443,7 @@ Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (
 - The profile list feeds the profile picker before anyone has chosen a profile, so `GET /api/profiles` names its columns and leaves the secret out. `GET /api/profiles/:id/share-secret` serves it only when `x-profile-id` names that profile. With no login this keeps each secret inside its own profile rather than truly private (see _Trust Model_).
 - Flutter keeps the secret in local settings (`ProfileShareSecretStore`) so it can build codes offline. It fetches a server profile's secret once, after a sync, and creates a new one for a profile made on the device. A device profile created before migration 21 has none and cannot send codes until it is recreated.
 - A full backup carries the secret and a restore keeps it, because friends hold it.
+- A friend with a profile ID needs the secret too, so Add Friend refuses one without it. When an import can't open a code because the sender isn't a friend yet, or is one saved without a secret, it says the friend invite is needed and opens Add Friend (`src/lib/friendSecret.ts`, Flutter `import_ui.dart`). When the sender is another profile in this household, `GET /api/share/household-secret/:profileId` gives the client their secret, and the import offers to fill it in. It never fills it in without asking. A private profile's secret stays on its device, so it is not offered.
 
 **Importing a share code.** The server's `POST /api/share/import` and Flutter's `ShareImportService` follow the same rules, so the two clients preview and import a code the same way. Accepting a household send (`POST /api/share/inbox/:id/accept`) imports with the same rules too (`server/services/shareImport.ts`), because a household send is a share code the server delivers: the sender's profile id plays the friend's part, and the sender is recorded as the recommender: the friend when the sender is one, and by the sender's profile name otherwise. Accept and decline delete the send, the accept in one transaction with its import, so the inbox holds only waiting sends and a page still listing a send handled elsewhere finds it gone rather than overwriting the outcome. The inbox list marks each show the accept would skip, from the same rule (`findExistingMatch`), so both clients can show it before the user accepts. Accept and decline need the server, because the outcome is decided there and matters now (what was skipped, or that the send was handled elsewhere), so neither client queues them offline: both keep listing the sends last loaded, with the actions disabled, and refuse one sent as the connection drops. What an accept creates reaches devices through sync. A send carries its shows (title, service, media type, TMDB id, poster) as they were when sent, as a share code does, rather than naming the sender's shows: a private sender's shows are not on the server, and a show the sender deletes afterwards still arrives.
 
@@ -470,11 +510,16 @@ I pass on". The rule is `src/lib/pageFilter.ts` and Flutter's `page_filter.dart`
 results by `test/fixtures/page-filter.json`, so the clients cannot drift on what "Liked" or "Recommended
 by Sid" means. The sheet and button are `PageFilter.tsx` and `page_filter_sheet.dart`.
 
-- **Groups.** Recommended by (people), Rating (Liked, OK, Not for me, Unrated) and Suggest to others. The
-  criteria are independent, so choices within a group widen the list (Sid _or_ Alex) and groups narrow
-  each other (Sid _and_ liked). Movies will add a Type group ([backlog](backlog/movies.md#recommendations-and-sharing)).
-- **Pages.** Recommendations have no rating or "Suggest to others", so Recs reads only Recommended by. A
-  group a page does not read is hidden in its sheet and ignored, but keeps its setting for the pages
+- **Groups.** Type (Both, TV, Movies), Recommended by (people), Rating (Liked, OK, Not for me, Unrated)
+  and Suggest to others. The criteria are independent, so choices within a group widen the list (Sid
+  _or_ Alex) and groups narrow each other (Sid _and_ liked). Type is one choice rather than pills,
+  because TV and Movies together would mean both, which is no filter; a title with no media type counts
+  as TV.
+- **Pages.** Recommendations have no rating or "Suggest to others", so Recs reads only Type and
+  Recommended by. Type applies only where both kinds are listed: Recs and the Library Archive. Watch Now
+  has its own Shows | Movies selector, and Library Active and Suspended hold only shows, so the Archive
+  is a page of its own to the filter (`archive`, beside `library` for Active and Suspended). A group a
+  page does not read is hidden in its sheet and ignored, but keeps its setting for the pages
   that read it, and Clear on a page clears only the groups that page reads. A rating filter on Watch Now
   usually matches little, because ratings are mostly set on archiving; that is accepted to keep one
   filter rather than one per page.

@@ -114,6 +114,38 @@ class MovieAvailabilityRules {
     return providers is Map ? providers : null;
   }
 
+  /// Where a watched movie may have been watched, for the archive dialog's
+  /// "Watched on" field, as the web's `watchedOnSuggestions`: the sources
+  /// it is included on and that are on, then the rest it is on (a paused
+  /// source, a store to rent or buy from that is a source), each by alias
+  /// root; and the field's starting value, the included source when there
+  /// is exactly one.
+  static ({List<String> matches, String? prefill}) watchedOnSuggestions(
+    Map<String, Object?>? tmdbData,
+    List<LocalSource> sources,
+  ) {
+    final all = _providers(tmdbData);
+    final included = <String>[];
+    final others = <String>[];
+    final seen = <String>{};
+    for (final kind in providerKinds) {
+      for (final name in _providerNames(all?[kind])) {
+        final source = _sourceForProvider(name, sources);
+        if (source == null) continue;
+        final root = SourceHelper.aliasRootSource(source, sources);
+        if (!seen.add(root.id)) continue;
+        final isIncluded =
+            _includedKinds.contains(kind) &&
+            SourceHelper.effectiveActive(source, sources);
+        (isIncluded ? included : others).add(root.name);
+      }
+    }
+    return (
+      matches: [...included, ...others],
+      prefill: included.length == 1 ? included.single : null,
+    );
+  }
+
   /// Every provider by kind, for the card's provider list. Kinds with none
   /// are left out.
   static List<({String kind, List<MovieProvider> providers})> providers(

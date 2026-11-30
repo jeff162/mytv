@@ -95,7 +95,8 @@ interface RecsContextType {
   // Promotes a recommendation to a show. Triggers a library refetch so
   // the new row surfaces in ShowList / WatchNow. Returns the new
   // show id, or null on failure.
-  acceptRecommendation: (id: string) => Promise<string | null>;
+  // `service` is the source the show will be watched on, or null for none.
+  acceptRecommendation: (id: string, service: string | null) => Promise<string | null>;
 
   // --- Recommender mutators ---
   // A parent's people, oldest first, each named by the friend's current
@@ -332,9 +333,9 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
   );
 
   const acceptRecommendation = useCallback(
-    async (id: string): Promise<string | null> => {
+    async (id: string, service: string | null): Promise<string | null> => {
       try {
-        const result = await api.acceptRecommendation(id);
+        const result = await api.acceptRecommendation(id, service);
         // Optimistic remove — server has already promoted it to a show.
         changeRecs((prev) => prev.filter((r) => r.id !== id));
         await refetchLibrary();

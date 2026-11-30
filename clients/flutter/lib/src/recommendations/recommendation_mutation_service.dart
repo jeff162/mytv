@@ -9,6 +9,7 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
+import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
 import 'recommender_rows.dart';
@@ -134,26 +135,33 @@ class RecommendationMutationService {
   /// Turns a recommendation into a watching show and deletes the
   /// recommendation, like the server's `POST /api/recommendations/:id/accept`:
   ///
-  /// - The show keeps the recommendation's title, service, media type, TMDB
-  ///   id and poster, and takes the rest of its TMDB data from [tmdbBundle].
+  /// - The show keeps the recommendation's title, media type, TMDB id and
+  ///   poster, and takes the rest of its TMDB data from [tmdbBundle].
   ///   Without a bundle (offline, or no TMDB key) it starts from the
   ///   recommendation's stored details, and the scheduled TMDB refresh adds
   ///   episode dates and providers later.
   /// - Its notes become the show's notes, and its recommender rows are
   ///   copied to the show.
   ///
-  /// Adding the service to Sources is the caller's job, because it depends
-  /// on the source list the caller already holds.
+  /// - Its service is [service], the source the caller picked it will be
+  ///   watched on (`SourceHelper.recommendationServices`), or none. The
+  ///   recommendation's own service is where the recommender watches it, so
+  ///   it is never copied, and nothing is added to Sources. A movie has no
+  ///   service.
   ///
   /// Returns the new show, so the caller can undo.
   Future<LocalShow> acceptRecommendation(
     LocalRecommendation recommendation, {
+    required String? service,
     TmdbShowBundle? tmdbBundle,
   }) async {
     final now = DateTime.now().millisecondsSinceEpoch;
     final showId = _uuid.v4();
     final raw = ShowPayloadHelper.decodeObjectMap(recommendation.rawJson);
     final mediaType = ShowPayloadHelper.mediaTypeOf(raw);
+    final showService = mediaType == MediaType.movie
+        ? null
+        : SourceHelper.normalizeOptionalValue(service);
     final tmdbId = ShowPayloadHelper.asIntValue(raw['tmdbId']);
     final posterUrl = ShowPayloadHelper.asStringValue(raw['posterUrl']);
     final notes = recommendation.notes;
@@ -172,7 +180,7 @@ class RecommendationMutationService {
       id: showId,
       profileId: recommendation.profileId,
       title: recommendation.title,
-      service: recommendation.service,
+      service: showService,
       status: 'watching',
       isArchived: false,
       updatedAt: now,
@@ -191,7 +199,7 @@ class RecommendationMutationService {
       title: recommendation.title,
       status: 'watching',
       updatedAt: now,
-      service: recommendation.service,
+      service: showService,
       rawJson: jsonEncode(showPayload),
     );
 

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/page_filter.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
   final fixture = _loadFixture();
@@ -43,6 +44,7 @@ void main() {
         profileId: 'profile-1',
         title: rec['id'] as String,
         updatedAt: 0,
+        rawJson: jsonEncode(rec),
       ),
   ];
 
@@ -84,6 +86,21 @@ void main() {
     expect(filter.suggestToOthers, isFalse);
     expect(PageFilter.decode('not json').isOn, isFalse);
     expect(PageFilter.decode(filter.encode()).ratings, {RatingChoice.ok});
+    expect(filter.mediaType, isNull);
+    expect(
+      PageFilter.decode(jsonEncode({'mediaType': 'movie'})).mediaType,
+      MediaType.movie,
+    );
+    expect(
+      PageFilter.decode(jsonEncode({'mediaType': 'anime'})).mediaType,
+      isNull,
+    );
+    expect(
+      PageFilter.decode(
+        const PageFilter(mediaType: MediaType.tv).encode(),
+      ).mediaType,
+      MediaType.tv,
+    );
   });
 }
 

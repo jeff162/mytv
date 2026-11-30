@@ -418,9 +418,14 @@ export const api = {
       method: "DELETE",
     });
   },
-  async acceptRecommendation(id: string): Promise<{ success: true; showId: string }> {
+  // `service` is the source the show will be watched on, or null for none.
+  async acceptRecommendation(
+    id: string,
+    service: string | null,
+  ): Promise<{ success: true; showId: string }> {
     return fetchWithAuth(`/api/recommendations/${id}/accept`, {
       method: "POST",
+      body: JSON.stringify({ service }),
     });
   },
   async searchShow(title: string): Promise<SearchResult> {
@@ -688,6 +693,21 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
+  },
+  // Another household profile's share secret, for the import to offer to
+  // fill in on that friend. Null when the profile isn't in this household
+  // or the server can't be reached.
+  async getHouseholdSecret(profileId: string): Promise<string | null> {
+    try {
+      const result = (await fetchWithAuth(
+        `/api/share/household-secret/${encodeURIComponent(profileId)}`,
+        {},
+        { onlineOnly: true },
+      )) as { shareSecret?: string };
+      return result.shareSecret || null;
+    } catch {
+      return null;
+    }
   },
   // The active profile's share secret; the server refuses any other.
   async getShareSecret(profileId: string): Promise<{ shareSecret: string }> {

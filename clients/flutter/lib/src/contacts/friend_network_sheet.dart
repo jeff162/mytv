@@ -12,6 +12,8 @@ import '../recommendations/import_ui.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
+import '../shows/media_type_widgets.dart';
+import '../shows/title_identity.dart';
 import '../theme/dashed_border.dart';
 import '../theme/message_box.dart';
 import '../theme/mytv_theme.dart';
@@ -58,6 +60,7 @@ Future<void> showFriendNetworkSheet({
   required Future<ShareImportCheck> Function(ShareEnvelope envelope)
   checkShareCode,
   required Future<int> Function(ShareImportPreview preview) importShareCode,
+  Future<String?> Function(String profileId)? loadHouseholdSecret,
   FriendDraft? initialDraft,
 }) {
   return showDialog<void>(
@@ -73,6 +76,7 @@ Future<void> showFriendNetworkSheet({
       onDeleteFriend: onDeleteFriend,
       checkShareCode: checkShareCode,
       importShareCode: importShareCode,
+      loadHouseholdSecret: loadHouseholdSecret,
       initialDraft: initialDraft,
     ),
   );
@@ -114,6 +118,7 @@ class FriendNetworkSheet extends StatefulWidget {
     required this.onDeleteFriend,
     required this.checkShareCode,
     required this.importShareCode,
+    this.loadHouseholdSecret,
     this.initialDraft,
   });
 
@@ -136,6 +141,10 @@ class FriendNetworkSheet extends StatefulWidget {
 
   /// Returns how many recommendations were added.
   final Future<int> Function(ShareImportPreview preview) importShareCode;
+
+  /// Another household profile's share secret, offered when that profile
+  /// sends a code this one can't open yet. Null without a server.
+  final Future<String?> Function(String profileId)? loadHouseholdSecret;
 
   /// Opens with the Add Friend form filled in, as the web does when an
   /// invite is pasted on the Recs page or an unknown friend sends a code.
@@ -259,20 +268,14 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
           final check = await widget.checkShareCode(envelope);
           if (!mounted) return;
           switch (check) {
-            case UnknownSender():
-              if (await confirmAddUnknownSender(context, check)) {
-                // The pasted code stays, so it can be imported once the
-                // friend is added.
-                setState(() => _importing = false);
-                _fillAddForm(
-                  FriendDraft(
-                    name: check.name,
-                    friendProfileId: check.profileId,
-                    secret: null,
-                  ),
-                );
-                _openAddForm();
-              }
+            case UnknownSender(:final name, :final profileId):
+              await _askForSecret(name, profileId, alreadyFriend: false);
+            case MissingSecret(:final contact):
+              await _askForSecret(
+                contact.name,
+                contact.friendProfileId ?? envelope.senderId,
+                alreadyFriend: true,
+              );
             case SecretMismatch():
               setState(
                 () => _importError =
@@ -291,6 +294,35 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
         } finally {
           if (mounted) setState(() => _importBusy = false);
         }
+    }
+  }
+
+  /// Opens Add Friend for a sender whose secret this profile lacks, or says
+  /// what to do (`unreadableCodeStep`).
+  Future<void> _askForSecret(
+    String name,
+    String profileId, {
+    required bool alreadyFriend,
+  }) async {
+    final step = await unreadableCodeStep(
+      context,
+      name: name,
+      profileId: profileId,
+      alreadyFriend: alreadyFriend,
+      loadHouseholdSecret: widget.loadHouseholdSecret ?? (_) async => null,
+    );
+    if (!mounted) return;
+    switch (step) {
+      case AddFriendStep(:final draft):
+        // The pasted code stays, so it can be imported once the friend is
+        // saved.
+        setState(() => _importing = false);
+        _fillAddForm(draft);
+        _openAddForm();
+      case UnreadableCodeError(:final message):
+        setState(() => _importError = message);
+      case UnreadableCodeCancelled():
+        break;
     }
   }
 
@@ -375,8 +407,8 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     });
   }
 
-  /// The web's rules: a profile cannot add itself; the same friend with the
-  /// same secret is refused; the same friend with a new secret replaces the
+  /// The web's rules: a profile cannot add itself; a profile ID needs a
+  /// secret; the same friend with the same secret is refused; the same friend with a new secret replaces the
   /// old entry.
   Future<void> _saveFriend() async {
     final contacts = _data?.contacts ?? const <LocalContact>[];
@@ -389,6 +421,11 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       setState(
         () => _error = 'You cannot add yourself to your friend network.',
       );
+      return;
+    }
+    // A share code from this friend opens only with their secret.
+    if (friendProfileId.isNotEmpty && secret.isEmpty) {
+      setState(() => _error = friendSecretRequiredMessage);
       return;
     }
     final existing = friendProfileId.isEmpty
@@ -811,7 +848,14 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
               monospace: true,
             ),
             const SizedBox(height: 16),
-            const _FieldLabel(text: 'SHARED SECRET', optional: true),
+            // Optional only without a profile ID (`_saveFriend`).
+            ValueListenableBuilder(
+              valueListenable: _profileIdController,
+              builder: (context, profileId, _) => _FieldLabel(
+                text: 'SHARED SECRET',
+                optional: profileId.text.trim().isEmpty,
+              ),
+            ),
             const SizedBox(height: 4),
             _FormField(
               controller: _secretController,
@@ -1029,7 +1073,7 @@ class _ImportPreviewCard extends StatelessWidget {
                 runSpacing: 4,
                 children: [
                   for (final show in shows.take(_shownTitles))
-                    _TitleChip(label: show.title),
+                    _TitleChip(label: show.title, mediaType: show.mediaType),
                   if (shows.length > _shownTitles)
                     _TitleChip(label: '+${shows.length - _shownTitles} more'),
                 ],
@@ -1042,9 +1086,12 @@ class _ImportPreviewCard extends StatelessWidget {
 }
 
 class _TitleChip extends StatelessWidget {
-  const _TitleChip({required this.label});
+  const _TitleChip({required this.label, this.mediaType});
 
   final String label;
+
+  /// TV or Movie for a title; null for the "+N more" chip.
+  final MediaType? mediaType;
 
   @override
   Widget build(BuildContext context) {
@@ -1057,12 +1104,22 @@ class _TitleChip extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 100),
-          child: Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 10, color: palette.text),
+          constraints: const BoxConstraints(maxWidth: 140),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 4,
+            children: [
+              if (mediaType case final mediaType?)
+                MediaTypeBadge(mediaType: mediaType),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 10, color: palette.text),
+                ),
+              ),
+            ],
           ),
         ),
       ),

@@ -9,8 +9,7 @@ import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
 import { fetchTitleDetailsWithProviders } from "../services/tmdb";
-import { getSourceScopeId } from "../sourceScope";
-import type { RecommendationRow, ShowRow, SourceRow } from "../db/types";
+import type { RecommendationRow, ShowRow } from "../db/types";
 import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
@@ -172,6 +171,12 @@ router.delete("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, r
 // for the row if a tmdbId is set, copies into shows with the
 // recommendation's notes as the show's notes, copies its recommender
 // rows to the show, and removes the rec.
+//
+// The show's service is the one the client sends (`service`): which of
+// this profile's sources it will be watched on, picked as Add Show picks
+// one. The recommendation's own service is where the recommender watches
+// it, so it is never copied, and nothing is added to Sources. A movie has
+// no service (architecture.md → Titles: TV and movies).
 router.post("/api/recommendations/:id/accept", authMiddleware, async (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
@@ -180,6 +185,8 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     .prepare("SELECT * FROM recommendations WHERE id = ? AND profileId = ?")
     .get(recId, activeProfileId) as RecommendationRow | undefined;
   if (!rec) return res.status(404).json({ error: "Recommendation not found" });
+  const requestedService = typeof req.body?.service === "string" ? req.body.service.trim() : "";
+  const service = rec.mediaType === "movie" || !requestedService ? null : requestedService;
 
   let tmdbDataStr = null;
   let nextEpisodeDate = null;
@@ -188,10 +195,9 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
   let totalEpisodes = null;
 
   if (rec.tmdbId) {
-    // Fresh details have providers (a show's, its episode dates too), as
-    // Add Show stores them; the recommendation's stored details, from
-    // one request without providers, are the fallback when TMDB can't
-    // be reached.
+    // Fresh details are stored as Add Show stores them (a show's with its
+    // episode dates); the recommendation's stored details, which lack
+    // those, are the fallback when TMDB can't be reached.
     const fresh = await fetchTitleDetailsWithProviders(rec.mediaType, rec.tmdbId);
     const details = fresh ?? parseJsonColumn(rec.tmdbData);
     if (details) {
@@ -214,7 +220,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     accountId,
     activeProfileId,
     rec.title,
-    rec.service,
+    service,
     rec.mediaType,
     rec.tmdbId || null,
     1,
@@ -228,46 +234,6 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     totalEpisodes,
     rec.notes?.trim() ? rec.notes : null,
   );
-
-  // Auto-add the show's service to the user's sources list (mirrors
-  // the client-side auto-add in AddShowModal). Without this, a show
-  // accepted from a friend's recommendation lands with a `service`
-  // value that doesn't correspond to any row in `sources`, so the
-  // sources page can't surface it and the alias/carrier resolution
-  // has nothing to resolve. Skip the "no information" sentinels.
-  const serviceName = (rec.service || "").trim();
-  const isSentinel =
-    !serviceName ||
-    serviceName.toLowerCase() === "other" ||
-    serviceName.toLowerCase() === "unknown";
-  if (!isSentinel) {
-    const sourceScopeId = getSourceScopeId(accountId, activeProfileId);
-    const exists = db
-      .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)")
-      .get(sourceScopeId, serviceName);
-    if (!exists) {
-      const sourceId = crypto.randomUUID();
-      db.prepare(
-        "INSERT INTO sources (id, userId, profileId, name, type, isActive) VALUES (?, ?, ?, ?, ?, ?)",
-      ).run(sourceId, accountId, sourceScopeId, serviceName, "streaming", 1);
-      const source = db
-        .prepare("SELECT * FROM sources WHERE id = ? AND profileId = ?")
-        .get(sourceId, sourceScopeId) as SourceRow | undefined;
-      if (source) {
-        recordServerSyncOperation({
-          accountId,
-          profileId: activeProfileId,
-          entityType: "source",
-          entityId: sourceId,
-          action: "create",
-          payload: { ...source, isActive: source.isActive === 1 },
-          createdAt: source.updatedAt,
-          requestMethod: req.method,
-          requestUrl: req.originalUrl,
-        });
-      }
-    }
-  }
 
   // Read before the delete, which takes them with the recommendation.
   const recommenders = recommendersOf(activeProfileId, "recommendation", recId);

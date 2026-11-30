@@ -112,10 +112,17 @@ const ShowCard = memo(
               <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate italic tracking-tight mb-0.5">
                 {show.title}
               </h3>
-              {/* A movie is only here once watched (in the archive), and has
-                  no service or position to show. */}
+              {/* A movie is only here once watched (in the archive): it has
+                  no position, and its service is where it was watched. */}
               {isMovie(show) ? (
-                <MediaTypeBadge mediaType="movie" />
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <MediaTypeBadge mediaType="movie" />
+                  {displayService && (
+                    <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate">
+                      Watched on {displayService}
+                    </span>
+                  )}
+                </div>
               ) : (
                 <div className="flex items-center gap-1.5 flex-wrap">
                   <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate max-w-[100px]">
@@ -323,17 +330,20 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     [isShareMode],
   );
 
-  const pageFilter = usePageFilter("library");
+  // The Archive is its own page to the filter, because it alone holds
+  // movies and reads the Type group (pageFilter.ts → FilterPage).
+  const filterPage = activeTab === "archived" ? "archive" : "library";
+  const pageFilter = usePageFilter(filterPage);
   const { filter, recommenders } = pageFilter;
   // The tabs, their counts and the lists all show only what the filter
   // keeps; only whether the Suspended tab is offered reads the whole library,
   // so the tab does not vanish while the filter hides its shows.
-  const {
-    active: activeShows,
-    suspended: suspendedShows,
-    archived: archivedShows,
-  } = useMemo(
+  const { active: activeShows, suspended: suspendedShows } = useMemo(
     () => libraryBuckets(filterShows(shows, recommenders, filter, "library")),
+    [shows, recommenders, filter],
+  );
+  const archivedShows = useMemo(
+    () => libraryBuckets(filterShows(shows, recommenders, filter, "archive")).archived,
     [shows, recommenders, filter],
   );
   const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
@@ -450,7 +460,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              <PageFilterButton page="library" state={pageFilter} />
+              <PageFilterButton page={filterPage} state={pageFilter} />
               <button
                 onClick={onAddClick}
                 className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"

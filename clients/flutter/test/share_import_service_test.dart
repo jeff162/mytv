@@ -280,6 +280,22 @@ void main() {
     );
   });
 
+  test('a code from a friend saved without a secret says so', () async {
+    final (service, profileId) = await seed();
+    await database.upsertContact(
+      LocalContact(
+        id: 'contact-alice-$profileId',
+        profileId: profileId,
+        name: 'Al',
+        updatedAt: 2,
+        friendProfileId: 'alice-profile',
+      ),
+    );
+    final check = await service.check(await code());
+    expect(check, isA<MissingSecret>());
+    expect((check as MissingSecret).contact.name, 'Al');
+  });
+
   // A private profile accepts a household send on the device, by the rules
   // of the server's accept (the "household inbox accept follows the share
   // import rules" route test).

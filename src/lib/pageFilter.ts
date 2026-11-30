@@ -12,8 +12,12 @@
 // by test/fixtures/page-filter.json, so change them together.
 
 import type { RecommenderParentKind } from "./recommenders";
+import { readMediaType, type MediaType } from "./titleIdentity";
 
-export type FilterPage = "watchNow" | "library" | "recs";
+// The Library is two pages to the filter: its Active and Suspended tabs
+// ("library"), which hold only shows, and its Archive ("archive"), which
+// holds shows and watched movies and so also reads the Type group.
+export type FilterPage = "watchNow" | "library" | "archive" | "recs";
 
 export type RatingChoice = "liked" | "ok" | "notForMe" | "unrated";
 
@@ -25,20 +29,40 @@ export interface PageFilter {
   recommendedBy: string[];
   ratings: RatingChoice[];
   suggestToOthers: boolean;
+  /** The Type group: TV or movies only, or null for both. */
+  mediaType: MediaType | null;
 }
 
 export const EMPTY_PAGE_FILTER: PageFilter = {
   recommendedBy: [],
   ratings: [],
   suggestToOthers: false,
+  mediaType: null,
 };
 
-/** The groups each page reads. Recommendations have no rating or suggest flag. */
+/**
+ * The groups each page reads. Recommendations have no rating or suggest
+ * flag. Type applies only where both kinds are listed: Watch Now has its
+ * own Shows / Movies selector, and Library Active and Suspended hold only
+ * shows.
+ */
 export function pageFilterGroups(page: FilterPage) {
   return {
     recommendedBy: true,
     rating: page !== "recs",
     suggestToOthers: page !== "recs",
+    mediaType: page === "archive" || page === "recs",
+  };
+}
+
+/** The filter with the groups `page` reads cleared; the others keep their setting. */
+export function clearedOn(filter: PageFilter, page: FilterPage): PageFilter {
+  const groups = pageFilterGroups(page);
+  return {
+    recommendedBy: [],
+    ratings: groups.rating ? [] : filter.ratings,
+    suggestToOthers: groups.suggestToOthers ? false : filter.suggestToOthers,
+    mediaType: groups.mediaType ? null : filter.mediaType,
   };
 }
 
@@ -105,11 +129,17 @@ export function effectivePageFilter(
     recommendedBy: filter.recommendedBy.filter((key) => known.has(key)),
     ratings: groups.rating ? filter.ratings : [],
     suggestToOthers: groups.suggestToOthers && filter.suggestToOthers,
+    mediaType: groups.mediaType ? filter.mediaType : null,
   };
 }
 
 export function isPageFilterOn(filter: PageFilter): boolean {
-  return filter.recommendedBy.length > 0 || filter.ratings.length > 0 || filter.suggestToOthers;
+  return (
+    filter.recommendedBy.length > 0 ||
+    filter.ratings.length > 0 ||
+    filter.suggestToOthers ||
+    filter.mediaType !== null
+  );
 }
 
 export function ratingChoice(rating: number | null | undefined): RatingChoice | null {
@@ -146,15 +176,26 @@ function matchesRecommendedBy(filter: PageFilter, keys: Set<string> | undefined)
   );
 }
 
+// A title without a media type is TV (architecture.md → Titles: TV and movies).
+function matchesMediaType(filter: PageFilter, mediaType: MediaType | null | undefined) {
+  return filter.mediaType === null || filter.mediaType === (mediaType ?? "tv");
+}
+
 /** The shows that match the filter on Watch Now or the Library, in the order given. */
 export function filterShows<
-  T extends { id: string; rating?: number | null; suggestToOthers?: number | boolean | null },
+  T extends {
+    id: string;
+    mediaType?: MediaType | null;
+    rating?: number | null;
+    suggestToOthers?: number | boolean | null;
+  },
 >(shows: T[], rows: RecommenderLike[], filter: PageFilter, page: Exclude<FilterPage, "recs">): T[] {
   const active = effectivePageFilter(filter, page, rows);
   if (!isPageFilterOn(active)) return shows;
   const keys = keysByParent(rows, "show");
   return shows.filter((show) => {
     if (!matchesRecommendedBy(active, keys.get(show.id))) return false;
+    if (!matchesMediaType(active, show.mediaType)) return false;
     if (active.ratings.length > 0) {
       const choice = ratingChoice(show.rating);
       if (!choice || !active.ratings.includes(choice)) return false;
@@ -164,7 +205,7 @@ export function filterShows<
 }
 
 /** The recommendations that match the filter on Recs, in the order given. */
-export function filterRecommendations<T extends { id: string }>(
+export function filterRecommendations<T extends { id: string; mediaType?: MediaType | null }>(
   recommendations: T[],
   rows: RecommenderLike[],
   filter: PageFilter,
@@ -172,7 +213,10 @@ export function filterRecommendations<T extends { id: string }>(
   const active = effectivePageFilter(filter, "recs", rows);
   if (!isPageFilterOn(active)) return recommendations;
   const keys = keysByParent(rows, "recommendation");
-  return recommendations.filter((rec) => matchesRecommendedBy(active, keys.get(rec.id)));
+  return recommendations.filter(
+    (rec) =>
+      matchesRecommendedBy(active, keys.get(rec.id)) && matchesMediaType(active, rec.mediaType),
+  );
 }
 
 /**
@@ -191,6 +235,8 @@ export function parsePageFilter(raw: string | null): PageFilter {
         ? RATING_CHOICES.filter((choice) => (value.ratings as unknown[]).includes(choice))
         : [],
       suggestToOthers: value.suggestToOthers === true,
+      // readMediaType reads a missing value as TV; here missing is both.
+      mediaType: value.mediaType == null ? null : readMediaType(value.mediaType),
     };
   } catch {
     return EMPTY_PAGE_FILTER;

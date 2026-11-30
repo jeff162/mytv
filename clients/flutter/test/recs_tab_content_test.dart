@@ -10,17 +10,21 @@ import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 void main() {
+  late List<String> addedSources;
+
   LocalRecommendation rec(
     String id,
     String title, {
     int? tmdbId,
     Map<String, Object?>? tmdbData,
+    String? service,
   }) {
     return LocalRecommendation(
       id: id,
       profileId: 'profile-1',
       title: title,
       updatedAt: 1782864000000,
+      service: service,
       rawJson: jsonEncode({
         'id': id,
         'title': title,
@@ -55,16 +59,18 @@ void main() {
     ValueChanged<HouseholdInboxItem>? onAcceptInboxItem,
     List<LocalRecommender>? recommenders,
     List<LocalContact> contacts = const [],
+    List<LocalSource> sources = const [],
   }) async {
     final accepted = <LocalRecommendation>[];
     final deleted = <LocalRecommendation>[];
+    addedSources = [];
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: RecsTabContent(
             recommendations: recommendations,
             shows: shows,
-            sources: const [],
+            sources: sources,
             posterUrlForPath: (_) => null,
             recommendedBy: RecommendedByContext(
               contacts: contacts,
@@ -97,6 +103,7 @@ void main() {
             onShare: () {},
             onOpenFriendNetwork: ([_]) {},
             checkShareCode: (_) async => const SecretMismatch(),
+            onAddSource: (name) async => addedSources.add(name),
             importShareCode: (_) async => 0,
             householdInbox: householdInbox,
             householdInboxOffline: householdInboxOffline,
@@ -148,6 +155,134 @@ void main() {
     );
     expect(find.text('SID R, UNCLE BOB'), findsOneWidget);
     expect(find.text('ANONYMOUS'), findsOneWidget);
+  });
+
+  testWidgets('a card says where this profile can watch it, not where the '
+      'recommender does', (tester) async {
+    LocalSource source(String name) => LocalSource(
+      id: name,
+      profileId: 'profile-1',
+      name: name,
+      type: 'streaming',
+      isActive: true,
+      updatedAt: 1,
+    );
+    await pump(
+      tester,
+      sources: [source('Netflix'), source('Hulu')],
+      recommendations: [
+        rec(
+          'r1',
+          'Severance',
+          tmdbId: 95396,
+          service: 'Hulu',
+          tmdbData: {
+            'watch_providers': {
+              'flatrate': [
+                {'provider_name': 'Netflix', 'display_priority': 1},
+              ],
+            },
+          },
+        ),
+      ],
+    );
+
+    expect(find.textContaining('NETFLIX'), findsOneWidget);
+    expect(find.textContaining('HULU'), findsNothing);
+  });
+
+  testWidgets('a card on none of the sources says where else it is', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      recommendations: [
+        rec(
+          'r1',
+          'Bones',
+          tmdbId: 1911,
+          tmdbData: {
+            'watch_providers': {
+              'flatrate': [
+                {'provider_name': 'Hulu', 'display_priority': 1},
+                {'provider_name': 'Peacock', 'display_priority': 2},
+                {'provider_name': 'Fubo', 'display_priority': 3},
+              ],
+            },
+          },
+        ),
+        rec(
+          'r2',
+          'Please Like Me',
+          tmdbId: 61350,
+          tmdbData: {'name': 'Please Like Me'},
+        ),
+        rec('r3', 'Typed In'),
+      ],
+    );
+
+    expect(
+      find.textContaining(
+        'NOT ON YOUR SOURCES · STREAMING ON HULU, PEACOCK +1',
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('NOT STREAMING'), findsOneWidget);
+  });
+
+  testWidgets('a card opens its details and where to watch it', (tester) async {
+    await pump(
+      tester,
+      recommendations: [
+        rec(
+          'r1',
+          'Bones',
+          tmdbId: 1911,
+          tmdbData: {
+            'first_air_date': '2005-09-13',
+            'number_of_seasons': 12,
+            'overview': 'A forensic anthropologist solves cases.',
+            'networks': [
+              {'name': 'FOX'},
+            ],
+            'watch_providers': {
+              'flatrate': [
+                {'provider_name': 'Hulu', 'display_priority': 1},
+              ],
+              'buy': [
+                {'provider_name': 'Apple TV', 'display_priority': 1},
+              ],
+            },
+          },
+        ),
+        rec('r2', 'Typed In'),
+      ],
+    );
+
+    // A card without TMDB details has nothing more to open.
+    await tester.tap(find.text('Typed In'));
+    await tester.pumpAndSettle();
+    expect(find.text('Where to watch'), findsNothing);
+
+    await tester.tap(find.text('Bones'));
+    await tester.pumpAndSettle();
+    expect(find.text('2005 · 12 Seasons'), findsOneWidget);
+    expect(
+      find.text('A forensic anthropologist solves cases.'),
+      findsOneWidget,
+    );
+    expect(find.text('Network: FOX'), findsOneWidget);
+    expect(find.text('Recommended by Sally'), findsOneWidget);
+    expect(find.text('Where to watch'), findsOneWidget);
+    expect(find.text('Apple TV'), findsOneWidget);
+
+    // Hulu is a service to watch on, so it can be made a source; Apple TV
+    // is a store, so it can't.
+    expect(find.text('Add as source'), findsOneWidget);
+    await tester.tap(find.text('Add as source'));
+    await tester.pumpAndSettle();
+    expect(addedSources, ['Hulu']);
+    expect(find.text('YOUR SOURCE'), findsOneWidget);
   });
 
   testWidgets('only recommendations not in the library can be accepted', (

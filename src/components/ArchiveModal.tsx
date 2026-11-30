@@ -14,6 +14,8 @@ import { cn, isFullyWatched } from "../lib/utils";
 import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
 import { isMovie } from "../lib/titleIdentity";
+import { watchedOnSuggestions } from "../lib/movieAvailability";
+import ServicePicker from "./ServicePicker";
 
 interface ArchiveModalProps {
   show: AnnotatedShow;
@@ -32,7 +34,7 @@ export default function ArchiveModal({
   onSuccess,
   mode = "archive",
 }: ArchiveModalProps) {
-  const { updateShow, deleteShow } = useLibrary();
+  const { updateShow, deleteShow, sources } = useLibrary();
   const { recommendersFor, saveRecommenders } = useRecs();
   const [recommenders, setRecommenders] = useState<RecommenderEntry[]>(() =>
     recommendersFor("show", show.id).map(({ contactId, name }) => ({ contactId, name })),
@@ -49,6 +51,16 @@ export default function ArchiveModal({
   // actions). Shows, and watched movies, are deleted from their Library
   // card instead.
   const offersDelete = mode === "review" && isMovie(show) && !show.isArchived;
+  // A movie being watched, or already watched, records where it was
+  // watched as its service. Until then its availability is worked out from
+  // its providers, so a movie not yet watched has no such field.
+  const asksWatchedOn = isMovie(show) && (mode === "archive" || !!show.isArchived);
+  const [watchedOnOptions] = useState(() => watchedOnSuggestions(show.tmdbData, sources));
+  // Watching it starts from the one source it is included on; a review of
+  // one watched before this was recorded starts empty rather than guessing.
+  const [watchedOn, setWatchedOn] = useState(
+    () => show.service || (mode === "archive" ? watchedOnOptions.prefill : null) || "",
+  );
 
   const handleDelete = async () => {
     if (!confirmingDelete) {
@@ -69,6 +81,9 @@ export default function ArchiveModal({
         suggestToOthers: suggestToOthers ? 1 : 0,
         comments,
       };
+      if (asksWatchedOn && watchedOn !== (show.service ?? "")) {
+        updateData.service = watchedOn || null;
+      }
 
       if (mode === "archive") {
         const finalStatus: ShowStatus = isFullyWatched(show) ? "completed" : "archived";
@@ -139,6 +154,15 @@ export default function ArchiveModal({
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
+          {asksWatchedOn && (
+            <ServicePicker
+              label="Watched on"
+              value={watchedOn}
+              onChange={setWatchedOn}
+              suggestions={{ matches: watchedOnOptions.matches, hint: null }}
+            />
+          )}
+
           <div>
             <label
               htmlFor="notes-recommended-by"

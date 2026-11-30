@@ -3,6 +3,7 @@
 
 import 'package:material_ui/material_ui.dart';
 
+import '../shows/media_type_widgets.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../theme/mytv_theme.dart';
@@ -200,6 +201,7 @@ class _InboxItemCardState extends State<_InboxItemCard> {
                             ),
                           ),
                         ),
+                        MediaTypeBadge(mediaType: show.mediaType),
                         if (show.existing case final existing?)
                           ExistingShowBadge(label: existing.label),
                       ],

@@ -1,5 +1,5 @@
 {
-  "description": "Which shows and recommendations the page filter keeps on each page, and the people its Recommended by group offers. Read by server/tests/pageFilter.test.ts and clients/flutter/test/page_filter_test.dart. Sid is both a friend and, on s4, a name kept as text: the two are separate choices. Alex is text on s2 and s3 in different case, so one choice, shown as first written.",
+  "description": "Which shows and recommendations the page filter keeps on each page, and the people its Recommended by group offers. Read by server/tests/pageFilter.test.ts and clients/flutter/test/page_filter_test.dart. Sid is both a friend and, on s4, a name kept as text: the two are separate choices. Alex is text on s2 and s3 in different case, so one choice, shown as first written. A show or recommendation without a mediaType is TV; s2 and r2 are movies, and a filter without mediaType is both.",
   "recommenders": [
     { "parentKind": "show", "parentId": "s1", "contactId": "c-sid", "name": "Sid", "createdAt": 1 },
     { "parentKind": "show", "parentId": "s2", "contactId": "c-sid", "name": "Sid", "createdAt": 4 },
@@ -23,12 +23,12 @@
   ],
   "shows": [
     { "id": "s1", "rating": 3, "suggestToOthers": 1 },
-    { "id": "s2", "rating": 2, "suggestToOthers": 0 },
+    { "id": "s2", "rating": 2, "suggestToOthers": 0, "mediaType": "movie" },
     { "id": "s3", "rating": 1, "suggestToOthers": 0 },
     { "id": "s4", "rating": 0, "suggestToOthers": 1 },
     { "id": "s5", "rating": null, "suggestToOthers": 0 }
   ],
-  "recommendations": [{ "id": "r1" }, { "id": "r2" }, { "id": "r3" }],
+  "recommendations": [{ "id": "r1" }, { "id": "r2", "mediaType": "movie" }, { "id": "r3" }],
   "choices": [
     { "key": "name:alex", "name": "Alex", "isFriend": false },
     { "key": "name:jo", "name": "Jo", "isFriend": false },
@@ -138,6 +138,75 @@
       "filter": { "recommendedBy": ["name:jo"], "ratings": [], "suggestToOthers": false },
       "on": true,
       "expected": []
+    },
+    {
+      "id": "type narrows the archive to movies",
+      "page": "archive",
+      "filter": {
+        "recommendedBy": [],
+        "ratings": [],
+        "suggestToOthers": false,
+        "mediaType": "movie"
+      },
+      "on": true,
+      "expected": ["s2"]
+    },
+    {
+      "id": "type TV keeps the shows, a missing type read as TV",
+      "page": "archive",
+      "filter": { "recommendedBy": [], "ratings": [], "suggestToOthers": false, "mediaType": "tv" },
+      "on": true,
+      "expected": ["s1", "s3", "s4", "s5"]
+    },
+    {
+      "id": "type and people narrow each other on the archive",
+      "page": "archive",
+      "filter": {
+        "recommendedBy": ["contact:c-sid"],
+        "ratings": [],
+        "suggestToOthers": false,
+        "mediaType": "tv"
+      },
+      "on": true,
+      "expected": ["s1"]
+    },
+    {
+      "id": "the archive reads the show groups too",
+      "page": "archive",
+      "filter": { "recommendedBy": [], "ratings": ["ok"], "suggestToOthers": false },
+      "on": true,
+      "expected": ["s2"]
+    },
+    {
+      "id": "type narrows recs",
+      "page": "recs",
+      "filter": {
+        "recommendedBy": [],
+        "ratings": [],
+        "suggestToOthers": false,
+        "mediaType": "movie"
+      },
+      "on": true,
+      "expected": ["r2"]
+    },
+    {
+      "id": "library active and suspended do not read type",
+      "page": "library",
+      "filter": {
+        "recommendedBy": [],
+        "ratings": [],
+        "suggestToOthers": false,
+        "mediaType": "movie"
+      },
+      "on": false,
+      "expected": ["s1", "s2", "s3", "s4", "s5"]
+    },
+    {
+      "id": "watch now does not read type",
+      "page": "watchNow",
+      "filter": { "recommendedBy": [], "ratings": [], "suggestToOthers": false, "mediaType": "tv" },
+      "on": false,
+      "expected": ["s1", "s2", "s3", "s4", "s5"]
     }
   ]
 }

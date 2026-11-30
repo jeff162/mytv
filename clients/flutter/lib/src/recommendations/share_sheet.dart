@@ -8,8 +8,10 @@ import 'package:flutter/services.dart';
 
 import '../device/native_share.dart';
 import '../local/local_models.dart';
+import '../shows/media_type_widgets.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
 import 'sent_record.dart';
@@ -669,6 +671,7 @@ class _ShareSheetState extends State<_ShareSheet> {
             padding: const EdgeInsets.only(bottom: 8),
             child: _ShowPickRow(
               title: show.title,
+              mediaType: ShowPayloadHelper.extractMediaTypeFromShow(show),
               subtitle: SourceHelper.displaySourceName(
                 show.service,
                 widget.sources,
@@ -934,6 +937,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: _BundleShowRow(
                       title: show.title,
+                      mediaType: show.mediaType,
                       service: show.service,
                       posterUrl: ShowPayloadHelper.posterUrl({
                         'posterUrl': show.posterUrl,
@@ -1194,6 +1198,7 @@ TextStyle _rowSubtitleStyle(MyTvPalette palette) => TextStyle(
 class _ShowPickRow extends StatelessWidget {
   const _ShowPickRow({
     required this.title,
+    required this.mediaType,
     required this.subtitle,
     required this.posterUrl,
     required this.selected,
@@ -1202,6 +1207,7 @@ class _ShowPickRow extends StatelessWidget {
   });
 
   final String title;
+  final MediaType mediaType;
   final String subtitle;
   final String? posterUrl;
   final bool selected;
@@ -1241,12 +1247,7 @@ class _ShowPickRow extends StatelessWidget {
                   palette,
                 ).copyWith(color: selected ? palette.accentStrong : null),
               ),
-              Text(
-                subtitle.toUpperCase(),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: _rowSubtitleStyle(palette),
-              ),
+              _TypeAndService(mediaType: mediaType, service: subtitle),
               if (note != null)
                 Text(
                   note,
@@ -1362,17 +1363,18 @@ class _SelectableRow extends StatelessWidget {
 class _BundleShowRow extends StatelessWidget {
   const _BundleShowRow({
     required this.title,
+    required this.mediaType,
     required this.service,
     required this.posterUrl,
   });
 
   final String title;
+  final MediaType mediaType;
   final String? service;
   final String? posterUrl;
 
   @override
   Widget build(BuildContext context) {
-    final service = this.service;
     final palette = MyTvPalette.of(context);
     return Row(
       children: [
@@ -1388,16 +1390,39 @@ class _BundleShowRow extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: _rowTitleStyle(palette),
               ),
-              if (service != null && service.isNotEmpty)
-                Text(
-                  service.toUpperCase(),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _rowSubtitleStyle(palette),
-                ),
+              _TypeAndService(mediaType: mediaType, service: service),
             ],
           ),
         ),
+      ],
+    );
+  }
+}
+
+/// A listed title's TV or Movie badge, since a series and a film can share
+/// a name, then its service when it has one.
+class _TypeAndService extends StatelessWidget {
+  const _TypeAndService({required this.mediaType, required this.service});
+
+  final MediaType mediaType;
+  final String? service;
+
+  @override
+  Widget build(BuildContext context) {
+    final service = this.service;
+    return Row(
+      spacing: 6,
+      children: [
+        MediaTypeBadge(mediaType: mediaType),
+        if (service != null && service.isNotEmpty)
+          Flexible(
+            child: Text(
+              service.toUpperCase(),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _rowSubtitleStyle(MyTvPalette.of(context)),
+            ),
+          ),
       ],
     );
   }

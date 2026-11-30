@@ -1485,6 +1485,67 @@ test("share codes are encrypted with the sender's stored secret", async () => {
   }
 });
 
+// A friend saved without a secret gets an error that says so, and a
+// household profile's secret is there for the client to offer to fill in.
+test("a friend saved without a secret is named, and a household profile's secret is offered", async () => {
+  const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
+  try {
+    const createProfile = async (name: string) => {
+      const response = await fetch(`${baseUrl}/api/profiles`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      return ((await response.json()) as { id: string }).id;
+    };
+    const aliceId = await createProfile("Alice");
+    const bobId = await createProfile("Bob");
+    db.prepare(
+      "INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)",
+    ).run(aliceId);
+    await fetch(`${baseUrl}/api/contacts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": bobId },
+      body: JSON.stringify({ name: "Al", friendProfileId: aliceId, secret: null }),
+    });
+    const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": aliceId },
+      body: JSON.stringify({ showIds: ["show-1"] }),
+    });
+    const { payload } = (await bundleResponse.json()) as { payload: string };
+
+    const imported = await fetch(`${baseUrl}/api/share/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": bobId },
+      body: JSON.stringify({ payload, dryRun: true }),
+    });
+    assert.equal(imported.status, 401);
+    const refusal = (await imported.json()) as Record<string, unknown>;
+    assert.equal(refusal.missingSecret, true);
+    assert.equal(refusal.friendProfileId, aliceId);
+    assert.equal(refusal.senderName, "Al");
+    assert.match(String(refusal.error), /You added Al without their shared secret/);
+
+    const householdSecret = (profileId: string, asProfile: string) =>
+      fetch(`${baseUrl}/api/share/household-secret/${profileId}`, {
+        headers: { "x-profile-id": asProfile },
+      });
+    const offered = await householdSecret(aliceId, bobId);
+    assert.equal(offered.status, 200);
+    const aliceSecret = await fetch(`${baseUrl}/api/profiles/${aliceId}/share-secret`, {
+      headers: { "x-profile-id": aliceId },
+    });
+    assert.deepEqual(await offered.json(), await aliceSecret.json());
+    assert.equal((await householdSecret("not-a-profile", bobId)).status, 404);
+    assert.equal((await householdSecret(bobId, bobId)).status, 404);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 // The preview and the import follow the same rules: shows already in the
 // recommendations or library are skipped, and a show this friend sent
 // before comes through again (a deliberate re-send), called out in the

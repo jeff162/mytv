@@ -56,6 +56,9 @@ void main() {
     late List<FriendDraft> friendDrafts;
     late List<ShareImportPreview> imported;
     late ShareImportCheck checkResult;
+    late Map<String, String> householdSecrets;
+
+    setUp(() => householdSecrets = {});
 
     Future<void> pumpPanel(WidgetTester tester) async {
       friendDrafts = [];
@@ -69,6 +72,7 @@ void main() {
                 imported.add(preview);
                 return 2;
               },
+              loadHouseholdSecret: (id) async => householdSecrets[id],
               onAddFriend: friendDrafts.add,
               onClose: () {},
             ),
@@ -133,11 +137,75 @@ void main() {
       );
       await pumpPanel(tester);
       await paste(tester, shareCode);
+      expect(find.text(unknownFriendPrompt('Dana')), findsOneWidget);
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(friendDrafts.single.name, 'Dana');
       expect(friendDrafts.single.friendProfileId, 'dana-profile');
       expect(friendDrafts.single.secret, isNull);
+    });
+
+    testWidgets('a household sender is offered with their secret', (
+      tester,
+    ) async {
+      householdSecrets['dana-profile'] = 'DANAKEY1';
+      checkResult = const UnknownSender(
+        profileId: 'dana-profile',
+        name: 'Dana',
+      );
+      await pumpPanel(tester);
+      await paste(tester, shareCode);
+      expect(
+        find.text(householdFriendPrompt('Dana', alreadyFriend: false)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(friendDrafts, isEmpty);
+
+      await tester.tap(find.text('IMPORT NOW'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(friendDrafts.single.friendProfileId, 'dana-profile');
+      expect(friendDrafts.single.secret, 'DANAKEY1');
+    });
+
+    const savedWithoutSecret = MissingSecret(
+      contact: LocalContact(
+        id: 'contact-dana',
+        profileId: 'me',
+        name: 'Dana',
+        updatedAt: 1,
+        friendProfileId: 'dana-profile',
+      ),
+    );
+
+    testWidgets('a friend saved without a secret is told to paste the invite', (
+      tester,
+    ) async {
+      checkResult = savedWithoutSecret;
+      await pumpPanel(tester);
+      await paste(tester, shareCode);
+      expect(find.text(missingSecretMessage('Dana')), findsOneWidget);
+      expect(friendDrafts, isEmpty);
+    });
+
+    testWidgets('a household friend saved without a secret is offered it', (
+      tester,
+    ) async {
+      householdSecrets['dana-profile'] = 'DANAKEY1';
+      checkResult = savedWithoutSecret;
+      await pumpPanel(tester);
+      await paste(tester, shareCode);
+      expect(
+        find.text(householdFriendPrompt('Dana', alreadyFriend: true)),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(friendDrafts.single.name, 'Dana');
+      expect(friendDrafts.single.secret, 'DANAKEY1');
     });
   });
 

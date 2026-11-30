@@ -22,6 +22,7 @@ import {
   type RatingChoice,
 } from "../lib/pageFilter";
 import type { usePageFilter } from "../lib/usePageFilter";
+import type { MediaType } from "../lib/titleIdentity";
 import Portal from "./Portal";
 
 type PageFilterState = ReturnType<typeof usePageFilter>;
@@ -32,6 +33,13 @@ const RATING_CHOICE_LABELS: Record<RatingChoice, string> = {
   notForMe: ratingLabel(1)!,
   unrated: "Unrated",
 };
+
+// The Type group's choices, in order: null is both.
+const TYPE_CHOICES: Array<{ value: MediaType | null; label: string }> = [
+  { value: null, label: "Both" },
+  { value: "tv", label: "TV" },
+  { value: "movie", label: "Movies" },
+];
 
 function toggled<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
@@ -154,6 +162,37 @@ function PageFilterSheet({
         </header>
 
         <div className="flex-1 overflow-y-auto min-h-0 px-5 space-y-6">
+          {groups.mediaType && (
+            <section>
+              <GroupLabel>Type</GroupLabel>
+              {/* One choice, unlike the other groups: picking TV and Movies
+                  would mean both, which is no filter. */}
+              <div
+                role="radiogroup"
+                aria-label="Type"
+                className="flex gap-2 p-1 bg-zinc-100 dark:bg-zinc-800 rounded-xl"
+              >
+                {TYPE_CHOICES.map((choice) => (
+                  <button
+                    key={choice.label}
+                    type="button"
+                    role="radio"
+                    aria-checked={filter.mediaType === choice.value}
+                    onClick={() => update({ mediaType: choice.value })}
+                    className={cn(
+                      "flex-1 py-2 px-3 rounded-lg text-xs font-bold transition-all",
+                      filter.mediaType === choice.value
+                        ? "bg-white dark:bg-zinc-700 shadow-sm text-indigo-600"
+                        : "text-zinc-500",
+                    )}
+                  >
+                    {choice.label}
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
           <section>
             <GroupLabel>Recommended by</GroupLabel>
             {people.length === 0 ? (

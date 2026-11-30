@@ -103,6 +103,19 @@ class SyncClient {
     return secret;
   }
 
+  /// Another household profile's share secret, for an import to offer to
+  /// fill in on that friend. Null when [profileId] isn't a profile in this
+  /// household (a private profile's secret stays on its device).
+  Future<String?> fetchHouseholdSecret(String profileId) async {
+    final response = await _httpClient.get(
+      _uri('/api/share/household-secret/${Uri.encodeComponent(profileId)}'),
+      headers: await _headers(),
+    );
+    if (response.statusCode == 404) return null;
+    final secret = _expectSuccess(response)['shareSecret'];
+    return secret is String && secret.isNotEmpty ? secret : null;
+  }
+
   /// The server's backup of every profile (`mytv-backup-full`), as the
   /// file's text. It is passed on untouched, so its integrity hash holds.
   Future<String> getFullBackup() async {

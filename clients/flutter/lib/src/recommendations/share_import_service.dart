@@ -140,6 +140,14 @@ class UnknownSender extends ShareImportCheck {
   final String name;
 }
 
+/// The sender is a friend saved without a shared secret, so nothing could
+/// open the code.
+class MissingSecret extends ShareImportCheck {
+  const MissingSecret({required this.contact});
+
+  final LocalContact contact;
+}
+
 /// The sender is a friend, but none of the stored secrets opens the code.
 class SecretMismatch extends ShareImportCheck {
   const SecretMismatch();
@@ -220,6 +228,9 @@ class ShareImportService {
         secrets: [for (final contact in contacts) ?contact.secret],
       );
     } on ShareDecryptException {
+      if ((contact.secret ?? '').trim().isEmpty) {
+        return MissingSecret(contact: contact);
+      }
       return const SecretMismatch();
     } on UnreadableShareException {
       return const UnreadableShareCode();

@@ -355,6 +355,34 @@ test("Accept carries the recommendation's recommenders to the new show", async (
   }
 });
 
+// The recommendation's service is where the recommender watches it, so
+// Accept never copies it or adds it to Sources.
+test("Accept gives the show the service the client picked and adds no source", async () => {
+  const { server, baseUrl } = await startApp([recommendationsRoutes]);
+  try {
+    const accept = async (id: string, mediaType: string, service: string | null) => {
+      db.prepare(
+        "INSERT INTO recommendations (id, userId, profileId, title, service, mediaType) VALUES (?, 'local', ?, ?, 'Netflix', ?)",
+      ).run(id, PROFILE, id, mediaType);
+      const response = await fetch(`${baseUrl}/api/recommendations/${id}/accept`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ service }),
+      });
+      assert.equal(response.status, 200);
+      const { showId } = (await response.json()) as { showId: string };
+      return rows("SELECT service FROM shows WHERE id = ?", showId)[0];
+    };
+
+    assert.deepEqual(await accept("picked-show", "tv", " Hulu "), { service: "Hulu" });
+    assert.deepEqual(await accept("unpicked-show", "tv", null), { service: null });
+    assert.deepEqual(await accept("picked-movie", "movie", "Hulu"), { service: null });
+    assert.deepEqual(rows("SELECT name FROM sources WHERE profileId = ?", PROFILE), []);
+  } finally {
+    server.close();
+  }
+});
+
 test("a format 4 full backup's link tables become recommender rows", () => {
   const result = upgradeBackupFormat({
     type: "mytv-backup-full",

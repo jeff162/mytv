@@ -116,6 +116,23 @@ function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[])
 }
 
 /**
+ * The share secret of another profile in this household, for a friend
+ * added from that profile's share code. The client offers to fill it in
+ * and saves it only if the user says yes. A private profile's secret stays
+ * on its device, so only household profiles have one here.
+ */
+router.get("/api/share/household-secret/:profileId", authMiddleware, (req: AuthedRequest, res) => {
+  const profileId = req.params.profileId;
+  const member = findHouseholdMember(req.accountId!, profileId);
+  const secret =
+    member && !member.private && profileId !== req.profileId
+      ? getProfileShareSecret(profileId)
+      : null;
+  if (!secret) return res.status(404).json({ error: "Not a profile in this household" });
+  res.json({ shareSecret: secret });
+});
+
+/**
  * Everyone the active profile can send to: the household's profiles and
  * the private profiles registered from devices, each marked `private`.
  */
@@ -438,6 +455,16 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     }
 
     const result = decryptBundle(envelope, candidateSecrets);
+    if ("error" in result && !contact.secret?.trim()) {
+      // The friend was saved without a secret, so nothing could open it.
+      // `senderName` lets the client keep these fields (src/lib/api.ts).
+      return res.status(401).json({
+        error: `You added ${contact.name} without their shared secret, so this code can't be opened. Paste ${contact.name}'s friend invite here to finish adding them.`,
+        missingSecret: true,
+        friendProfileId: envelope.senderId,
+        senderName: contact.name,
+      });
+    }
     if ("error" in result) {
       return res.status(401).json({
         error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})`,
@@ -468,7 +495,11 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
         watchingCount: shows.filter(
           (show, index) => kinds[index] === "duplicate" && findLibraryShowId(req.profileId!, show),
         ).length,
-        shows: shows.map((s) => ({ title: s.title, posterUrl: s.posterUrl })),
+        shows: shows.map((s) => ({
+          title: s.title,
+          mediaType: s.mediaType,
+          posterUrl: s.posterUrl,
+        })),
         from: contact.name,
       });
     }

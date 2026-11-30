@@ -668,10 +668,30 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                // A movie is only here once watched (in the archive), and
-                // has no service or position to show.
+                // A movie is only here once watched (in the archive): it
+                // has no position, and its service is where it was watched.
                 if (MovieAvailabilityRules.isMovie(show))
-                  const MediaTypeBadge(mediaType: MediaType.movie)
+                  Row(
+                    spacing: 6,
+                    children: [
+                      const MediaTypeBadge(mediaType: MediaType.movie),
+                      if (presentation.serviceLabel.isNotEmpty)
+                        Flexible(
+                          child: Text(
+                            'Watched on ${presentation.serviceLabel}'
+                                .toUpperCase(),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 9,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: 0.9,
+                              color: palette.textTertiary,
+                            ),
+                          ),
+                        ),
+                    ],
+                  )
                 else
                   Wrap(
                     spacing: 6,

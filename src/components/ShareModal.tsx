@@ -17,6 +17,7 @@ import { profileDisplayLabel } from "../lib/profileLabels";
 import { alreadyHasLabel, householdSendMessage } from "../lib/householdShare";
 import { countSentToFriend, sentSummary, type SentRecord } from "../lib/sentRecord";
 import type { HouseholdRecipient, ShareBundle } from "../lib/types";
+import { MediaTypeBadge } from "./MediaType";
 
 export const ShareModal = ({
   isOpen,
@@ -501,9 +502,12 @@ export const ShareModal = ({
                         >
                           {s.title}
                         </p>
-                        <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest">
-                          {getDisplaySourceName(s.service, sources)}
-                        </p>
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <MediaTypeBadge mediaType={s.mediaType} />
+                          <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
+                            {getDisplaySourceName(s.service, sources)}
+                          </p>
+                        </div>
                         {shareMode === "local" && alreadyHas[s.id]?.length > 0 && (
                           <p className="text-[11px] text-amber-600 dark:text-amber-500 font-bold truncate">
                             {alreadyHasLabel(alreadyHas[s.id].map(profileLabel))}
@@ -610,11 +614,14 @@ export const ShareModal = ({
                                 <p className="font-bold text-sm truncate text-zinc-900 dark:text-zinc-100">
                                   {show.title}
                                 </p>
-                                {show.service && (
-                                  <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
-                                    {show.service}
-                                  </p>
-                                )}
+                                <div className="flex items-center gap-1.5 min-w-0">
+                                  <MediaTypeBadge mediaType={show.mediaType ?? "tv"} />
+                                  {show.service && (
+                                    <p className="text-[10px] text-zinc-400 font-black uppercase tracking-widest truncate">
+                                      {show.service}
+                                    </p>
+                                  )}
+                                </div>
                               </div>
                             </li>
                           ))}

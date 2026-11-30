@@ -41,6 +41,20 @@ void main() {
     });
   }
 
+  final watchedOn = fixture['watchedOn'] as Map<String, dynamic>;
+  for (final watchedOnCase
+      in (watchedOn['cases'] as List<dynamic>).cast<Map<String, dynamic>>()) {
+    test('watched on fixture: ${watchedOnCase['id']}', () {
+      final result = MovieAvailabilityRules.watchedOnSuggestions(
+        _map(watchedOnCase['tmdbData']),
+        _sources(watchedOnCase['sources']),
+      );
+      final expected = watchedOnCase['expected'] as Map<String, dynamic>;
+      expect(result.matches, expected['matches']);
+      expect(result.prefill, expected['prefill']);
+    });
+  }
+
   test('movie sections fixture: membership and order', () {
     final sections = fixture['sections'] as Map<String, dynamic>;
     final shows = (sections['shows'] as List<dynamic>)

@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { suggestServices } from "../../src/lib/sourceGraph";
+import {
+  elsewhereAvailability,
+  recommendationServices,
+  suggestServices,
+  type ElsewhereAvailability,
+} from "../../src/lib/sourceGraph";
+import type { MediaType } from "../../src/lib/titleIdentity";
 import type { Source, TmdbShowData } from "../../src/lib/types";
 
 type FixtureSource = {
@@ -48,5 +54,48 @@ for (const fixtureCase of fixture.cases) {
       suggestServices(fixtureCase.tmdbData, fixtureCase.sources.map(asSource)),
       fixtureCase.expected,
     );
+  });
+}
+
+type RecommendationFixture = {
+  cases: Array<{
+    id: string;
+    sources: FixtureSource[];
+    recommendation: { mediaType: MediaType; service: string | null };
+    tmdbData: TmdbShowData | null;
+    expected: string[];
+  }>;
+  elsewhere: {
+    cases: Array<{
+      id: string;
+      tmdbData: TmdbShowData | null;
+      expected: ElsewhereAvailability | null;
+    }>;
+  };
+};
+
+const recommendationFixture = JSON.parse(
+  readFileSync(
+    new URL("../../test/fixtures/recommendation-services.json", import.meta.url),
+    "utf8",
+  ),
+) as RecommendationFixture;
+
+for (const fixtureCase of recommendationFixture.cases) {
+  test(`recommendation services fixture: ${fixtureCase.id}`, () => {
+    assert.deepEqual(
+      recommendationServices(
+        fixtureCase.recommendation,
+        fixtureCase.tmdbData,
+        fixtureCase.sources.map(asSource),
+      ),
+      fixtureCase.expected,
+    );
+  });
+}
+
+for (const fixtureCase of recommendationFixture.elsewhere.cases) {
+  test(`recommendation elsewhere fixture: ${fixtureCase.id}`, () => {
+    assert.deepEqual(elsewhereAvailability(fixtureCase.tmdbData), fixtureCase.expected);
   });
 }

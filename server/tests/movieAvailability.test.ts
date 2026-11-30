@@ -5,6 +5,7 @@ import test from "node:test";
 import {
   availableSinceAfterRefresh,
   movieAvailability,
+  watchedOnSuggestions,
   watchNowMovieSections,
 } from "../../src/lib/movieAvailability";
 import type { Show, Source, TmdbShowData } from "../../src/lib/types";
@@ -50,6 +51,14 @@ type Fixture = {
       tmdbData: TmdbShowData | null;
     }>;
     expected: { available: string[]; elsewhere: string[]; coming: string[] };
+  };
+  watchedOn: {
+    cases: Array<{
+      id: string;
+      sources: FixtureSource[];
+      tmdbData: TmdbShowData | null;
+      expected: ReturnType<typeof watchedOnSuggestions>;
+    }>;
   };
 };
 
@@ -122,3 +131,12 @@ test("movie sections fixture: membership and order", () => {
     fixture.sections.expected,
   );
 });
+
+for (const fixtureCase of fixture.watchedOn.cases) {
+  test(`watched on fixture: ${fixtureCase.id}`, () => {
+    assert.deepEqual(
+      watchedOnSuggestions(fixtureCase.tmdbData, fixtureCase.sources.map(asSource)),
+      fixtureCase.expected,
+    );
+  });
+}

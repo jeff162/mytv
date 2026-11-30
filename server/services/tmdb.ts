@@ -55,8 +55,7 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
 
 // Just the `/tv/:id` response, one request, without providers or the
 // per-season episode dates `fetchShowDetailsWithProviders` adds. Enough
-// for a recommendation card (year, seasons, rating) and for Update
-// Progress's season list.
+// for Update Progress's season list.
 export async function fetchBasicShowDetails(tmdbId: number | string): Promise<any | null> {
   const key = tmdbApiKey();
   if (!key) return null;
@@ -247,20 +246,6 @@ export function readSearchSuggestions(payload: any): TmdbSearchSuggestion[] {
   return suggestions;
 }
 
-// `/movie/:id` with its release dates, one request. Enough for a
-// recommendation card, like `fetchBasicShowDetails`.
-export async function fetchBasicMovieDetails(
-  tmdbId: number | string,
-  region = tmdbWatchRegion(),
-): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  const details = await fetchJson(
-    `${TMDB_BASE}/movie/${tmdbId}?api_key=${key}&language=en-US&append_to_response=release_dates`,
-  );
-  return details ? withRegionalReleaseDates(details, region) : null;
-}
-
 // A movie's details with its providers, as a show stores them.
 export async function fetchMovieDetailsWithProviders(
   tmdbId: number | string,
@@ -314,10 +299,27 @@ export function fetchTitleDetailsWithProviders(
     : fetchShowDetailsWithProviders(tmdbId, undefined, currentSeason);
 }
 
-// A title's details in one request, as a recommendation stores them.
-export function fetchBasicTitleDetails(
+// A title's details in one request, as a recommendation stores them: a
+// movie's as a show stores them, and a show's with its providers but
+// without the per-season episode dates a show in the library keeps. The
+// providers say which of the profile's sources it can be watched on.
+// Flutter's `TmdbService.fetchTitleDetails` stores the same.
+export async function fetchRecommendationDetails(
   mediaType: MediaType,
   tmdbId: number | string,
+  region = tmdbWatchRegion(),
 ): Promise<any | null> {
-  return mediaType === "movie" ? fetchBasicMovieDetails(tmdbId) : fetchBasicShowDetails(tmdbId);
+  if (mediaType === "movie") return fetchMovieDetailsWithProviders(tmdbId, region);
+  const key = tmdbApiKey();
+  if (!key) return null;
+  const response = await fetchJson(
+    `${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US&append_to_response=watch/providers`,
+  );
+  if (!response) return null;
+  const { "watch/providers": watchProviders, ...details } = response;
+  return {
+    ...details,
+    watch_region: region,
+    watch_providers: watchProviders?.results?.[region] ?? null,
+  };
 }

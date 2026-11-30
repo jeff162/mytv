@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/home/page_filter_sheet.dart';
 import 'package:mytv_flutter/src/home/page_filter_store.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/page_filter.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 LocalRecommender _row(String parentId, String name, {String? contactId}) =>
     LocalRecommender(
@@ -72,9 +73,8 @@ void main() {
     expect(changes.last.ratings, {RatingChoice.liked});
   });
 
-  testWidgets('Recs offers only Recommended by, and Clear keeps the rest', (
-    tester,
-  ) async {
+  testWidgets('Recs offers only Recommended by and Type, and Clear keeps the '
+      'rest', (tester) async {
     final changes = await openSheet(
       tester,
       page: FilterPage.recs,
@@ -85,6 +85,7 @@ void main() {
     );
 
     expect(find.text('Alex'), findsOneWidget);
+    expect(find.text('TYPE'), findsOneWidget);
     expect(find.text('OK'), findsNothing);
     expect(find.text('Suggest to others'), findsNothing);
 
@@ -97,6 +98,26 @@ void main() {
     await tester.tap(find.text('Clear'));
     await tester.pump();
     expect(changes, hasLength(1));
+  });
+
+  testWidgets('Type is one choice on the Archive, and left off Active and '
+      'Suspended', (tester) async {
+    final changes = await openSheet(tester, page: FilterPage.archive);
+    await tester.tap(find.text('Movies'));
+    await tester.pump();
+    expect(changes.last.mediaType, MediaType.movie);
+    await tester.tap(find.text('TV'));
+    await tester.pump();
+    expect(changes.last.mediaType, MediaType.tv);
+    await tester.tap(find.text('Both'));
+    await tester.pump();
+    expect(changes.last.mediaType, isNull);
+    expect(changes.last.isOn, isFalse);
+
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+    await openSheet(tester, page: FilterPage.library);
+    expect(find.text('TYPE'), findsNothing);
   });
 
   testWidgets('the header button shows a dot only while the filter is on', (

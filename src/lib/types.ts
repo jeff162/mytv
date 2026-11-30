@@ -225,8 +225,9 @@ export interface Recommendation {
   mediaType: MediaType;
   tmdbId: number | null;
   posterUrl: string | null;
-  // TMDB's `/tv/:id` or `/movie/:id` details, stored on the server and
-  // refreshed with the shows. Null until the card first fills them in.
+  // TMDB's `/tv/:id` or `/movie/:id` details with the watch region's
+  // providers, stored on the server and refreshed with the shows. Null
+  // until the card first fills them in.
   tmdbData?: TmdbShowData | null;
   createdAt?: number;
 }
@@ -494,7 +495,7 @@ export interface ShareImportResponse {
   receivedBeforeCount?: number;
   /** Shows already in the recommendations or library, which it skips. */
   duplicateCount?: number;
-  shows?: Array<{ title: string; posterUrl: string | null }>;
+  shows?: Array<{ title: string; mediaType: MediaType; posterUrl: string | null }>;
   count?: number;
   from?: string;
 }
@@ -506,6 +507,15 @@ export interface ShareImportResponse {
 export interface UnrecognizedSenderError {
   error: string;
   unrecognizedProfileId: ProfileId;
+  senderName: string;
+}
+
+// Thrown the same way when the sender is a friend saved without a shared
+// secret, so nothing could open the code. `error` says what to do.
+export interface MissingSecretError {
+  error: string;
+  missingSecret: true;
+  friendProfileId: ProfileId;
   senderName: string;
 }
 

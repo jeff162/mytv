@@ -10,7 +10,10 @@ import '../device/native_share.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommended_by_field.dart';
 import '../recommendations/recommender_rows.dart';
+import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'movie_availability.dart';
+import 'service_picker.dart';
 import 'show_payload_helper.dart';
 import 'show_rating.dart';
 import 'title_identity.dart';
@@ -38,12 +41,17 @@ class ArchiveShowRequest {
   const ArchiveShowRequest({
     required this.status,
     required this.isArchived,
+    required this.service,
     required this.payloadUpdates,
     this.recommenders,
   });
 
   final String status;
   final bool isArchived;
+
+  /// The show's service after the dialog: where a movie was watched when
+  /// the dialog asked, otherwise the service it already had.
+  final String? service;
   final Map<String, Object?> payloadUpdates;
 
   /// Who recommended the show, as the dialog left the list; null when the
@@ -155,6 +163,7 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
   required bool reviewOnly,
   RecommendedByContext? recommendedBy,
   List<RecommenderEntry> recommenders = const [],
+  List<LocalSource> sources = const [],
   VoidCallback? onDelete,
 }) {
   return showDialog<ArchiveShowRequest>(
@@ -168,6 +177,7 @@ Future<ArchiveShowRequest?> showArchiveShowDialog({
       reviewOnly: reviewOnly,
       recommendedBy: recommendedBy,
       recommenders: recommenders,
+      sources: sources,
       onDelete: onDelete,
     ),
   );
@@ -179,6 +189,7 @@ class _ArchiveShowDialog extends StatefulWidget {
     required this.reviewOnly,
     required this.recommendedBy,
     required this.recommenders,
+    required this.sources,
     required this.onDelete,
   });
 
@@ -186,6 +197,9 @@ class _ArchiveShowDialog extends StatefulWidget {
   final bool reviewOnly;
   final RecommendedByContext? recommendedBy;
   final List<RecommenderEntry> recommenders;
+
+  /// The profile's sources, for a movie's "Watched on" field.
+  final List<LocalSource> sources;
 
   /// Deletes the show, for a movie not yet watched (see [_offersDelete]).
   final VoidCallback? onDelete;
@@ -205,9 +219,18 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
   Timer? _copiedTimer;
   bool _confirmingDelete = false;
   Timer? _confirmDeleteTimer;
+  late final ({List<String> matches, String? prefill}) _watchedOnOptions;
+  late String _watchedOn;
 
   bool get _isMovie =>
       ShowPayloadHelper.mediaTypeOf(_payload) == MediaType.movie;
+
+  /// A movie being watched, or already watched, records where it was
+  /// watched as its service, as in the web's `ArchiveModal`. Until then its
+  /// availability is worked out from its providers, so a movie not yet
+  /// watched has no such field.
+  bool get _asksWatchedOn =>
+      _isMovie && (!widget.reviewOnly || widget.show.isArchived);
 
   String get _noun => _isMovie ? 'movie' : 'show';
 
@@ -244,6 +267,18 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
     _comments = TextEditingController(
       text: ShowPayloadHelper.asStringValue(_payload['comments']) ?? '',
     );
+    final tmdbData = _payload['tmdbData'];
+    _watchedOnOptions = MovieAvailabilityRules.watchedOnSuggestions(
+      tmdbData is Map ? tmdbData.cast<String, Object?>() : null,
+      widget.sources,
+    );
+    // Watching it starts from the one source it is included on; a review of
+    // one watched before this was recorded starts empty rather than
+    // guessing.
+    _watchedOn =
+        widget.show.service ??
+        (widget.reviewOnly ? null : _watchedOnOptions.prefill) ??
+        '';
   }
 
   @override
@@ -268,6 +303,9 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
       ArchiveShowRequest(
         status: status,
         isArchived: reviewOnly ? show.isArchived : true,
+        service: _asksWatchedOn
+            ? SourceHelper.normalizeOptionalValue(_watchedOn)
+            : show.service,
         payloadUpdates: {
           'rating': _rating,
           'suggestToOthers': _suggestToOthers,
@@ -382,6 +420,19 @@ class _ArchiveShowDialogState extends State<_ArchiveShowDialog> {
                     ),
                   ),
                   const SizedBox(height: 32),
+                  if (_asksWatchedOn) ...[
+                    ServicePicker(
+                      label: 'Watched on',
+                      value: _watchedOn,
+                      onChanged: (value) => setState(() => _watchedOn = value),
+                      sources: widget.sources,
+                      suggestions: ServiceSuggestions(
+                        matches: _watchedOnOptions.matches,
+                        hint: null,
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ],
                   if (widget.recommendedBy case final data?) ...[
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 4),

@@ -13,32 +13,21 @@
 // Library archive. Flutter's `MovieWatchList` matches it.
 
 import { useMemo, useState, type ReactNode } from "react";
-import { CheckCircle2, Edit3, ExternalLink, X } from "lucide-react";
+import { CheckCircle2, Edit3 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import {
   isNewlyAvailable,
-  movieProviders,
   watchNowMovieSections,
   type MovieAvailabilityLine,
   type MovieListing,
-  type MovieProviderKind,
 } from "../lib/movieAvailability";
 import type { Source } from "../lib/types";
 import { cn, formatDate, parseTmdbData, todayCalendarDate } from "../lib/utils";
 import ArchiveModal from "./ArchiveModal";
 import Portal from "./Portal";
 import JustWatchCredit from "./JustWatchCredit";
-
-const WATCH_ON_KINDS = new Set<MovieProviderKind>(["flatrate", "free", "ads"]);
-
-const PROVIDER_KIND_LABELS: Record<MovieProviderKind, string> = {
-  flatrate: "Subscription required",
-  free: "Free",
-  ads: "Free with ads",
-  rent: "Rent",
-  buy: "Buy",
-};
+import WhereToWatchModal from "./WhereToWatchModal";
 
 // Flutter's `movieAvailabilityText` writes the same.
 export function movieAvailabilityText(line: MovieAvailabilityLine, today: string): string {
@@ -75,122 +64,6 @@ function movieDetailsLine(show: AnnotatedShow): string | null {
     runtime && runtime > 0 ? `${Math.floor(runtime / 60)}h ${runtime % 60}m` : null,
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : null;
-}
-
-function MovieProvidersModal({
-  show,
-  sources,
-  onClose,
-}: {
-  show: AnnotatedShow;
-  sources: Source[];
-  onClose: () => void;
-}) {
-  const { addSource } = useLibrary();
-  const [adding, setAdding] = useState<string | null>(null);
-  const groups = movieProviders(show.tmdbData, sources);
-  // A service to watch on (not a store to rent or buy from) can be made a
-  // source from here, which moves the movie to Available when it is on.
-  const addAsSource = async (name: string) => {
-    setAdding(name);
-    try {
-      await addSource({ name, type: "streaming", isActive: 1 });
-    } finally {
-      setAdding(null);
-    }
-  };
-  const tmdbLink = parseTmdbData(show.tmdbData)?.watch_providers?.link;
-  return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      onClick={onClose}
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-zinc-900/40 backdrop-blur-sm"
-    >
-      <motion.div
-        initial={{ y: "100%", opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: "100%", opacity: 0 }}
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-label={`Where to watch ${show.title}`}
-        className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl relative max-h-[85vh] flex flex-col overflow-hidden"
-      >
-        <button
-          onClick={onClose}
-          aria-label="Close"
-          className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
-        >
-          <X size={20} />
-        </button>
-        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
-          Where to watch
-        </h2>
-        <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{show.title}</p>
-        <div className="flex-1 overflow-y-auto min-h-0 space-y-4">
-          {groups.length === 0 ? (
-            <p className="text-sm text-zinc-400 italic">
-              No streaming, rental or purchase options in your region yet.
-            </p>
-          ) : (
-            groups.map((group) => (
-              <section key={group.kind}>
-                <h3 className="text-[10px] font-black uppercase tracking-widest text-zinc-400 mb-1.5">
-                  {PROVIDER_KIND_LABELS[group.kind]}
-                </h3>
-                <ul className="space-y-1">
-                  {group.providers.map((provider) => (
-                    <li
-                      key={provider.name}
-                      className="flex items-center justify-between gap-2 text-sm text-zinc-800 dark:text-zinc-200"
-                    >
-                      <span className="truncate">{provider.name}</span>
-                      {!provider.source && WATCH_ON_KINDS.has(group.kind) && (
-                        <button
-                          type="button"
-                          onClick={() => addAsSource(provider.name)}
-                          disabled={adding !== null}
-                          className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1.5 py-0.5 rounded shrink-0 disabled:opacity-50"
-                        >
-                          {adding === provider.name ? "Adding…" : "Add as source"}
-                        </button>
-                      )}
-                      {provider.source && (
-                        <span
-                          className={cn(
-                            "text-[8px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded shrink-0",
-                            provider.source.active
-                              ? "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400"
-                              : "bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-500",
-                          )}
-                        >
-                          {provider.source.active ? "Your source" : "Paused"}
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            ))
-          )}
-        </div>
-        <div className="mt-4 pt-3 border-t border-zinc-100 dark:border-zinc-800 flex items-center justify-between gap-3">
-          <JustWatchCredit />
-          {tmdbLink && (
-            <a
-              href={tmdbLink}
-              target="_blank"
-              rel="noreferrer"
-              className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 shrink-0"
-            >
-              Details on TMDB <ExternalLink size={10} />
-            </a>
-          )}
-        </div>
-      </motion.div>
-    </motion.div>
-  );
 }
 
 function MovieCard({
@@ -353,8 +226,10 @@ export default function MovieWatchList({
       <AnimatePresence>
         {providersFor && (
           <Portal>
-            <MovieProvidersModal
-              show={providersFor}
+            <WhereToWatchModal
+              heading="Where to watch"
+              subheading={providersFor.title}
+              tmdbData={providersFor.tmdbData}
               sources={sources}
               onClose={() => setProvidersFor(null)}
             />

@@ -39,6 +39,7 @@ import 'src/recommendations/recommendation_mutation_service.dart';
 import 'src/recommendations/recommended_by_field.dart';
 import 'src/recommendations/recommender_rows.dart';
 import 'src/recommendations/sent_record.dart';
+import 'src/recommendations/service_choice_dialog.dart';
 import 'src/recommendations/share_bundle.dart';
 import 'src/recommendations/share_sheet.dart';
 import 'src/scheduler/task_error_policy.dart';
@@ -1052,6 +1053,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       recommenders: recommendedBy == null
           ? const []
           : recommenderEntriesOf(recommendedBy, 'show', show.id),
+      sources: data?.sources ?? const [],
       onDelete: () => unawaited(_deleteLocalShow(show)),
     );
 
@@ -1059,7 +1061,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     await _updateLocalShow(
       show,
       title: show.title,
-      service: show.service,
+      service: request.service,
       status: request.status,
       isArchived: request.isArchived,
       payloadUpdates: request.payloadUpdates,
@@ -1792,11 +1794,42 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// Accepts like the web: the show is created, the page stays on Recs, and
   /// an undo toast can put the recommendation back. Returns whether it was
   /// accepted.
+  ///
+  /// The show's service is the one source it is on, the user's pick when it
+  /// is on several, and none when it is on none or is a movie
+  /// (`SourceHelper.recommendationServices`). Dismissing the pick accepts
+  /// nothing.
   Future<bool> _acceptRecommendation(LocalRecommendation recommendation) async {
+    final HomeSnapshot data;
+    try {
+      data = await _snapshotFuture;
+    } catch (_) {
+      _showMessage('Failed to accept recommendation.');
+      return false;
+    }
+    final options = SourceHelper.recommendationServices(
+      mediaType: ShowPayloadHelper.mediaTypeOf(
+        ShowPayloadHelper.decodeObjectMap(recommendation.rawJson),
+      ),
+      service: recommendation.service,
+      tmdbData: recommendation.tmdbData,
+      sources: data.sources,
+    );
+    String? service = options.firstOrNull;
+    if (options.length > 1) {
+      if (!mounted) return false;
+      service = await showServiceChoiceDialog(
+        context,
+        title: recommendation.title,
+        options: options,
+        labelFor: (name) => sourceLabel(name, data.sources),
+      );
+      if (service == null) return false;
+    }
+
     final LocalShow show;
     final List<RecommenderEntry> recommenders;
     try {
-      final data = await _snapshotFuture;
       // Kept for Undo, which puts them back on the restored recommendation.
       recommenders = await _recommendationMutationService.recommendersOf(
         profileId: recommendation.profileId,
@@ -1804,9 +1837,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         parentId: recommendation.id,
       );
       final tmdbBundle = await _fetchTmdbBundleForAccept(recommendation);
-      await _maybeCreateServiceSource(recommendation.service, data.sources);
       show = await _recommendationMutationService.acceptRecommendation(
         recommendation,
+        service: service,
         tmdbBundle: tmdbBundle,
       );
     } catch (e) {
@@ -1845,7 +1878,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Like the web's undo, a service added to Sources by the accept stays.
   Future<void> _undoAcceptRecommendation(
     LocalRecommendation recommendation,
     LocalShow show,
@@ -1940,6 +1972,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _afterLocalChange(_contactMutationService.deleteContact(contact)),
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
+      loadHouseholdSecret: _loadHouseholdSecret,
       initialDraft: draft,
     );
   }
@@ -2810,14 +2843,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onUpdateProgress: _showUpdateProgressDialog,
       onEditNotes: _showNotesDialog,
       onArchiveMovie: _showArchiveShowDialog,
-      onAddMovieSource: (name) => _createLocalSource(
-        name: name,
-        type: 'streaming',
-        networkName: null,
-        aliasForSourceId: null,
-        providedBySourceId: null,
-        suspendedAt: null,
-      ),
+      onAddMovieSource: _addStreamingSource,
       view: _watchNowView,
       onViewChanged: _setWatchNowView,
       profileButton: _buildProfileChooser(data),
@@ -2964,14 +2990,19 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
-    final pageFilter = _pageFilterFor(data, FilterPage.library);
+    // The Archive is its own page to the filter, because it alone holds
+    // movies and reads the Type group (`FilterPage`).
+    final pageFilter = _pageFilterFor(
+      data,
+      _libraryBucketIndex == 2 ? FilterPage.archive : FilterPage.library,
+    );
     // The tabs, their counts and the lists all show only what the filter
     // keeps; only whether the Suspended tab is offered reads the whole
     // library, so the tab does not vanish while the filter hides its shows.
     final (
       active: activeShows,
       suspended: suspendedShows,
-      archived: archivedShows,
+      archived: _,
     ) = LibraryOrdering.buckets(
       filterShows(
         data.shows,
@@ -2981,6 +3012,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       ),
       data.sources,
     );
+    final archivedShows = LibraryOrdering.buckets(
+      filterShows(
+        data.shows,
+        data.recommenders,
+        pageFilter.filter,
+        FilterPage.archive,
+      ),
+      data.sources,
+    ).archived;
     final hasSuspendedShows = LibraryOrdering.buckets(
       data.shows,
       data.sources,
@@ -3541,6 +3581,25 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (data != null) unawaited(_refreshHouseholdInbox(data));
   }
 
+  /// Adds [name] as a streaming source that is on, from a Where to watch
+  /// dialog.
+  Future<void> _addStreamingSource(String name) => _createLocalSource(
+    name: name,
+    type: 'streaming',
+    networkName: null,
+    aliasForSourceId: null,
+    providedBySourceId: null,
+    suspendedAt: null,
+  );
+
+  /// Another household profile's share secret, for an import to offer;
+  /// null without a server.
+  Future<String?> _loadHouseholdSecret(String profileId) async {
+    final serverUrl = _lastSnapshot?.config.serverBaseUrl.trim() ?? '';
+    if (serverUrl.isEmpty) return null;
+    return _withSyncClient((client) => client.fetchHouseholdSecret(profileId));
+  }
+
   /// Runs [action] with a client for the household server.
   Future<T> _withSyncClient<T>(
     Future<T> Function(SyncClient client) action,
@@ -3591,6 +3650,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _showFriendNetworkSheet(data.session, draft),
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
+      loadHouseholdSecret: _loadHouseholdSecret,
+      onAddSource: _addStreamingSource,
       householdInbox: _householdInbox.items,
       householdInboxOffline: _householdInbox.offline,
       onAcceptInboxItem: (item) => unawaited(_acceptHouseholdInboxItem(item)),

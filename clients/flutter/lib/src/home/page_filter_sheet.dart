@@ -6,8 +6,10 @@ import 'package:material_ui/material_ui.dart';
 import '../local/local_models.dart';
 import '../shows/page_filter.dart';
 import '../shows/show_rating.dart';
+import '../shows/title_identity.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
+import '../theme/segmented_toggle.dart';
 import 'page_header.dart';
 
 // The page filter's header button, its sheet, and the empty state a page
@@ -162,6 +164,7 @@ class _PageFilterSheetState extends State<_PageFilterSheet> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 24,
                   children: [
+                    if (groups.mediaType) _buildMediaType(),
                     _buildPeople(palette),
                     if (groups.rating) _buildRatings(),
                     if (groups.suggestToOthers) _buildSuggestToOthers(palette),
@@ -273,6 +276,26 @@ class _PageFilterSheetState extends State<_PageFilterSheet> {
                 ),
             ],
           ),
+      ],
+    );
+  }
+
+  // One choice, unlike the other groups: picking TV and Movies would mean
+  // both, which is no filter.
+  Widget _buildMediaType() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const _GroupLabel('TYPE'),
+        SegmentedToggle<MediaType?>(
+          value: _filter.mediaType,
+          options: const [
+            (null, 'Both'),
+            (MediaType.tv, 'TV'),
+            (MediaType.movie, 'Movies'),
+          ],
+          onChanged: (value) => _update(_filter.withMediaType(value)),
+        ),
       ],
     );
   }

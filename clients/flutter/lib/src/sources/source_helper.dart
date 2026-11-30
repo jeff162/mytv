@@ -2,6 +2,13 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import '../local/local_models.dart';
+import '../shows/title_identity.dart';
+
+/// What [SourceHelper.elsewhereAvailability] found.
+enum ElsewhereKind { streaming, rentOrBuy, notStreaming }
+
+/// [names] are the services streaming it, for [ElsewhereKind.streaming].
+typedef ElsewhereAvailability = ({ElsewhereKind kind, List<String> names});
 
 /// The source link rules of the web's `src/lib/sourceGraph.ts`, held to the
 /// same results by `test/fixtures/source-rules.json`.
@@ -288,6 +295,64 @@ class SourceHelper {
     return ServiceSuggestions(
       matches: matches,
       hint: matches.isEmpty ? candidates.firstOrNull : null,
+    );
+  }
+
+  /// Which of the profile's sources a recommendation can be watched on, for
+  /// its card and the service Accept gives the show. The web's
+  /// `recommendationServices` in `src/lib/sourceGraph.ts` explains the
+  /// rule: TMDB decides, and the recommender's own service counts only when
+  /// TMDB matched none and it is one of the sources. A movie has none. Both
+  /// are held to the same results by
+  /// `test/fixtures/recommendation-services.json`.
+  static List<String> recommendationServices({
+    required MediaType mediaType,
+    required String? service,
+    required Map<String, Object?>? tmdbData,
+    required List<LocalSource> sources,
+  }) {
+    if (mediaType == MediaType.movie) return const [];
+    final matches = suggestServices(tmdbData, sources).matches;
+    if (matches.isNotEmpty) return matches;
+    final name = normalizeOptionalValue(service);
+    final own = name == null ? null : sourceByServiceName(sources, name);
+    return own == null ? const [] : [aliasRootSource(own, sources).name];
+  }
+
+  /// The web's `elsewhereAvailability`: where a show is available when it
+  /// is on none of the profile's sources, for its recommendation card.
+  /// `streaming` with the services streaming it (subscription, then
+  /// ad-supported, then free, each in TMDB's order, a name once), else
+  /// `rentOrBuy`, else `notStreaming`. Null without TMDB data. Held to the
+  /// web's results by the `elsewhere` cases in
+  /// `test/fixtures/recommendation-services.json`.
+  static ElsewhereAvailability? elsewhereAvailability(
+    Map<String, Object?>? tmdbData,
+  ) {
+    if (tmdbData == null) return null;
+    final providers = tmdbData['watch_providers'];
+    Object? kind(String name) => providers is Map ? providers[name] : null;
+    List<String> clean(Iterable<String> names) => [
+      for (final name in names)
+        if (name.trim().isNotEmpty) name.trim(),
+    ];
+    final streaming = clean([
+      ...byDisplayPriority(kind('flatrate')),
+      ...byDisplayPriority(kind('ads')),
+      ...byDisplayPriority(kind('free')),
+    ]).toSet().toList();
+    if (streaming.isNotEmpty) {
+      return (kind: ElsewhereKind.streaming, names: streaming);
+    }
+    final stores = clean([
+      ...byDisplayPriority(kind('rent')),
+      ...byDisplayPriority(kind('buy')),
+    ]);
+    return (
+      kind: stores.isEmpty
+          ? ElsewhereKind.notStreaming
+          : ElsewhereKind.rentOrBuy,
+      names: const <String>[],
     );
   }
 

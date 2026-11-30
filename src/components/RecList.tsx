@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { cn, getRecommendationDetails } from "../lib/utils";
+import { cn, getRecommendationDetails, parseTmdbData, todayCalendarDate } from "../lib/utils";
 import { ContactSheet } from "./ContactSheet";
 import { ShareModal } from "./ShareModal";
 import Portal from "./Portal";
@@ -36,24 +36,140 @@ import { FilterEmptyState, PageFilterButton } from "./PageFilter";
 import { filterRecommendations } from "../lib/pageFilter";
 import { usePageFilter } from "../lib/usePageFilter";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
-import { getDisplaySourceName } from "../lib/sourceGraph";
+import {
+  getDisplaySourceName,
+  getEffectiveActive,
+  getSourceByServiceName,
+  elsewhereAvailability,
+  recommendationServices,
+} from "../lib/sourceGraph";
+import { movieAvailability } from "../lib/movieAvailability";
+import { movieAvailabilityText } from "./MovieWatchList";
+import JustWatchCredit from "./JustWatchCredit";
+import WhereToWatchModal from "./WhereToWatchModal";
 import type { RecommenderEntry } from "../lib/recommenders";
 import RecommendedByField from "./RecommendedByField";
-import type { TmdbSearchSuggestion } from "../lib/types";
+import type { Recommendation, Source, TmdbSearchSuggestion } from "../lib/types";
 import { isSameTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
+import { unreadableCodeStep } from "../lib/friendSecret";
+
+// A source's name as a card shows it, marked when it is paused.
+function sourceLabel(name: string, sources: Source[]): string {
+  const source = getSourceByServiceName(sources, name);
+  const label = getDisplaySourceName(name, sources);
+  return source && !getEffectiveActive(source, sources) ? `${label} · paused` : label;
+}
+
+// Where this profile can watch a recommendation, for its card: a movie's
+// availability line as Watch Now's Movies view writes it, or the sources a
+// show is on, or where else it is when it is on none of them
+// (`elsewhereAvailability`). Never the recommendation's own service, which
+// is where the recommender watches it (`recommendationServices`). Null
+// when nothing is known, such as a title typed in by hand. Flutter's
+// `recommendationWatchLine` writes the same.
+function watchLine(rec: Recommendation, sources: Source[], today: string): string | null {
+  const tmdbData = parseTmdbData(rec.tmdbData);
+  if (rec.mediaType === "movie") {
+    return tmdbData
+      ? movieAvailabilityText(movieAvailability(tmdbData, sources, today).line, today)
+      : null;
+  }
+  const names = recommendationServices(rec, tmdbData, sources);
+  if (names.length > 0) {
+    return `On ${names.map((name) => sourceLabel(name, sources)).join(", ")}`;
+  }
+  const elsewhere = elsewhereAvailability(tmdbData);
+  switch (elsewhere?.kind) {
+    case "streaming": {
+      const shown = elsewhere.names.slice(0, ELSEWHERE_NAMES_SHOWN);
+      const more = elsewhere.names.length - shown.length;
+      return `Not on your sources · streaming on ${shown.join(", ")}${more > 0 ? ` +${more}` : ""}`;
+    }
+    case "rentOrBuy":
+      return "Not on your sources · rent or buy";
+    case "notStreaming":
+      return "Not streaming";
+    default:
+      return null;
+  }
+}
+
+// Services named on a card before "+N"; the rest are in Where to watch.
+const ELSEWHERE_NAMES_SHOWN = 2;
+
+// Asks which source a show will be watched on when Accept finds it on more
+// than one of the profile's sources. `onDone` gets the pick, or null when
+// the dialog is dismissed, which accepts nothing.
+function ServiceChoiceModal({
+  title,
+  options,
+  sources,
+  onDone,
+}: {
+  title: string;
+  options: string[];
+  sources: Source[];
+  onDone: (service: string | null) => void;
+}) {
+  return (
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={() => onDone(null)}
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-4 pb-24 sm:pb-4 bg-zinc-900/40 backdrop-blur-sm"
+    >
+      <motion.div
+        initial={{ y: "100%", opacity: 0 }}
+        animate={{ y: 0, opacity: 1 }}
+        exit={{ y: "100%", opacity: 0 }}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-label={`Where will you watch ${title}?`}
+        className="bg-white dark:bg-zinc-900 w-full max-w-sm rounded-3xl p-6 shadow-2xl relative max-h-[85vh] flex flex-col overflow-hidden"
+      >
+        <button
+          onClick={() => onDone(null)}
+          aria-label="Close"
+          className="absolute top-4 right-4 p-2 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100 transition-colors"
+        >
+          <X size={20} />
+        </button>
+        <h2 className="text-lg font-bold text-zinc-900 dark:text-zinc-100 italic tracking-tight pr-10">
+          Where will you watch it?
+        </h2>
+        <p className="text-xs text-zinc-500 mb-4 truncate pr-10">{title}</p>
+        <div className="flex-1 overflow-y-auto min-h-0 space-y-2">
+          {options.map((name) => (
+            <button
+              key={name}
+              onClick={() => onDone(name)}
+              className="w-full text-left p-3 rounded-xl border border-zinc-100 dark:border-zinc-800 hover:bg-zinc-50 dark:hover:bg-zinc-800/50 font-bold text-sm text-zinc-900 dark:text-zinc-100 transition-colors"
+            >
+              {sourceLabel(name, sources)}
+            </button>
+          ))}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
 
 function RecCard({
   rec,
   userShows = [],
+  today,
   onDelete,
   onAccept,
 }: {
   key?: React.Key;
   rec: any;
   userShows?: any[];
+  today: string;
   onDelete: (id: string) => void | Promise<void>;
-  onAccept: (id: string) => void | Promise<void>;
+  // Resolves with whether the recommendation was accepted.
+  onAccept: (id: string) => Promise<boolean>;
 }) {
   const { sources } = useLibrary();
   const { fillRecommendationDetails, recommendersFor } = useRecs();
@@ -62,6 +178,7 @@ function RecCard({
     .join(", ");
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [isAccepting, setIsAccepting] = useState(false);
+  const [showDetails, setShowDetails] = useState(false);
 
   const existingShow = userShows.find((s) => isSameTitle(s, rec));
 
@@ -75,13 +192,40 @@ function RecCard({
   // The details are stored with the recommendation and refreshed with the
   // shows; a recommendation that has none yet asks for them once.
   const details = getRecommendationDetails(rec.tmdbData);
+  const watchOn = watchLine(rec, sources, today);
   const needsDetails = !!rec.tmdbId && !rec.tmdbData;
   useEffect(() => {
     if (needsDetails) void fillRecommendationDetails(rec.id);
   }, [needsDetails, rec.id, fillRecommendationDetails]);
 
+  // A card with TMDB details opens them, with where the title can be
+  // watched; one typed in by hand has nothing more to show.
+  const canOpen = !!rec.tmdbData;
+  const open = () => {
+    if (canOpen) setShowDetails(true);
+  };
+
   return (
-    <div className="relative overflow-hidden group bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 flex gap-4 p-3">
+    <div
+      // The details open in a portal, whose clicks still bubble here
+      // through React, so only clicks on the card itself open them.
+      onClick={(e) => {
+        if (e.currentTarget.contains(e.target as Node)) open();
+      }}
+      onKeyDown={(e) => {
+        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+          e.preventDefault();
+          open();
+        }
+      }}
+      role={canOpen ? "button" : undefined}
+      tabIndex={canOpen ? 0 : undefined}
+      aria-label={canOpen ? `Details for ${rec.title}` : undefined}
+      className={cn(
+        "relative overflow-hidden group bg-white dark:bg-zinc-900 rounded-2xl border border-zinc-100 dark:border-zinc-800 flex gap-4 p-3",
+        canOpen && "cursor-pointer hover:border-indigo-200 dark:hover:border-indigo-800",
+      )}
+    >
       <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-800 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
         {rec.posterUrl ? (
           <img
@@ -100,19 +244,25 @@ function RecCard({
             <h3 className="font-bold text-zinc-900 dark:text-zinc-100 leading-tight truncate">
               {rec.title}
             </h3>
-            {duplicateBadge && (
-              <span className="inline-block mt-1 px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md w-fit">
-                {duplicateBadge}
-              </span>
-            )}
+            {/* TV or Movie, since a series and a film can share a name. */}
+            <div className="flex items-center gap-1.5 mt-1">
+              <MediaTypeBadge mediaType={rec.mediaType} />
+              {duplicateBadge && (
+                <span className="inline-block px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-800 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md w-fit">
+                  {duplicateBadge}
+                </span>
+              )}
+            </div>
           </div>
           <div className="flex gap-1 ml-auto shrink-0">
             {!duplicateBadge && (
               <button
                 disabled={isAccepting}
-                onClick={async () => {
+                onClick={async (e) => {
+                  e.stopPropagation();
                   setIsAccepting(true);
-                  await onAccept(rec.id);
+                  // Accepted, the card leaves the list.
+                  if (!(await onAccept(rec.id))) setIsAccepting(false);
                 }}
                 className="flex items-center justify-center p-1.5 rounded-lg transition-all text-indigo-400 hover:text-indigo-600 dark:hover:text-indigo-300 bg-indigo-50 dark:bg-indigo-900/30"
                 title="Accept & Watch Now"
@@ -121,7 +271,8 @@ function RecCard({
               </button>
             )}
             <button
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 if (deletingId === rec.id) {
                   onDelete(rec.id);
                   setDeletingId(null);
@@ -146,9 +297,9 @@ function RecCard({
         </div>
 
         <div className="flex items-center gap-1.5 mt-0.5 text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase tracking-tighter">
-          {rec.service && (
+          {watchOn && (
             <>
-              <span className="truncate">{getDisplaySourceName(rec.service, sources)}</span>
+              <span className="truncate">{watchOn}</span>
               <span className="text-zinc-300 mx-0.5">•</span>
             </>
           )}
@@ -185,6 +336,83 @@ function RecCard({
           </p>
         )}
       </div>
+
+      <AnimatePresence>
+        {showDetails && (
+          <Portal>
+            <WhereToWatchModal
+              heading={rec.title}
+              subheading={recommendationDetailsLine(rec)}
+              tmdbData={rec.tmdbData}
+              sources={sources}
+              about={
+                <RecommendationAbout rec={rec} recommendedBy={recommendedBy} watchOn={watchOn} />
+              }
+              onClose={() => setShowDetails(false)}
+            />
+          </Portal>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// The details line under a recommendation's title in its Where to watch
+// view: year, then seasons for a show or running time for a movie, then
+// TMDB's rating.
+function recommendationDetailsLine(rec: Recommendation): string | null {
+  const data = parseTmdbData(rec.tmdbData);
+  const details = getRecommendationDetails(data);
+  const runtime = data?.runtime;
+  const parts = [
+    details?.year,
+    rec.mediaType === "movie"
+      ? runtime && runtime > 0
+        ? `${Math.floor(runtime / 60)}h ${runtime % 60}m`
+        : null
+      : details?.seasonsCount
+        ? `${details.seasonsCount} Season${details.seasonsCount !== 1 ? "s" : ""}`
+        : null,
+    details?.rating ? `${details.rating}% on TMDB` : null,
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : null;
+}
+
+// What a recommendation's Where to watch view shows above the providers:
+// the card's watch line, the overview, a show's networks, and who
+// recommended it with their notes in full.
+function RecommendationAbout({
+  rec,
+  recommendedBy,
+  watchOn,
+}: {
+  rec: Recommendation;
+  recommendedBy: string;
+  watchOn: string | null;
+}) {
+  const data = parseTmdbData(rec.tmdbData);
+  const networks =
+    rec.mediaType === "movie"
+      ? []
+      : (data?.networks ?? []).map((network) => network.name).filter(Boolean);
+  return (
+    <div className="space-y-3">
+      {watchOn && (
+        <p className="text-xs text-indigo-600 dark:text-indigo-400 font-black">{watchOn}</p>
+      )}
+      {data?.overview && (
+        <p className="text-sm text-zinc-700 dark:text-zinc-300 leading-relaxed">{data.overview}</p>
+      )}
+      {networks.length > 0 && (
+        <p className="text-xs text-zinc-500">
+          {networks.length === 1 ? "Network" : "Networks"}: {networks.join(", ")}
+        </p>
+      )}
+      <p className="text-xs text-zinc-500 flex items-center gap-1">
+        <User size={11} className="shrink-0" />
+        <span>Recommended by {recommendedBy || "Anonymous"}</span>
+      </p>
+      {rec.notes && <p className="text-xs text-zinc-500 italic leading-relaxed">"{rec.notes}"</p>}
     </div>
   );
 }
@@ -278,9 +506,10 @@ function PendingShowList({
           ) : (
             <div className="w-6 h-8 rounded bg-zinc-200 dark:bg-zinc-700 shrink-0" />
           )}
-          <div className="text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
+          <div className="flex-1 min-w-0 text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
             {show.title}
           </div>
+          <MediaTypeBadge mediaType={show.mediaType} />
           {show.existing && (
             <span className="ml-auto shrink-0 px-1.5 py-0.5 bg-zinc-100 dark:bg-zinc-700 text-zinc-500 text-[9px] font-bold uppercase tracking-widest rounded-md">
               {existingBadge[show.existing]}
@@ -302,7 +531,7 @@ function PendingShowList({
 
 export default function RecList() {
   const { activeProfile } = useAuth();
-  const { shows } = useLibrary();
+  const { shows, sources } = useLibrary();
   const {
     recs,
     contacts,
@@ -459,20 +688,17 @@ export default function RecList() {
           setImportError("Failed to analyze bundle.");
         }
       } catch (e: any) {
-        if (
-          (e.message && e.message.includes("Friend ID not recognized")) ||
-          e.unrecognizedProfileId
-        ) {
-          const friendName = e.senderName || parsedData.senderName || "Anonymous";
-          const wantToAdd = window.confirm(
-            `This recommendation is from an unrecognized friend (${friendName}). Would you like to add them to your Friend Network now? After adding them, you can click Import again.`,
-          );
-          if (wantToAdd) {
-            setContactAddContext({
-              name: friendName,
-              profileId: e.unrecognizedProfileId || parsedData.senderId || "",
-            });
+        if (e.unrecognizedProfileId || e.missingSecret) {
+          const step = await unreadableCodeStep({
+            name: e.senderName || parsedData.senderName || "Anonymous",
+            profileId: e.unrecognizedProfileId || e.friendProfileId || parsedData.senderId || "",
+            alreadyFriend: !!e.missingSecret,
+          });
+          if (step.kind === "addFriend") {
+            setContactAddContext(step.draft);
             setShowContacts(true);
+          } else if (step.kind === "error") {
+            setImportError(step.message);
           }
         } else if (e instanceof ServerUnreachableError) {
           setImportError(IMPORT_NEEDS_SERVER);
@@ -514,6 +740,68 @@ export default function RecList() {
       console.error(error);
       toast.error("Failed to delete recommendation.");
     }
+  };
+
+  const today = todayCalendarDate();
+  // The open "Where will you watch it?" dialog, and what to do with its answer.
+  const [serviceChoice, setServiceChoice] = useState<{
+    title: string;
+    options: string[];
+    onDone: (service: string | null) => void;
+  } | null>(null);
+
+  // The source the accepted show will be watched on: the one source it is
+  // on, the user's pick when it is on several, and none when it is on none
+  // (or is a movie). Undefined when the user dismisses the pick.
+  const chooseService = (rec: Recommendation): Promise<string | null | undefined> => {
+    const options = recommendationServices(rec, parseTmdbData(rec.tmdbData), sources);
+    if (options.length <= 1) return Promise.resolve(options[0] ?? null);
+    return new Promise((resolve) => {
+      setServiceChoice({
+        title: rec.title,
+        options,
+        onDone: (service) => {
+          setServiceChoice(null);
+          resolve(service ?? undefined);
+        },
+      });
+    });
+  };
+
+  const handleAccept = async (id: string): Promise<boolean> => {
+    // Snapshot the rec so the undo can re-create it if the user changes their mind.
+    const snapshot = recs.find((r) => r.id === id);
+    if (!snapshot) return false;
+    const service = await chooseService(snapshot);
+    if (service === undefined) return false;
+    const snapshotRecommenders = recommendersFor("recommendation", id).map(
+      ({ contactId, name }) => ({ contactId, name }),
+    );
+    const newShowId = await acceptRecommendation(id, service);
+    if (!newShowId) {
+      toast.error("Failed to accept recommendation");
+      return false;
+    }
+    toast.undo(`Accepted: ${snapshot.title}`, async () => {
+      try {
+        await api.deleteShow(newShowId);
+        const restored = await addRecommendation({
+          title: snapshot.title,
+          notes: snapshot.notes,
+          service: snapshot.service,
+          mediaType: snapshot.mediaType,
+          tmdbId: snapshot.tmdbId,
+          posterUrl: snapshot.posterUrl,
+        });
+        if (restored && snapshotRecommenders.length > 0) {
+          await saveRecommenders("recommendation", restored.id, snapshotRecommenders);
+        }
+      } catch (undoErr) {
+        console.error("Undo accept failed", undoErr);
+        toast.error("Could not undo. Recommendation may need to be re-added manually.");
+      }
+    });
+    return true;
   };
 
   const handleAcceptPending = async (id: string) => {
@@ -884,41 +1172,8 @@ export default function RecList() {
               rec={rec}
               userShows={shows}
               onDelete={deleteRec}
-              onAccept={async (id) => {
-                // Snapshot the rec so the undo can re-create it if the user changes their mind.
-                const snapshot = recs.find((r) => r.id === id);
-                const snapshotRecommenders = recommendersFor("recommendation", id).map(
-                  ({ contactId, name }) => ({ contactId, name }),
-                );
-                const newShowId = await acceptRecommendation(id);
-                if (!newShowId) {
-                  toast.error("Failed to accept recommendation");
-                  return;
-                }
-                if (snapshot) {
-                  toast.undo(`Accepted: ${snapshot.title}`, async () => {
-                    try {
-                      await api.deleteShow(newShowId);
-                      const restored = await addRecommendation({
-                        title: snapshot.title,
-                        notes: snapshot.notes,
-                        service: snapshot.service,
-                        mediaType: snapshot.mediaType,
-                        tmdbId: snapshot.tmdbId,
-                        posterUrl: snapshot.posterUrl,
-                      });
-                      if (restored && snapshotRecommenders.length > 0) {
-                        await saveRecommenders("recommendation", restored.id, snapshotRecommenders);
-                      }
-                    } catch (undoErr) {
-                      console.error("Undo accept failed", undoErr);
-                      toast.error(
-                        "Could not undo. Recommendation may need to be re-added manually.",
-                      );
-                    }
-                  });
-                }
-              }}
+              today={today}
+              onAccept={handleAccept}
             />
           ))
         ) : pageFilter.isOn ? (
@@ -937,6 +1192,21 @@ export default function RecList() {
           </div>
         )}
       </div>
+
+      {visibleRecs.some((rec) => rec.tmdbData) && <JustWatchCredit className="text-center mt-4" />}
+
+      <AnimatePresence>
+        {serviceChoice && (
+          <Portal>
+            <ServiceChoiceModal
+              title={serviceChoice.title}
+              options={serviceChoice.options}
+              sources={sources}
+              onDone={serviceChoice.onDone}
+            />
+          </Portal>
+        )}
+      </AnimatePresence>
 
       <ContactSheet
         isOpen={showContacts}

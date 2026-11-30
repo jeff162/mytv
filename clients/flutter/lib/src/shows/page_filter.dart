@@ -6,6 +6,7 @@ import 'dart:convert';
 import '../local/local_models.dart';
 import 'library_ordering.dart';
 import 'show_payload_helper.dart';
+import 'title_identity.dart';
 
 /// One filter, set from the page header, that narrows Watch Now, the Library
 /// and Recs (see _Page filter_ in docs/architecture.md). Choices within a group widen
@@ -13,7 +14,11 @@ import 'show_payload_helper.dart';
 /// that does not apply to a page is ignored there but keeps its setting.
 /// The web has the same rules (src/lib/pageFilter.ts), held to the same
 /// results by test/fixtures/page-filter.json, so change them together.
-enum FilterPage { watchNow, library, recs }
+///
+/// The Library is two pages to the filter: its Active and Suspended tabs
+/// ([library]), which hold only shows, and its Archive ([archive]), which
+/// holds shows and watched movies and so also reads the Type group.
+enum FilterPage { watchNow, library, archive, recs }
 
 enum RatingChoice { liked, ok, notForMe, unrated }
 
@@ -25,6 +30,7 @@ class PageFilter {
     this.recommendedBy = const {},
     this.ratings = const {},
     this.suggestToOthers = false,
+    this.mediaType,
   });
 
   static const empty = PageFilter();
@@ -34,8 +40,14 @@ class PageFilter {
   final Set<RatingChoice> ratings;
   final bool suggestToOthers;
 
+  /// The Type group: TV or movies only, or null for both.
+  final MediaType? mediaType;
+
   bool get isOn =>
-      recommendedBy.isNotEmpty || ratings.isNotEmpty || suggestToOthers;
+      recommendedBy.isNotEmpty ||
+      ratings.isNotEmpty ||
+      suggestToOthers ||
+      mediaType != null;
 
   PageFilter copyWith({
     Set<String>? recommendedBy,
@@ -46,8 +58,17 @@ class PageFilter {
       recommendedBy: recommendedBy ?? this.recommendedBy,
       ratings: ratings ?? this.ratings,
       suggestToOthers: suggestToOthers ?? this.suggestToOthers,
+      mediaType: mediaType,
     );
   }
+
+  /// The filter with the Type group set to [mediaType], null for both.
+  PageFilter withMediaType(MediaType? mediaType) => PageFilter(
+    recommendedBy: recommendedBy,
+    ratings: ratings,
+    suggestToOthers: suggestToOthers,
+    mediaType: mediaType,
+  );
 
   /// The filter with the groups [page] reads cleared; the others keep their
   /// setting for the pages that read them.
@@ -56,6 +77,7 @@ class PageFilter {
     return PageFilter(
       ratings: groups.rating ? const {} : ratings,
       suggestToOthers: !groups.suggestToOthers && suggestToOthers,
+      mediaType: groups.mediaType ? null : mediaType,
     );
   }
 
@@ -67,6 +89,7 @@ class PageFilter {
         if (ratings.contains(choice)) choice.name,
     ],
     'suggestToOthers': suggestToOthers,
+    'mediaType': mediaType?.name,
   });
 
   /// A filter read back from storage, keeping only what is well formed, so
@@ -87,6 +110,10 @@ class PageFilter {
               }
             : {},
         suggestToOthers: value['suggestToOthers'] == true,
+        // readMediaType reads a missing value as TV; here missing is both.
+        mediaType: value['mediaType'] == null
+            ? null
+            : readMediaType(value['mediaType']),
       );
     } on FormatException {
       return empty;
@@ -95,13 +122,15 @@ class PageFilter {
 }
 
 /// The groups each page reads. Recommendations have no rating or suggest
-/// flag.
-({bool recommendedBy, bool rating, bool suggestToOthers}) pageFilterGroups(
-  FilterPage page,
-) => (
+/// flag. Type applies only where both kinds are listed: Watch Now has its
+/// own Shows / Movies selector, and Library Active and Suspended hold only
+/// shows.
+({bool recommendedBy, bool rating, bool suggestToOthers, bool mediaType})
+pageFilterGroups(FilterPage page) => (
   recommendedBy: true,
   rating: page != FilterPage.recs,
   suggestToOthers: page != FilterPage.recs,
+  mediaType: page == FilterPage.archive || page == FilterPage.recs,
 );
 
 /// Who a recommender row names: the friend when it has one, else the name
@@ -157,6 +186,7 @@ PageFilter effectivePageFilter(
     recommendedBy: filter.recommendedBy.where(known.contains).toSet(),
     ratings: groups.rating ? filter.ratings : const {},
     suggestToOthers: groups.suggestToOthers && filter.suggestToOthers,
+    mediaType: groups.mediaType ? filter.mediaType : null,
   );
 }
 
@@ -184,6 +214,12 @@ bool _matchesRecommendedBy(PageFilter filter, Set<String>? keys) =>
     filter.recommendedBy.isEmpty ||
     filter.recommendedBy.any((key) => keys?.contains(key) ?? false);
 
+/// A title without a media type is TV ([ShowPayloadHelper.mediaTypeOf]).
+bool _matchesMediaType(PageFilter filter, String? rawJson) =>
+    filter.mediaType == null ||
+    ShowPayloadHelper.mediaTypeOf(ShowPayloadHelper.decodeObjectMap(rawJson)) ==
+        filter.mediaType;
+
 /// The shows that match the filter on Watch Now or the Library, in the
 /// order given.
 List<LocalShow> filterShows(
@@ -204,6 +240,7 @@ List<LocalShow> filterShows(
 
 bool _showMatches(LocalShow show, Set<String>? keys, PageFilter filter) {
   if (!_matchesRecommendedBy(filter, keys)) return false;
+  if (!_matchesMediaType(filter, show.rawJson)) return false;
   if (filter.ratings.isEmpty && !filter.suggestToOthers) return true;
   final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
   if (filter.ratings.isNotEmpty) {
@@ -227,6 +264,8 @@ List<LocalRecommendation> filterRecommendations(
   final keys = _keysByParent(rows, 'recommendation');
   return [
     for (final rec in recommendations)
-      if (_matchesRecommendedBy(active, keys[rec.id])) rec,
+      if (_matchesRecommendedBy(active, keys[rec.id]) &&
+          _matchesMediaType(active, rec.rawJson))
+        rec,
   ];
 }

@@ -8,9 +8,9 @@ import { useAuth } from "./AuthContext";
 import { useRecs } from "./RecsContext";
 import {
   EMPTY_PAGE_FILTER,
+  clearedOn,
   effectivePageFilter,
   isPageFilterOn,
-  pageFilterGroups,
   parsePageFilter,
   type FilterPage,
   type PageFilter,
@@ -49,14 +49,7 @@ export function usePageFilter(page: FilterPage) {
 
   // Clears the groups this page reads; the others keep their setting for
   // the pages that read them.
-  const clear = useCallback(() => {
-    const groups = pageFilterGroups(page);
-    setFilter({
-      recommendedBy: [],
-      ratings: groups.rating ? [] : filter.ratings,
-      suggestToOthers: groups.suggestToOthers ? false : filter.suggestToOthers,
-    });
-  }, [filter, page, setFilter]);
+  const clear = useCallback(() => setFilter(clearedOn(filter, page)), [filter, page, setFilter]);
 
   const isOn = useMemo(
     () => isPageFilterOn(effectivePageFilter(filter, page, recommenders)),

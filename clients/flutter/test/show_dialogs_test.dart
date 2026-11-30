@@ -118,6 +118,69 @@ void main() {
     expect(request!.isArchived, isTrue);
   });
 
+  testWidgets('archiving a movie records where it was watched, starting '
+      'from the one source it is included on', (tester) async {
+    ArchiveShowRequest? request;
+    LocalSource source(String name) => LocalSource(
+      id: name,
+      profileId: 'profile-1',
+      name: name,
+      type: 'streaming',
+      isActive: true,
+      updatedAt: 1,
+    );
+    final movie = LocalShow(
+      id: 'movie-1',
+      profileId: 'profile-1',
+      title: 'Past Lives',
+      status: 'watching',
+      updatedAt: 1782864000000,
+      rawJson: jsonEncode({
+        'mediaType': 'movie',
+        'tmdbData': {
+          'watch_providers': {
+            'flatrate': [
+              {'provider_name': 'Netflix'},
+            ],
+            'rent': [
+              {'provider_name': 'Apple TV'},
+            ],
+          },
+        },
+      }),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => FilledButton(
+              onPressed: () async {
+                request = await showArchiveShowDialog(
+                  context: context,
+                  show: movie,
+                  reviewOnly: false,
+                  sources: [source('Netflix'), source('Apple TV')],
+                );
+              },
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(
+      find.widgetWithText(FilledButton, 'Archive Movie'),
+    );
+    await tester.tap(find.widgetWithText(FilledButton, 'Archive Movie'));
+    await tester.pumpAndSettle();
+
+    expect(request!.service, 'Netflix');
+    expect(request!.isArchived, isTrue);
+  });
+
   Finder star(int value) => find.byWidgetPredicate(
     (widget) =>
         widget is Semantics &&
@@ -172,6 +235,17 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, 'Save'));
     await tester.pumpAndSettle();
   }
+
+  testWidgets('Notes on a movie not yet watched does not ask where it was '
+      'watched', (tester) async {
+    final saved = await openReviewDialog(
+      tester,
+      payload: {'mediaType': 'movie'},
+    );
+    expect(find.text('WATCHED ON'), findsNothing);
+    await save(tester);
+    expect(saved.single!.service, isNull);
+  });
 
   testWidgets('the Notes dialog saves who recommended the show', (
     tester,

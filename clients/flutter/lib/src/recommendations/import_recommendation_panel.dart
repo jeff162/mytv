@@ -22,6 +22,7 @@ class ImportRecommendationPanel extends StatefulWidget {
     super.key,
     required this.checkShareCode,
     required this.importShareCode,
+    this.loadHouseholdSecret,
     required this.onAddFriend,
     required this.onClose,
   });
@@ -31,6 +32,10 @@ class ImportRecommendationPanel extends StatefulWidget {
 
   /// Returns how many recommendations were added.
   final Future<int> Function(ShareImportPreview preview) importShareCode;
+
+  /// Another household profile's share secret, offered when that profile
+  /// sends a code this one can't open yet. Null without a server.
+  final Future<String?> Function(String profileId)? loadHouseholdSecret;
 
   /// Opens Friend Network's Add Friend form filled in from an invite, or
   /// with an unknown sender's name and profile id.
@@ -113,16 +118,14 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       final check = await widget.checkShareCode(envelope);
       if (!mounted) return;
       switch (check) {
-        case UnknownSender():
-          if (await confirmAddUnknownSender(context, check)) {
-            widget.onAddFriend(
-              FriendDraft(
-                name: check.name,
-                friendProfileId: check.profileId,
-                secret: null,
-              ),
-            );
-          }
+        case UnknownSender(:final name, :final profileId):
+          await _askForSecret(name, profileId, alreadyFriend: false);
+        case MissingSecret(:final contact):
+          await _askForSecret(
+            contact.name,
+            contact.friendProfileId ?? envelope.senderId,
+            alreadyFriend: true,
+          );
         case SecretMismatch():
           setState(() => _error = secretMismatchMessage);
         case UnreadableShareCode():
@@ -143,6 +146,31 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       if (mounted) setState(() => _error = 'Import failed');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Opens Add Friend for a sender whose secret this profile lacks, or says
+  /// what to do (`unreadableCodeStep`).
+  Future<void> _askForSecret(
+    String name,
+    String profileId, {
+    required bool alreadyFriend,
+  }) async {
+    final step = await unreadableCodeStep(
+      context,
+      name: name,
+      profileId: profileId,
+      alreadyFriend: alreadyFriend,
+      loadHouseholdSecret: widget.loadHouseholdSecret ?? (_) async => null,
+    );
+    if (!mounted) return;
+    switch (step) {
+      case AddFriendStep(:final draft):
+        widget.onAddFriend(draft);
+      case UnreadableCodeError(:final message):
+        setState(() => _error = message);
+      case UnreadableCodeCancelled():
+        break;
     }
   }
 

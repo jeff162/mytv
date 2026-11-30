@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import type { MediaType } from "./titleIdentity";
 import type { Source, TmdbShowData, TmdbWatchProvider } from "./types";
 
 // How a profile's source links (aliasForSourceId, providedBySourceId) decide
@@ -233,4 +234,61 @@ export function suggestServices(
   }
 
   return { matches, hint: matches.length === 0 ? (candidates[0] ?? null) : null };
+}
+
+// Which of the profile's sources a recommendation can be watched on, for
+// its card and for the service Accept gives the show. TMDB's providers
+// decide, as Add Show's suggestions do. The recommendation's own service
+// is where the recommender watches it, which says nothing about this
+// profile, so it counts only when TMDB matched none of the sources (a
+// title typed in by hand has no TMDB data) and it is one of them. A movie
+// has none, because its availability is worked out from all its
+// providers (movieAvailability.ts). Mirrored by
+// `SourceHelper.recommendationServices` in the Flutter client and held to
+// the same results by test/fixtures/recommendation-services.json.
+export function recommendationServices(
+  rec: { mediaType: MediaType; service?: string | null },
+  tmdbData: TmdbShowData | null | undefined,
+  sources: Source[],
+): string[] {
+  if (rec.mediaType === "movie") return [];
+  const { matches } = suggestServices(tmdbData, sources);
+  if (matches.length > 0) return matches;
+  const own = getSourceByServiceName(sources, rec.service);
+  return own ? [getAliasRootSource(own, sources).name] : [];
+}
+
+// Where a show is available when it is on none of the profile's sources,
+// so its recommendation card says so instead of leaving the line blank:
+// the services streaming it (subscription, then ad-supported, then free,
+// each in TMDB's order, a name once), else whether it can only be rented or
+// bought, else not streaming. Null without TMDB data, when nothing is
+// known. Mirrored by `SourceHelper.elsewhereAvailability` in the Flutter
+// client and held to the same results by the `elsewhere` cases in
+// test/fixtures/recommendation-services.json.
+export type ElsewhereAvailability =
+  { kind: "streaming"; names: string[] } | { kind: "rentOrBuy" } | { kind: "notStreaming" };
+
+export function elsewhereAvailability(
+  tmdbData: TmdbShowData | null | undefined,
+): ElsewhereAvailability | null {
+  if (!tmdbData) return null;
+  const providers = tmdbData.watch_providers;
+  const clean = (names: string[]) =>
+    names.map((name) => (typeof name === "string" ? name.trim() : "")).filter(Boolean);
+  const streaming = [
+    ...new Set(
+      clean([
+        ...byDisplayPriority(providers?.flatrate),
+        ...byDisplayPriority(providers?.ads),
+        ...byDisplayPriority(providers?.free),
+      ]),
+    ),
+  ];
+  if (streaming.length > 0) return { kind: "streaming", names: streaming };
+  const stores = clean([
+    ...byDisplayPriority(providers?.rent),
+    ...byDisplayPriority(providers?.buy),
+  ]);
+  return stores.length > 0 ? { kind: "rentOrBuy" } : { kind: "notStreaming" };
 }

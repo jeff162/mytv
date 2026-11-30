@@ -4,16 +4,17 @@
  */
 
 // TMDB details stored on a recommendation (`recommendations.tmdbData`),
-// from `/tv/:id` or `/movie/:id` by its media type, so a card can show
-// its year, seasons and rating without asking TMDB each time. Like a show's tmdbData, this is refreshable cache data, not
-// something the user edits: writing it leaves `updatedAt` alone, so it
-// never wins a last-write-wins race against a user's edit, and logs no
-// sync operation. Devices keep and refresh their own copy, and take the
-// server's from the snapshot.
+// from `/tv/:id` or `/movie/:id` by its media type with its providers, so
+// a card can show its year, seasons, rating and where the profile can
+// watch it without asking TMDB each time. Like a show's tmdbData, this is
+// refreshable cache data, not something the user edits: writing it leaves
+// `updatedAt` alone, so it never wins a last-write-wins race against a
+// user's edit, and logs no sync operation. Devices keep and refresh their
+// own copy, and take the server's from the snapshot.
 
 import { db } from "../db";
 import type { RecommendationRow } from "../db/types";
-import { fetchBasicTitleDetails } from "./tmdb";
+import { fetchRecommendationDetails } from "./tmdb";
 import type { MediaType } from "../../src/lib/titleIdentity";
 
 // Fetches and stores one recommendation's details. Returns them, or null
@@ -24,7 +25,7 @@ export async function fillRecommendationDetails(
   mediaType: MediaType,
   tmdbId: number,
 ): Promise<unknown | null> {
-  const details = await fetchBasicTitleDetails(mediaType, tmdbId);
+  const details = await fetchRecommendationDetails(mediaType, tmdbId);
   if (!details) return null;
   db.prepare("UPDATE recommendations SET tmdbData = ? WHERE id = ? AND profileId = ?").run(
     JSON.stringify(details),

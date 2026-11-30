@@ -1,0 +1,99 @@
+{
+  "description": "Which of a profile's sources a recommendation can be watched on, for its card and the service Accept gives the show. Read by server/tests/serviceSuggestions.test.ts (web recommendationServices) and clients/flutter/test/service_suggestions_test.dart (SourceHelper.recommendationServices).",
+  "cases": [
+    {
+      "id": "tmdb-decides-over-the-recommenders-service",
+      "sources": [
+        { "id": "netflix", "name": "Netflix" },
+        { "id": "hulu", "name": "Hulu" }
+      ],
+      "recommendation": { "mediaType": "tv", "service": "Hulu" },
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "Netflix", "display_priority": 1 }] }
+      },
+      "expected": ["Netflix"]
+    },
+    {
+      "id": "several-sources-are-all-offered",
+      "sources": [
+        { "id": "netflix", "name": "Netflix" },
+        { "id": "hulu", "name": "Hulu" }
+      ],
+      "recommendation": { "mediaType": "tv", "service": null },
+      "tmdbData": {
+        "watch_providers": {
+          "flatrate": [
+            { "provider_name": "Hulu", "display_priority": 1 },
+            { "provider_name": "Netflix", "display_priority": 2 }
+          ]
+        }
+      },
+      "expected": ["Hulu", "Netflix"]
+    },
+    {
+      "id": "the-recommenders-service-counts-when-tmdb-matches-none-and-it-is-a-source",
+      "sources": [
+        { "id": "max", "name": "Max" },
+        { "id": "hbo-max", "name": "HBO Max", "aliasForSourceId": "max" }
+      ],
+      "recommendation": { "mediaType": "tv", "service": " hbo max " },
+      "tmdbData": null,
+      "expected": ["Max"]
+    },
+    {
+      "id": "the-recommenders-service-that-is-not-a-source-is-ignored",
+      "sources": [{ "id": "hulu", "name": "Hulu" }],
+      "recommendation": { "mediaType": "tv", "service": "Netflix" },
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "Netflix", "display_priority": 1 }] }
+      },
+      "expected": []
+    },
+    {
+      "id": "a-movie-has-none",
+      "sources": [{ "id": "netflix", "name": "Netflix" }],
+      "recommendation": { "mediaType": "movie", "service": "Netflix" },
+      "tmdbData": {
+        "watch_providers": { "flatrate": [{ "provider_name": "Netflix", "display_priority": 1 }] }
+      },
+      "expected": []
+    }
+  ],
+  "elsewhere": {
+    "description": "Where a show is available when it is on none of the profile's sources, for its card. Read by the same tests (web elsewhereAvailability, Flutter SourceHelper.elsewhereAvailability).",
+    "cases": [
+      {
+        "id": "streaming-services-in-order-each-once",
+        "tmdbData": {
+          "watch_providers": {
+            "flatrate": [
+              { "provider_name": "Hulu", "display_priority": 2 },
+              { "provider_name": "Peacock", "display_priority": 1 }
+            ],
+            "ads": [{ "provider_name": "Tubi", "display_priority": 1 }],
+            "free": [{ "provider_name": "Peacock", "display_priority": 1 }],
+            "rent": [{ "provider_name": "Apple TV", "display_priority": 1 }]
+          }
+        },
+        "expected": { "kind": "streaming", "names": ["Peacock", "Hulu", "Tubi"] }
+      },
+      {
+        "id": "only-to-rent-or-buy",
+        "tmdbData": {
+          "watch_providers": { "buy": [{ "provider_name": "Apple TV", "display_priority": 1 }] }
+        },
+        "expected": { "kind": "rentOrBuy" }
+      },
+      {
+        "id": "no-providers-is-not-streaming",
+        "tmdbData": { "name": "Bones", "watch_providers": null },
+        "expected": { "kind": "notStreaming" }
+      },
+      {
+        "id": "no-details-is-unknown",
+        "tmdbData": null,
+        "expected": null
+      }
+    ]
+  }
+}
