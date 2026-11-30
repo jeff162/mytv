@@ -107,7 +107,7 @@ export default function LinkToFriendDialog({
             Is this {friend.name}?
           </h2>
           <p className="text-sm text-zinc-500 mt-1">
-            These shows name {friend.name} as a recommender. Tick the ones that mean this friend.
+            These titles name {friend.name} as a recommender. Tick the ones that mean this friend.
           </p>
           <div className="flex justify-end mt-3">
             <button
@@ -142,7 +142,7 @@ export default function LinkToFriendDialog({
                   </span>
                   <span className="text-sm text-zinc-900 dark:text-zinc-100 truncate">{title}</span>
                   <span className="ml-auto text-[10px] font-bold uppercase text-zinc-400">
-                    {row.parentKind === "show" ? "Show" : "Rec"}
+                    {row.parentKind === "show" ? "Library" : "Rec"}
                   </span>
                 </button>
               </li>

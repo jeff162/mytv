@@ -18,7 +18,7 @@ Server (`server/services/tmdb.ts` is the only place that reaches `api.themoviedb
   four). A movie is one request, with its release dates and providers appended. It refreshes on every
   call.
 - `GET /api/tmdb/search`, `GET /api/tmdb/show/:id`, `GET /api/tmdb/show/:id/season/:season`,
-  `POST /api/search` and `GET /api/search/:mediaType/:tmdbId` answer the web's Add Show and Update
+  `POST /api/search` and `GET /api/search/:mediaType/:tmdbId` answer the web's Add Title and Update
   Progress dialogs live.
 - `POST /api/recommendations/:id/details` fills a recommendation's details the first time its card
   shows.
@@ -28,9 +28,9 @@ Web client:
 
 - Runs the refresh about 1.5 s after Watch Now first loads each day (gated by `last_refresh_date` in
   browser storage), and on the Settings Refresh button and pull-to-refresh.
-- Add Show's confirm step reads the chosen season's episodes from the result's details when they hold
+- Add Title's confirm step reads the chosen season's episodes from the result's details when they hold
   them, and asks TMDB only for other seasons. Enter on text whose suggestions are already shown opens
-  the first by id instead of searching again (Flutter's Add Show does the same with its own rule).
+  the first by id instead of searching again (Flutter's Add Title does the same with its own rule).
 - Update Progress fetches the show's details from TMDB every time it opens (one request, without
   episode dates), though the stored `tmdbData` probably already holds the seasons. Reading the stored seasons would follow
   [TMDB data is stored, not looked up](../architecture.md#tmdb-data-is-stored-not-looked-up) and let

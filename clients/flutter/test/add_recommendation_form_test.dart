@@ -94,13 +94,13 @@ void main() {
   ) async {
     await pumpPage(tester);
 
-    await tester.enterText(field('Show Title'), 'Se');
+    await tester.enterText(field('Title'), 'Se');
     await tester.pump(const Duration(milliseconds: 500));
     expect(queries, isEmpty);
 
-    await tester.enterText(field('Show Title'), 'Sev');
+    await tester.enterText(field('Title'), 'Sev');
     await tester.pump(const Duration(milliseconds: 300));
-    await tester.enterText(field('Show Title'), 'Seve');
+    await tester.enterText(field('Title'), 'Seve');
     await tester.pump(const Duration(milliseconds: 500));
     expect(queries, ['Seve']);
   });
@@ -108,7 +108,7 @@ void main() {
   testWidgets('picking a suggestion fills in the title and keeps the show, '
       'and saving closes the form', (tester) async {
     await pumpPage(tester);
-    await tester.enterText(field('Show Title'), 'seve');
+    await tester.enterText(field('Title'), 'seve');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
 
@@ -145,13 +145,13 @@ void main() {
     tester,
   ) async {
     await pumpPage(tester);
-    await tester.enterText(field('Show Title'), 'seve');
+    await tester.enterText(field('Title'), 'seve');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     await tester.tap(find.text('2022'));
     await tester.pumpAndSettle();
 
-    await tester.enterText(field('Show Title'), 'Severance UK');
+    await tester.enterText(field('Title'), 'Severance UK');
     await tester.tap(find.text('Save Recommendation'));
     await tester.pumpAndSettle();
 
@@ -164,7 +164,7 @@ void main() {
       'type chosen for it', (tester) async {
     await pumpPage(tester);
     expect(find.text('TV'), findsOneWidget, reason: 'the type choice');
-    await tester.enterText(field('Show Title'), 'seve');
+    await tester.enterText(field('Title'), 'seve');
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pumpAndSettle();
     expect(find.text('MOVIE'), findsOneWidget);
@@ -181,7 +181,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Movie'));
     await tester.pump();
-    await tester.enterText(field('Show Title'), 'Home video');
+    await tester.enterText(field('Title'), 'Home video');
     await tester.tap(find.text('Save Recommendation'));
     await tester.pumpAndSettle();
     expect(saved.last.mediaType, MediaType.movie);
@@ -198,7 +198,7 @@ void main() {
     expect(saved, isEmpty);
 
     saveSucceeds = false;
-    await tester.enterText(field('Show Title'), 'Severance');
+    await tester.enterText(field('Title'), 'Severance');
     await tester.tap(find.text('Save Recommendation'));
     await tester.pumpAndSettle();
     expect(saved, hasLength(1));

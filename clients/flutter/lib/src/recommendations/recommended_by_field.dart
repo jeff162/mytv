@@ -453,7 +453,7 @@ class _LinkToFriendDialogState extends State<LinkToFriendDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              'These shows name $name as a recommender. Tick the ones that '
+              'These titles name $name as a recommender. Tick the ones that '
               'mean this friend.',
             ),
             Align(
@@ -485,7 +485,7 @@ class _LinkToFriendDialogState extends State<LinkToFriendDialog> {
                       }),
                       title: Text(widget.titleOf(row)!),
                       subtitle: Text(
-                        row.parentKind == 'show' ? 'Show' : 'Recommendation',
+                        row.parentKind == 'show' ? 'Library' : 'Recommendation',
                       ),
                       controlAffinity: ListTileControlAffinity.leading,
                       dense: true,

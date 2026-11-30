@@ -197,7 +197,7 @@ void main() {
         throw const ShareSheetError('stop here');
       },
     );
-    expect(find.text('SELECT SHOWS (0)'), findsOneWidget);
+    expect(find.text('SELECT TITLES (0)'), findsOneWidget);
 
     await tester.tap(find.textContaining('SEND TO FRIENDS'));
     await tester.pumpAndSettle();
@@ -319,7 +319,7 @@ void main() {
 
     expect(sentTo, ['ben']);
     expect(sentShows?.map((show) => show.id), ['show-1', 'show-2']);
-    expect(find.text('SHARE SHOWS'), findsNothing);
+    expect(find.text('SHARE TITLES'), findsNothing);
   });
 
   // From Library, Back hands the picks back so more shows can be added;
@@ -335,7 +335,7 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
-    expect(find.text('SHARE SHOWS'), findsNothing);
+    expect(find.text('SHARE TITLES'), findsNothing);
     expect(sheetResult, {'show-1'});
 
     await openSheet(tester, canGoBack: true);
@@ -432,14 +432,14 @@ void main() {
           ),
       ],
     );
-    final label = find.text('SELECT SHOWS (0)');
+    final label = find.text('SELECT TITLES (0)');
     final top = tester.getRect(label).top;
 
     await tester.scrollUntilVisible(find.text('Show 29'), 200);
     await tester.tap(find.text('Show 29'));
     await tester.pump();
     expect(find.text('Show 0').hitTestable(), findsNothing);
-    expect(tester.getRect(find.text('SELECT SHOWS (1)')).top, top);
+    expect(tester.getRect(find.text('SELECT TITLES (1)')).top, top);
   });
 
   // Records calls on a platform channel and answers with [reply].
@@ -630,7 +630,7 @@ void main() {
 
       await tester.tap(find.byTooltip('Back'));
       await tester.pump();
-      expect(find.text('SHARE SHOWS'), findsOneWidget);
+      expect(find.text('SHARE TITLES'), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
     },
   );
@@ -739,7 +739,7 @@ void main() {
       await tester.tap(find.byType(Switch));
       await tester.pump();
       expect(find.text('Beta'), findsOneWidget);
-      expect(find.text('SELECT SHOWS (1)'), findsOneWidget);
+      expect(find.text('SELECT TITLES (1)'), findsOneWidget);
 
       // Unpicked, it is filtered out like any other.
       await tester.tap(find.text('Beta'));

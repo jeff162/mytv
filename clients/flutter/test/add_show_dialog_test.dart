@@ -189,7 +189,7 @@ void main() {
     await _typeAndWait(tester, 'Better');
 
     expect(
-      find.text("Can't reach TMDB. You can still enter the show manually."),
+      find.text("Can't reach TMDB. You can still enter the title manually."),
       findsOneWidget,
     );
     expect(find.textContaining('SocketException'), findsNothing);
@@ -197,7 +197,7 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
     expect(
-      find.text("Can't reach TMDB. You can still enter the show manually."),
+      find.text("Can't reach TMDB. You can still enter the title manually."),
       findsOneWidget,
     );
     expect(find.text('Better'), findsOneWidget);
@@ -394,7 +394,7 @@ void main() {
     expect(find.text('COMPLETED'), findsOneWidget);
 
     await _tap(tester, find.text('Tracked Watching'));
-    expect(find.text('Search for a show'), findsOneWidget);
+    expect(find.text('Search shows and movies'), findsOneWidget);
     expect(harness.request, isNull);
   });
 

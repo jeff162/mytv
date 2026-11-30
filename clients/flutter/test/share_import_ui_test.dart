@@ -124,7 +124,10 @@ void main() {
       await tester.tap(find.text('OK'));
       await tester.pumpAndSettle();
       expect(imported, [preview]);
-      expect(find.text('Imported 2 shows from Alice!'), findsOneWidget);
+      expect(
+        find.text('Imported 2 recommendations from Alice!'),
+        findsOneWidget,
+      );
       await tester.pump(const Duration(seconds: 2));
     });
 
@@ -257,7 +260,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(imported, [preview]);
     expect(
-      find.text('Successfully imported 2 shows from Alice!'),
+      find.text('Successfully imported 2 recommendations from Alice!'),
       findsOneWidget,
     );
     await tester.pump(const Duration(seconds: 3));

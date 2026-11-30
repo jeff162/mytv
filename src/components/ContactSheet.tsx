@@ -350,7 +350,7 @@ export const ContactSheet = ({
       setImportPayload("");
       setPreviewData(null);
       setSuccessMsg(
-        `Successfully imported ${res.count || 0} show${res.count === 1 ? "" : "s"} from ${res.from || "friend"}!`,
+        `Successfully imported ${res.count || 0} recommendation${res.count === 1 ? "" : "s"} from ${res.from || "friend"}!`,
       );
       setTimeout(() => setSuccessMsg(null), 3000);
       window.dispatchEvent(new CustomEvent("mytv-hard-refresh"));

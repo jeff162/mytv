@@ -375,8 +375,8 @@ export default function AddShowModal({
       >
         <div className="p-5 flex flex-col min-h-0 overflow-hidden">
           <PageHeader
-            title={step === "manual" ? "Manual Entry" : "Add Show"}
-            subtitle={step === "manual" ? "Enter manually" : "Search for a show"}
+            title={step === "manual" ? "Manual Entry" : "Add Title"}
+            subtitle={step === "manual" ? "Enter manually" : "Search shows and movies"}
             hideProfile
             rightContent={
               <button
@@ -395,9 +395,9 @@ export default function AddShowModal({
                   <input
                     id="add-show-title-search"
                     name="add-show-title-search"
-                    aria-label="Show title to search"
+                    aria-label="Title to search"
                     autoFocus
-                    placeholder="Show title..."
+                    placeholder="Title..."
                     className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-2xl px-5 py-4 focus:border-indigo-500 outline-none text-lg font-bold transition-all"
                     value={titleInput}
                     onChange={(e) => setTitleInput(e.target.value)}
@@ -522,7 +522,7 @@ export default function AddShowModal({
               <div className="space-y-4">
                 {step === "manual" && searchOffline && (
                   <p className="text-xs italic text-zinc-500 dark:text-zinc-400">
-                    Search needs a connection to MyTV. Enter the show here; it syncs when you're
+                    Search needs a connection to MyTV. Enter the title here; it syncs when you're
                     back online.
                   </p>
                 )}
@@ -569,7 +569,7 @@ export default function AddShowModal({
                         htmlFor="add-show-custom-title"
                         className="text-[10px] uppercase font-bold text-zinc-400 px-1 tracking-widest"
                       >
-                        Show Title
+                        Title
                       </label>
                       <input
                         id="add-show-custom-title"

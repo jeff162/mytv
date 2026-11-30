@@ -721,7 +721,7 @@ export default function RecList() {
           if (window.confirm(msg)) {
             const finalRes = await api.importShareBundle(payloadToImport, false);
             setImportSuccess(
-              `Imported ${finalRes.count || 0} show${finalRes.count === 1 ? "" : "s"} from ${finalRes.from || "friend"}!`,
+              `Imported ${finalRes.count || 0} recommendation${finalRes.count === 1 ? "" : "s"} from ${finalRes.from || "friend"}!`,
             );
             setImportPayload("");
             setTimeout(() => {
@@ -945,9 +945,9 @@ export default function RecList() {
               <input
                 id="rec-title"
                 name="rec-title"
-                aria-label="Show title"
+                aria-label="Title"
                 required
-                placeholder="Show Title"
+                placeholder="Title"
                 className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-700 rounded-xl px-4 py-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none"
                 value={newRec.title}
                 onChange={(e) => {
@@ -962,7 +962,7 @@ export default function RecList() {
               />
               {suggestionsOffline && (
                 <p className="mt-1 text-[10px] italic text-zinc-500 dark:text-zinc-400">
-                  Show suggestions need a connection to MyTV. You can still type the title.
+                  Suggestions need a connection to MyTV. You can still type the title.
                 </p>
               )}
               <AnimatePresence>

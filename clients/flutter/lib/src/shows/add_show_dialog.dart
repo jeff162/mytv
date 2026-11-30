@@ -334,8 +334,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   /// show can always be entered by hand.
   static String _searchFailureMessage(Object error) =>
       TaskErrorPolicy.isLikelyOfflineError(error)
-      ? "Can't reach TMDB. You can still enter the show manually."
-      : 'TMDB search failed. You can still enter the show manually.';
+      ? "Can't reach TMDB. You can still enter the title manually."
+      : 'TMDB search failed. You can still enter the title manually.';
 
   void _goManual([String? title, String? note]) {
     _searchTimer?.cancel();
@@ -498,8 +498,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               PageHeader(
-                title: manual ? 'Manual Entry' : 'Add Show',
-                subtitle: manual ? 'Enter manually' : 'Search for a show',
+                title: manual ? 'Manual Entry' : 'Add Title',
+                subtitle: manual ? 'Enter manually' : 'Search shows and movies',
                 trailing: IconButton(
                   tooltip: 'Close',
                   onPressed: () => Navigator.of(context).pop(),
@@ -554,7 +554,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           ),
           decoration: myTvInputDecoration(
             context,
-            hint: 'Show title...',
+            hint: 'Title...',
             inset: true,
             radius: 16,
             contentPadding: const EdgeInsets.fromLTRB(20, 16, 8, 16),
@@ -648,7 +648,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
             ),
             const SizedBox(height: 12),
           ],
-          const _FieldLabel('Show Title'),
+          const _FieldLabel('Title'),
           TextField(
             controller: _manualTitleController,
             autofocus: true,

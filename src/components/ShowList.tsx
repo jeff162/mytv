@@ -464,7 +464,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               <button
                 onClick={onAddClick}
                 className="p-1.5 bg-indigo-600 text-white rounded-lg shadow-sm hover:bg-indigo-700 transition-transform active:scale-95 shrink-0"
-                title="Add Show"
+                title="Add Title"
               >
                 <Plus size={20} />
               </button>

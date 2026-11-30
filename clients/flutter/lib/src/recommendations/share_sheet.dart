@@ -573,7 +573,7 @@ class _ShareSheetState extends State<_ShareSheet> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                tagging ? 'TAG FRIENDS' : 'SHARE SHOWS',
+                tagging ? 'TAG FRIENDS' : 'SHARE TITLES',
                 style: TextStyle(
                   fontSize: 20,
                   height: 1,
@@ -652,7 +652,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   Widget _buildPickerLabel() {
     return _SectionLabel(
       icon: Icons.share_outlined,
-      text: 'SELECT SHOWS (${_selectedShowIds.length})',
+      text: 'SELECT TITLES (${_selectedShowIds.length})',
       trailing: _offerSuggestionsOnly
           ? _SuggestionsOnlySwitch(
               value: _suggestionsOnlyOn,
@@ -713,7 +713,7 @@ class _ShareSheetState extends State<_ShareSheet> {
         const _Note(
           "Tap the friends you're sending this to, and MyTV will remember "
           'what each one got and warn you before you send them the same '
-          'shows again. The code is the same either way.',
+          'titles again. The code is the same either way.',
         ),
         const SizedBox(height: 16),
         for (final summary in _friendSummaries)
@@ -796,7 +796,7 @@ class _ShareSheetState extends State<_ShareSheet> {
 
   Widget _buildFooter() {
     final count = _selectedShowIds.length;
-    final shows = '$count ${count == 1 ? 'SHOW' : 'SHOWS'}';
+    final shows = '$count ${count == 1 ? 'TITLE' : 'TITLES'}';
     final palette = MyTvPalette.of(context);
     final tagged = _taggedFriendIds.length;
     final label = _busy
@@ -930,7 +930,7 @@ class _ShareSheetState extends State<_ShareSheet> {
                   icon: Icons.share_outlined,
                   text:
                       'FROM ${bundle.senderName.toUpperCase()} · '
-                      '$count ${count == 1 ? 'SHOW' : 'SHOWS'}',
+                      '$count ${count == 1 ? 'TITLE' : 'TITLES'}',
                 ),
                 for (final show in bundle.shows)
                   Padding(

@@ -63,7 +63,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   backup holding one is refused whole with a message.
 - **Fixed at creation.** Nothing edits a title's media type, so updates never carry it; Accept copies the
   recommendation's to the show.
-- **Search finds both kinds.** Add Show and Add Recommendation search with TMDB's `/search/multi`, which
+- **Search finds both kinds.** Add Title and Add Recommendation search with TMDB's `/search/multi`, which
   ranks TV and movies in one list (two searches could not) and also returns people, who are dropped.
   Each result carries a TV or Movie badge and its year, so a series and its film can be told apart. A
   picked result is opened by its media type and TMDB id, never by searching its name again, which could
@@ -79,7 +79,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   `server/services/tmdb.ts` and Flutter's `TmdbService` shape them, held together by
   `test/fixtures/tmdb-movie-details.json` (search results by `tmdb-search.json`). Both refreshes,
   Accept's fresh details and a recommendation card's details ask by media type.
-- **A movie has no position.** Add Show offers it no service, season, episode or Caught Up, and its
+- **A movie has no position.** Add Title offers it no service, season, episode or Caught Up, and its
   `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
 - **Where a movie lives.** A movie is one item, so it has one home at each stage. Not yet watched, it is
   on Watch Now under the Shows | Movies selector (remembered per browser or device), and Library Active
@@ -190,7 +190,7 @@ What MyTV gets from TMDB is kept with the row it describes and refreshed on a sc
 
 A recommendation arrives with the recommender's service, which is where they watch it. What matters to
 the person receiving it is where _they_ can watch it, so both the card and Accept work that out from
-the title's providers and this profile's sources, as Add Show does
+the title's providers and this profile's sources, as Add Title does
 (`recommendationServices` in `src/lib/sourceGraph.ts` and Flutter's
 `SourceHelper.recommendationServices`, held by `test/fixtures/recommendation-services.json`).
 
@@ -459,7 +459,7 @@ Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (
 - `shows.rating` holds 0–3 (0 unrated, 1 not for me, 2 OK, 3 liked it), or null, which also reads as unrated. Five points were too many to choose between. The server refuses any other value from every entry point (routes, sync push and backup import), so no client can store a rating the UI cannot show. The stars carry a short label beside them, so one star does not read as "terrible", and tapping the current rating's star clears it, so a rating added by mistake can be taken back.
 - `shows.suggestToOthers` is a boolean, synced like the other show fields. It is separate from the rating because liking a show and wanting to pass it on are different judgements.
 - The dialog is titled "Notes & Review" and its card action reads **Notes**, because it is also how notes and a recommender go on a show still being watched, where "Review" does not fit. For the same reason saving does not need a rating. Its fields are Recommended by, the rating, Suggest to others and the notes. It opens from the Library card's Notes action, the Watch Now card's pencil (see _Show card actions_ in [ui-patterns.md](ui-patterns.md)) and Archive.
-- The Share sheet's show picker has a "Suggestions only" switch in its label row, on both tabs, listing only shows marked "Suggest to others". It is offered only when the picker lists the whole library (Share from the Recs header): from Library share mode the picker lists the shows just chosen, and filtering them would only hide them. It starts on when any show is marked and is hidden when none is, so the picker never opens empty. Picked shows stay listed while it is on, so the "Select Shows" count matches what is shown. The [page filter](#page-filter) reads the same fields.
+- The Share sheet's show picker has a "Suggestions only" switch in its label row, on both tabs, listing only shows marked "Suggest to others". It is offered only when the picker lists the whole library (Share from the Recs header): from Library share mode the picker lists the shows just chosen, and filtering them would only hide them. It starts on when any show is marked and is hidden when none is, so the picker never opens empty. Picked shows stay listed while it is on, so the "Select Titles" count matches what is shown. The [page filter](#page-filter) reads the same fields.
 
 **Recommenders.** Who recommended a show or recommendation is one table of rows (`recommenders`, `src/lib/recommenders.ts`, Flutter's `recommender_rows.dart`), one per parent and person: the parent's kind and id, the friend's contact id when the person is a friend, and a name. One table for both kinds lets Accept copy rows from the recommendation to its new show, and sync and backups handle one shape. Rows rather than a list field on the parent, because two devices adding different people then both keep theirs. Rows sync both ways as the `recommender` entity and are only created or deleted, never edited.
 
@@ -472,7 +472,7 @@ Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (
 - Where a name arrives without anyone choosing the friend (Import as Recommendations, and the conversion below), it links to a friend only when exactly one friend of the profile has that name (`matchFriendByName`); otherwise it stays text, to be linked in the field.
 - Recommenders used to be text: a recommendation's free-text `recommender`, and the "Recommended by NAME" line Accept wrote into a show's notes, followed by the recommendation's notes in quotes. Migration 34, Flutter's local database version 11 and backup format 6 turned both into rows by the same rules (`src/lib/recommenderConversion.ts`, `recommender_conversion.dart`, held together by `test/fixtures/recommender-conversion.json`): names split on commas, the line taken out of the notes with the quotes around the recommendation's notes, anything the user wrote kept, and the free-text column dropped. Flutter keeps an empty `recommender` column in a database from before version 11, because the SQLite on older Android versions cannot drop a column. Because row ids are derived, the server and each device convert their own copies into the same rows; a device queues the rows only of a show or recommendation whose own change was still waiting to sync, which the server could not have converted.
 
-**The "Recommended by" field.** One shared component in each client (`RecommendedByField`) sets recommenders in Add Show (with a Notes field beside it, so a show added on a friend's word records who and why from the start), Add Recommendation and the Notes dialog. Accept carries the recommendation's recommenders to the new show and its notes to the show's notes, and Undo puts both back; share-code import and household inbox accept record the sender. Friends often share a first name ("Dave"), which shapes how the field behaves:
+**The "Recommended by" field.** One shared component in each client (`RecommendedByField`) sets recommenders in Add Title (with a Notes field beside it, so a show added on a friend's word records who and why from the start), Add Recommendation and the Notes dialog. Accept carries the recommendation's recommenders to the new show and its notes to the show's notes, and Undo puts both back; share-code import and household inbox accept record the sender. Friends often share a first name ("Dave"), which shapes how the field behaves:
 
 - Typing lists every friend whose name matches, and "Use … as text". An entry links to a friend only when the user picks one, so a name is never guessed into the wrong friend.
 - Every mistake can be undone from the entry. A text entry offers "Link to a friend…" and "Add as friend" (a name-only friend, which needs no share code and works offline); a linked entry offers "Unlink from friend"; any entry can be removed, which never touches the friend.

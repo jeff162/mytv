@@ -254,8 +254,8 @@ class _AddRecommendationFormState extends State<AddRecommendationForm> {
         child: _FormInput(
           controller: _titleController,
           focusNode: _titleFocus,
-          hint: 'Show Title',
-          label: 'Show title',
+          hint: 'Title',
+          label: 'Title',
           autofocus: true,
           onChanged: _onTitleChanged,
         ),

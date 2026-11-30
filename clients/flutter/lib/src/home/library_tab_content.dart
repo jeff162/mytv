@@ -125,7 +125,7 @@ class LibraryTabContent extends StatelessWidget {
                         children: [
                           ?filterButton,
                           PageAddButton(
-                            tooltip: 'Add show',
+                            tooltip: 'Add title',
                             onPressed: onAddShow,
                           ),
                         ],

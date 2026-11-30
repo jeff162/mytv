@@ -335,7 +335,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       _successTimer?.cancel();
       setState(
         () => _successMessage =
-            'Successfully imported $count show${count == 1 ? '' : 's'} from '
+            'Successfully imported $count recommendation${count == 1 ? '' : 's'} from '
             '${preview.from}!',
       );
       _successTimer = Timer(const Duration(seconds: 3), () {

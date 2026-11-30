@@ -97,13 +97,13 @@ palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
 ## Shows and library
 
-### Web Add Show adds the first match for a picked suggestion
+### Web Add Title adds the first match for a picked suggestion
 
-On the web, picking a search suggestion in Add Show searches its title again (`POST /api/search`) and takes
+On the web, picking a search suggestion in Add Title searches its title again (`POST /api/search`) and takes
 TMDB's first result, so a show sharing its title with another (a remake, a foreign original) can be added in
 place of the one picked. Flutter opens the picked show by its TMDB id. The fix is to fetch the suggestion by
 its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
-Found during the Flutter Add Show port and left out to keep that work to Flutter.
+Found during the Flutter Add Title port and left out to keep that work to Flutter.
 
 ### Web Undo of Accept leaves the card marked Already Watching
 
@@ -115,7 +115,7 @@ than the API directly, would drop it from the list the card checks.
 ### Web Notes dialog stores an empty string for no notes
 
 The web Notes dialog (`ArchiveModal.tsx`) sends `comments` as typed, so saving with an empty box
-stores `""` rather than null, while Accept and Add Show store null for no notes. Sending null for
+stores `""` rather than null, while Accept and Add Title store null for no notes. Sending null for
 blank notes would make the two mean the same thing everywhere.
 
 ## Server, web client and tooling

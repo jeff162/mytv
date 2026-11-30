@@ -137,7 +137,7 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
           _payloadController.clear();
           setState(
             () => _success =
-                'Imported $count show${count == 1 ? '' : 's'} from '
+                'Imported $count recommendation${count == 1 ? '' : 's'} from '
                 '${check.from}!',
           );
           _closeTimer = Timer(_successDelay, widget.onClose);

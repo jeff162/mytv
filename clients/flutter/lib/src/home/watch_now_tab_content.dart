@@ -92,7 +92,7 @@ class WatchNowTabContent extends StatelessWidget {
                 spacing: 8,
                 children: [
                   ?filterButton,
-                  PageAddButton(tooltip: 'Add show', onPressed: onAddShow),
+                  PageAddButton(tooltip: 'Add title', onPressed: onAddShow),
                 ],
               ),
             ),

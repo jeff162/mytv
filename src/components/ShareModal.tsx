@@ -330,7 +330,7 @@ export const ShareModal = ({
               )}
               <div className="min-w-0">
                 <h2 className="text-xl font-black text-zinc-900 dark:text-zinc-100 uppercase tracking-widest leading-none">
-                  {step === "friends" ? "Tag Friends" : "Share Shows"}
+                  {step === "friends" ? "Tag Friends" : "Share Titles"}
                 </h2>
                 <p className="text-[10px] text-zinc-500 font-bold uppercase tracking-tighter mt-1">
                   {step === "friends"
@@ -429,7 +429,7 @@ export const ShareModal = ({
               <div className="flex justify-between items-center mb-3 shrink-0">
                 <label className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2">
                   <Share2 size={12} />
-                  Select Shows ({selectedShows.length})
+                  Select Titles ({selectedShows.length})
                 </label>
                 {offerSuggestionsOnly && (
                   <button
@@ -526,7 +526,7 @@ export const ShareModal = ({
                     </label>
                     <p className="text-xs text-zinc-500 dark:text-zinc-400 leading-relaxed">
                       Tap the friends you're sending this to, and MyTV will remember what each one
-                      got and warn you before you send them the same shows again. The code is the
+                      got and warn you before you send them the same titles again. The code is the
                       same either way.
                     </p>
                   </div>
@@ -592,7 +592,7 @@ export const ShareModal = ({
                         <p className="text-[10px] font-black text-zinc-400 uppercase tracking-widest flex items-center gap-2 mb-3">
                           <Share2 size={12} />
                           From {bundle.senderName} · {bundle.shows.length}{" "}
-                          {bundle.shows.length === 1 ? "Show" : "Shows"}
+                          {bundle.shows.length === 1 ? "Title" : "Titles"}
                         </p>
                         <ul className="space-y-2 mb-4">
                           {bundle.shows.map((show, index) => (
@@ -668,8 +668,8 @@ export const ShareModal = ({
                           ? `${anyAllRepeats ? "Send Anyway" : "Send"} (Tag ${taggedFriends.length})`
                           : "Send Without Tagging"
                         : shareMode === "local"
-                          ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Show" : "Shows"})`
-                          : `Send to Friends (${selectedShows.length} ${selectedShows.length === 1 ? "Show" : "Shows"})`}
+                          ? `Share Locally (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`
+                          : `Send to Friends (${selectedShows.length} ${selectedShows.length === 1 ? "Title" : "Titles"})`}
                     </>
                   )}
                 </button>

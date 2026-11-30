@@ -6,6 +6,7 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 - **Maintainability over Cleverness:** Favor simple, readable implementations over overly abstract solutions.
 - **Compact Layouts:** Utilize mobile-first Tailwind design (`sm:`, `md:`). Avoid fixed `px` widths where possible; use responsive wrappers like `w-full max-w-lg`.
+- **"Title" where both kinds can appear:** a screen that can hold shows and movies says "title" (Add Title, Select Titles), and one that only ever holds shows says "show" (Library Active and Suspended, Watch Now's Shows view), so the copy never calls a movie a show.
 - **Styling and motion:** New components use **Tailwind CSS 4** utility classes and **Motion** (`motion/react`) for layout transitions, so the web client keeps one styling approach and one animation library.
 
 ## Page Structure

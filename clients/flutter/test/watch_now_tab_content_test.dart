@@ -221,7 +221,7 @@ void main() {
     expect(find.text('Up Next: S2 E5'), findsOneWidget);
     expect(find.text('3 SEASONS'), findsOneWidget);
     expect(find.text('• 5 EPISODES REMAINING'), findsOneWidget);
-    await tester.tap(find.byTooltip('Add show'));
+    await tester.tap(find.byTooltip('Add title'));
     expect(addTapped, isTrue);
 
     await tester.tap(find.widgetWithText(FilledButton, 'Start Watching').first);
