@@ -9,6 +9,9 @@
 // 2. Suspended: Shows attached to a streaming service (Source) that the user
 //    has temporarily marked as inactive (e.g., cancelled subscription).
 // 3. Archived: Shows the user has manually retired (finished or abandoned).
+//
+// The open tab holds its layout for the visit (heldLayout.ts), so a card can
+// outlive its place in the tab; its actions follow the show's own state.
 
 import { useState, useEffect, useCallback, memo, useMemo } from "react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
@@ -57,12 +60,12 @@ import Portal from "./Portal";
 import ProfileButton from "./ProfileButton";
 import { FilterEmptyState, PageFilterButton } from "./PageFilter";
 import { filterShows } from "../lib/pageFilter";
+import { useHeldLayout } from "../lib/useHeldLayout";
 import { usePageFilter } from "../lib/usePageFilter";
 
 const ShowCard = memo(
   ({
     show,
-    activeTab,
     isFullyWatched,
     setShowArchiveModal,
     setArchiveMode,
@@ -201,7 +204,7 @@ const ShowCard = memo(
             </p>
           )}
 
-          {activeTab !== "archived" ? (
+          {!show.isArchived ? (
             <div className="flex items-center gap-3 mt-2">
               <button
                 onClick={() => {
@@ -348,35 +351,37 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   );
   const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
 
-  const filteredShows = useMemo(() => {
-    let source = activeShows;
-    if (activeTab === "archived") source = archivedShows;
-    else if (activeTab === "suspended") source = suspendedShows;
-
-    if (filterNewOnly) {
-      source = source.filter(hasUnacknowledgedContent);
+  // The open tab's groups by the rules; Active is one group.
+  const liveLayout = useMemo(() => {
+    const tabShows = { active: activeShows, suspended: suspendedShows, archived: archivedShows }[
+      activeTab
+    ];
+    const listed = filterNewOnly ? tabShows.filter(hasUnacknowledgedContent) : tabShows;
+    const group = (key: string, groupShows: AnnotatedShow[]) => ({
+      key,
+      ids: groupShows.map((show) => show.id),
+    });
+    if (activeTab === "suspended") {
+      return groupSuspendedShows(listed, sources).map((g) => group(g.name, g.shows));
     }
+    if (activeTab === "archived") {
+      const { finishedEarly, completed } = groupArchivedShows(listed);
+      return [group("Finished Early", finishedEarly), group("Completed", completed)];
+    }
+    return [group("Active", sortByTitle(listed))];
+  }, [activeTab, filterNewOnly, activeShows, suspendedShows, archivedShows, sources]);
 
-    return activeTab === "suspended" ? source : sortByTitle(source);
-  }, [activeTab, archivedShows, suspendedShows, activeShows, filterNewOnly]);
-
-  const suspendedGroups = useMemo(() => {
-    const showsToGroup = filterNewOnly
-      ? suspendedShows.filter(hasUnacknowledgedContent)
-      : suspendedShows;
-    return groupSuspendedShows(showsToGroup, sources);
-  }, [suspendedShows, filterNewOnly, sources]);
-
-  const archivedGroups = useMemo(() => {
-    const showsToGroup = filterNewOnly
-      ? archivedShows.filter(hasUnacknowledgedContent)
-      : archivedShows;
-    const { finishedEarly, completed } = groupArchivedShows(showsToGroup);
-    return {
-      "Finished Early": finishedEarly,
-      Completed: completed,
-    };
-  }, [archivedShows, filterNewOnly]);
+  // Looked up in the whole library, so a card held for the visit
+  // (heldLayout.ts) is found whatever tab or filter its show now falls under.
+  const showsById = useMemo(() => new Map(shows.map((show) => [show.id, show])), [shows]);
+  const presentIds = useMemo(() => new Set(showsById.keys()), [showsById]);
+  const groups = useHeldLayout(
+    liveLayout,
+    presentIds,
+    `${activeTab}|${filterNewOnly}|${pageFilter.viewKey}`,
+    !loading,
+  ).map(({ key, ids }) => ({ name: key, shows: ids.flatMap((id) => showsById.get(id) ?? []) }));
+  const listedActive = activeTab === "active" ? groups.flatMap((group) => group.shows) : [];
 
   const getNewCount = (showsList: any[]) => {
     return showsList.filter((s) => hasUnacknowledgedContent(s)).length;
@@ -592,8 +597,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
 
       <div className="space-y-4">
         {activeTab === "suspended" ? (
-          suspendedGroups.length > 0 ? (
-            suspendedGroups.map(({ name: service, shows: groupShows }) => (
+          groups.length > 0 ? (
+            groups.map(({ name: service, shows: groupShows }) => (
               <div key={service} className="space-y-3">
                 <div className="sticky top-0 z-10 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm py-2 px-1">
                   <h2 className="text-[10px] font-black uppercase tracking-widest text-zinc-500 flex items-center gap-2">
@@ -607,7 +612,6 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     <ShowCard
                       key={show.id}
                       show={show}
-                      activeTab={activeTab}
                       isFullyWatched={isFullyWatched}
                       setShowArchiveModal={setShowArchiveModal}
                       setArchiveMode={setArchiveMode}
@@ -632,10 +636,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
             </div>
           )
         ) : activeTab === "archived" ? (
-          archivedGroups["Finished Early"].length > 0 || archivedGroups["Completed"].length > 0 ? (
-            ["Finished Early", "Completed"].map((groupName) => {
-              const groupShows = archivedGroups[groupName as keyof typeof archivedGroups];
-              if (groupShows.length === 0) return null;
+          groups.length > 0 ? (
+            groups.map(({ name: groupName, shows: groupShows }) => {
               return (
                 <div key={groupName} className="space-y-3">
                   <div className="sticky top-0 z-10 bg-zinc-50/80 dark:bg-zinc-900/80 backdrop-blur-sm py-2 px-1">
@@ -650,7 +652,6 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                       <ShowCard
                         key={show.id}
                         show={show}
-                        activeTab={activeTab}
                         isFullyWatched={isFullyWatched}
                         setShowArchiveModal={setShowArchiveModal}
                         setArchiveMode={setArchiveMode}
@@ -678,12 +679,11 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               <p className="text-zinc-400 text-sm italic">Archive is empty.</p>
             </div>
           )
-        ) : filteredShows.length > 0 ? (
-          filteredShows.map((show) => (
+        ) : listedActive.length > 0 ? (
+          listedActive.map((show) => (
             <ShowCard
               key={show.id}
               show={show}
-              activeTab={activeTab}
               isFullyWatched={isFullyWatched}
               setShowArchiveModal={setShowArchiveModal}
               setArchiveMode={setArchiveMode}

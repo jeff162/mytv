@@ -2832,6 +2832,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         pageFilter.filter,
         FilterPage.watchNow,
       ),
+      libraryShows: data.shows,
+      viewKey: pageFilter.viewKey,
       filterButton: pageFilter.button,
       onClearFilter: pageFilter.onClear,
       sources: data.sources,
@@ -3063,6 +3065,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         });
       },
       visibleShows: visibleShows,
+      libraryShows: data.shows,
+      viewKey: pageFilter.viewKey,
       showsEmptyMessage: _libraryBucketIndex == 0
           ? 'Watchlist is empty.'
           : (_libraryBucketIndex == 1
@@ -3403,10 +3407,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   /// The page filter as [page] uses it: the profile's filter, the header
   /// button that opens its sheet, and Clear while it is on there.
-  ({PageFilter filter, Widget button, VoidCallback? onClear}) _pageFilterFor(
-    HomeSnapshot data,
-    FilterPage page,
-  ) {
+  /// `viewKey` changes with the profile or what the filter keeps.
+  ({PageFilter filter, Widget button, VoidCallback? onClear, String viewKey})
+  _pageFilterFor(HomeSnapshot data, FilterPage page) {
     final profileId = _activeProfileId ?? data.session.activeProfileId;
     final filter = profileId == null
         ? PageFilter.empty
@@ -3415,7 +3418,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       if (profileId != null) _pageFilters.set(profileId, next);
     }
 
-    final isOn = effectivePageFilter(filter, page, data.recommenders).isOn;
+    final effective = effectivePageFilter(filter, page, data.recommenders);
+    final isOn = effective.isOn;
     return (
       filter: filter,
       button: PageFilterButton(
@@ -3429,6 +3433,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         ),
       ),
       onClear: isOn ? () => save(filter.clearedOn(page)) : null,
+      viewKey: '$profileId|${effective.encode()}',
     );
   }
 

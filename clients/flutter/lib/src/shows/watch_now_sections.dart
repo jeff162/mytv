@@ -27,13 +27,13 @@ typedef WatchNowSectionLists = ({
 class WatchNowSections {
   const WatchNowSections._();
 
-  static bool _isActiveWatching(LocalShow show, {required bool suspended}) {
+  static bool isActiveWatching(LocalShow show, {required bool suspended}) {
     return !show.isArchived && !suspended && show.status == 'watching';
   }
 
   static bool isAvailableNow(LocalShow show, {required bool suspended}) {
     if (MovieAvailabilityRules.isMovie(show) ||
-        !_isActiveWatching(show, suspended: suspended)) {
+        !isActiveWatching(show, suspended: suspended)) {
       return false;
     }
     return ShowPayloadHelper.hasAvailableContent(
@@ -48,7 +48,7 @@ class WatchNowSections {
     int? suspendedSince,
   }) {
     if (MovieAvailabilityRules.isMovie(show) ||
-        _isActiveWatching(show, suspended: suspended)) {
+        isActiveWatching(show, suspended: suspended)) {
       return false;
     }
     return ShowPayloadHelper.hasNewContent(

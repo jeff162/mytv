@@ -9,6 +9,7 @@ import '../shows/where_to_watch_dialog.dart';
 import '../shows/movie_availability.dart';
 import '../shows/show_payload_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'held_layout_builder.dart';
 import 'page_filter_sheet.dart';
 import 'watch_now_tab_content.dart';
 
@@ -44,6 +45,8 @@ class MovieWatchList extends StatelessWidget {
   const MovieWatchList({
     super.key,
     required this.shows,
+    required this.libraryShows,
+    required this.viewKey,
     required this.sources,
     required this.posterUrlForPath,
     required this.onEditNotes,
@@ -55,6 +58,14 @@ class MovieWatchList extends StatelessWidget {
   /// The profile's titles after the page filter; anything not a movie is
   /// left out.
   final List<LocalShow> shows;
+
+  /// Every title in the profile, where a held card finds its show even when
+  /// the filter or the rules no longer list it ([HeldLayoutBuilder]).
+  final List<LocalShow> libraryShows;
+
+  /// Changes when the page shows another profile or filter, which starts a
+  /// new visit for the held layout.
+  final String viewKey;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final ValueChanged<LocalShow> onEditNotes;
@@ -69,9 +80,48 @@ class MovieWatchList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
     final today = MovieAvailabilityRules.todayCalendarDate();
-    final sections = MovieAvailabilityRules.sections(shows, sources, today);
+    final live = MovieAvailabilityRules.sections(shows, sources, today);
+    List<String> ids(List<MovieListing> listings) => [
+      for (final listing in listings) listing.movie.id,
+    ];
+    return HeldLayoutBuilder(
+      viewKey: viewKey,
+      live: [
+        (key: 'available', ids: ids(live.available)),
+        (key: 'elsewhere', ids: ids(live.elsewhere)),
+        (key: 'coming', ids: ids(live.coming)),
+      ],
+      libraryShows: libraryShows,
+      builder: (context, held) {
+        List<MovieListing> listings(String key) => [
+          for (final movie in heldSectionShows(held, key))
+            (
+              movie: movie,
+              availability: MovieAvailabilityRules.availability(
+                ShowPayloadHelper.extractTmdbData(
+                  ShowPayloadHelper.decodeObjectMap(movie.rawJson),
+                ),
+                sources,
+                today,
+              ),
+            ),
+        ];
+        return _buildSections(context, today, (
+          available: listings('available'),
+          elsewhere: listings('elsewhere'),
+          coming: listings('coming'),
+        ));
+      },
+    );
+  }
+
+  Widget _buildSections(
+    BuildContext context,
+    String today,
+    MovieSectionLists sections,
+  ) {
+    final palette = MyTvPalette.of(context);
     final total =
         sections.available.length +
         sections.elsewhere.length +
@@ -355,10 +405,12 @@ class _MovieCard extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: () => onWatched(show),
+                      onPressed: show.isArchived ? null : () => onWatched(show),
                       style: FilledButton.styleFrom(
                         backgroundColor: palette.inverse,
                         foregroundColor: palette.onInverse,
+                        disabledBackgroundColor: palette.surfaceStrong,
+                        disabledForegroundColor: palette.textTertiary,
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         minimumSize: const Size(0, 30),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -367,9 +419,9 @@ class _MovieCard extends StatelessWidget {
                         ),
                       ),
                       icon: const Icon(Icons.check_circle_outline, size: 13),
-                      label: const Text(
-                        'Watched',
-                        style: TextStyle(
+                      label: Text(
+                        show.isArchived ? 'Archived' : 'Watched',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
                         ),

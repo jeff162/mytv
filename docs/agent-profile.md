@@ -74,6 +74,10 @@ and point out the conflict.
   transient state (connected, in flight) gating a durable decision; is one judgement made in two places.
 - Record a decision as the invariant that survived it ("cursor ACK happens only after local apply"),
   because a recorded rejection does not fire when someone later adds a step.
+- Drive a browser when it adds information needed to track down a bug or work out how to make a change.
+  Start with the cheapest thing that can answer the question: reading the code, then a service call or
+  unit test, then a script on the browser helper that prints text. Use a step-by-step DevTools session
+  only when a script cannot answer it, because every step costs a call and a large result.
 - Tear down only the processes or ports started for the session, never by process name, because the
   user's own dev server may be running on the same machine.
 
@@ -108,8 +112,12 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
   explained the failure.
 - Redirect a long test or build run to a file in the session scratchpad and read the file, rather than
   piping into `tail` or `grep`, because the pipe discards the evidence an unexpected failure produces.
-- Where no test can judge the result, hand it to the user with what to click and what correct looks
-  like. A one-time check by the user is a valid test.
+- To verify a change, run the tests that cover it. Where no test can judge the result, hand it to the
+  user with what to click and what correct looks like. The user tests changes anyway, so do not drive a
+  browser, headless or scripted included, to repeat that.
+- The exception is a new or reworked web page or a visual change that has already come back once: look
+  at it with one short script on the browser helper (`scripts/browser-helper.js`) and a cropped
+  screenshot, because layout defects otherwise cost the user a round trip each.
 
 ### Environment
 
@@ -122,6 +130,8 @@ entries apply once a test has earned its place (`collaboration-notes.md` → *Te
 - For a runtime check, start a throwaway server with its own `DB_NAME`, `CACHE_DIR` and `PORT` so the
   user's database and running dev server are untouched. Stop it through the pidfile written next to
   the database (`test.db` → `test.pid`); a `pkill` by process name can hit the user's own servers.
+- `vite build` rewrites `dist-electron/` even with another `--outDir`, so a build for a check goes
+  through the browser helper, which leaves the Electron plugin out.
 - VS Code sets `ELECTRON_RUN_AS_NODE=1` in its shells, which makes a packaged Electron app run as
   plain Node ("bad option: --no-sandbox"). Launch it with `env -u ELECTRON_RUN_AS_NODE`, set
   `PORTABLE_EXECUTABLE_DIR` to a scratch folder so it keeps its data there, and start it from that

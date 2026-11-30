@@ -31,6 +31,8 @@ void main() {
           onBucketSelected: (_) {},
           onToggleNewFilter: () {},
           visibleShows: shows,
+          libraryShows: shows,
+          viewKey: '',
           showsEmptyMessage: 'No shows',
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',

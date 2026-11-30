@@ -151,6 +151,8 @@ void main() {
             onBucketSelected: (_) {},
             onToggleNewFilter: () {},
             visibleShows: const [],
+            libraryShows: const [],
+            viewKey: '',
             showsEmptyMessage: 'Watchlist is empty.',
             sources: const [],
             posterUrlForPath: (_) => null,

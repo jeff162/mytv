@@ -18,11 +18,13 @@ import { AnimatePresence, motion } from "motion/react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import {
   isNewlyAvailable,
+  movieAvailability,
   watchNowMovieSections,
   type MovieAvailabilityLine,
   type MovieListing,
 } from "../lib/movieAvailability";
 import type { Source } from "../lib/types";
+import { useHeldLayout } from "../lib/useHeldLayout";
 import { cn, formatDate, parseTmdbData, todayCalendarDate } from "../lib/utils";
 import ArchiveModal from "./ArchiveModal";
 import Portal from "./Portal";
@@ -141,10 +143,11 @@ function MovieCard({
 
         <button
           onClick={onWatched}
-          className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all active:scale-95 hover:bg-zinc-800 dark:hover:bg-white"
+          disabled={!!show.isArchived}
+          className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all enabled:active:scale-95 enabled:hover:bg-zinc-800 dark:enabled:hover:bg-white disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
         >
           <CheckCircle2 size={12} />
-          Watched
+          {show.isArchived ? "Archived" : "Watched"}
         </button>
       </div>
     </motion.div>
@@ -159,12 +162,16 @@ const SECTIONS = [
 
 export default function MovieWatchList({
   movies,
+  library,
   sources,
   emptyState,
 }: {
   // The profile's titles after the page filter; anything not a movie is
   // left out.
   movies: AnnotatedShow[];
+  // Every title in the profile, where a held card finds its movie even when
+  // the filter or the rules no longer list it.
+  library: AnnotatedShow[];
   sources: Source[];
   // Shown in place of the sections when no movie is listed.
   emptyState: ReactNode;
@@ -174,18 +181,29 @@ export default function MovieWatchList({
     null,
   );
   const today = todayCalendarDate();
-  const sections = useMemo(
-    () => watchNowMovieSections(movies, sources, today),
-    [movies, sources, today],
-  );
-  const total = sections.available.length + sections.elsewhere.length + sections.coming.length;
+  const liveLayout = useMemo(() => {
+    const live = watchNowMovieSections(movies, sources, today);
+    return SECTIONS.map(({ key }) => ({ key, ids: live[key].map(({ movie }) => movie.id) }));
+  }, [movies, sources, today]);
+  const libraryById = useMemo(() => new Map(library.map((show) => [show.id, show])), [library]);
+  const presentIds = useMemo(() => new Set(libraryById.keys()), [libraryById]);
+  // WatchNow lists movies only once loaded, and remounts this on a filter
+  // change, so a mount is the whole visit.
+  const layout = useHeldLayout(liveLayout, presentIds, "movies", true);
+  const total = layout.reduce((count, section) => count + section.ids.length, 0);
 
   return (
     <>
       {total === 0
         ? emptyState
         : SECTIONS.map(({ key, title, empty }) => {
-            const listings = sections[key];
+            const ids = layout.find((section) => section.key === key)?.ids ?? [];
+            const listings = ids
+              .flatMap((id) => libraryById.get(id) ?? [])
+              .map((movie) => ({
+                movie,
+                availability: movieAvailability(movie.tmdbData, sources, today),
+              }));
             if (listings.length === 0 && !empty) return null;
             return (
               <section key={key} className="mb-10">

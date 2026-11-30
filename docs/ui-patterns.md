@@ -25,6 +25,24 @@ The Watch Now and Library cards reach the same two dialogs the same way, in both
 - **The Watch Now pencil opens the Notes dialog**, because the Watched button leaves no room for an action row on that card.
 - **The Library card keeps Notes in its action row** rather than adding a pencil, because the row has room and a pencil would duplicate it.
 
+### Lists hold still during a visit
+
+On Watch Now and Library, acting on a card does not move or remove it, so the user can act on it again
+(mark two episodes watched) without hunting for it. The rules that group and sort titles apply when a
+visit starts, and the layout is then held, in both clients:
+
+- **A visit starts** when the page is opened (a tab switch, a reload, the web's pull to refresh), when
+  the profile changes, and when the user changes what the page lists (Shows or Movies, a Library tab,
+  New only, the page filter), because those ask for a different list.
+- **A held card shows its title's current state.** An action that no longer applies is disabled or
+  replaced by what happened (Caught Up, Watching, Dismissed, Archived); on Library an archived card
+  offers Unarchive whichever tab it is in.
+- **Deleted titles leave and new ones are placed by the rules**, without reordering the rest. Anything
+  else a sync changes updates in place.
+
+`holdLayout` (`src/lib/heldLayout.ts`, `clients/flutter/lib/src/shows/held_layout.dart`) is the rule; a
+page uses it through `useHeldLayout` or `HeldLayoutBuilder`.
+
 ## Modals & Overlays
 
 - **Scroll Constraints:** To avoid double scrollbars and "hidden" buttons on smaller screens, modals should use `max-h-[85vh]` and `flex flex-col overflow-hidden` on the modal root. The inner content should be wrapped in a `flex-1 overflow-y-auto min-h-0` container.

@@ -15,6 +15,7 @@ import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
+import 'held_layout_builder.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
 
@@ -28,6 +29,8 @@ class LibraryTabContent extends StatelessWidget {
     required this.onBucketSelected,
     required this.onToggleNewFilter,
     required this.visibleShows,
+    required this.libraryShows,
+    required this.viewKey,
     required this.showsEmptyMessage,
     required this.sources,
     required this.posterUrlForPath,
@@ -56,7 +59,17 @@ class LibraryTabContent extends StatelessWidget {
   final bool filterNewOnly;
   final ValueChanged<int> onBucketSelected;
   final VoidCallback onToggleNewFilter;
+
+  /// What the open bucket lists by the rules now.
   final List<LocalShow> visibleShows;
+
+  /// Every title in the profile, where a held card finds its show even when
+  /// the filter or the rules no longer list it ([HeldLayoutBuilder]).
+  final List<LocalShow> libraryShows;
+
+  /// Changes when the page shows another profile or filter, which starts a
+  /// new visit for the held layout.
+  final String viewKey;
   final String showsEmptyMessage;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
@@ -94,6 +107,41 @@ class LibraryTabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return HeldLayoutBuilder(
+      viewKey: '$selectedBucketIndex|$filterNewOnly|$viewKey',
+      live: [
+        for (final (:key, :shows) in _liveGroups())
+          (key: key, ids: [for (final show in shows) show.id]),
+      ],
+      libraryShows: libraryShows,
+      builder: _buildPage,
+    );
+  }
+
+  /// The open bucket's groups by the rules; Active is one group.
+  List<HeldSection> _liveGroups() {
+    if (selectedBucketIndex == 1) {
+      return [
+        for (final group in LibraryOrdering.suspendedGroups(
+          visibleShows,
+          sources,
+        ))
+          (key: group.name, shows: group.shows),
+      ];
+    }
+    if (selectedBucketIndex == 2) {
+      final (:finishedEarly, :completed) = LibraryOrdering.archivedGroups(
+        visibleShows,
+      );
+      return [
+        (key: 'Finished Early', shows: finishedEarly),
+        (key: 'Completed', shows: completed),
+      ];
+    }
+    return [(key: 'Active', shows: visibleShows)];
+  }
+
+  Widget _buildPage(BuildContext context, List<HeldSection> groups) {
     final shareSelection = this.shareSelection;
     final palette = MyTvPalette.of(context);
     return CustomScrollView(
@@ -163,9 +211,9 @@ class LibraryTabContent extends StatelessWidget {
             96,
           ),
           sliver: SliverList.list(
-            children: visibleShows.isEmpty && onClearFilter != null
+            children: groups.isEmpty && onClearFilter != null
                 ? [FilterEmptyState(onClear: onClearFilter!)]
-                : visibleShows.isEmpty
+                : groups.isEmpty
                 ? [
                     _EmptyState(
                       message: showsEmptyMessage,
@@ -177,41 +225,23 @@ class LibraryTabContent extends StatelessWidget {
                       },
                     ),
                   ]
-                : _buildShowGroups(context),
+                : _buildShowGroups(context, groups),
           ),
         ),
       ],
     );
   }
 
-  List<Widget> _buildShowGroups(BuildContext context) {
-    if (selectedBucketIndex == 1) {
-      return _buildSuspendedGroups(context);
-    }
-    if (selectedBucketIndex == 2) {
-      return _buildArchivedGroups(context);
-    }
-    return visibleShows.map(_buildShowCard).toList();
-  }
-
-  List<Widget> _buildSuspendedGroups(BuildContext context) {
+  List<Widget> _buildShowGroups(
+    BuildContext context,
+    List<HeldSection> groups,
+  ) {
     return [
-      for (final group in LibraryOrdering.suspendedGroups(
-        visibleShows,
-        sources,
-      ))
-        _buildGroup(context, group.name, group.shows),
-    ];
-  }
-
-  List<Widget> _buildArchivedGroups(BuildContext context) {
-    final (:finishedEarly, :completed) = LibraryOrdering.archivedGroups(
-      visibleShows,
-    );
-    return [
-      if (finishedEarly.isNotEmpty)
-        _buildGroup(context, 'Finished Early', finishedEarly),
-      if (completed.isNotEmpty) _buildGroup(context, 'Completed', completed),
+      for (final (:key, :shows) in groups)
+        if (selectedBucketIndex == 0)
+          ...shows.map(_buildShowCard)
+        else
+          _buildGroup(context, key, shows),
     ];
   }
 

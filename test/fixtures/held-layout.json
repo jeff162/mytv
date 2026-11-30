@@ -1,0 +1,138 @@
+{
+  "cases": [
+    {
+      "id": "a visit starts with the rules' layout, empty sections left out",
+      "held": null,
+      "live": [
+        { "key": "newReleases", "ids": [] },
+        { "key": "availableNow", "ids": ["b", "a"] }
+      ],
+      "present": ["a", "b"],
+      "expected": [{ "key": "availableNow", "ids": ["b", "a"] }]
+    },
+    {
+      "id": "a show the rules move to the top stays where it was",
+      "held": [{ "key": "availableNow", "ids": ["a", "b", "c"] }],
+      "live": [{ "key": "availableNow", "ids": ["b", "a", "c"] }],
+      "present": ["a", "b", "c"],
+      "expected": [{ "key": "availableNow", "ids": ["a", "b", "c"] }]
+    },
+    {
+      "id": "a show the rules no longer list stays where it was",
+      "held": [{ "key": "availableNow", "ids": ["a", "b", "c"] }],
+      "live": [{ "key": "availableNow", "ids": ["a", "c"] }],
+      "present": ["a", "b", "c"],
+      "expected": [{ "key": "availableNow", "ids": ["a", "b", "c"] }]
+    },
+    {
+      "id": "a show the rules move to another section stays in its own",
+      "held": [
+        { "key": "newReleases", "ids": ["x"] },
+        { "key": "availableNow", "ids": ["a"] }
+      ],
+      "live": [
+        { "key": "newReleases", "ids": [] },
+        { "key": "availableNow", "ids": ["x", "a"] }
+      ],
+      "present": ["a", "x"],
+      "expected": [
+        { "key": "newReleases", "ids": ["x"] },
+        { "key": "availableNow", "ids": ["a"] }
+      ]
+    },
+    {
+      "id": "a deleted show drops out",
+      "held": [{ "key": "active", "ids": ["a", "b", "c"] }],
+      "live": [{ "key": "active", "ids": ["a", "c"] }],
+      "present": ["a", "c"],
+      "expected": [{ "key": "active", "ids": ["a", "c"] }]
+    },
+    {
+      "id": "a section left empty by a delete is dropped",
+      "held": [
+        { "key": "Finished Early", "ids": ["a"] },
+        { "key": "Completed", "ids": ["b"] }
+      ],
+      "live": [{ "key": "Completed", "ids": ["b"] }],
+      "present": ["b"],
+      "expected": [{ "key": "Completed", "ids": ["b"] }]
+    },
+    {
+      "id": "a new show goes after the held show before it",
+      "held": [{ "key": "active", "ids": ["a", "c"] }],
+      "live": [{ "key": "active", "ids": ["a", "b", "c"] }],
+      "present": ["a", "b", "c"],
+      "expected": [{ "key": "active", "ids": ["a", "b", "c"] }]
+    },
+    {
+      "id": "a new show at the top of the rules' order goes first",
+      "held": [{ "key": "availableNow", "ids": ["a", "c"] }],
+      "live": [{ "key": "availableNow", "ids": ["n", "c", "a"] }],
+      "present": ["a", "c", "n"],
+      "expected": [{ "key": "availableNow", "ids": ["n", "a", "c"] }]
+    },
+    {
+      "id": "a new show goes after the held show before it in the rules' order",
+      "held": [{ "key": "active", "ids": ["a", "b"] }],
+      "live": [{ "key": "active", "ids": ["b", "a", "z"] }],
+      "present": ["a", "b", "z"],
+      "expected": [{ "key": "active", "ids": ["a", "z", "b"] }]
+    },
+    {
+      "id": "a new show after every held show goes last",
+      "held": [{ "key": "active", "ids": ["a", "b"] }],
+      "live": [{ "key": "active", "ids": ["a", "b", "z"] }],
+      "present": ["a", "b", "z"],
+      "expected": [{ "key": "active", "ids": ["a", "b", "z"] }]
+    },
+    {
+      "id": "a new show anchors on a show held in this section, not one held elsewhere",
+      "held": [
+        { "key": "newReleases", "ids": ["x"] },
+        { "key": "availableNow", "ids": ["a"] }
+      ],
+      "live": [
+        { "key": "newReleases", "ids": [] },
+        { "key": "availableNow", "ids": ["n", "x", "a"] }
+      ],
+      "present": ["a", "n", "x"],
+      "expected": [
+        { "key": "newReleases", "ids": ["x"] },
+        { "key": "availableNow", "ids": ["n", "a"] }
+      ]
+    },
+    {
+      "id": "a new section with nothing held before it goes first",
+      "held": [{ "key": "Netflix", "ids": ["a"] }],
+      "live": [
+        { "key": "Hulu", "ids": ["h"] },
+        { "key": "Netflix", "ids": ["a"] }
+      ],
+      "present": ["a", "h"],
+      "expected": [
+        { "key": "Hulu", "ids": ["h"] },
+        { "key": "Netflix", "ids": ["a"] }
+      ]
+    },
+    {
+      "id": "a new section goes after the held section before it",
+      "held": [{ "key": "Hulu", "ids": ["h"] }],
+      "live": [
+        { "key": "Hulu", "ids": ["h"] },
+        { "key": "Netflix", "ids": ["a"] }
+      ],
+      "present": ["a", "h"],
+      "expected": [
+        { "key": "Hulu", "ids": ["h"] },
+        { "key": "Netflix", "ids": ["a"] }
+      ]
+    },
+    {
+      "id": "a section emptied by the rules stays while its shows are held",
+      "held": [{ "key": "newReleases", "ids": ["x", "y"] }],
+      "live": [],
+      "present": ["x", "y"],
+      "expected": [{ "key": "newReleases", "ids": ["x", "y"] }]
+    }
+  ]
+}

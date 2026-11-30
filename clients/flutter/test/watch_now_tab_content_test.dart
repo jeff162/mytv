@@ -6,6 +6,85 @@ import 'package:mytv_flutter/src/home/watch_now_tab_content.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
 void main() {
+  testWidgets('a card stays in place as its show changes, until a new visit', (
+    tester,
+  ) async {
+    LocalShow show(String id, int episode, String status, int watchedAt) =>
+        LocalShow(
+          id: id,
+          profileId: 'profile-1',
+          title: id,
+          status: status,
+          updatedAt: watchedAt,
+          rawJson: jsonEncode({
+            'status': status,
+            'currentSeason': 1,
+            'currentEpisode': episode,
+            'lastWatchedAt': watchedAt,
+            'tmdbData': {
+              'last_episode_to_air': {
+                'season_number': 1,
+                'episode_number': 3,
+                'air_date': '2020-01-03',
+              },
+              'seasons': [
+                {
+                  'season_number': 1,
+                  'episode_count': 3,
+                  'air_date': '2020-01-01',
+                },
+              ],
+            },
+          }),
+        );
+    final watched = <String>[];
+    Future<void> pump(List<LocalShow> shows, {String viewKey = 'visit'}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: WatchNowTabContent(
+                shows: shows,
+                libraryShows: shows,
+                viewKey: viewKey,
+                sources: const [],
+                posterUrlForPath: (path) => null,
+                onAddShow: () {},
+                onStartWatchingNewRelease: (_) {},
+                onDismissNewRelease: (_) {},
+                onMarkShowWatched: (show) => watched.add(show.id),
+                onUpdateProgress: (_) {},
+                onEditNotes: (_) {},
+                onArchiveMovie: (_) {},
+                onAddMovieSource: (_) async {},
+                view: WatchNowView.shows,
+                onViewChanged: (_) {},
+              ),
+            ),
+          ),
+        );
+    double top(String title) => tester.getTopLeft(find.text(title).last).dy;
+
+    final first = show('First', 1, 'watching', 2000);
+    await pump([first, show('Second', 1, 'watching', 1000)]);
+    expect(top('First'), lessThan(top('Second')));
+
+    // Watched: now the most recently watched, but still second.
+    await pump([first, show('Second', 2, 'watching', 3000)]);
+    expect(top('First'), lessThan(top('Second')));
+    await tester.tap(find.text('Watched').last);
+    expect(watched, ['Second']);
+
+    // Watched again: out of episodes, but still listed, with nothing to mark.
+    final caughtUp = show('Second', 3, 'caught-up', 4000);
+    await pump([first, caughtUp]);
+    expect(top('First'), lessThan(top('Second')));
+    await tester.tap(find.text('Caught Up'));
+    expect(watched, ['Second']);
+
+    await pump([first, caughtUp], viewKey: 'next visit');
+    expect(find.text('Second'), findsNothing);
+  });
+
   testWidgets('renders available-now and new-release cards with callbacks', (
     tester,
   ) async {
@@ -180,6 +259,8 @@ void main() {
         home: Scaffold(
           body: WatchNowTabContent(
             shows: shows,
+            libraryShows: shows,
+            viewKey: '',
             sources: sources,
             posterUrlForPath: (path) => null,
             onAddShow: () {
@@ -296,6 +377,11 @@ void main() {
                 bravoShow('before-pause', 'Aired Before Pause', '2026-07-01'),
                 bravoShow('after-pause', 'Aired After Pause', '2026-09-01'),
               ],
+              libraryShows: [
+                bravoShow('before-pause', 'Aired Before Pause', '2026-07-01'),
+                bravoShow('after-pause', 'Aired After Pause', '2026-09-01'),
+              ],
+              viewKey: '',
               sources: sources,
               posterUrlForPath: (path) => null,
               onAddShow: () {},
@@ -388,6 +474,8 @@ void main() {
             body: StatefulBuilder(
               builder: (context, setState) => WatchNowTabContent(
                 shows: shows,
+                libraryShows: shows,
+                viewKey: '',
                 sources: sources,
                 posterUrlForPath: (path) => null,
                 onAddShow: () {},

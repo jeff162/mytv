@@ -249,6 +249,12 @@ Static TypeScript checking is available through:
 npm run lint
 ```
 
+To look into something in the web app with a script, `scripts/browser-helper.js` builds it, starts a
+throwaway server with sample titles and opens the page in headless Chromium through `playwright-core`.
+Installing packages does not download a browser; on a machine without it, run
+`npx playwright-core install chromium` once. When an agent should use it is in
+[agent-profile.md](./agent-profile.md).
+
 For behavioral work spanning the web and Flutter clients, also follow the
 manual cases in [sync-scenarios.md](./sync-scenarios.md) and the parity matrix
 in [flutter-parity.md](./flutter-parity.md).

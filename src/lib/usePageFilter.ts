@@ -56,5 +56,14 @@ export function usePageFilter(page: FilterPage) {
     [filter, page, recommenders],
   );
 
-  return { filter, setFilter, clear, isOn, recommenders };
+  // Changes when what this page shows through the filter changes. Taken from
+  // the effective filter because recommenders can load after the shows, and a
+  // choice not yet known hides nothing: a held layout (heldLayout.ts) keyed on
+  // the stored filter would keep that unfiltered list for the visit.
+  const viewKey = useMemo(
+    () => JSON.stringify(effectivePageFilter(filter, page, recommenders)),
+    [filter, page, recommenders],
+  );
+
+  return { filter, setFilter, clear, isOn, viewKey, recommenders };
 }

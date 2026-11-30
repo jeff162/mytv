@@ -14,6 +14,9 @@
 // Caught-up shows waiting for future seasons live in the Library tab,
 // not here — WatchNow is for things to watch *now*.
 //
+// Both lists hold their layout for the visit (heldLayout.ts), so a card can
+// outlive its place in the rules; it then shows what became of the show.
+//
 // Movies have their own view under the Shows | Movies selector
 // (MovieWatchList), because a movie has no episodes to step through. The
 // selector is remembered on this browser.
@@ -33,7 +36,13 @@ import {
   parseCalendarDate,
   todayCalendarDate,
 } from "../lib/utils";
-import { newReleaseEpisode, watchNowSections } from "../lib/watchNowSections";
+import {
+  isActiveWatching,
+  isAvailableNow,
+  newReleaseEpisode,
+  watchNowSections,
+} from "../lib/watchNowSections";
+import { useHeldLayout } from "../lib/useHeldLayout";
 import UpdateProgressModal from "./UpdateProgressModal";
 import ArchiveModal from "./ArchiveModal";
 import Portal from "./Portal";
@@ -122,10 +131,24 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     () => filterShows(shows, recommenders, filter, "watchNow"),
     [shows, recommenders, filter],
   );
-  const { availableNow, newReleases } = useMemo(
-    () => watchNowSections(filteredShows),
-    [filteredShows],
-  );
+  const liveLayout = useMemo(() => {
+    const sections = watchNowSections(filteredShows);
+    return [
+      { key: "newReleases", ids: sections.newReleases.map((show) => show.id) },
+      { key: "availableNow", ids: sections.availableNow.map((show) => show.id) },
+    ];
+  }, [filteredShows]);
+  // Looked up in the whole library, so an edit that takes a show out of the
+  // page filter leaves its card in place.
+  const showsById = useMemo(() => new Map(shows.map((show) => [show.id, show])), [shows]);
+  const presentIds = useMemo(() => new Set(showsById.keys()), [showsById]);
+  const layout = useHeldLayout(liveLayout, presentIds, `${view}|${pageFilter.viewKey}`, !loading);
+  const sectionShows = (key: string) =>
+    (layout.find((section) => section.key === key)?.ids ?? []).flatMap(
+      (id) => showsById.get(id) ?? [],
+    );
+  const newReleases = sectionShows("newReleases");
+  const availableNow = sectionShows("availableNow");
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
@@ -172,7 +195,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
       {view === "movies" ? (
         <MovieWatchList
+          key={pageFilter.viewKey}
           movies={filteredShows}
+          library={shows}
           sources={sources}
           emptyState={
             pageFilter.isOn ? (
@@ -202,7 +227,6 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                   {newReleases.map((show) => {
                     const latest = newReleaseEpisode(show);
                     const badge = getNewReleaseBadge(show);
-                    if (!latest || !badge) return null;
 
                     return (
                       <motion.div
@@ -228,45 +252,55 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                               <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate">
                                 {show.title}
                               </h3>
-                              <div className="flex items-center gap-2 mt-0.5">
-                                <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
-                                  {badge.type === "season"
-                                    ? `${getSeasonLabel(show.tmdbData, badge.season, "long")} available`
-                                    : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? "episode" : "episodes"}`}
-                                </p>
-                                {badge.type === "season" &&
-                                  show.currentSeason < (badge.season ?? 0) && (
-                                    <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">
-                                      New Season
-                                    </span>
-                                  )}
-                              </div>
+                              {latest && badge && (
+                                <div className="flex items-center gap-2 mt-0.5">
+                                  <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
+                                    {badge.type === "season"
+                                      ? `${getSeasonLabel(show.tmdbData, badge.season, "long")} available`
+                                      : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? "episode" : "episodes"}`}
+                                  </p>
+                                  {badge.type === "season" &&
+                                    show.currentSeason < (badge.season ?? 0) && (
+                                      <span className="text-[8px] bg-red-500 text-white px-1.5 py-0.5 rounded font-black uppercase tracking-wider">
+                                        New Season
+                                      </span>
+                                    )}
+                                </div>
+                              )}
                             </div>
-                            <button
-                              onClick={() =>
-                                dismissNotification(show, latest.season, latest.episode)
-                              }
-                              className={
-                                show.isSuspended
-                                  ? "text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase tracking-tighter"
-                                  : "text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"
-                              }
-                            >
-                              Dismiss
-                            </button>
+                            {latest && (
+                              <button
+                                onClick={() =>
+                                  dismissNotification(show, latest.season, latest.episode)
+                                }
+                                className={
+                                  show.isSuspended
+                                    ? "text-[10px] font-black text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 dark:hover:text-indigo-300 uppercase tracking-tighter"
+                                    : "text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-tighter"
+                                }
+                              >
+                                Dismiss
+                              </button>
+                            )}
                           </div>
                           <div className="flex items-center gap-2 mt-2">
-                            <button
-                              onClick={() => startWatchingNewRelease(show)}
-                              disabled={!!show.isSuspended}
-                              className={
-                                show.isSuspended
-                                  ? "text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 px-3 py-1 rounded-md cursor-not-allowed"
-                                  : "text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
-                              }
-                            >
-                              Start Watching
-                            </button>
+                            {latest ? (
+                              <button
+                                onClick={() => startWatchingNewRelease(show)}
+                                disabled={!!show.isSuspended}
+                                className={
+                                  show.isSuspended
+                                    ? "text-[10px] font-bold bg-zinc-200 dark:bg-zinc-800 text-zinc-400 dark:text-zinc-500 px-3 py-1 rounded-md cursor-not-allowed"
+                                    : "text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
+                                }
+                              >
+                                Start Watching
+                              </button>
+                            ) : (
+                              <span className="text-[8px] font-black text-zinc-500 bg-zinc-100 dark:bg-zinc-800 px-1.5 py-0.5 rounded uppercase">
+                                {isActiveWatching(show) ? "Watching" : "Dismissed"}
+                              </span>
+                            )}
                             {!!show.isSuspended && (
                               <span className="text-[8px] font-black text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded uppercase border border-amber-100 dark:border-amber-500/20">
                                 Source Suspended
@@ -302,6 +336,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                     const isNew =
                       !!lastAired && Date.now() - lastAired.getTime() < 7 * 24 * 60 * 60 * 1000;
                     const unwatchedCount = getUnwatchedCount(show);
+                    const canWatch = isAvailableNow(show);
 
                     return (
                       <motion.div
@@ -382,10 +417,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
 
                           <button
                             onClick={() => handleMarkWatched(show)}
-                            className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all active:scale-95 hover:bg-zinc-800 dark:hover:bg-white"
+                            disabled={!canWatch}
+                            className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all enabled:active:scale-95 enabled:hover:bg-zinc-800 dark:enabled:hover:bg-white disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
                           >
                             <CheckCircle2 size={12} />
-                            Watched
+                            {!canWatch && show.status === "caught-up" ? "Caught Up" : "Watched"}
                           </button>
                         </div>
                       </motion.div>

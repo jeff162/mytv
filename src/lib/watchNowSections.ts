@@ -21,7 +21,7 @@ import { isMovie } from "./titleIdentity";
 import type { Show } from "./types";
 import { getUnwatchedCount, hasAiredSeasonData, hasNewContent, hasNewContentSince } from "./utils";
 
-function isActiveWatching(show: AnnotatedShow) {
+export function isActiveWatching(show: AnnotatedShow) {
   return !show.isArchived && !show.isSuspended && show.status === "watching";
 }
 

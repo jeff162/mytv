@@ -9,6 +9,7 @@ import '../shows/show_payload_helper.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
+import 'held_layout_builder.dart';
 import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
@@ -22,11 +23,15 @@ enum WatchNowView { shows, movies }
 /// headers (the web's sticky headers), and the same card treatments. Sizes
 /// come from the web Tailwind classes, and colors from [MyTvPalette] roles
 /// whose light values are the web's, so the two can be compared directly.
-/// The Movies view is [MovieWatchList].
+/// The Movies view is [MovieWatchList]. Both lists hold their layout for the
+/// visit, so a card can outlive its place in the rules; it then shows what
+/// became of the show.
 class WatchNowTabContent extends StatelessWidget {
   const WatchNowTabContent({
     super.key,
     required this.shows,
+    required this.libraryShows,
+    required this.viewKey,
     required this.sources,
     required this.posterUrlForPath,
     required this.onAddShow,
@@ -45,6 +50,14 @@ class WatchNowTabContent extends StatelessWidget {
   });
 
   final List<LocalShow> shows;
+
+  /// Every title in the profile, where a held card finds its show even when
+  /// the filter or the rules no longer list it ([HeldLayoutBuilder]).
+  final List<LocalShow> libraryShows;
+
+  /// Changes when the page shows another profile or filter, which starts a
+  /// new visit for the held layout.
+  final String viewKey;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
@@ -72,10 +85,33 @@ class WatchNowTabContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (:newReleases, availableNow: activeShows) = WatchNowSections.sections(
-      shows,
-      sources,
+    final live = WatchNowSections.sections(shows, sources);
+    return HeldLayoutBuilder(
+      viewKey: '${view.name}|$viewKey',
+      live: [
+        (
+          key: 'newReleases',
+          ids: [for (final show in live.newReleases) show.id],
+        ),
+        (
+          key: 'availableNow',
+          ids: [for (final show in live.availableNow) show.id],
+        ),
+      ],
+      libraryShows: libraryShows,
+      builder: (context, sections) => _buildPage(
+        context,
+        newReleases: heldSectionShows(sections, 'newReleases'),
+        activeShows: heldSectionShows(sections, 'availableNow'),
+      ),
     );
+  }
+
+  Widget _buildPage(
+    BuildContext context, {
+    required List<LocalShow> newReleases,
+    required List<LocalShow> activeShows,
+  }) {
     final palette = MyTvPalette.of(context);
 
     return CustomScrollView(
@@ -107,6 +143,8 @@ class WatchNowTabContent extends StatelessWidget {
         if (view == WatchNowView.movies)
           MovieWatchList(
             shows: shows,
+            libraryShows: libraryShows,
+            viewKey: viewKey,
             sources: sources,
             posterUrlForPath: posterUrlForPath,
             onEditNotes: onEditNotes,
@@ -197,6 +235,11 @@ class WatchNowTabContent extends StatelessWidget {
     final isSuspended = SourceHelper.isShowSuspended(show, sources);
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final badge = ShowPayloadHelper.newReleaseBadge(raw);
+    final isNew = WatchNowSections.isNewRelease(
+      show,
+      suspended: isSuspended,
+      suspendedSince: SourceHelper.suspendedAtForShow(show, sources),
+    );
     final isNewSeason = badge?.type == 'season';
     final badgeLabel = switch (badge) {
       null => null,
@@ -246,7 +289,7 @@ class WatchNowTabContent extends StatelessWidget {
                                 color: palette.text,
                               ),
                             ),
-                            if (badgeLabel != null)
+                            if (isNew && badgeLabel != null)
                               Padding(
                                 padding: const EdgeInsets.only(top: 2),
                                 child: Wrap(
@@ -275,26 +318,27 @@ class WatchNowTabContent extends StatelessWidget {
                           ],
                         ),
                       ),
-                      TextButton(
-                        onPressed: () => onDismissNewRelease(show),
-                        style: TextButton.styleFrom(
-                          foregroundColor: isSuspended
-                              ? palette.accent
-                              : palette.textTertiary,
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 4),
-                          minimumSize: const Size(0, 24),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text(
-                          'DISMISS',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: -0.5,
+                      if (isNew)
+                        TextButton(
+                          onPressed: () => onDismissNewRelease(show),
+                          style: TextButton.styleFrom(
+                            foregroundColor: isSuspended
+                                ? palette.accent
+                                : palette.textTertiary,
+                            visualDensity: VisualDensity.compact,
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            minimumSize: const Size(0, 24),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: const Text(
+                            'DISMISS',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.5,
+                            ),
                           ),
                         ),
-                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -303,35 +347,49 @@ class WatchNowTabContent extends StatelessWidget {
                     runSpacing: 4,
                     crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      FilledButton(
-                        onPressed: isSuspended
-                            ? null
-                            : () => onStartWatchingNewRelease(show),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: palette.accent,
-                          foregroundColor: palette.onAccent,
-                          disabledBackgroundColor: palette.surfaceStrong,
-                          disabledForegroundColor: palette.textTertiary,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 4,
+                      if (!isNew)
+                        _SmallBadge(
+                          label:
+                              WatchNowSections.isActiveWatching(
+                                show,
+                                suspended: isSuspended,
+                              )
+                              ? 'WATCHING'
+                              : 'DISMISSED',
+                          background: palette.surfaceMuted,
+                          foreground: palette.textSecondary,
+                          fontSize: 8,
+                        )
+                      else
+                        FilledButton(
+                          onPressed: isSuspended
+                              ? null
+                              : () => onStartWatchingNewRelease(show),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.accent,
+                            foregroundColor: palette.onAccent,
+                            disabledBackgroundColor: palette.surfaceStrong,
+                            disabledForegroundColor: palette.textTertiary,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 4,
+                            ),
+                            minimumSize: const Size(0, 24),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(6),
+                            ),
                           ),
-                          minimumSize: const Size(0, 24),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
+                          // Styled on the label, not the button, so it keeps
+                          // the theme font.
+                          child: const Text(
+                            'Start Watching',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
                           ),
                         ),
-                        // Styled on the label, not the button, so it keeps
-                        // the theme font.
-                        child: const Text(
-                          'Start Watching',
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                      ),
                       if (isSuspended)
                         _SmallBadge(
                           label: 'SOURCE SUSPENDED',
@@ -361,6 +419,10 @@ class WatchNowTabContent extends StatelessWidget {
   Widget _buildWatchNowCard(BuildContext context, LocalShow show) {
     final palette = MyTvPalette.of(context);
     final presentation = _buildShowPresentation(show);
+    final canWatch = WatchNowSections.isAvailableNow(
+      show,
+      suspended: SourceHelper.isShowSuspended(show, sources),
+    );
     final serviceName = SourceHelper.displaySourceName(show.service, sources);
     final statStyle = TextStyle(
       color: palette.textTertiary,
@@ -523,10 +585,14 @@ class WatchNowTabContent extends StatelessWidget {
                   SizedBox(
                     width: double.infinity,
                     child: FilledButton.icon(
-                      onPressed: () => onMarkShowWatched(show),
+                      onPressed: canWatch
+                          ? () => onMarkShowWatched(show)
+                          : null,
                       style: FilledButton.styleFrom(
                         backgroundColor: palette.inverse,
                         foregroundColor: palette.onInverse,
+                        disabledBackgroundColor: palette.surfaceStrong,
+                        disabledForegroundColor: palette.textTertiary,
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         minimumSize: const Size(0, 30),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -537,9 +603,11 @@ class WatchNowTabContent extends StatelessWidget {
                       icon: const Icon(Icons.check_circle_outline, size: 13),
                       // Styled on the label, not the button, so it keeps the
                       // theme font.
-                      label: const Text(
-                        'Watched',
-                        style: TextStyle(
+                      label: Text(
+                        !canWatch && show.status == 'caught-up'
+                            ? 'Caught Up'
+                            : 'Watched',
+                        style: const TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w900,
                         ),
