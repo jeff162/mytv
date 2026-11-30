@@ -24,7 +24,8 @@ item when it is done.
 
 1. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
-   against Flutter's sync code; scope it before starting.
+   against Flutter's sync code; the plan is in [cross-client-sync-test.md](backlog/cross-client-sync-test.md),
+   waiting on a manual pass through the app.
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.
