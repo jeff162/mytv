@@ -1,6 +1,7 @@
 {
   "name": "MyTV",
   "short_name": "MyTV",
+  "id": "/",
   "description": "TV watchlist and recommendation manager app.",
   "start_url": ".",
   "display": "standalone",
