@@ -281,18 +281,7 @@ These cases should drive tests and manual comparison:
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync.
 
-## Next Implementation Order
-
-1. Continue adding server-derived tests for update-progress save payloads where
-   new edge cases appear. Newly aired season, same-season new release,
-   future-dated episode, and missing-metadata manual fallback cases are covered.
-2. External share, the native share sheet, friend invites and importing
-   codes: done.
-3. Recs pass, including the household inbox: done.
-4. Settings visual pass: done.
-5. Sources pass: done.
-6. Manage Data: done.
-7. The remaining `partial` rows: the Watch Now and Library checks: done.
+## Implementation Notes
 
 ### Manage Data: where things are
 
