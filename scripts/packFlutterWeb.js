@@ -54,8 +54,13 @@ fs.writeFileSync(
 
 The MyTV app that phones install, served by the MyTV household server on its own port.
 Unpack this archive into clients/flutter/build in the MyTV folder on the server, so that
-this file ends up at clients/flutter/build/web/README.txt, or unpack it anywhere and set
-MYTV_FLUTTER_WEB_DIR in the server's .env to the web folder. Then restart the server.
+this file ends up at clients/flutter/build/web/README.txt. To keep it elsewhere, set
+MYTV_FLUTTER_WEB_DIR in the server's .env to the folder that should hold index.html and
+unpack into it without the archive's top web folder:
+
+  tar -xzf mytv-flutter-web-${version}.tar.gz -C <that folder> --strip-components=1
+
+Then restart the server.
 See the MyTV README for the HTTPS address phones install it from.
 
 Licensed under the PolyForm Noncommercial License 1.0.0; the full text is in LICENSE.

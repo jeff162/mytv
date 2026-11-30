@@ -6,7 +6,11 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { createFlutterWebApp, findFlutterWebDir } from "../flutterWeb";
+import {
+  createFlutterWebApp,
+  findFlutterWebDir,
+  missingFlutterWebBuildMessage,
+} from "../flutterWeb";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-flutter-web-"));
 const buildDir = path.join(tempDir, "web");
@@ -50,6 +54,23 @@ test("MYTV_FLUTTER_WEB_DIR names the build, and a folder without one is not serv
     assert.equal(findFlutterWebDir("/nowhere"), buildDir);
     process.env.MYTV_FLUTTER_WEB_DIR = tempDir;
     assert.equal(findFlutterWebDir("/nowhere"), null);
+  } finally {
+    delete process.env.MYTV_FLUTTER_WEB_DIR;
+  }
+});
+
+test("with MYTV_FLUTTER_WEB_DIR set, the missing-build advice names that folder", () => {
+  try {
+    // The tarball unpacked without stripping its top folder: the build is one level down.
+    process.env.MYTV_FLUTTER_WEB_DIR = tempDir;
+    const nested = missingFlutterWebBuildMessage();
+    assert.match(nested, /one folder below/);
+    assert.ok(nested.includes(`-C ${tempDir} --strip-components=1`));
+
+    process.env.MYTV_FLUTTER_WEB_DIR = path.join(tempDir, "empty");
+    const empty = missingFlutterWebBuildMessage();
+    assert.ok(empty.includes(path.join(tempDir, "empty")));
+    assert.doesNotMatch(empty, /clients\/flutter\/build/);
   } finally {
     delete process.env.MYTV_FLUTTER_WEB_DIR;
   }

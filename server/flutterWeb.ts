@@ -47,6 +47,22 @@ export function findFlutterWebDir(rootPath: string): string | null {
   return fs.existsSync(path.join(dir, "index.html")) ? dir : null;
 }
 
+// What to do when there is no build. With MYTV_FLUTTER_WEB_DIR set, the
+// default folder is never read, so the advice names the configured folder.
+// The release tarball holds a top-level `web/` folder, so a plain extract
+// into that folder lands one level too deep; that case gets the exact fix.
+export function missingFlutterWebBuildMessage(): string {
+  const configured = process.env.MYTV_FLUTTER_WEB_DIR?.trim();
+  if (!configured) {
+    return "📱 No Flutter web build found, so the phone app is not served. Build it with `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build (see the README).";
+  }
+  const dir = path.resolve(configured);
+  if (fs.existsSync(path.join(dir, "web", "index.html"))) {
+    return `📱 The Flutter web build is in ${path.join(dir, "web")}, one folder below MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack the tarball with \`tar -xzf <tarball> -C ${dir} --strip-components=1\`, or point MYTV_FLUTTER_WEB_DIR at the web folder.`;
+  }
+  return `📱 No Flutter web build in MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack a release's mytv-flutter-web tarball there with \`tar -xzf <tarball> -C ${dir} --strip-components=1\` (see the README).`;
+}
+
 export function createFlutterWebApp(api: express.Router, dir: string): express.Express {
   const app = express();
   app.use(api);
@@ -63,9 +79,7 @@ export function createFlutterWebApp(api: express.Router, dir: string): express.E
 export function startFlutterWebServer(api: express.Router, rootPath: string) {
   const dir = findFlutterWebDir(rootPath);
   if (!dir) {
-    console.log(
-      "📱 No Flutter web build found, so the phone app is not served. Build it with `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build (see the README).",
-    );
+    console.log(missingFlutterWebBuildMessage());
     return;
   }
   const port = Number(process.env.FLUTTER_WEB_PORT) || DEFAULT_FLUTTER_WEB_PORT;
