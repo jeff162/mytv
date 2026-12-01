@@ -35,9 +35,10 @@ void main() {
             onMarkShowWatched: (_) {},
             onUpdateProgress: (_) {},
             onEditNotes: (_) {},
-            onArchiveMovie: (_) {},
+            onArchive: (_) {},
+            onThereIsMore: (_) {},
             onAddMovieSource: (_) async {},
-            view: WatchNowView.shows,
+            view: WatchNowView.available,
             onViewChanged: (_) {},
           ),
         ),
@@ -110,9 +111,10 @@ void main() {
                 onMarkShowWatched: (show) => watched.add(show.id),
                 onUpdateProgress: (_) {},
                 onEditNotes: (_) {},
-                onArchiveMovie: (_) {},
+                onArchive: (_) {},
+                onThereIsMore: (_) {},
                 onAddMovieSource: (_) async {},
-                view: WatchNowView.shows,
+                view: WatchNowView.available,
                 onViewChanged: (_) {},
               ),
             ),
@@ -134,7 +136,7 @@ void main() {
     final caughtUp = show('Second', 3, 'watching', 4000);
     await pump([first, caughtUp]);
     expect(top('First'), lessThan(top('Second')));
-    await tester.tap(find.text('Caught Up'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Caught Up'));
     expect(watched, ['Second']);
 
     await pump([first, caughtUp], viewKey: 'next visit');
@@ -354,9 +356,10 @@ void main() {
             onEditNotes: (show) {
               notesShow = show;
             },
-            onArchiveMovie: (show) {},
+            onArchive: (show) {},
+            onThereIsMore: (_) {},
             onAddMovieSource: (name) async {},
-            view: WatchNowView.shows,
+            view: WatchNowView.available,
             onViewChanged: (view) {},
           ),
         ),
@@ -370,7 +373,6 @@ void main() {
     expect(find.text('SOURCE SUSPENDED'), findsOneWidget);
     expect(find.text('Too Far Behind'), findsNothing);
     expect(find.text('Acknowledged Latest'), findsNothing);
-    expect(find.text('AVAILABLE NOW'), findsOneWidget);
     expect(find.text('Ready Show'), findsWidgets);
     expect(find.text('Up Next: S2 E5'), findsOneWidget);
     expect(find.text('3 SEASONS'), findsOneWidget);
@@ -473,9 +475,10 @@ void main() {
               onMarkShowWatched: (show) {},
               onUpdateProgress: (show) {},
               onEditNotes: (show) {},
-              onArchiveMovie: (show) {},
+              onArchive: (show) {},
+              onThereIsMore: (_) {},
               onAddMovieSource: (name) async {},
-              view: WatchNowView.shows,
+              view: WatchNowView.available,
               onViewChanged: (view) {},
             ),
           ),
@@ -488,7 +491,7 @@ void main() {
   );
 
   testWidgets(
-    'the Movies view lists movies by section and keeps them off the Shows view',
+    'the Movies tab lists movies by section and keeps them off Available',
     (tester) async {
       LocalShow movie(String id, String title, Map<String, Object?> tmdbData) =>
           LocalShow(
@@ -543,7 +546,7 @@ void main() {
           updatedAt: 1782864000000,
         ),
       ];
-      var view = WatchNowView.shows;
+      var view = WatchNowView.available;
       LocalShow? watched;
       String? addedSource;
       // Tall enough to build every section of the lazy list.
@@ -577,7 +580,8 @@ void main() {
                 onMarkShowWatched: (show) {},
                 onUpdateProgress: (show) {},
                 onEditNotes: (show) {},
-                onArchiveMovie: (show) => watched = show,
+                onArchive: (show) => watched = show,
+                onThereIsMore: (_) {},
                 onAddMovieSource: (name) async => addedSource = name,
                 view: view,
                 onViewChanged: (next) => setState(() => view = next),
@@ -626,4 +630,188 @@ void main() {
       expect(find.text('Add as source'), findsNothing);
     },
   );
+
+  testWidgets('the Caught Up tab groups shows and offers what each can do', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final recent = DateTime.now().subtract(const Duration(days: 2));
+    LocalShow show(
+      String title, {
+      int episode = 3,
+      String status = 'watching',
+      bool archived = false,
+      Map<String, Object?>? tmdb = const {},
+    }) => LocalShow(
+      id: title,
+      profileId: 'profile-1',
+      title: title,
+      status: status,
+      isArchived: archived,
+      updatedAt: 1,
+      rawJson: jsonEncode({
+        'status': status,
+        'currentSeason': 1,
+        'currentEpisode': episode,
+        'totalSeasons': 2,
+        'lastAiredDate': recent.toIso8601String().substring(0, 10),
+        if (tmdb != null)
+          'tmdbData': {
+            'status': 'Returning Series',
+            'seasons': [
+              {
+                'season_number': 1,
+                'episode_count': 3,
+                'air_date': '2020-01-01',
+              },
+            ],
+            ...tmdb,
+          },
+      }),
+    );
+    const ended = {'status': 'Ended'};
+    final coming = show(
+      'Soon',
+      tmdb: {
+        'next_episode_to_air': {'air_date': '2099-02-01'},
+      },
+    );
+    final over = show('Over', tmdb: ended);
+    final byHand = show('By Hand', status: 'caught-up', tmdb: null);
+    final waiting = show('Waiting');
+    final behind = show('Behind', episode: 2, tmdb: ended);
+    final library = [coming, over, byHand, waiting, behind];
+
+    final archived = <String>[];
+    final more = <String>[];
+    final watched = <String>[];
+    var view = WatchNowView.available;
+    var sort = SortList.caughtUp.choices.first;
+    Future<void> pump(List<LocalShow> shows) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => WatchNowTabContent(
+                shows: shows,
+                libraryShows: shows,
+                viewKey: '',
+                listKey: '',
+                onRefresh: () async {},
+                controls: ListControls(
+                  search: '',
+                  onSearch: (_) {},
+                  sort: view == WatchNowView.caughtUp
+                      ? sort
+                      : ListSort.lastWatched,
+                  onSort: (_) {},
+                ),
+                sources: const [],
+                posterUrlForPath: (_) => null,
+                onAddShow: () {},
+                onStartWatchingNewRelease: (_) {},
+                onDismissNewRelease: (_) {},
+                onMarkShowWatched: (show) => watched.add(show.id),
+                onWatchLater: (_) {},
+                onCaughtUp: (_) {},
+                onUpdateProgress: (_) {},
+                onEditNotes: (_) {},
+                onArchive: (show) => archived.add(show.id),
+                onThereIsMore: (show) => more.add(show.id),
+                onAddMovieSource: (_) async {},
+                view: view,
+                onViewChanged: (next) => setState(() => view = next),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Finder button(String label) => find.widgetWithText(FilledButton, label);
+    double top(String text) => tester.getTopLeft(find.text(text).last).dy;
+
+    await pump(library);
+    expect(find.text('Behind'), findsWidgets);
+    expect(find.text('Over'), findsNothing);
+    expect(find.text('NEW'), findsOneWidget);
+    // Finished here, it stays and offers nothing under the same finger.
+    final finished = show('Behind', tmdb: ended);
+    await pump([coming, over, byHand, waiting, finished]);
+    expect(find.text('NEW'), findsNothing);
+    await tester.tap(button('Caught Up'));
+    expect([...archived, ...watched], isEmpty);
+
+    await tester.tap(find.text('Caught Up').first);
+    await tester.pumpAndSettle();
+    expect(view, WatchNowView.caughtUp);
+    final order = [
+      'COMING',
+      'Soon',
+      'NO DATE YET',
+      'By Hand',
+      'Waiting',
+      'ENDED',
+      'Behind',
+      'Over',
+    ];
+    for (var i = 1; i < order.length; i++) {
+      expect(
+        top(order[i - 1]),
+        lessThan(top(order[i])),
+        reason: '${order[i - 1]} above ${order[i]}',
+      );
+    }
+    expect(find.text('COMING FEB 1, 2099'), findsOneWidget);
+    expect(find.textContaining('Up Next'), findsNothing);
+    expect(find.text('NEW'), findsNothing);
+
+    await tester.tap(button('Archive').last);
+    expect(archived, ['Over']);
+    await tester.tap(button("There's More"));
+    expect(more, ['By Hand']);
+    // Soon and Waiting have nothing to do.
+    expect(button('Caught Up'), findsNWidgets(2));
+    await tester.tap(button('Caught Up').first);
+    await tester.tap(button('Caught Up').last);
+    expect(
+      [archived, more, watched],
+      [
+        ['Over'],
+        ['By Hand'],
+        isEmpty,
+      ],
+    );
+
+    // What became of each shows on its card, which stays: one archived, one
+    // put aside, and one with something to watch again.
+    await pump([
+      coming,
+      show('Over', status: 'completed', archived: true, tmdb: ended),
+      show('By Hand', tmdb: null),
+      show('Waiting', status: 'want-to-watch'),
+      finished,
+    ]);
+    expect(button('Archived'), findsOneWidget);
+    expect(button('Want to Watch'), findsOneWidget);
+    await tester.tap(button('Watched'));
+    expect(watched, ['By Hand']);
+
+    // Any other sort is one list.
+    sort = ListSort.title;
+    await pump([coming, over, byHand, waiting, finished]);
+    expect(find.text('COMING'), findsNothing);
+    expect(top('Behind'), lessThan(top('By Hand')));
+    expect(top('Over'), lessThan(top('Soon')));
+  });
+
+  test('a remembered tab that is not one reads as Available', () {
+    expect(WatchNowView.parse('shows'), WatchNowView.available);
+    expect(WatchNowView.parse(null), WatchNowView.available);
+    expect(WatchNowView.parse('caughtUp'), WatchNowView.caughtUp);
+  });
 }

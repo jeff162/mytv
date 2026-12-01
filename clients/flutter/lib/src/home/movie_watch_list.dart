@@ -80,7 +80,7 @@ class MovieWatchList extends StatelessWidget {
   /// A search lists only the sections that hold a match.
   final bool searching;
 
-  /// Given while the page filter is on, as on the Shows view.
+  /// Given while the page filter is on, as on the other tabs.
   final VoidCallback? onClearFilter;
 
   @override

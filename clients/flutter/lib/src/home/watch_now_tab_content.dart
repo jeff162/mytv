@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../local/local_models.dart';
 import '../shows/list_controls.dart';
+import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_status.dart';
@@ -19,18 +20,32 @@ import 'page_filter_sheet.dart';
 import 'page_header.dart';
 import 'scroll_to_top.dart';
 
-/// Which of Watch Now's views is shown: shows, or movies (which have no
-/// episodes to step through, so get their own view).
-enum WatchNowView { shows, movies }
+/// Watch Now's tabs, the web's `VIEWS`. The name is what is remembered.
+enum WatchNowView {
+  available('Available', SortList.watchNow),
+  caughtUp('Caught Up', SortList.caughtUp),
+  movies('Movies', null);
 
-/// Watch Now, styled after the web `WatchNow` page: an in-page header, the
-/// Shows | Movies selector, pinned "New Releases" and "Available Now" section
-/// headers (the web's sticky headers), and the same card treatments. Sizes
-/// come from the web Tailwind classes, and colors from [MyTvPalette] roles
-/// whose light values are the web's, so the two can be compared directly.
-/// The Movies view is [MovieWatchList]. Both lists hold their layout for the
-/// visit, so a card can outlive its place in the rules; it then shows what
-/// became of the show.
+  const WatchNowView(this.label, this.sortList);
+
+  final String label;
+
+  /// Null where the list has one order.
+  final SortList? sortList;
+
+  /// Anything not a tab reads as Available.
+  static WatchNowView parse(String? stored) =>
+      values.where((view) => view.name == stored).firstOrNull ?? available;
+}
+
+/// Watch Now, styled after the web `WatchNow` page, which says what each tab
+/// lists: an in-page header, the tabs, pinned section headings (the web's
+/// sticky ones), and the same card treatments. Sizes come from the web
+/// Tailwind classes, and colors from [MyTvPalette] roles whose light values
+/// are the web's, so the two can be compared directly. The Movies tab is
+/// [MovieWatchList]. Only the open tab is laid out and held for the visit, so
+/// a card can outlive its place in the rules; it then shows what became of
+/// the show.
 class WatchNowTabContent extends StatelessWidget {
   const WatchNowTabContent({
     super.key,
@@ -50,7 +65,8 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onCaughtUp,
     required this.onUpdateProgress,
     required this.onEditNotes,
-    required this.onArchiveMovie,
+    required this.onArchive,
+    required this.onThereIsMore,
     required this.onAddMovieSource,
     required this.view,
     required this.onViewChanged,
@@ -93,8 +109,13 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onUpdateProgress;
   final ValueChanged<LocalShow> onEditNotes;
 
-  /// A movie card's Watched: opens the archive dialog.
-  final ValueChanged<LocalShow> onArchiveMovie;
+  /// Opens the archive dialog: a movie card's Watched, or an ended show's
+  /// Archive.
+  final ValueChanged<LocalShow> onArchive;
+
+  /// The user says there is something to watch after all, undoing
+  /// [onCaughtUp].
+  final ValueChanged<LocalShow> onThereIsMore;
 
   /// Add as source in a movie's provider list.
   final Future<void> Function(String name) onAddMovieSource;
@@ -115,42 +136,84 @@ class WatchNowTabContent extends StatelessWidget {
       for (final show in shows)
         if (matchesSearch(show.title, controls.search)) show,
     ];
-    final live = WatchNowSections.sections(listed, sources);
-    // Last watched is the rule's own order, which counts a show never
-    // watched from when it was added.
-    final availableNow = controls.sort == SortList.watchNow.choices.first
-        ? live.availableNow
-        : sortTitles(live.availableNow, controls.sort, sources);
     return HeldLayoutBuilder(
       viewKey: '${view.name}|${controls.viewKey}|$viewKey',
       live: [
-        (
-          key: 'newReleases',
-          ids: [for (final show in live.newReleases) show.id],
-        ),
-        (key: 'availableNow', ids: [for (final show in availableNow) show.id]),
+        for (final (:key, :shows) in _liveSections(listed))
+          (key: key, ids: [for (final show in shows) show.id]),
       ],
       libraryShows: libraryShows,
       builder: (context, sections) => _buildPage(
         context,
         listed: listed,
         newReleases: heldSectionShows(sections, 'newReleases'),
-        activeShows: heldSectionShows(sections, 'availableNow'),
+        groups: [
+          for (final section in sections)
+            if (section.key != 'newReleases') section,
+        ],
       ),
     );
   }
+
+  /// What the open tab lists, by the rules.
+  List<HeldSection> _liveSections(List<LocalShow> listed) {
+    switch (view) {
+      case WatchNowView.movies:
+        return const [];
+      case WatchNowView.caughtUp:
+        final groups = WatchNowSections.caughtUpGroups(listed, sources, _today);
+        if (controls.sort == ListSort.standard) {
+          return [
+            for (final MapEntry(:key, :value) in groups.entries)
+              (key: key.name, shows: value),
+          ];
+        }
+        return [
+          (
+            key: 'list',
+            shows: sortTitles(
+              [for (final group in groups.values) ...group],
+              controls.sort,
+              sources,
+            ),
+          ),
+        ];
+      case WatchNowView.available:
+        final live = WatchNowSections.sections(listed, sources);
+        return [
+          (key: 'newReleases', shows: live.newReleases),
+          (
+            key: 'list',
+            // Last watched is the rule's own order, which counts a show never
+            // watched from when it was added.
+            shows: controls.sort == SortList.watchNow.choices.first
+                ? live.availableNow
+                : sortTitles(live.availableNow, controls.sort, sources),
+          ),
+        ];
+    }
+  }
+
+  static String get _today => MovieAvailabilityRules.todayCalendarDate();
+
+  static const _groupTitles = {
+    'coming': 'COMING',
+    'noDate': 'NO DATE YET',
+    'ended': 'ENDED',
+  };
 
   Widget _buildPage(
     BuildContext context, {
     required List<LocalShow> listed,
     required List<LocalShow> newReleases,
-    required List<LocalShow> activeShows,
+    required List<HeldSection> groups,
   }) {
     final palette = MyTvPalette.of(context);
+    final cards = [for (final group in groups) ...group.shows];
 
     return LetterStripLayer(
-      titles: view == WatchNowView.shows && controls.sort == ListSort.title
-          ? activeShows
+      titles: view != WatchNowView.movies && controls.sort == ListSort.title
+          ? cards
           : const [],
       builder: (jumper) => RefreshIndicator(
         onRefresh: onRefresh,
@@ -190,9 +253,7 @@ class WatchNowTabContent extends StatelessWidget {
                   children: [
                     ListControlsBar(
                       controls: controls,
-                      sortList: view == WatchNowView.shows
-                          ? SortList.watchNow
-                          : null,
+                      sortList: view.sortList,
                     ),
                     _ViewTabs(value: view, onChanged: onViewChanged),
                   ],
@@ -208,7 +269,7 @@ class WatchNowTabContent extends StatelessWidget {
                 sources: sources,
                 posterUrlForPath: posterUrlForPath,
                 onEditNotes: onEditNotes,
-                onWatched: onArchiveMovie,
+                onWatched: onArchive,
                 onAddSource: onAddMovieSource,
                 onClearFilter: onClearFilter,
               )
@@ -243,64 +304,121 @@ class WatchNowTabContent extends StatelessWidget {
                     ),
                   ],
                 ),
-              SliverMainAxisGroup(
-                slivers: [
-                  PinnedHeaderSliver(
-                    child: WatchNowSectionHeader(
-                      label: 'AVAILABLE NOW',
-                      background: palette.page,
-                      border: palette.border.faded(0.5),
-                      foreground: palette.textTertiary,
-                    ),
-                  ),
-                  if (activeShows.isEmpty && controls.searching)
-                    // Nothing is said while New Releases above has the match.
-                    SliverToBoxAdapter(
-                      child: newReleases.isEmpty
-                          ? SearchEmptyState(onClearFilter: onClearFilter)
-                          : const SizedBox(height: 32),
-                    )
-                  else if (activeShows.isEmpty && onClearFilter != null)
-                    SliverToBoxAdapter(
-                      child: FilterEmptyState(onClear: onClearFilter!),
-                    )
-                  else if (activeShows.isEmpty)
-                    SliverPadding(
-                      padding: const EdgeInsets.symmetric(vertical: 32),
-                      sliver: SliverToBoxAdapter(
-                        child: Text(
-                          'No shows marked as currently watching.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 14,
-                            fontStyle: FontStyle.italic,
-                            color: palette.textTertiary,
+              for (final group in groups)
+                _buildGroup(context, group, jumper, last: group == groups.last),
+              if (cards.isEmpty)
+                SliverToBoxAdapter(
+                  child: controls.searching
+                      // Nothing is said while New Releases above has the match.
+                      ? newReleases.isEmpty
+                            ? SearchEmptyState(onClearFilter: onClearFilter)
+                            : const SizedBox(height: 32)
+                      : onClearFilter != null
+                      ? FilterEmptyState(onClear: onClearFilter!)
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 32),
+                          child: Text(
+                            view == WatchNowView.available
+                                ? 'Nothing to watch right now.'
+                                : 'No caught-up shows.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontStyle: FontStyle.italic,
+                              color: palette.textTertiary,
+                            ),
                           ),
                         ),
-                      ),
-                    )
-                  else
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(20, 16, 20, 96),
-                      sliver: SliverList.separated(
-                        itemCount: activeShows.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 16),
-                        itemBuilder: (context, index) => TitleAnchor(
-                          jumper: jumper,
-                          id: activeShows[index].id,
-                          child: _buildWatchNowCard(
-                            context,
-                            activeShows[index],
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                ),
             ],
           ],
         ),
       ),
+    );
+  }
+
+  /// One group of cards, under a heading unless it is the whole list.
+  Widget _buildGroup(
+    BuildContext context,
+    HeldSection group,
+    TitleJumper jumper, {
+    required bool last,
+  }) {
+    final palette = MyTvPalette.of(context);
+    final title = _groupTitles[group.key];
+    return SliverMainAxisGroup(
+      slivers: [
+        if (title != null)
+          PinnedHeaderSliver(
+            child: WatchNowSectionHeader(
+              label: title,
+              background: palette.page,
+              border: palette.border.faded(0.5),
+              foreground: palette.textTertiary,
+              trailing: '${group.shows.length}',
+            ),
+          ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            title == null ? 4 : 16,
+            20,
+            last ? 96 : 40,
+          ),
+          sliver: SliverList.separated(
+            itemCount: group.shows.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 16),
+            itemBuilder: (context, index) => TitleAnchor(
+              jumper: jumper,
+              id: group.shows[index].id,
+              child: _buildWatchNowCard(context, group.shows[index]),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The card's wide button, as the web's `WatchNowShowCard`, which says why
+  /// Archive and There's More are only on the Caught Up tab.
+  ({String label, IconData icon, ValueChanged<LocalShow>? onPressed})
+  _cardAction(
+    LocalShow show, {
+    required bool canWatch,
+    required bool waiting,
+    required bool hasAired,
+    required bool caughtUp,
+  }) {
+    const check = Icons.check_circle_outline;
+    if (canWatch) {
+      return (label: 'Watched', icon: check, onPressed: onMarkShowWatched);
+    }
+    if (show.isArchived) {
+      return (label: 'Archived', icon: check, onPressed: null);
+    }
+    if (show.status == ShowStatus.wantToWatch) {
+      return (label: 'Want to Watch', icon: check, onPressed: null);
+    }
+    if (waiting && view == WatchNowView.caughtUp) {
+      if (!hasAired) {
+        return (
+          label: "There's More",
+          icon: Icons.replay,
+          onPressed: onThereIsMore,
+        );
+      }
+      if (WatchNowSections.caughtUpGroup(show, _today) == CaughtUpGroup.ended) {
+        return (
+          label: 'Archive',
+          icon: Icons.archive_outlined,
+          onPressed: onArchive,
+        );
+      }
+    }
+    return (
+      label: caughtUp ? 'Caught Up' : 'Watched',
+      icon: check,
+      onPressed: null,
     );
   }
 
@@ -496,15 +614,27 @@ class WatchNowTabContent extends StatelessWidget {
     final presentation = _buildShowPresentation(show);
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final wantToWatch = show.status == ShowStatus.wantToWatch;
+    final suspended = SourceHelper.isShowSuspended(show, sources);
     final canWatch = WatchNowSections.isAvailableNow(
       show,
-      suspended: SourceHelper.isShowSuspended(show, sources),
+      suspended: suspended,
     );
-    final asksCaughtUp =
-        canWatch &&
-        !ShowPayloadHelper.hasAiredSeasonData(
-          ShowPayloadHelper.extractTmdbData(raw),
-        );
+    final waiting = WatchNowSections.isWaiting(show, suspended: suspended);
+    final caughtUp = ShowPayloadHelper.isCaughtUp(raw);
+    final hasAired = ShowPayloadHelper.hasAiredSeasonData(
+      ShowPayloadHelper.extractTmdbData(raw),
+    );
+    final asksCaughtUp = canWatch && !hasAired;
+    final comingDate = waiting
+        ? ShowPayloadHelper.nextAirDate(raw, _today)
+        : null;
+    final action = _cardAction(
+      show,
+      canWatch: canWatch,
+      waiting: waiting,
+      hasAired: hasAired,
+      caughtUp: caughtUp,
+    );
     final serviceName = SourceHelper.displaySourceName(show.service, sources);
     final statStyle = TextStyle(
       color: palette.textTertiary,
@@ -527,7 +657,7 @@ class WatchNowTabContent extends StatelessWidget {
                   placeholderColor: palette.surfaceMuted,
                   placeholderLabel: show.title,
                 ),
-                if (_isRecentlyAired(show))
+                if (!caughtUp && _isRecentlyAired(show))
                   Positioned(
                     top: 0,
                     left: 0,
@@ -626,7 +756,12 @@ class WatchNowTabContent extends StatelessWidget {
                                     horizontal: 4,
                                   ),
                                   child: Text(
-                                    presentation.upNextLabel ??
+                                    // A next episode can be known before it
+                                    // airs, or only assumed with nothing known
+                                    // to have aired.
+                                    (caughtUp
+                                            ? null
+                                            : presentation.upNextLabel) ??
                                         'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(ShowPayloadHelper.decodeObjectMap(show.rawJson))}',
                                     style: TextStyle(
                                       color: palette.accent,
@@ -641,6 +776,7 @@ class WatchNowTabContent extends StatelessWidget {
                           // Seasons and remaining wrap together, like the
                           // web's inner stats row.
                           if (asksCaughtUp ||
+                              comingDate != null ||
                               presentation.seasonsLabel != null ||
                               presentation.remainingLabel != null)
                             Wrap(
@@ -649,6 +785,12 @@ class WatchNowTabContent extends StatelessWidget {
                                 if (presentation.seasonsLabel != null)
                                   Text(
                                     presentation.seasonsLabel!.toUpperCase(),
+                                    style: statStyle,
+                                  ),
+                                if (comingDate != null)
+                                  Text(
+                                    'COMING ${ShowPayloadHelper.formatDate(comingDate)}'
+                                        .toUpperCase(),
                                     style: statStyle,
                                   ),
                                 // Nothing says what has aired, so its user
@@ -682,9 +824,9 @@ class WatchNowTabContent extends StatelessWidget {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: canWatch
-                              ? () => onMarkShowWatched(show)
-                              : null,
+                          onPressed: action.onPressed == null
+                              ? null
+                              : () => action.onPressed!(show),
                           style: FilledButton.styleFrom(
                             backgroundColor: palette.inverse,
                             foregroundColor: palette.onInverse,
@@ -697,22 +839,11 @@ class WatchNowTabContent extends StatelessWidget {
                               borderRadius: BorderRadius.circular(8),
                             ),
                           ),
-                          icon: const Icon(
-                            Icons.check_circle_outline,
-                            size: 13,
-                          ),
+                          icon: Icon(action.icon, size: 13),
                           // Styled on the label, not the button, so it keeps the
                           // theme font.
                           label: Text(
-                            canWatch
-                                ? 'Watched'
-                                : show.isArchived
-                                ? 'Archived'
-                                : wantToWatch
-                                ? 'Want to Watch'
-                                : ShowPayloadHelper.isCaughtUp(raw)
-                                ? 'Caught Up'
-                                : 'Watched',
+                            action.label,
                             style: const TextStyle(
                               fontSize: 11,
                               fontWeight: FontWeight.w900,
@@ -796,7 +927,7 @@ class WatchNowTabContent extends StatelessWidget {
   }
 }
 
-/// The Shows | Movies selector, styled as the Library's section tabs.
+/// The tabs, styled as the Library's section tabs.
 class _ViewTabs extends StatelessWidget {
   const _ViewTabs({required this.value, required this.onChanged});
 
@@ -814,10 +945,7 @@ class _ViewTabs extends StatelessWidget {
       ),
       child: Row(
         children: [
-          for (final (option, label) in const [
-            (WatchNowView.shows, 'Shows'),
-            (WatchNowView.movies, 'Movies'),
-          ])
+          for (final option in WatchNowView.values)
             Expanded(
               child: Semantics(
                 selected: option == value,
@@ -838,7 +966,7 @@ class _ViewTabs extends StatelessWidget {
                         boxShadow: option == value ? palette.shadowSm : null,
                       ),
                       child: Text(
-                        label,
+                        option.label,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 12,

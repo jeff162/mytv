@@ -177,7 +177,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       // `currentEpisode` / `currentSeason` / `isArchived=1` changes,
       // `lastWatchedAt` is bumped to now. We replicate that here so the
       // optimistic local state matches what the server will eventually
-      // return. Without this, the WatchNow "Available Now" sort uses a
+      // return. Without this, the WatchNow "Available" sort uses a
       // stale `lastWatchedAt` until the next refetch, and the order
       // visibly shifts when the daily refresh / queue flush reconciles
       // the real timestamp. An explicit `lastWatchedAt` in `updates`
@@ -306,7 +306,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       // Capture lastWatchedAt explicitly so undo reverts the sort
       // position too. Without it, updateShow's optimistic rule bumps
       // lastWatchedAt to now and the show stays at the top of
-      // Available Now after the undo.
+      // Available after the undo.
       const before: ShowUpdate = {
         currentSeason: current.currentSeason,
         currentEpisode: current.currentEpisode,

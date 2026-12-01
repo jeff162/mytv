@@ -6,7 +6,7 @@ get the same design.
 
 The design under [Settled](#settled) is agreed. Search, sort, the letter strip and the status with its
 rules (_Show status_ in [architecture.md](../architecture.md#show-status)) are built, and so are Watch Now's
-tabs on the web. The tabs in Flutter and Library's state filter are not: see [Order of work](#order-of-work).
+tabs. Library's state filter is not: see [Order of work](#order-of-work).
 [To settle](#to-settle) lists what the design leaves open.
 
 ## Why
@@ -68,6 +68,9 @@ Library holds every title, so "where is that show?" has one answer. A state filt
 **All | Want to Watch | Watching | Suspended | Archive**. It starts on Want to Watch and is remembered,
 which keeps the page about what to watch next without hiding the rest.
 
+The state filter is pinned with the search and sort, in both clients. Today's tabs scroll away with the
+list, which leaves a sort on screen without the tab it belongs to.
+
 Movies not yet watched are under Want to Watch, as well as on Watch Now's Movies tab.
 
 Search and sort carry over (_Search and sort_ in [ui-patterns.md](../ui-patterns.md#search-and-sort)): a
@@ -108,8 +111,8 @@ should not be built at the same time.
 
 ## Order of work
 
-Watch Now's tabs in Flutter once the web's have been tried, then Library's state filter. Until that filter, a caught-up show and
-a Want to Watch show are both in Library Active, and the cards carry Start Watching, There's More and Watch Later.
+Library's state filter, tried in both clients. Until then, a caught-up show and a Want to Watch show are
+both in Library Active, and the cards carry Start Watching, There's More and Watch Later.
 
 The held layout, search, sort and letter strip are keyed by what a page lists (`useHeldLayout` and
 `HeldLayoutBuilder`, `SortList`), so a new tab or state gets a layout and a sort of its own by adding a
@@ -124,7 +127,7 @@ What tests cannot judge in the steps built so far. Remove a line once it has bee
   Watch Later, then reconnect. The show is Watching with the episode counted.
 - On a phone, light and dark: the bookmark and Watch Later, Start Watching, the search box and sort fit and
   read well; the search box does not zoom the page; the letter strip follows a drag.
-- Watch Now's tabs on the web, phone width and desktop, light and dark: three tabs, the Caught Up groups and
+- Watch Now's tabs in both clients, phone width and desktop, light and dark: three tabs, the Caught Up groups and
   a Coming date fit and read well, and Available is clear under New Releases without a heading.
 - Pull to refresh on Android and on an iPhone's home screen, and where its spinner appears on Library
   (`edgeOffset`, set by estimate).

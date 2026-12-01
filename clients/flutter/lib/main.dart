@@ -171,7 +171,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   late final RecommendationDetailsFiller _recommendationDetails;
   late final HouseholdInbox _householdInbox;
   late final PageFilterStore _pageFilters;
-  WatchNowView _watchNowView = WatchNowView.shows;
+  WatchNowView _watchNowView = WatchNowView.available;
   final Map<SortList, ListSort> _listSorts = {};
   ({String? profileId, String text}) _search = (profileId: null, text: '');
   late final WebBuildUpdate _webBuildUpdate;
@@ -2892,7 +2892,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
       onRefresh: _pullToRefresh,
-      controls: _listControls(data, SortList.watchNow),
+      controls: _listControls(
+        data,
+        _watchNowView.sortList ?? SortList.watchNow,
+      ),
       onStartWatchingNewRelease: _startWatchingNewRelease,
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
@@ -2901,7 +2904,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           unawaited(_setShowStatus(show, ShowStatus.caughtUp)),
       onUpdateProgress: _showUpdateProgressDialog,
       onEditNotes: _showNotesDialog,
-      onArchiveMovie: _showArchiveShowDialog,
+      onArchive: _showArchiveShowDialog,
+      onThereIsMore: _startWatchingNewRelease,
       onAddMovieSource: _addStreamingSource,
       view: _watchNowView,
       onViewChanged: _setWatchNowView,
@@ -2956,10 +2960,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       stored = await LocalDatabase.instance.getSetting(_watchNowViewKey);
     } catch (_) {
-      // Unreadable reads as the Shows view; the next change writes it again.
+      // Unreadable reads as Available; the next change writes it again.
     }
-    if (!mounted || stored != WatchNowView.movies.name) return;
-    setState(() => _watchNowView = WatchNowView.movies);
+    if (!mounted) return;
+    setState(() => _watchNowView = WatchNowView.parse(stored));
   }
 
   void _setWatchNowView(WatchNowView view) {

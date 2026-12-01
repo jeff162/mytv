@@ -362,7 +362,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     }
   }, [showShareModal, shareShowIds]);
 
-  // Recorded as watched now, so it heads Available Now.
+  // Recorded as watched now, so it heads Available.
   const startWatching = useCallback(
     (show: AnnotatedShow) => updateShow(show.id, { status: "watching", lastWatchedAt: Date.now() }),
     [updateShow],

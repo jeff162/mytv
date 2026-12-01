@@ -8,7 +8,7 @@
 // Flutter client mirrors these rules in `watch_now_sections.dart`, and the
 // shared fixture `test/fixtures/show-parity.json` holds both to the same
 // result, so change them together.
-// - Available Now: watching shows that are not archived or suspended and are
+// - Available: watching shows that are not archived or suspended and are
 //   not caught up, most recently watched (else added) first. A caught-up show
 //   comes back by itself, however many episodes have aired.
 // - Caught Up: watching shows that are not archived or suspended and have
