@@ -1161,10 +1161,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       status: ShowStatus.wantToWatch,
       isArchived: false,
     );
-
-    if (mounted) {
-      _showMessage('Show restored locally and queued for sync.');
-    }
+    // No message afterwards, as on the web.
   }
 
   Future<void> _maybeCreateServiceSource(

@@ -124,3 +124,5 @@ What tests cannot judge in the steps built so far. Remove a line once it has bee
   (`edgeOffset`, set by estimate and moved for the state filter).
 - Library's state filter in both clients, phone width and desktop, light and dark: five labels while a show
   is suspended, the pinned header's height, and an unwatched movie's card.
+- An unarchived movie whose service is paused, in Library: no Source Paused, and Watched still works.
+- A search in Library with Type set to Movies, started from Watching or Suspended: only movies are listed.
