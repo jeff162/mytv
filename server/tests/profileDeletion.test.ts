@@ -46,6 +46,7 @@ function insertOwnedRow(table: string, columns: ColumnInfo[], profileId: string,
     if (OWNER_COLUMNS.includes(column.name)) return profileId;
     if (column.name === "sequence") return null;
     if (column.name === "mediaType") return "tv";
+    if (table === "episode_marks" && column.name === "state") return "skipped";
     if (/INT|BOOL/i.test(column.type)) return n;
     return `${table}-${column.name}-${profileId}-${n}`;
   });

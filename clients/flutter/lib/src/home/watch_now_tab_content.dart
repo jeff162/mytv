@@ -887,6 +887,7 @@ class WatchNowTabContent extends StatelessWidget {
       tmdbData,
       ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1,
       ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0,
+      ShowPayloadHelper.regularMarks(raw),
     );
 
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);

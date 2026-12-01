@@ -5,6 +5,7 @@
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
+import { episodeState, isPastPosition, regularMarks } from "./episodeMarks";
 import type { Show, ShowStatus, TmdbSeason, TmdbSeasonDetails, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -112,6 +113,14 @@ function airedEpisodeCount(s: TmdbSeason, now = new Date()) {
   return !s.air_date || hasAiredByDate(s.air_date, now) ? (s.episode_count ?? 0) : 0;
 }
 
+function hasEpisodeAired(s: TmdbSeason, episodeNumber: number, now = new Date()) {
+  if (s.episodes?.length) {
+    const episode = s.episodes.find((e) => e.episode_number === episodeNumber);
+    return hasAiredByDate(episode?.air_date, now);
+  }
+  return episodeNumber <= airedEpisodeCount(s, now);
+}
+
 // TMDB returns `name` for every season — for unnamed ones it's
 // literally "Season 5". A custom name is one that diverges from
 // that pattern: "Specials", "Flux", "Part I", etc.
@@ -184,6 +193,7 @@ export function getWatchProgress(show: Show): {
   const now = new Date();
   let aired = 0;
   let watched = 0;
+  let skipped = 0;
 
   for (const s of data.seasons) {
     const seasonNum = s.season_number;
@@ -198,9 +208,17 @@ export function getWatchProgress(show: Show): {
     } else if (seasonNum === show.currentSeason) {
       watched += Math.min(show.currentEpisode ?? 0, airedCount);
     }
+
+    // The position counted each marked episode by where it is.
+    for (const mark of regularMarks(show)) {
+      if (mark.seasonNumber !== seasonNum || !hasEpisodeAired(s, mark.episodeNumber, now)) continue;
+      if (!isPastPosition(show, seasonNum, mark.episodeNumber)) watched -= 1;
+      if (mark.state === "watched") watched += 1;
+      if (mark.state === "skipped") skipped += 1;
+    }
   }
 
-  return { aired, watched, unwatched: Math.max(0, aired - watched) };
+  return { aired, watched, unwatched: Math.max(0, aired - watched - skipped) };
 }
 
 export function getLatestEpisodeFromData(
@@ -244,10 +262,7 @@ export function hasNewContent(show: Show) {
     return false;
   }
 
-  const isAhead =
-    latest.season > show.currentSeason ||
-    (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
-  if (!isAhead) return false;
+  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
 
@@ -263,6 +278,8 @@ export function getNewReleaseBadge(show: Show) {
   const latest = getLatestEpisode(show);
   if (!latest) return null;
 
+  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return null;
+
   if (latest.season > show.currentSeason) {
     return {
       type: "season" as const,
@@ -271,15 +288,20 @@ export function getNewReleaseBadge(show: Show) {
     };
   }
 
-  if (latest.episode > show.currentEpisode) {
-    return {
-      type: "episode" as const,
-      label: `New Episodes`,
-      count: latest.episode - show.currentEpisode,
-    };
-  }
-
-  return null;
+  // The marks past the position that need no watching. The latest set back to
+  // unwatched, at or before the position, is one.
+  const done = regularMarks(show).filter(
+    (m) =>
+      m.seasonNumber === latest.season &&
+      m.episodeNumber < latest.episode &&
+      isPastPosition(show, m.seasonNumber, m.episodeNumber) &&
+      m.state !== "unwatched",
+  ).length;
+  return {
+    type: "episode" as const,
+    label: `New Episodes`,
+    count: Math.max(1, latest.episode - show.currentEpisode - done),
+  };
 }
 
 export function hasNewContentSince(show: Show, since?: number | null) {
@@ -291,10 +313,7 @@ export function hasNewContentSince(show: Show, since?: number | null) {
     return false;
   }
 
-  const isAhead =
-    latest.season > show.currentSeason ||
-    (latest.season === show.currentSeason && latest.episode > show.currentEpisode);
-  if (!isAhead) return false;
+  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
 
@@ -367,7 +386,48 @@ export function getNextEpisodeString(show: Show): string | null {
   return `${getSeasonLabel(show.tmdbData, next.season)} E${next.episode}`;
 }
 
+// Up Next: the first unwatched episode after the position, passing over marked
+// ones, then the first up to it that was set back to unwatched, so a user
+// moving forward is not sent back.
 export function getNextWatchableEpisode(show: Show): { season: number; episode: number } | null {
+  let next = episodeAfter(show);
+  while (next && episodeState(show, next.season, next.episode) !== "unwatched") {
+    const after = episodeAfter({
+      ...show,
+      currentSeason: next.season,
+      currentEpisode: next.episode,
+    });
+    // A season with no episodes listed names its first again.
+    next =
+      after &&
+      isPastPosition(
+        { currentSeason: next.season, currentEpisode: next.episode },
+        after.season,
+        after.episode,
+      )
+        ? after
+        : null;
+  }
+  if (next) return next;
+
+  const seasons = parseTmdbData(show.tmdbData)?.seasons ?? [];
+  const earlier = regularMarks(show)
+    .filter((m) => {
+      const season = seasons.find((s) => s.season_number === m.seasonNumber);
+      return (
+        m.state === "unwatched" &&
+        !isPastPosition(show, m.seasonNumber, m.episodeNumber) &&
+        !!season &&
+        hasEpisodeAired(season, m.episodeNumber)
+      );
+    })
+    .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber)[0];
+  return earlier ? { season: earlier.seasonNumber, episode: earlier.episodeNumber } : null;
+}
+
+// The episode after the position, whatever its mark, or null when it has not
+// aired.
+function episodeAfter(show: Show): { season: number; episode: number } | null {
   let nextEp = (show.currentEpisode ?? 0) + 1;
   let nextSeason = show.currentSeason ?? 1;
 
@@ -407,7 +467,9 @@ export function getNextWatchableEpisode(show: Show): { season: number; episode: 
 export function getWatchedProgressUpdate(
   show: Show,
 ): Pick<Show, "currentSeason" | "currentEpisode" | "status"> {
-  const next = getNextWatchableEpisode(show);
+  const found = getNextWatchableEpisode(show);
+  // An earlier episode is watched with a mark, which never moves the position.
+  const next = found && isPastPosition(show, found.season, found.episode) ? found : null;
   return {
     currentSeason: next?.season ?? show.currentSeason ?? 1,
     currentEpisode: next?.episode ?? show.currentEpisode ?? 0,

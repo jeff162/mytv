@@ -1460,6 +1460,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 recommenders: await LocalDatabase.instance.getRecommenders(
                   profileId: profileId,
                 ),
+                episodeMarks: await LocalDatabase.instance.getEpisodeMarks(
+                  profileId: profileId,
+                ),
                 schemaVersion: LocalDatabase.schemaVersion,
                 exportedAt: now.millisecondsSinceEpoch,
               ),

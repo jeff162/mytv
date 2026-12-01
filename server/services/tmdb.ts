@@ -94,6 +94,7 @@ async function enrichShowDetailsWithEpisodeDates(
       return {
         ...season,
         episodes: episodes.map((episode: any) => ({
+          id: episode.id,
           episode_number: episode.episode_number,
           name: episode.name,
           air_date: episode.air_date ?? null,

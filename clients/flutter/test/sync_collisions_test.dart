@@ -9,6 +9,8 @@ import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
+import 'package:mytv_flutter/src/sync/sync_client.dart';
+import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_collisions.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
 
@@ -649,6 +651,115 @@ void main() {
         expect(payload['currentEpisode'], 4);
         expect(payload['updatedAt'], sent['createdAt']);
         expect(await queue(), isEmpty);
+      });
+
+      test('keeping a show deleted elsewhere brings its marks and recommenders '
+          'back', () async {
+        await storeShow();
+        const mark = LocalEpisodeMark(
+          profileId: _profileId,
+          showId: 'show-1',
+          seasonNumber: 1,
+          episodeNumber: 2,
+          state: EpisodeMarkState.skipped,
+          updatedAt: 2000,
+        );
+        await database.storeEpisodeMark(mark);
+        const recommender = LocalRecommender(
+          id: 'show:show-1:name:pat',
+          profileId: _profileId,
+          parentKind: 'show',
+          parentId: 'show-1',
+          name: 'Pat',
+          createdAt: 2000,
+        );
+        await database.insertRecommender(recommender);
+        await queueShowChange('update');
+        await orchestrator().synchronizeNow();
+        final row = await heldRow();
+        // Even a pass that removes what the server lacks leaves them.
+        await LocalSyncService(
+          database: database,
+          cursor: 20,
+          profileId: _profileId,
+          syncClient: SyncClient.forTesting(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'device-1',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => _profileId,
+            httpClient: server.client,
+          ),
+        ).seedFromServerSnapshot(authoritative: true);
+
+        await orchestrator().keepThisDevicesVersion(row);
+        await orchestrator().synchronizeNow();
+
+        expect(
+          [for (final op in server.pushed) op['entityType']],
+          ['show', 'episode_mark', 'recommender'],
+        );
+        expect(server.pushed.last['payload'], recommender.toRow());
+        final sent = server.pushed[1]['payload'] as Map;
+        expect(sent['state'], 'skipped');
+        // The mark keeps its own time.
+        expect(sent['updatedAt'], 2000);
+      });
+
+      test('keeping a recommendation deleted elsewhere brings its recommenders '
+          'back', () async {
+        await database.upsertRecommendation(
+          const LocalRecommendation(
+            id: 'rec-1',
+            profileId: _profileId,
+            title: 'Shogun',
+            updatedAt: 3000,
+          ),
+        );
+        const recommender = LocalRecommender(
+          id: 'recommendation:rec-1:name:pat',
+          profileId: _profileId,
+          parentKind: 'recommendation',
+          parentId: 'rec-1',
+          name: 'Pat',
+          createdAt: 2000,
+        );
+        await database.insertRecommender(recommender);
+        await database.enqueueOperation(
+          const LocalSyncQueueItem(
+            operationId: 'op-rec',
+            profileId: _profileId,
+            entityType: 'recommendation',
+            entityId: 'rec-1',
+            action: 'update',
+            payloadJson: '{"id":"rec-1","notes":"Soon","updatedAt":3000}',
+            createdAt: 3000,
+          ),
+        );
+        await orchestrator().synchronizeNow();
+        final row = await heldRow();
+        await LocalSyncService(
+          database: database,
+          cursor: 20,
+          profileId: _profileId,
+          syncClient: SyncClient.forTesting(
+            baseUrl: 'http://localhost:3000',
+            deviceId: 'device-1',
+            authTokenProvider: () async => null,
+            accountIdProvider: () async => 'local',
+            profileIdProvider: () async => _profileId,
+            httpClient: server.client,
+          ),
+        ).seedFromServerSnapshot(authoritative: true);
+
+        await orchestrator().keepThisDevicesVersion(row);
+        await orchestrator().synchronizeNow();
+
+        expect(
+          [for (final op in server.pushed) op['entityType']],
+          ['recommendation', 'recommender'],
+        );
+        expect(server.pushed.last['payload'], recommender.toRow());
       });
 
       test('using the other deletes a show deleted elsewhere', () async {

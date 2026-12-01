@@ -138,6 +138,35 @@ class RecommenderRows {
     return row;
   }
 
+  /// Queues a parent's rows again, for a server that lost them with the
+  /// parent. [at] is after the parent's own create, and after that of any
+  /// friend they link to, or the server would drop the row or its link.
+  Future<void> requeueForParent({
+    required String profileId,
+    required String parentKind,
+    required String parentId,
+    required int at,
+  }) async {
+    final rows = await database.getRecommenders(
+      profileId: profileId,
+      parentKind: parentKind,
+      parentId: parentId,
+    );
+    for (final row in rows) {
+      await database.enqueueOperation(
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: profileId,
+          entityType: 'recommender',
+          entityId: row.id,
+          action: 'create',
+          payloadJson: jsonEncode(row.toRow()),
+          createdAt: at,
+        ),
+      );
+    }
+  }
+
   /// Removes [row] and queues the delete.
   Future<void> remove(LocalRecommender row, {int? changedAt}) async {
     final now = changedAt ?? DateTime.now().millisecondsSinceEpoch;

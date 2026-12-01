@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 37;
+export const LATEST_SCHEMA_VERSION = 38;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -206,6 +206,18 @@ export function buildBaseSchema(db: Database.Database): void {
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
+    CREATE TABLE IF NOT EXISTS episode_marks (
+      id TEXT PRIMARY KEY,
+      userId TEXT NOT NULL,
+      profileId TEXT NOT NULL,
+      showId TEXT NOT NULL,
+      seasonNumber INTEGER NOT NULL,
+      episodeNumber INTEGER NOT NULL,
+      state TEXT NOT NULL CHECK (state IN ('watched', 'skipped', 'unwatched', 'cleared')),
+      tmdbEpisodeId INTEGER,
+      updatedAt INTEGER NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS received_recommendations (
       id TEXT PRIMARY KEY,
       userId TEXT NOT NULL,
@@ -341,8 +353,23 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_sync_tombstones_profile ON sync_tombstones (accountId, profileId, deletedAt DESC);
     CREATE INDEX IF NOT EXISTS idx_recommenders_parent ON recommenders (profileId, parentKind, parentId);
     CREATE INDEX IF NOT EXISTS idx_recommenders_contact ON recommenders (contactId);
+    CREATE INDEX IF NOT EXISTS idx_episode_marks_profile ON episode_marks (profileId, showId);
   `);
   createRecommenderTriggers(db);
+  createEpisodeMarkTriggers(db);
+}
+
+/**
+ * A show's delete takes its episode marks (src/lib/episodeMarks.ts), here and
+ * on each device, for the reasons given for recommenders below. A migration
+ * that rebuilds `shows` must call this again.
+ */
+export function createEpisodeMarkTriggers(db: Database.Database): void {
+  db.exec(`
+    CREATE TRIGGER IF NOT EXISTS episode_marks_show_deleted AFTER DELETE ON shows BEGIN
+      DELETE FROM episode_marks WHERE showId = OLD.id;
+    END;
+  `);
 }
 
 /**
@@ -1693,6 +1720,27 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         });
         if (status !== show.status) update.run(status, show.id);
       }
+    },
+    38: (db) => {
+      // Marks on single episodes, the exceptions to a show's position
+      // (src/lib/episodeMarks.ts). Flutter's local database version 14 adds
+      // the same table. No show has any yet.
+      console.log("[DB] Migration v38: Episode marks");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS episode_marks (
+          id TEXT PRIMARY KEY,
+          userId TEXT NOT NULL,
+          profileId TEXT NOT NULL,
+          showId TEXT NOT NULL,
+          seasonNumber INTEGER NOT NULL,
+          episodeNumber INTEGER NOT NULL,
+          state TEXT NOT NULL CHECK (state IN ('watched', 'skipped', 'unwatched', 'cleared')),
+          tmdbEpisodeId INTEGER,
+          updatedAt INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_episode_marks_profile ON episode_marks (profileId, showId);
+      `);
+      createEpisodeMarkTriggers(db);
     },
   };
 

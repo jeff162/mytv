@@ -313,6 +313,7 @@ class TmdbService {
         .whereType<Map<String, dynamic>>()
         .map(
           (episode) => <String, Object?>{
+            'id': episode['id'],
             'episode_number': episode['episode_number'],
             'name': episode['name'],
             'air_date': episode['air_date'],

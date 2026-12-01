@@ -153,12 +153,34 @@
         "name": "Uncle Bob",
         "createdAt": 1780000000007
       }
+    ],
+    "episodeMarks": [
+      {
+        "id": "show-1:2:5",
+        "profileId": "profile-1",
+        "showId": "show-1",
+        "seasonNumber": 2,
+        "episodeNumber": 5,
+        "state": "watched",
+        "tmdbEpisodeId": 4567,
+        "updatedAt": 1780000000008
+      },
+      {
+        "id": "show-1:1:2",
+        "profileId": "profile-1",
+        "showId": "show-1",
+        "seasonNumber": 1,
+        "episodeNumber": 2,
+        "state": "skipped",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1780000000009
+      }
     ]
   },
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 8,
+      "backupFormat": 9,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -325,11 +347,35 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "52139c43a9f721e3866feb84b920a21f75de1daebc833af8bceeff9502357c88"
+      "integrityHash": "30a582ff3d3f0ddc6fa92056874ed38ea334c62e368c7f450d17c961331f3c9a",
+      "episodeMarks": [
+        {
+          "id": "show-1:2:5",
+          "profileId": "profile-1",
+          "showId": "show-1",
+          "seasonNumber": 2,
+          "episodeNumber": 5,
+          "state": "watched",
+          "tmdbEpisodeId": 4567,
+          "updatedAt": 1780000000008,
+          "userId": "local"
+        },
+        {
+          "id": "show-1:1:2",
+          "profileId": "profile-1",
+          "showId": "show-1",
+          "seasonNumber": 1,
+          "episodeNumber": 2,
+          "state": "skipped",
+          "tmdbEpisodeId": null,
+          "updatedAt": 1780000000009,
+          "userId": "local"
+        }
+      ]
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 8,
+      "backupFormat": 9,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -417,7 +463,31 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "57b93f50102a37720b5fdaf3ee4b279d530e73e40b84d49ca3cc189534644f3c"
+      "integrityHash": "e50d43b963acbdc6aec01fb8be381de20d12644e2148e34db0c315c6e7d8b9d7",
+      "episodeMarks": [
+        {
+          "id": "show-1:2:5",
+          "profileId": "profile-1",
+          "showId": "show-1",
+          "seasonNumber": 2,
+          "episodeNumber": 5,
+          "state": "watched",
+          "tmdbEpisodeId": 4567,
+          "updatedAt": 1780000000008,
+          "userId": "local"
+        },
+        {
+          "id": "show-1:1:2",
+          "profileId": "profile-1",
+          "showId": "show-1",
+          "seasonNumber": 1,
+          "episodeNumber": 2,
+          "state": "skipped",
+          "tmdbEpisodeId": null,
+          "updatedAt": 1780000000009,
+          "userId": "local"
+        }
+      ]
     }
   },
   "hashVectors": [

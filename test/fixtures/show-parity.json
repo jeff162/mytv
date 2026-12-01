@@ -755,6 +755,591 @@
           "status": "watching"
         }
       }
+    },
+    {
+      "id": "mark-watched-ahead-is-passed-over",
+      "show": {
+        "title": "mark-watched-ahead-is-passed-over",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 2, "state": "watched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 3, "status": "watching" }
+      }
+    },
+    {
+      "id": "marks-are-passed-over-into-the-next-season",
+      "show": {
+        "title": "marks-are-passed-over-into-the-next-season",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "marks": [
+          { "seasonNumber": 1, "episodeNumber": 3, "state": "watched" },
+          { "seasonNumber": 1, "episodeNumber": 4, "state": "skipped" }
+        ],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S2 E1",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 1, "status": "watching" }
+      }
+    },
+    {
+      "id": "mark-watched-out-of-order-keeps-the-position",
+      "show": {
+        "title": "mark-watched-out-of-order-keeps-the-position",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 2, "state": "watched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S1 E2",
+        "lastWatched": "S1 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "skipped-episodes-are-not-remaining",
+      "show": {
+        "title": "skipped-episodes-are-not-remaining",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "marks": [
+          { "seasonNumber": 2, "episodeNumber": 1, "state": "skipped" },
+          { "seasonNumber": 2, "episodeNumber": 2, "state": "skipped" }
+        ],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E4",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 4, "status": "watching" }
+      }
+    },
+    {
+      "id": "last-episode-skipped-completes",
+      "show": {
+        "title": "last-episode-skipped-completes",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 2, "state": "skipped" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 E1",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 1, "status": "watching" }
+      }
+    },
+    {
+      "id": "skipped-before-the-position",
+      "show": {
+        "title": "skipped-before-the-position",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 2,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 2, "state": "skipped" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "unwatched-before-the-position-is-up-next-last",
+      "show": {
+        "title": "unwatched-before-the-position-is-up-next-last",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 2,
+        "marks": [
+          { "seasonNumber": 1, "episodeNumber": 3, "state": "unwatched" },
+          { "seasonNumber": 1, "episodeNumber": 2, "state": "unwatched" }
+        ],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S1 E2",
+        "lastWatched": "S2 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "unwatched-before-the-position-waits",
+      "show": {
+        "title": "unwatched-before-the-position-waits",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 3, "state": "unwatched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S2 E2",
+        "lastWatched": "S2 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "unwatched-mark-past-the-position-changes-nothing",
+      "show": {
+        "title": "unwatched-mark-past-the-position-changes-nothing",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 2, "state": "unwatched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "S2 E2",
+        "lastWatched": "S2 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "watched-mark-before-the-position-changes-nothing",
+      "show": {
+        "title": "watched-mark-before-the-position-changes-nothing",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 2,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 2, "state": "watched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "mark-on-an-unaired-episode-waits",
+      "show": {
+        "title": "mark-on-an-unaired-episode-waits",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 4, "state": "unwatched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01",
+              "episodes": [
+                { "episode_number": 1, "air_date": "2020-01-01" },
+                { "episode_number": 2, "air_date": "2020-01-08" },
+                { "episode_number": 3, "air_date": "2020-01-15" },
+                { "episode_number": 4, "air_date": "2099-01-01" }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E3",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": { "season": null, "date": "2099-01-01" },
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 3, "status": "watching" }
+      }
+    },
+    {
+      "id": "skip-of-an-unaired-episode",
+      "show": {
+        "title": "skip-of-an-unaired-episode",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 4, "state": "skipped" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01",
+              "episodes": [
+                { "episode_number": 1, "air_date": "2020-01-01" },
+                { "episode_number": 2, "air_date": "2020-01-08" },
+                { "episode_number": 3, "air_date": "2020-01-15" },
+                { "episode_number": 4, "air_date": "2099-01-01" }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": { "season": null, "date": "2099-01-01" },
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 3, "status": "watching" }
+      }
+    },
+    {
+      "id": "special-marks-are-not-read-yet",
+      "show": {
+        "title": "special-marks-are-not-read-yet",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "marks": [{ "seasonNumber": 0, "episodeNumber": 1, "state": "unwatched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 0, "episode_count": 2, "air_date": "2020-01-01" },
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E4",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 1, "currentEpisode": 4, "status": "watching" }
+      }
+    },
+    {
+      "id": "completed-with-the-new-episode-skipped",
+      "show": {
+        "title": "completed-with-the-new-episode-skipped",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 2, "state": "skipped" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "archive",
+        "libraryBadge": "completed",
+        "nextEpisode": null,
+        "lastWatched": "S2 E1",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 1, "status": "watching" }
+      }
+    },
+    {
+      "id": "completed-with-one-new-after-a-skip",
+      "show": {
+        "title": "completed-with-one-new-after-a-skip",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 4,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 1, "state": "skipped" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": true,
+        "libraryBucket": "archive",
+        "libraryBadge": "new",
+        "nextEpisode": "S2 E2",
+        "lastWatched": "S1 E4",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "season-without-episodes-does-not-loop",
+      "show": {
+        "title": "season-without-episodes-does-not-loop",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 1, "state": "watched" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 0, "air_date": null }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 E1",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": { "season": 2, "date": null },
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 1, "status": "watching" }
+      }
+    },
+    {
+      "id": "cleared-mark-before-the-position-is-no-mark",
+      "show": {
+        "title": "cleared-mark-before-the-position-is-no-mark",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 2,
+        "marks": [{ "seasonNumber": 1, "episodeNumber": 2, "state": "cleared" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
+    },
+    {
+      "id": "cleared-mark-past-the-position-is-no-mark",
+      "show": {
+        "title": "cleared-mark-past-the-position-is-no-mark",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 1,
+        "marks": [{ "seasonNumber": 2, "episodeNumber": 2, "state": "cleared" }],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 4, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 2, "air_date": "2021-01-01" }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "S2 E2",
+        "lastWatched": "S2 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
+      }
     }
   ],
   "availableNowOrder": [
@@ -762,7 +1347,15 @@
     "watching-available-older",
     "manual-show-without-tmdb-data",
     "caught-up-one-new-episode",
-    "watching-last-aired-episode"
+    "watching-last-aired-episode",
+    "mark-watched-ahead-is-passed-over",
+    "marks-are-passed-over-into-the-next-season",
+    "mark-watched-out-of-order-keeps-the-position",
+    "unwatched-before-the-position-is-up-next-last",
+    "unwatched-before-the-position-waits",
+    "unwatched-mark-past-the-position-changes-nothing",
+    "skip-of-an-unaired-episode",
+    "cleared-mark-past-the-position-is-no-mark"
   ],
   "caughtUp": {
     "description": "Watch Now's Caught Up groups. `today` is far ahead so the dates after it stay future on the clock that decides what has aired.",

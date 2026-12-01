@@ -3,6 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import type { EpisodeMark, EpisodeMarkLike } from "./episodeMarks";
 import type { RecommenderRow } from "./recommenders";
 import type { MediaType } from "./titleIdentity";
 
@@ -113,6 +114,9 @@ export interface Show {
   // profile's sources, for its NEW strip (movieAvailability.ts). Set only
   // by the refresh, like the TMDB fields, so no edit or sync carries it.
   availableSince?: number | null;
+  // The exceptions to the position (episodeMarks.ts). Not a column: only the
+  // list of shows carries them, and no edit of a show sends them.
+  marks?: EpisodeMarkLike[];
   createdAt?: number;
   updatedAt?: number;
 }
@@ -360,6 +364,8 @@ export interface TmdbSeason {
 }
 
 export interface TmdbSeasonEpisode {
+  // TMDB's own id, which an episode mark records. Older cached rows lack it.
+  id?: number;
   episode_number?: number;
   episodeNumber?: number;
   air_date?: string | null;
@@ -556,6 +562,7 @@ export interface ExportPayload {
   // Who recommended each show and recommendation (src/lib/recommenders.ts).
   // A shows-only backup carries the shows' rows.
   recommenders?: Array<RecommenderRow & { userId: string }>;
+  episodeMarks?: Array<EpisodeMark & { userId: string }>;
   profile?: Profile | null;
   // Added in the household-sources change. Optional on read so old
   // backup files (no `settings` field) still parse. Replace-mode

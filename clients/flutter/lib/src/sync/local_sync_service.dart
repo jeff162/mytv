@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_rows.dart';
+import '../shows/episode_marks.dart';
 import '../shows/title_identity.dart';
 import 'profile_upload_queue.dart';
 import 'sync_client.dart';
@@ -306,6 +307,20 @@ class LocalSyncService {
         createdAt: at,
       ),
     );
+    if (action == 'create' && table == 'shows') {
+      await EpisodeMarks(
+        database: database,
+        uuid: _uuid,
+      ).requeueForShow(profileId: profileId, showId: row.entityId, at: at + 1);
+    }
+    if (action == 'create' && recommenderParentKinds.contains(row.entityType)) {
+      await RecommenderRows(database: database, uuid: _uuid).requeueForParent(
+        profileId: profileId,
+        parentKind: row.entityType,
+        parentId: row.entityId,
+        at: at + 1,
+      );
+    }
   }
 
   /// "Use server's version" for [row]: its held changes are dropped and the
@@ -467,6 +482,10 @@ class LocalSyncService {
       recommenders: [
         for (final row in snapshot.recommenders) ?_recommenderFromRow(row),
       ],
+      episodeMarks: [
+        for (final row in snapshot.episodeMarks)
+          ?LocalEpisodeMark.read(row, profileId: profileId),
+      ],
       settings: settings,
     );
   }
@@ -499,9 +518,22 @@ class LocalSyncService {
     final rejected = response.errorOperationIds
         .difference(resetRefused)
         .difference(conflicted);
-    if (rejected.isNotEmpty) {
+    // A mark goes with its show and a recommender with its parent, whose own
+    // delete or collision says what happened, so one refused for that is not
+    // a change to report.
+    final lostWithShow = <String>{
+      for (final error in response.errors)
+        if (error.error == "stale episode mark after its show's delete" ||
+            error.error == "stale recommender create after its parent's delete")
+          ?error.operationId,
+    };
+    await database.markOperationsApplied(
+      rejected.intersection(lostWithShow).toList(),
+    );
+    final reported = rejected.difference(lostWithShow);
+    if (reported.isNotEmpty) {
       await _discardRejectedQueuedOperations(
-        sent.where((item) => rejected.contains(item.operationId)).toList(),
+        sent.where((item) => reported.contains(item.operationId)).toList(),
         kind: 'serverRejectedPushOperations',
         reason: response.errorSummary,
         tellUser: true,
@@ -622,6 +654,14 @@ class LocalSyncService {
     if (item.entityType.toLowerCase() == 'show' &&
         reason == 'stale show update after delete') {
       return 'A local change for $entityLabel was skipped because that show was already removed on the server. The device now reflects the server copy.';
+    }
+
+    if (item.entityType.toLowerCase() == _markEntityType) {
+      final showId = _stringValue(payload?['showId']);
+      final show = showId == null
+          ? null
+          : await database.getEntityRow(table: 'shows', id: showId);
+      return 'A change to an episode of "${_stringValue(show?['title']) ?? 'a show'}" was replaced by a newer one made elsewhere.';
     }
 
     return 'A local ${item.entityType.toLowerCase()} ${item.action} was skipped because the server had newer data. The device now reflects the server copy.';
@@ -925,7 +965,9 @@ class LocalSyncService {
 
     // Recommender rows the server has are added. An authoritative pass also
     // removes the ones it does not, as for the rows they belong to, except
-    // those with a change still queued.
+    // those with a change still queued and those whose parent the server
+    // lacks too: it lost them with the parent, which is still here because it
+    // has a change queued or held, and keeping it brings them back.
     final recommenderIds = <String>{};
     for (final row in rows.recommenders) {
       final recommender = _recommenderFromRow(row);
@@ -934,12 +976,23 @@ class LocalSyncService {
       await _applyRecommender(recommender);
     }
     if (authoritative) {
+      for (final row in await database.getRecommenders(profileId: profileId)) {
+        final parentIds = row.parentKind == 'show'
+            ? showIds
+            : recommendationIds;
+        if (!parentIds.contains(row.parentId)) recommenderIds.add(row.id);
+      }
       await database.deleteEntitiesNotIn(
         table: 'recommenders',
         profileId: profileId,
         retainedIds: recommenderIds,
       );
     }
+    await _seedEpisodeMarks(
+      rows.episodeMarks,
+      showIds: showIds,
+      authoritative: authoritative,
+    );
 
     return ProfileSnapshotSeedResult(
       shows: seededShows,
@@ -1033,6 +1086,13 @@ class LocalSyncService {
       return false;
     }
 
+    if (entityType == _markEntityType) {
+      final mark = action == 'create'
+          ? LocalEpisodeMark.read(payload, profileId: profileId)
+          : null;
+      return mark != null && await _applyEpisodeMark(mark);
+    }
+
     if (_isDeleteAction(action)) {
       final table = _tableForEntityType(entityType);
       if (table == null) return false;
@@ -1074,6 +1134,53 @@ class LocalSyncService {
     // needs nothing here.
 
     return false;
+  }
+
+  static const _markEntityType = 'episode_mark';
+
+  /// Stores a mark from the server, unless this device no longer has its show
+  /// or has a newer edit of it.
+  Future<bool> _applyEpisodeMark(
+    LocalEpisodeMark mark, {
+    bool force = false,
+  }) async {
+    final show = await database.getEntityRow(table: 'shows', id: mark.showId);
+    if (show == null) return false;
+    return database.storeEpisodeMark(mark, force: force);
+  }
+
+  /// The server's marks, as the snapshot pass does its other rows: one with a
+  /// change queued here keeps this device's version. An authoritative pass
+  /// also removes marks the server lacks, except those of a show it lacks, as
+  /// for recommenders. [showIds] are the server's shows.
+  Future<void> _seedEpisodeMarks(
+    List<Map<String, Object?>> rows, {
+    required Set<String> showIds,
+    required bool authoritative,
+  }) async {
+    final retained = <String>{};
+    for (final row in rows) {
+      final mark = LocalEpisodeMark.read(row, profileId: profileId);
+      if (mark == null) continue;
+      retained.add(mark.id);
+      if (await database.hasPendingOperationForEntity(
+        profileId: profileId,
+        entityType: _markEntityType,
+        entityId: mark.id,
+      )) {
+        continue;
+      }
+      await _applyEpisodeMark(mark, force: authoritative);
+    }
+    if (!authoritative) return;
+    for (final mark in await database.getEpisodeMarks(profileId: profileId)) {
+      if (!showIds.contains(mark.showId)) retained.add(mark.id);
+    }
+    await database.deleteEntitiesNotIn(
+      table: 'episode_marks',
+      profileId: profileId,
+      retainedIds: retained,
+    );
   }
 
   /// Stores a recommender row from the server, unless this device no longer

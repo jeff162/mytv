@@ -143,6 +143,17 @@ advance. The result must not move a user backward merely because the server's
 version changed first. Test restart/re-watch behavior separately because it is
 not simply "highest episode always wins."
 
+### 8b. Marks on single episodes
+
+**Setup:** Two Flutter devices share a profile and a show. Take both offline.
+
+**Action:** On one, skip an episode and watch the next one. On the other, mark the skipped episode watched
+later. Reconnect both.
+
+**Expected:** The later mark stands on both, and the position moves forward: a mark and a progress edit do not
+refuse each other. A mark made on a show deleted elsewhere is dropped without a message of its own. Keeping
+that show ("Keep this") brings its marks back with it.
+
 ### 8a. A collision no rule settles is held for the user
 
 **Setup:** Two Flutter devices share a profile and a source. Take one offline.

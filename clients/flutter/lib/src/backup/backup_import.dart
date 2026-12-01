@@ -10,6 +10,7 @@ import '../local/local_models.dart';
 import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
+import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 import '../shows/show_rating.dart';
@@ -322,6 +323,7 @@ class BackupMergeResult {
 ///   matches are skipped.
 /// - Recommender rows follow their show, recommendation and friend to the
 ///   row each matched or became (`mergeRecommenders`).
+/// - Episode marks follow their show, and the newest edit of each wins.
 /// - Settings and the profile itself are left alone, as on the server.
 ///
 /// Every change is written as a local edit and queued for sync, so it
@@ -344,6 +346,7 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
   );
   final friendsAdded = await writer.mergeContacts(_list(backup['contacts']));
   await writer.mergeRecommenders(_list(backup['recommenders']));
+  await writer.mergeEpisodeMarks(_list(backup['episodeMarks']));
   return BackupMergeResult(
     showsAdded: showsAdded,
     showsUpdated: showsUpdated,
@@ -488,11 +491,13 @@ Future<void> _eraseProfileData({
   final kept = {
     for (final row in await database.getRecommenders(profileId: profileId))
       row.id,
+    for (final mark in await database.getEpisodeMarks(profileId: profileId))
+      mark.id,
   };
   final orphaned = await database.getQueuedOperations(
     profileId: profileId,
     limit: null,
-    entityTypes: {'recommender'},
+    entityTypes: {'recommender', 'episode_mark'},
   );
   await database.markOperationsApplied([
     for (final item in orphaned)
@@ -1069,6 +1074,22 @@ class _MergeWriter {
         changedAt: now,
         id: keepsId ? backupId : null,
       );
+    }
+  }
+
+  /// The backup's episode marks, by the server's rules (`restoreEpisodeMarks`
+  /// in server/routes/dataIO.ts).
+  Future<void> mergeEpisodeMarks(List<Map<String, Object?>> rows) async {
+    final marks = EpisodeMarks(database: database, uuid: uuid);
+    for (final row in rows) {
+      final showId = _idsHere['show']![row['showId']];
+      if (showId == null) continue;
+      final mark = LocalEpisodeMark.read(
+        row,
+        profileId: profileId,
+        showId: showId,
+      );
+      if (mark != null) await marks.store(mark, changedAt: now);
     }
   }
 

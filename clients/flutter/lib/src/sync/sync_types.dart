@@ -152,6 +152,7 @@ class ProfileSnapshot {
     required this.generations,
     this.sent = const [],
     this.recommenders = const [],
+    this.episodeMarks = const [],
   });
 
   final List<Map<String, Object?>> shows;
@@ -161,6 +162,7 @@ class ProfileSnapshot {
   final List<Map<String, Object?>> received;
   final List<Map<String, Object?>> sent;
   final List<Map<String, Object?>> recommenders;
+  final List<Map<String, Object?>> episodeMarks;
   final int cursor;
   final SyncGenerations generations;
 
@@ -180,6 +182,7 @@ class ProfileSnapshot {
       received: rows('received'),
       sent: rows('sent'),
       recommenders: rows('recommenders'),
+      episodeMarks: rows('episodeMarks'),
       cursor: cursor.toInt(),
       generations: generations,
     );

@@ -7,8 +7,11 @@ import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
 import '../local/local_models.dart';
+import '../recommendations/recommender_rows.dart';
+import '../shows/episode_marks.dart';
 
-/// Queues a profile's current shows, recommendations and contacts as
+/// Queues a profile's current shows with their episode marks,
+/// recommendations, contacts and recommender rows as
 /// creates, for a profile the server no longer has. Their earlier changes
 /// were sent and cleared from the queue, so without this, adding the
 /// profile to a server again would leave the server empty. These are the
@@ -19,6 +22,7 @@ Future<void> requeueProfileForUpload(
   Uuid uuid = const Uuid(),
 }) async {
   final now = DateTime.now().millisecondsSinceEpoch;
+  final marks = EpisodeMarks(database: database, uuid: uuid);
   Future<void> enqueue(
     String entityType,
     String id,
@@ -39,12 +43,27 @@ Future<void> requeueProfileForUpload(
 
   for (final show in await database.getShows(profileId: profileId)) {
     await enqueue('show', show.id, showCreatePayload(show));
+    await marks.requeueForShow(profileId: profileId, showId: show.id, at: now);
   }
   for (final rec in await database.getRecommendations(profileId: profileId)) {
     await enqueue('recommendation', rec.id, recommendationCreatePayload(rec));
   }
   for (final contact in await database.getContacts(profileId: profileId)) {
     await enqueue('contact', contact.id, contactCreatePayload(contact));
+  }
+  // After the friends they link to.
+  final recommenders = RecommenderRows(database: database, uuid: uuid);
+  final parents = {
+    for (final row in await database.getRecommenders(profileId: profileId))
+      (row.parentKind, row.parentId),
+  };
+  for (final (parentKind, parentId) in parents) {
+    await recommenders.requeueForParent(
+      profileId: profileId,
+      parentKind: parentKind,
+      parentId: parentId,
+      at: now,
+    );
   }
 }
 
@@ -121,13 +140,16 @@ Map<String, Object?> _rowPayload(
   required String id,
   required String profileId,
   required int updatedAt,
-}) => <String, Object?>{
-  ..._decodeRawPayload(rawJson),
-  ...fields,
-  'id': id,
-  'profileId': profileId,
-  'updatedAt': updatedAt,
-}..remove('baseVersions');
+}) =>
+    <String, Object?>{
+        ..._decodeRawPayload(rawJson),
+        ...fields,
+        'id': id,
+        'profileId': profileId,
+        'updatedAt': updatedAt,
+      }
+      ..remove('baseVersions')
+      ..remove('marks');
 
 Map<String, Object?> _decodeRawPayload(String? rawJson) {
   if (rawJson == null || rawJson.isEmpty) return const {};

@@ -48,7 +48,10 @@ import { readMediaType } from "../src/lib/titleIdentity";
 // 8: a show's status is what its user decided, with want-to-watch, and caught
 // up is worked out (src/lib/showStatus.ts), converted as migration 37 converts
 // the database.
-export const BACKUP_FORMAT_VERSION = 8;
+// 9: marks on single episodes (`episodeMarks`, src/lib/episodeMarks.ts). An
+// older backup has none and reads as it is. The bump keeps an older MyTV from
+// restoring a show without them, which would call skipped episodes watched.
+export const BACKUP_FORMAT_VERSION = 9;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -220,6 +223,7 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
     }));
     return { ...backup, shows };
   },
+  9: (backup) => backup,
 };
 
 // The lists of a backup whose rows are titles, each with a media type.

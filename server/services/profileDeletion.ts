@@ -35,6 +35,7 @@ export function deleteProfileRows(profileId: string): void {
     // already (createRecommenderTriggers); this also takes one whose
     // parent was missing, as a hand-edited full backup can leave.
     db.prepare("DELETE FROM recommenders WHERE profileId = ?").run(profileId);
+    db.prepare("DELETE FROM episode_marks WHERE profileId = ?").run(profileId);
     db.prepare(
       "DELETE FROM pending_recommendations WHERE senderProfileId = ? OR recipientProfileId = ?",
     ).run(profileId, profileId);

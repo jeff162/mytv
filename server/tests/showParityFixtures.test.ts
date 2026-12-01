@@ -117,6 +117,7 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     comments: null,
     lastWatchedAt: (input.lastWatchedAt as number | undefined) ?? null,
     createdAt: input.createdAt as number | undefined,
+    marks: input.marks as Show["marks"],
   };
 }
 

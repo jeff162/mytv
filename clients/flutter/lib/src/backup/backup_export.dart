@@ -13,7 +13,7 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 8;
+const backupFormatVersion = 9;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not
@@ -51,6 +51,7 @@ class DeviceBackupInput {
     required this.recommendations,
     required this.contacts,
     required this.recommenders,
+    this.episodeMarks = const [],
     required this.schemaVersion,
     required this.exportedAt,
   });
@@ -63,6 +64,7 @@ class DeviceBackupInput {
   final List<LocalRecommendation> recommendations;
   final List<LocalContact> contacts;
   final List<LocalRecommender> recommenders;
+  final List<LocalEpisodeMark> episodeMarks;
 
   /// This device's database schema. Written for diagnosis only, as on the
   /// server; import does not read it, and the numbering is Flutter's own.
@@ -124,6 +126,10 @@ Future<Map<String, Object?>> buildDeviceBackup(
       for (final row in input.recommenders)
         if (full || row.parentKind == 'show')
           serverRecommenderRow(row, accountId),
+    ],
+    'episodeMarks': [
+      for (final mark in input.episodeMarks)
+        {...mark.toRow(), 'userId': accountId},
     ],
     'profile': full
         ? {

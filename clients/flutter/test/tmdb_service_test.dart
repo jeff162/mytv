@@ -19,7 +19,14 @@ void main() {
     final client = MockClient((request) async {
       requests.add(request.url.path);
       if (request.url.path.contains('/season/')) {
-        return http.Response(jsonEncode({'episodes': []}), 200);
+        return http.Response(
+          jsonEncode({
+            'episodes': [
+              {'id': 4567, 'episode_number': 1},
+            ],
+          }),
+          200,
+        );
       }
       return http.Response(
         jsonEncode({
@@ -56,6 +63,9 @@ void main() {
       '/3/tv/7/season/1',
       '/3/tv/7/season/2',
     ]);
+    // Kept for episode marks.
+    final season = (bundle.rawDetails['seasons'] as List).first as Map;
+    expect(((season['episodes'] as List).single as Map)['id'], 4567);
     expect(bundle.rawDetails['watch_providers'], {
       'flatrate': [
         {'provider_name': 'Netflix'},

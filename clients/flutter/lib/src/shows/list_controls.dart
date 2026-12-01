@@ -107,6 +107,7 @@ List<LocalShow> sortTitles(
               ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1,
           currentEpisode:
               ShowPayloadHelper.asIntValue(payload['currentEpisode']) ?? 0,
+          marks: ShowPayloadHelper.regularMarks(payload),
         )?.unwatched.toDouble() ??
         double.infinity;
   }

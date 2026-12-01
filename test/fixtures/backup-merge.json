@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6).",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6). Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
   "target": {
     "shows": [
       {
@@ -223,6 +223,41 @@
         "contactId": "t-sid",
         "name": "Sid",
         "createdAt": 950
+      }
+    ],
+    "episodeMarks": [
+      {
+        "id": "t-severance:1:5",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "showId": "t-severance",
+        "seasonNumber": 1,
+        "episodeNumber": 5,
+        "state": "skipped",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1500
+      },
+      {
+        "id": "t-severance:1:6",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "showId": "t-severance",
+        "seasonNumber": 1,
+        "episodeNumber": 6,
+        "state": "skipped",
+        "tmdbEpisodeId": null,
+        "updatedAt": 2500
+      },
+      {
+        "id": "t-heat:1:1",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "showId": "t-heat",
+        "seasonNumber": 1,
+        "episodeNumber": 1,
+        "state": "watched",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1000
       }
     ]
   },
@@ -621,7 +656,57 @@
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "d89bbf90d547a11a6d4c5d9f56c25bfd7c9b3441c5518dbda58417c414788774"
+    "integrityHash": "c12c934cb235702993f4eb7d3135f663b0e72a4cc1ccba803ca2c321bb4c20e7",
+    "episodeMarks": [
+      {
+        "showId": "b-severance",
+        "seasonNumber": 1,
+        "episodeNumber": 5,
+        "state": "watched",
+        "tmdbEpisodeId": null,
+        "updatedAt": 2000
+      },
+      {
+        "showId": "b-severance",
+        "seasonNumber": 1,
+        "episodeNumber": 6,
+        "state": "watched",
+        "tmdbEpisodeId": null,
+        "updatedAt": 2000
+      },
+      {
+        "showId": "b-bear",
+        "seasonNumber": 2,
+        "episodeNumber": 6,
+        "state": "skipped",
+        "tmdbEpisodeId": null,
+        "updatedAt": 3000
+      },
+      {
+        "showId": "b-andor",
+        "seasonNumber": 1,
+        "episodeNumber": 2,
+        "state": "skipped",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1500
+      },
+      {
+        "showId": "b-gone",
+        "seasonNumber": 1,
+        "episodeNumber": 1,
+        "state": "watched",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1500
+      },
+      {
+        "showId": "b-andor",
+        "seasonNumber": 1,
+        "episodeNumber": 3,
+        "state": "nonsense",
+        "tmdbEpisodeId": null,
+        "updatedAt": 1500
+      }
+    ]
   },
   "expected": {
     "shows": [
@@ -841,6 +926,38 @@
         "friend": null,
         "name": "Uncle Bob"
       }
+    ],
+    "episodeMarks": [
+      {
+        "show": "Andor",
+        "seasonNumber": 1,
+        "episodeNumber": 2,
+        "state": "skipped"
+      },
+      {
+        "show": "Heat",
+        "seasonNumber": 1,
+        "episodeNumber": 1,
+        "state": "watched"
+      },
+      {
+        "show": "Severance",
+        "seasonNumber": 1,
+        "episodeNumber": 5,
+        "state": "watched"
+      },
+      {
+        "show": "Severance",
+        "seasonNumber": 1,
+        "episodeNumber": 6,
+        "state": "skipped"
+      },
+      {
+        "show": "The Bear",
+        "seasonNumber": 2,
+        "episodeNumber": 6,
+        "state": "skipped"
+      }
     ]
   },
   "expectedReplace": {
@@ -1030,6 +1147,32 @@
         "parent": "Slow Horses",
         "friend": null,
         "name": "Uncle Bob"
+      }
+    ],
+    "episodeMarks": [
+      {
+        "show": "Andor",
+        "seasonNumber": 1,
+        "episodeNumber": 2,
+        "state": "skipped"
+      },
+      {
+        "show": "Severance",
+        "seasonNumber": 1,
+        "episodeNumber": 5,
+        "state": "watched"
+      },
+      {
+        "show": "Severance",
+        "seasonNumber": 1,
+        "episodeNumber": 6,
+        "state": "watched"
+      },
+      {
+        "show": "The Bear",
+        "seasonNumber": 2,
+        "episodeNumber": 6,
+        "state": "skipped"
       }
     ]
   }

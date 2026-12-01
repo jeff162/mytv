@@ -11,7 +11,7 @@ frontend, but it should not be required for the installed app to open or manage 
 
 - Step 5b: splitting `lib/main.dart` into smaller units.
 - Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
-- Explicit watched/unwatched episode operations: the marks in [watched-episodes.md](watched-episodes.md).
+- Writing episode marks, which sync already carries: [watched-episodes.md](watched-episodes.md).
 
 ## Intended product shape
 
@@ -59,9 +59,9 @@ frontend, but it should not be required for the installed app to open or manage 
   local rows that are missing from the server snapshot unless they still have pending local edits.
 - Watched progress: current-season/current-episode updates use `progressVersion` plus
   `baseVersions.progress` so stale offline edits cannot move progress backward; a stale edit may still
-  apply when it moves the watch position farther ahead. Explicit watched/unwatched episode operations
-  remain a future improvement until the marks in
-  [watched-episodes.md](watched-episodes.md) are built.
+  apply when it moves the watch position farther ahead.
+- Episode marks: operations of their own, and the newest edit of each wins
+  ([Episode marks](../architecture.md#episode-marks)).
 - TMDB metadata and posters: cache/refresh data, not user-owned data. It can be replaced by the newest
   successful metadata refresh.
 - Recommendations and local sharing: preserve IDs and received/sent state through operations; local

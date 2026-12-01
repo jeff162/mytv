@@ -17,7 +17,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 13;
+  static const int schemaVersion = 14;
   Database? _db;
   Future<void>? _initializing;
 
@@ -105,6 +105,9 @@ class LocalDatabase {
         }
         if (oldVersion < 13) {
           await _migrateToVersion13(db);
+        }
+        if (oldVersion < 14) {
+          await _createEpisodeMarks(db);
         }
       },
     );
@@ -704,6 +707,7 @@ class LocalDatabase {
     await _createReceivedRecommendations(db);
     await _createSentRecommendations(db);
     await _createRecommenders(db);
+    await _createEpisodeMarks(db);
 
     await db.execute('''
       CREATE TABLE IF NOT EXISTS app_settings (
@@ -810,6 +814,31 @@ class LocalDatabase {
     ''');
   }
 
+  /// Version 14: episode marks (see [LocalEpisodeMark]). The trigger is the
+  /// server's (`createEpisodeMarkTriggers` in database-migrations.ts).
+  Future<void> _createEpisodeMarks(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS episode_marks (
+        id TEXT PRIMARY KEY,
+        profileId TEXT NOT NULL,
+        showId TEXT NOT NULL,
+        seasonNumber INTEGER NOT NULL,
+        episodeNumber INTEGER NOT NULL,
+        state TEXT NOT NULL CHECK (state IN ('watched', 'skipped', 'unwatched', 'cleared')),
+        tmdbEpisodeId INTEGER,
+        updatedAt INTEGER NOT NULL
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_episode_marks_profile ON episode_marks (profileId, showId)',
+    );
+    await db.execute('''
+      CREATE TRIGGER IF NOT EXISTS episode_marks_show_deleted AFTER DELETE ON shows BEGIN
+        DELETE FROM episode_marks WHERE showId = OLD.id;
+      END
+    ''');
+  }
+
   Future<Database> _requireDb() async {
     await initialize();
     return _db!;
@@ -832,7 +861,7 @@ class LocalDatabase {
     'status': show.status,
     'isArchived': show.isArchived ? 1 : 0,
     'updatedAt': show.updatedAt,
-    'rawJson': show.rawJson,
+    'rawJson': _withoutMarks(show.rawJson),
   };
 
   Future<void> upsertSource(LocalSource source) async {
@@ -946,6 +975,7 @@ class LocalDatabase {
     required List<LocalReceivedRecommendation> received,
     required List<LocalSentRecommendation> sent,
     List<LocalRecommender> recommenders = const [],
+    List<LocalEpisodeMark> episodeMarks = const [],
     required Map<String, String> settings,
   }) async {
     final db = await _requireDb();
@@ -988,6 +1018,9 @@ class LocalDatabase {
           row.toRow(),
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
+      }
+      for (final mark in episodeMarks) {
+        replace('episode_marks', mark.toRow());
       }
       final now = DateTime.now().millisecondsSinceEpoch;
       for (final setting in settings.entries) {
@@ -1089,6 +1122,80 @@ class LocalDatabase {
       orderBy: 'createdAt ASC, id ASC',
     );
     return rows.map(LocalRecommender.fromRow).toList();
+  }
+
+  /// Stores [mark] unless a newer edit of it is stored, or with [orEqual] off
+  /// one as new. [force] replaces whatever is stored, for the server's copy.
+  /// Returns whether it was stored.
+  Future<bool> storeEpisodeMark(
+    LocalEpisodeMark mark, {
+    bool orEqual = true,
+    bool force = false,
+  }) async {
+    final db = await _requireDb();
+    return db.transaction((txn) async {
+      final existing = await txn.query(
+        'episode_marks',
+        columns: ['updatedAt', 'tmdbEpisodeId'],
+        where: 'id = ?',
+        whereArgs: [mark.id],
+      );
+      final storedAt = _asIntValue(existing.firstOrNull?['updatedAt']);
+      if (!force && storedAt != null) {
+        if (storedAt > mark.updatedAt) return false;
+        if (storedAt == mark.updatedAt && !orEqual) return false;
+      }
+      await txn.insert('episode_marks', {
+        ...mark.toRow(),
+        'tmdbEpisodeId':
+            mark.tmdbEpisodeId ?? existing.firstOrNull?['tmdbEpisodeId'],
+      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      return true;
+    });
+  }
+
+  /// The profile's episode marks, or one show's.
+  Future<List<LocalEpisodeMark>> getEpisodeMarks({
+    required String profileId,
+    String? showId,
+  }) async {
+    final db = await _requireDb();
+    final rows = await db.query(
+      'episode_marks',
+      where: showId == null ? 'profileId = ?' : 'profileId = ? AND showId = ?',
+      whereArgs: [profileId, ?showId],
+      orderBy: 'showId ASC, seasonNumber ASC, episodeNumber ASC',
+    );
+    return [
+      for (final row in rows) ?LocalEpisodeMark.read(row, profileId: profileId),
+    ];
+  }
+
+  /// A show as the rules read it: its payload with its marks. They are put in
+  /// here and taken out when a show is stored or sent, so the table is their
+  /// only copy.
+  LocalShow _withMarks(LocalShow show, List<LocalEpisodeMark> marks) {
+    if (marks.isEmpty) return show;
+    return LocalShow(
+      id: show.id,
+      profileId: show.profileId,
+      title: show.title,
+      status: show.status,
+      updatedAt: show.updatedAt,
+      service: show.service,
+      isArchived: show.isArchived,
+      rawJson: jsonEncode({
+        ...ShowPayloadHelper.decodeObjectMap(show.rawJson),
+        'marks': [for (final mark in marks) mark.toRow()],
+      }),
+    );
+  }
+
+  String? _withoutMarks(String? rawJson) {
+    if (rawJson == null || !rawJson.contains('"marks"')) return rawJson;
+    final payload = ShowPayloadHelper.decodeObjectMap(rawJson);
+    if (!payload.containsKey('marks')) return rawJson;
+    return jsonEncode({...payload}..remove('marks'));
   }
 
   Future<void> deleteEntity({required String table, required String id}) async {
@@ -1497,7 +1604,14 @@ class LocalDatabase {
       whereArgs: [profileId],
       orderBy: 'updatedAt DESC',
     );
-    return rows.map(LocalShow.fromRow).toList();
+    final marks = <String, List<LocalEpisodeMark>>{};
+    for (final mark in await getEpisodeMarks(profileId: profileId)) {
+      (marks[mark.showId] ??= []).add(mark);
+    }
+    return [
+      for (final show in rows.map(LocalShow.fromRow))
+        _withMarks(show, marks[show.id] ?? const []),
+    ];
   }
 
   Future<LocalShow?> getShow({
@@ -1511,7 +1625,11 @@ class LocalDatabase {
       whereArgs: [profileId, id],
       limit: 1,
     );
-    return rows.isEmpty ? null : LocalShow.fromRow(rows.single);
+    if (rows.isEmpty) return null;
+    return _withMarks(
+      LocalShow.fromRow(rows.single),
+      await getEpisodeMarks(profileId: profileId, showId: id),
+    );
   }
 
   Future<List<LocalSource>> getSources({required String profileId}) async {
@@ -1606,6 +1724,7 @@ class LocalDatabase {
       await txn.delete('received_recommendations');
       await txn.delete('sent_recommendations');
       await txn.delete('recommenders');
+      await txn.delete('episode_marks');
       await txn.delete('sync_queue');
       await txn.delete('app_settings');
     });

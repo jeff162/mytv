@@ -8,6 +8,7 @@ import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
+import 'package:mytv_flutter/src/shows/episode_marks.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 
 import 'support/test_database.dart';
@@ -106,6 +107,15 @@ void main() {
         ),
       );
     }
+    for (final row in (target['episodeMarks'] as List).cast<Map>()) {
+      await database.storeEpisodeMark(
+        LocalEpisodeMark.read(
+          row.cast<String, Object?>(),
+          profileId: profileId,
+          showId: '${row['showId']}-$profileId',
+        )!,
+      );
+    }
     return profileId;
   }
 
@@ -123,6 +133,10 @@ void main() {
         row['parentKind'] == 'show'
             ? {...row, 'parentId': '${row['parentId']}-$profileId'}
             : row,
+    ],
+    'episodeMarks': [
+      for (final row in (backup['episodeMarks'] as List).cast<Map>())
+        {...row, 'showId': '${row['showId']}-$profileId'},
     ],
   };
 
@@ -223,6 +237,15 @@ void main() {
           },
       ],
       'recommenders': recommenders,
+      'episodeMarks': [
+        for (final mark in await database.getEpisodeMarks(profileId: profileId))
+          {
+            'show': showTitles[mark.showId],
+            'seasonNumber': mark.seasonNumber,
+            'episodeNumber': mark.episodeNumber,
+            'state': mark.state.name,
+          },
+      ]..sort((a, b) => '$a'.compareTo('$b')),
     };
   }
 
@@ -309,6 +332,17 @@ void main() {
       ),
     );
 
+    await EpisodeMarks(database: database).store(
+      LocalEpisodeMark(
+        profileId: profileId,
+        showId: 't-bear-$profileId',
+        seasonNumber: 1,
+        episodeNumber: 1,
+        state: EpisodeMarkState.skipped,
+        updatedAt: 1000,
+      ),
+    );
+
     await deleteProfileDataOnDevice(database: database, profileId: profileId);
 
     expect(await fixtureRows(profileId), {
@@ -317,6 +351,7 @@ void main() {
       'recommendations': [],
       'contacts': [],
       'recommenders': [],
+      'episodeMarks': [],
     });
     expect(await database.getQueuedOperations(profileId: profileId), isEmpty);
     expect(await fixtureRows(otherId), otherBefore);
@@ -353,10 +388,11 @@ void main() {
     expect(payload.containsKey('title'), isFalse);
     expect(payload.containsKey('currentEpisode'), isTrue);
     expect(payload['baseVersions'], {'progress': 1});
-    // Five recommender rows are new; Severance already had Sid.
+    // Five recommender rows are new; Severance already had Sid. Three marks
+    // are new or newer.
     expect(
       queued.where((op) => op.action == 'create').length,
-      2 + 5 + 1 + 1 + 5,
+      2 + 5 + 1 + 1 + 5 + 3,
     );
     for (final op in queued.where((op) => op.entityType == 'recommender')) {
       expect(op.createdAt, isNot(1000), reason: 'dated by the merge');
@@ -388,6 +424,11 @@ void main() {
       entityTypes: {'recommender'},
     );
     expect(recommenderCreates, hasLength(5));
+    final marks = await database.getQueuedOperations(
+      profileId: profileId,
+      entityTypes: {'episode_mark'},
+    );
+    expect(marks, hasLength(3));
   });
 
   group('import as recommendations', () {

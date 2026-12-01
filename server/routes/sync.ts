@@ -14,6 +14,7 @@ import {
   type SyncGenerations,
 } from "../services/syncGenerations";
 import { insertProfile, PUBLIC_PROFILE_COLUMNS } from "../services/profileCreation";
+import { listEpisodeMarks } from "../services/episodeMarks";
 import { pruneFieldEdits } from "../services/fieldEdits";
 import {
   listContacts,
@@ -240,6 +241,7 @@ router.get("/api/sync/snapshot", authMiddleware, (req: AuthedRequest, res) => {
     received: listReceived(profileId),
     sent: listSent(profileId),
     recommenders: listRecommenders(profileId),
+    episodeMarks: listEpisodeMarks(profileId),
     cursor: getLatestSequence(accountId, profileId),
     generations: getSyncGenerations(accountId, profileId),
   }))();
@@ -574,6 +576,7 @@ function isRejectedSyncOperation(reason: string | undefined): boolean {
       reason.startsWith("invalid source relationship:") ||
       reason.startsWith("invalid profile ") ||
       reason.startsWith("invalid show ") ||
+      reason === "invalid episode mark" ||
       reason === "duplicate source name")
   );
 }

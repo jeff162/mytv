@@ -435,6 +435,7 @@ test("a device backup has the server's current format and columns", () => {
   assert.deepEqual(keys(backup.recommendations[0]), columns("recommendations"));
   assert.deepEqual(keys(backup.contacts[0]), columns("contacts"));
   assert.deepEqual(keys(backup.recommenders[0]), columns("recommenders"));
+  assert.deepEqual(keys(backup.episodeMarks[0]), columns("episode_marks"));
   assert.deepEqual(keys(backup.profile), columns("profiles"));
 });
 
@@ -576,7 +577,7 @@ const mergeFixture = JSON.parse(
   fs.readFileSync(new URL("../../test/fixtures/backup-merge.json", import.meta.url), "utf8"),
 ) as {
   target: Record<
-    "shows" | "sources" | "recommendations" | "contacts" | "recommenders",
+    "shows" | "sources" | "recommendations" | "contacts" | "recommenders" | "episodeMarks",
     Array<Record<string, unknown>>
   >;
   backup: Record<string, unknown>;
@@ -617,8 +618,10 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
     "recommendations",
     "contacts",
     "recommenders",
+    "episodeMarks",
   ] as const) {
-    for (const row of mergeFixture.target[table]) insertRow(table, { ...row, profileId });
+    for (const row of mergeFixture.target[table])
+      insertRow(table === "episodeMarks" ? "episode_marks" : table, { ...row, profileId });
   }
 
   const response = await importBackup(baseUrl, profileId, {
@@ -660,6 +663,12 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
     recommendations: recommendations.sort(byTitle),
     contacts: contacts.sort(byLowerCase("name")),
     recommenders: fixtureRecommenders(profileId),
+    episodeMarks: db
+      .prepare(
+        `SELECT s.title AS show, m.seasonNumber, m.episodeNumber, m.state FROM episode_marks m
+         JOIN shows s ON s.id = m.showId WHERE m.profileId = ? ORDER BY 1, 2, 3`,
+      )
+      .all(profileId),
   };
 }
 

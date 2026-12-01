@@ -99,6 +99,13 @@ void main() {
         for (final row in (device['recommenders'] as List).cast<Map>())
           LocalRecommender.fromRow(row.cast<String, Object?>()),
       ],
+      episodeMarks: [
+        for (final row in (device['episodeMarks'] as List).cast<Map>())
+          LocalEpisodeMark.read(
+            row.cast<String, Object?>(),
+            profileId: row['profileId'] as String,
+          )!,
+      ],
     );
   }
 

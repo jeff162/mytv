@@ -430,6 +430,35 @@ again. Watch Later carries the progress version its device last saw and is refus
 moved on, and its user is told. A progress edit takes a Want to Watch show to watching, whichever clock is
 later, unless it says Want to Watch itself (an undo, a restored backup). Neither loses the position.
 
+### Episode marks
+
+A show's position says every regular episode up to it was watched and none after it was. A **mark** on one
+episode is an exception: `watched`, `skipped` or `unwatched`, whatever the position says, or `cleared` for
+none. Why, and what will
+use them, is in [watched-episodes.md](backlog/watched-episodes.md). The rules are in `src/lib/episodeMarks.ts`
+and `src/lib/utils.ts`, and Flutter's `ShowPayloadHelper`, held together by the `marks` cases of
+`test/fixtures/show-parity.json`.
+
+- **What they change:** Up Next passes over a watched or skipped episode, and returns to an earlier
+  `unwatched` one only when nothing after the position is left. Skipped is neither watched nor remaining.
+  Marking never moves the position. Marks on specials (season 0) are stored and not read.
+- **A mark is only ever set.** Removing one sets it to `cleared`, so there is no delete to sync. The state the
+  position gives would not do, because it would still stand once the position had moved. Its id is derived from the show, season and episode, so two devices marking one episode make one row.
+- **Sync:** the `episode_mark` entity, with `create` as its one action, which stores the mark or replaces its
+  state. The newest edit of each wins by `updatedAt`, and the server refuses an older one. It leaves
+  `progressVersion` alone, so a mark and a progress edit made apart both apply.
+- **They live and die with their show.** A trigger deletes them with it on the server and on each device, as
+  for recommenders, so that is not synced. The server refuses a mark whose show is gone, and the device drops
+  it without a message, because the show's own delete or collision says what happened.
+- **A show created again takes its marks along:** adding a profile back to a server, and keeping a show deleted
+  elsewhere, queue them after the show, as for recommenders. Until then the authoritative snapshot pass leaves
+  the marks of a show the server lacks, which it lost with the show.
+- **Backups** carry them, for a shows-only backup too. A restore points each at its show's id and drops one
+  whose show it left out. In a Merge the newest edit of each mark wins, whichever copy of the show did.
+- **Flutter** adds them to a show's payload as it is read (`LocalDatabase.getShows`), so every rule sees them,
+  and takes them out when it is stored or sent, so the table stays their only copy. The web gets them with
+  the list of shows.
+
 ### Notification System (New Content)
 
 Archived shows and watching shows (including those on Suspended services) can automatically surface as new on the Home page or Library tabs if TMDB signals a newer episode is available. New Releases lists only the archived and the suspended; a watching show is in Available with an episode left, and in Caught Up, grouped by what it waits for (`caughtUpGroups` in `src/lib/watchNowSections.ts`), without one. The next air date there is worked out from TMDB data (`getNextAirDate`) and not the stored `nextEpisodeReleaseDate`, because a refresh keeps that date after TMDB withdraws it. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
@@ -488,7 +517,8 @@ Bundles may be transmitted as raw JSON or wrapped in an ASCII-armored envelope (
 
 - A row's id is derived from the parent plus the friend's contact id, or plus the name ignoring case and surrounding spaces, so two devices adding the same person make the same row and the second create is ignored by id. `test/fixtures/recommender-ids.json` holds the server and Flutter to the same ids. A row keeps its id when its friend is deleted.
 - Deleting a show or recommendation deletes its rows, deleting a friend clears the link and keeps the friend's name, and renaming a friend, or storing them again by id, renames their rows, so a row's name is always the one to show. SQLite triggers do this on the server (`createRecommenderTriggers` in `database-migrations.ts`) and on each device (`LocalDatabase`), so every path that deletes or renames gets it without having to remember, and because every database applies the same deletes and renames, none of it is synced. A `REPLACE` does not fire the delete triggers, so a row stored again by id keeps its recommenders. A migration that rebuilds one of those tables drops their triggers and must recreate them; the upgraded-versus-fresh schema test compares triggers.
-- The server refuses a create whose parent is gone (`stale recommender create after its parent's delete`), because a row stored without its parent would never be removed, and stores a link to someone who is not one of the profile's friends as the name alone. It logs the row as stored, so devices pull the friend's current name. A device stores a pulled or snapshot row only when it has the parent. The snapshot pass adds the server's rows and, when authoritative, removes the device's that the server lacks, except those with a create still queued.
+- The server refuses a create whose parent is gone (`stale recommender create after its parent's delete`), because a row stored without its parent would never be removed, and stores a link to someone who is not one of the profile's friends as the name alone. It logs the row as stored, so devices pull the friend's current name. A device stores a pulled or snapshot row only when it has the parent. The snapshot pass adds the server's rows and, when authoritative, removes the device's that the server lacks, except those with a create still queued and those whose parent the server lacks: it lost them with the parent, which is still on the device only because it has a change queued or held.
+- A parent created again takes its rows along: adding a profile back to a server, and keeping a show or recommendation deleted elsewhere, queue them after it. They follow the friends they link to, because the server keeps only the name of a link to a friend it does not have. A row refused because its parent is gone is dropped without a message, because the parent's own delete or collision says what happened.
 - Accept copies the recommendation's rows to the new show before the delete takes them, and the server logs them after the show's create so a device pulls the show first.
 - A backup restore points each row at its parent's and friend's ids after the import and drops a row whose parent the import left out. A link to a friend the backup does not carry, as in a shows-only backup, is kept when the profile still has that friend and is otherwise left as the name. The id is derived again unless nothing it names moved. `test/fixtures/backup-merge.json` holds both clients' merges to the same rows.
 - The rows are set in the "Recommended by" field of both clients (see _The "Recommended by" field_ below). Flutter writes rows on the device and queues each create and delete. The web saves a parent's whole list (`PUT /api/recommenders/:parentKind/:parentId`), and the server works out which rows to add and remove, so a save queued offline still means "these people" when it is replayed; linking rows to a friend, or keeping them as text, is `POST /api/recommenders/relink`. A row's id says who it is, so changing its link removes the row and adds one under the new id.

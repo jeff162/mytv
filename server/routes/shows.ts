@@ -12,11 +12,13 @@ import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
 import { fetchTitleDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
+import { listEpisodeMarks } from "../services/episodeMarks";
 import { listShows, listSources } from "../services/profileSnapshot";
 import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
 import { todayCalendarDate } from "../../src/lib/utils";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
+import type { EpisodeMark } from "../../src/lib/episodeMarks";
 import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
 import {
@@ -127,7 +129,14 @@ router.post("/api/shows/refresh", authMiddleware, async (req: AuthedRequest, res
 });
 
 router.get("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
-  res.json(listShows(req.profileId));
+  const marks = new Map<string, EpisodeMark[]>();
+  for (const mark of listEpisodeMarks(req.profileId)) {
+    marks.set(mark.showId, [...(marks.get(mark.showId) ?? []), mark]);
+  }
+  const shows = listShows(req.profileId) as ShowRow[];
+  res.json(
+    shows.map((show) => (marks.has(show.id) ? { ...show, marks: marks.get(show.id) } : show)),
+  );
 });
 
 router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {

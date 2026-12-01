@@ -248,6 +248,82 @@ class LocalSentRecommendation {
   };
 }
 
+/// The state a mark gives its episode. The web's `episodeMarks.ts` has the
+/// rules.
+enum EpisodeMarkState { watched, skipped, unwatched, cleared }
+
+/// An exception to a show's position: one episode watched, skipped or
+/// unwatched whatever the position says, matching the server's
+/// `episode_marks`. Only ever set, and the newest edit of each wins. Syncs as
+/// the `episode_mark` entity.
+class LocalEpisodeMark {
+  const LocalEpisodeMark({
+    required this.profileId,
+    required this.showId,
+    required this.seasonNumber,
+    required this.episodeNumber,
+    required this.state,
+    required this.updatedAt,
+    this.tmdbEpisodeId,
+  });
+
+  final String profileId;
+  final String showId;
+  final int seasonNumber;
+  final int episodeNumber;
+  final EpisodeMarkState state;
+  final int? tmdbEpisodeId;
+  final int updatedAt;
+
+  /// Derived from the episode, as the server's `episodeMarkId`, so two
+  /// devices marking one episode make one row.
+  String get id => '$showId:$seasonNumber:$episodeNumber';
+
+  /// A mark from sync, a backup or this device, or null when it names no
+  /// episode or state, as the web's `readEpisodeMark`.
+  static LocalEpisodeMark? read(
+    Map<String, Object?> row, {
+    required String profileId,
+    String? showId,
+  }) {
+    final show = showId ?? row['showId'];
+    final season = row['seasonNumber'];
+    final episode = row['episodeNumber'];
+    final updatedAt = row['updatedAt'];
+    final tmdbEpisodeId = row['tmdbEpisodeId'];
+    final state = EpisodeMarkState.values
+        .where((value) => value.name == row['state'])
+        .firstOrNull;
+    if (show is! String || show.isEmpty || state == null) return null;
+    if (season is! int || season < 0) return null;
+    if (episode is! int || episode < 1) return null;
+    if (updatedAt is! int || updatedAt < 0) return null;
+    return LocalEpisodeMark(
+      profileId: profileId,
+      showId: show,
+      seasonNumber: season,
+      episodeNumber: episode,
+      state: state,
+      tmdbEpisodeId: tmdbEpisodeId is int && tmdbEpisodeId > 0
+          ? tmdbEpisodeId
+          : null,
+      updatedAt: updatedAt,
+    );
+  }
+
+  /// The row, which is also the sync payload.
+  Map<String, Object?> toRow() => {
+    'id': id,
+    'profileId': profileId,
+    'showId': showId,
+    'seasonNumber': seasonNumber,
+    'episodeNumber': episodeNumber,
+    'state': state.name,
+    'tmdbEpisodeId': tmdbEpisodeId,
+    'updatedAt': updatedAt,
+  };
+}
+
 /// "This person recommended this show or recommendation": one row per
 /// parent and person, matching the server's `recommenders`. Linked to a
 /// friend by [contactId] when the person is one, and named by [name], which

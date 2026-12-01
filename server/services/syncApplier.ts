@@ -17,7 +17,9 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { readPictureFields } from "./profileCreation";
+import { hasMarkedShow, storeEpisodeMark } from "./episodeMarks";
 import { insertRecommender } from "./recommenders";
+import { episodeMarkId, readEpisodeMark } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
@@ -83,6 +85,8 @@ export function applySyncOperation(
       return applySentOperation(operation, context);
     case "recommender":
       return applyRecommenderOperation(operation, context);
+    case "episode_mark":
+      return applyEpisodeMarkOperation(operation, context);
     case "profile":
       return applyProfileOperation(operation, context);
     default:
@@ -654,6 +658,33 @@ function applyRecommenderOperation(
   // Devices pull the row as stored: without a link to a friend deleted
   // since, and with the friend's current name.
   return { status: "applied", canonicalPayload: { ...result.row } };
+}
+
+/**
+ * An episode mark is only ever set (src/lib/episodeMarks.ts): a create stores
+ * it or replaces its state, and the newest edit of each wins. One whose show
+ * is gone is refused rather than stored, because nothing would remove it.
+ */
+function applyEpisodeMarkOperation(
+  operation: ApplySyncOperationInput,
+  context: ApplySyncOperationContext,
+): ApplySyncOperationResult {
+  if (operation.action !== "create") {
+    return { status: "skipped", reason: `unsupported episode mark action ${operation.action}` };
+  }
+  const mark = readEpisodeMark(operation.payload);
+  if (
+    !mark ||
+    operation.entityId !== episodeMarkId(mark.showId, mark.seasonNumber, mark.episodeNumber)
+  ) {
+    return { status: "skipped", reason: "invalid episode mark" };
+  }
+  if (!hasMarkedShow(context.profileId, mark.showId)) {
+    return { status: "skipped", reason: "stale episode mark after its show's delete" };
+  }
+  const row = storeEpisodeMark(context.accountId, context.profileId, mark);
+  if (!row) return { status: "skipped", reason: "stale episode mark" };
+  return { status: "applied", canonicalPayload: { ...row } };
 }
 
 function applyContactOperation(

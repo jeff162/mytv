@@ -4,7 +4,7 @@ TMDB can be late to list an episode, most often a surprise special, and can renu
 in 2026 had both: TVmaze listed a special as S5E1 and IMDb as S4E11 before TMDB had it at all. TVmaze can say
 early that there is something to watch, and the numbers then need reconciling.
 
-Deferred until [watched-episodes.md](watched-episodes.md) is built, because marks are what make an episode
+Deferred until [watched-episodes.md](watched-episodes.md) is finished, because marks are what make an episode
 outside TMDB's numbering something the user can watch. Nothing there depends on this.
 
 ## Advance notice

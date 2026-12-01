@@ -69,7 +69,9 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
+import { readEpisodeMark } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
+import { hasMarkedShow, listEpisodeMarks, storeEpisodeMark } from "../services/episodeMarks";
 import { insertRecommender } from "../services/recommenders";
 import type { MediaType } from "../../src/lib/titleIdentity";
 
@@ -193,6 +195,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         contacts: db.prepare("SELECT * FROM contacts").all(),
         accountSettings: db.prepare("SELECT * FROM account_settings").all(),
         recommenders: db.prepare("SELECT * FROM recommenders").all(),
+        episodeMarks: db.prepare("SELECT * FROM episode_marks").all(),
         receivedRecommendations: db.prepare("SELECT * FROM received_recommendations").all(),
         sentRecommendations: db.prepare("SELECT * FROM sent_recommendations").all(),
         pendingRecommendations: db.prepare("SELECT * FROM pending_recommendations").all(),
@@ -237,6 +240,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         recommenders: db
           .prepare("SELECT * FROM recommenders WHERE profileId = ? AND parentKind = 'show'")
           .all(req.profileId),
+        episodeMarks: profileEpisodeMarks(accountId, req.profileId),
         profile: null,
         settings: readAccountSettings(accountId),
       };
@@ -274,6 +278,7 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
       recommendations,
       contacts,
       recommenders,
+      episodeMarks: profileEpisodeMarks(accountId, req.profileId),
       profile,
       settings: readAccountSettings(accountId),
     };
@@ -408,6 +413,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
     recommendations = [],
     contacts = [],
     recommenders = [],
+    episodeMarks = [],
     profile,
     instanceId: incomingInstanceId,
   } = backup;
@@ -784,6 +790,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         accountId,
         profileId: req.profileId!,
       }));
+      restoreEpisodeMarks(episodeMarks, idsHere, () => ({
+        accountId,
+        profileId: req.profileId!,
+      }));
 
       if (profile && profile.id === req.profileId) {
         // A backup without a secret leaves the profile's own in place.
@@ -891,6 +901,7 @@ function importFullBackup(
     ? payload.accountSettings
     : [];
   const recommenders: any[] = Array.isArray(payload.recommenders) ? payload.recommenders : [];
+  const episodeMarks: any[] = Array.isArray(payload.episodeMarks) ? payload.episodeMarks : [];
   const receivedRecommendations: any[] = Array.isArray(payload.receivedRecommendations)
     ? payload.receivedRecommendations
     : [];
@@ -954,6 +965,7 @@ function importFullBackup(
         "contacts",
         "account_settings",
         "recommenders",
+        "episode_marks",
         "received_recommendations",
         "sent_recommendations",
         "pending_recommendations",
@@ -997,6 +1009,10 @@ function importFullBackup(
         contact: { get: (id: string) => id },
       } as unknown as RestoredIds;
       restoreRecommenders(recommenders, sameIds, (r) => ({
+        accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
+        profileId: r.profileId,
+      }));
+      restoreEpisodeMarks(episodeMarks, sameIds, (r) => ({
         accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
         profileId: r.profileId,
       }));
@@ -1168,6 +1184,10 @@ function importFullBackup(
     }
 
     restoreRecommenders(recommenders, idsHere, (r) => ({
+      accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
+      profileId: r.profileId,
+    }));
+    restoreEpisodeMarks(episodeMarks, idsHere, (r) => ({
       accountId: typeof r.userId === "string" && r.userId ? r.userId : "local",
       profileId: r.profileId,
     }));
@@ -1370,6 +1390,29 @@ interface RestoredIds {
   show: Map<string, string>;
   recommendation: Map<string, string>;
   contact: Map<string, string>;
+}
+
+// A profile's marks as its table holds them.
+function profileEpisodeMarks(accountId: string, profileId: string | undefined) {
+  return listEpisodeMarks(profileId).map((mark) => ({ ...mark, userId: accountId }));
+}
+
+// A backup's episode marks, pointed at their show's id after the import. One
+// whose show the import left out is dropped, and the newest edit of each mark
+// wins, whichever copy of the show did.
+function restoreEpisodeMarks(
+  rows: unknown,
+  idsHere: RestoredIds,
+  owner: (row: any) => { accountId: string; profileId: unknown },
+): void {
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const mark = readEpisodeMark(row);
+    if (!mark) continue;
+    const showId = idsHere.show.get(mark.showId);
+    const { accountId, profileId } = owner(row);
+    if (!showId || typeof profileId !== "string" || !hasMarkedShow(profileId, showId)) continue;
+    storeEpisodeMark(accountId, profileId, { ...mark, showId });
+  }
 }
 
 // A backup's recommender rows, pointed at their parent's and friend's ids

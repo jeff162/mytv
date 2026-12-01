@@ -10,7 +10,9 @@ it was. That is right for nearly every show, and wrong for three things:
 - **Specials.** They have a timeline of their own, and may or may not be watched in step with the seasons.
   TMDB lists them as season 0, which every position is past, so a new one counts as watched when it airs.
 
-Not built. The design is settled except for [To confirm](#to-confirm).
+The design is settled. The marks themselves are built (step 1 of the [order of work](#order-of-work)), and how
+they are stored and synced is under _Episode marks_ in
+[architecture.md](../architecture.md#episode-marks). Nothing writes one yet.
 
 Finding episodes TMDB does not list yet is separate: [tvmaze.md](tvmaze.md).
 
@@ -20,7 +22,8 @@ Finding episodes TMDB does not list yet is separate: [tvmaze.md](tvmaze.md).
 shows have no exceptions, existing positions need no conversion, and a Watched click stays the small edit it
 is. A row for every watched episode would make the common case pay for the rare one.
 
-An exception is a **mark** on one episode: `watched`, `skipped` or `unwatched`.
+An exception is a **mark** on one episode: `watched`, `skipped` or `unwatched`. A fourth state, `cleared`, is no
+mark, stored so that removing one needs no delete to sync.
 
 | Episode | With no mark | `watched` | `skipped` | `unwatched` |
 | --- | --- | --- | --- | --- |
@@ -33,7 +36,8 @@ An exception is a **mark** on one episode: `watched`, `skipped` or `unwatched`.
 - **Skipped is neither watched nor remaining.** It is never Up Next. It is only ever the user's explicit
   choice: starting at season 3 does not say the first two were skipped.
 - **`unwatched` is a mark** because undoing a skip before the position would otherwise make the episode
-  watched, which is untrue. It is also what a cleared mark is, so clearing needs no delete to sync.
+  watched, which is untrue. Past the position undoing a skip clears it instead: an `unwatched` mark would still
+  stand once the position moved past it.
 - **Remaining** is every aired episode that is unwatched, specials included if they
   [count](#specials). Nothing remaining is caught up.
 - **Marking never moves the position**, and nothing tidies marks the position has passed. A position written
@@ -84,7 +88,8 @@ nothing out.
 
 - **`getWatchProgress`, `isCaughtUp`, `getNextWatchableEpisode`, `getWatchedProgressUpdate`:** as above.
 - **`isFullyWatched`:** nothing regular remaining. Skipped episodes do not prevent Completed, for a returning
-  series too. Specials do not either: see [To confirm](#to-confirm).
+  series too. Nor does an unwatched special: one the user ignored would otherwise make the show Finished
+  Early, which silences its next season as well.
 - **`hasNewContent`:** the newest episode to air, regular or a special that counts, is unwatched. The rules
   against notification fatigue go on applying (_Notification System_ in
   [architecture.md](../architecture.md#notification-system-new-content)), and Finished Early stays silent.
@@ -102,6 +107,9 @@ The episode list shows each episode's state, and choosing one offers:
 A skipped episode shows as Skipped here, where it can be undone, and nowhere else. "+1 special" opens Update
 Progress at the specials. The Watched button on a card works as it does now.
 
+Skip is only here, not on cards, so dismissing a special takes a tap on "+1 special" first. If that proves too
+much, a Skip on the card only while a special is Up Next is the place to add it.
+
 Moving the position back clears the `watched` marks after it, since going back says the user is watching
 those again. `skipped` marks stay. Undo restores both.
 
@@ -113,50 +121,39 @@ those again. `skipped` marks stay. Undo restores both.
 - The web saves it as the position. The migration makes such a position S1 E0 with `watched` marks on the
   specials up to it.
 
-## Storage and sync
+## Writing a mark
 
-One table in each client and the server, `episode_marks`: profile, show, season, episode, state, TMDB's
-episode id and the edit time.
+The store and sync of marks is built. What writes them (step 2) also has to:
 
-- **A mark's id is derived** from the show, season and episode, so two devices marking one episode make one
-  row.
-- **Marks are operations of their own**, and the newest edit of each mark wins. They leave `progressVersion`
-  alone, so a mark and a progress edit made apart both apply.
-- **The position keeps its rule**, farther wins. One device watching an episode another skips leaves it
-  marked skipped. Both mean done, so this is accepted.
-- **A watched mark also sets the show's `lastWatchedAt`.** A skip does not.
-- **Marks go with their show:** deleted with it, and in the snapshot, backups (a new `backupFormat`), Merge and
-  everything that lists the tables. Shares and recommendations do not carry them.
+- **Date a new edit after the stored one** (`max(now, stored + 1)`), because the clock can step back and the
+  newest edit wins.
+- **Set the show's `lastWatchedAt` with a watched mark**, and not with a skip. That edit of the show also
+  makes a delete of the show elsewhere a collision for the user. A skip alone does not: the delete wins.
+- **Clear `unwatched` marks the position moves over.** Watched clears one on its episode, and "Watched up to
+  here" all it covers, or the episodes would go on being unwatched. Moving the position back clears marks too,
+  rather than setting them to `unwatched`.
+- **Give the web a route to write them.** The list of shows already carries them.
+- **Make Watched on an earlier Up Next write a mark.** `getWatchedProgressUpdate` already leaves the position
+  alone there, so until then it would change nothing.
 
 ### Episode dates
 
-Season 0's dates are not fetched today: `episodeDateSeasonTargets`, and Flutter's
+Season 0's dates are not fetched: `episodeDateSeasonTargets`, and Flutter's
 `_episodeDateSeasonTargets`, take only seasons above 0. A show that has a season 0 needs it fetched, one
 more request in each refresh of such a show, and without pushing out a regular season at the limit those
 functions apply. [tmdb-usage.md](tmdb-usage.md) is about bounding these.
 
 ### Renumbering
 
-TMDB can renumber episodes, and a mark or a position then points at another one. Marks record TMDB's episode
-id from the start, because it cannot be recovered after a renumbering. Stored episodes drop the id today, so
-keep it there too. Whether TMDB keeps an episode's id when it renumbers has to be checked before relying on
+TMDB can renumber episodes, and a mark or a position then points at another one. A mark has room for TMDB's
+episode id, which whatever writes it takes from the stored episodes, because it cannot be recovered after a
+renumbering. Whether TMDB keeps an episode's id when it renumbers has to be checked before relying on
 it. Acting on a renumbering is in [tvmaze.md](tvmaze.md#renumbering).
 
 ## Order of work
 
 Each step can ship by itself.
 
-1. **Marks:** the table, migration, sync, backups and rules in both clients, with fixture cases. Nothing
-   writes a mark yet, so nothing visible changes.
+1. **Marks:** built. The rules leave specials' marks unread until step 3.
 2. **Update Progress:** the choices and states, Up Next and Watched, and season 0 positions.
 3. **Specials:** `startedAt`, season 0's dates, "+1 special", and specials in what remains and what is new.
-
-## To confirm
-
-Filled in while writing the design, and not yet agreed with the user:
-
-- An unwatched special does not stop a show archiving as Completed. Otherwise one unwatched special makes it
-  Finished Early, which silences the next season too.
-- An episode set back to unwatched before the position is Up Next only when nothing after it is left.
-- Moving the position back clears the watched marks after it.
-- Skip is only in Update Progress, not on cards.

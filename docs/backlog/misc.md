@@ -19,6 +19,19 @@ but records nothing for sync. A device that has the profile finds out only when 
 refused; Flutter then keeps the profile on the device with its data (`SyncOrchestrator._keepOnDeviceOnly`).
 Decide whether devices should learn of it directly.
 
+### A friend kept after a delete elsewhere loses its recommender links on the server
+
+Deleting a friend cuts the links of its recommender rows down to the name, on the server and on each device
+that gets the delete. A device that chooses "Keep this" for that friend creates the friend again and still has
+its links, but nothing sends them, and a device does not change a row it already has, so the server and the
+device differ. Found by reading and not reproduced. Deferred because it takes a rare collision and loses only
+the link, not the name.
+
+Two things make it more than sending the rows again, as keeping a show does
+(`RecommenderRows.requeueForParent`). The server ignores a create of a row it has. And a row keeps its id when
+its friend goes, so linking it back to that friend changes nothing: `relinkRecommenders` and `setRecommenders`
+both take a row with the wanted id as already right. Removing the person, saving, and adding them again works.
+
 ### Flutter sync transport policy controls
 
 Flutter runs opportunistic debounced sync after local mutations, on tab switches while offline and on app
