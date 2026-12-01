@@ -155,6 +155,7 @@ void main() {
             visibleShows: const [],
             libraryShows: const [],
             viewKey: '',
+            listKey: '',
             onRefresh: () async {},
             controls: ListControls(
               search: '',

@@ -39,6 +39,10 @@ visit starts, and the layout is then held, in both clients:
 - **A visit starts** when the page is opened (a tab switch, a reload, a pull to refresh), when
   the profile changes, and when the user changes what the page lists (a Watch Now or Library tab,
   New only, the page filter, the search, the sort), because those ask for a different list.
+- **What the user changes about the list starts it at the top** (`useScrollToTop`, Flutter's `ScrollToTop`),
+  since the old scroll position means nothing in the new list and can leave its start under a pinned
+  header. A pull to refresh is not one of these: its second visit starts when the sync ends, by which time
+  the user may have scrolled.
 - **A held card shows its title's current state.** An action that no longer applies is disabled or
   replaced by what happened (Caught Up, Want to Watch, Watching, Dismissed, Archived); on Library an archived card
   offers Unarchive whichever tab it is in.

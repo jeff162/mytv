@@ -159,7 +159,7 @@ class MovieWatchList extends StatelessWidget {
           PinnedHeaderSliver(
             child: WatchNowSectionHeader(
               label: label,
-              background: palette.page.faded(0.9),
+              background: palette.page,
               border: palette.border.faded(0.5),
               foreground: palette.textTertiary,
               trailing: listings.isEmpty ? null : '${listings.length}',

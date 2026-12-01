@@ -2885,6 +2885,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       ),
       libraryShows: data.shows,
       viewKey: pageFilter.viewKey,
+      listKey: pageFilter.listKey,
       filterButton: pageFilter.button,
       onClearFilter: pageFilter.onClear,
       sources: data.sources,
@@ -3200,6 +3201,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onRefresh: _pullToRefresh,
       libraryShows: data.shows,
       viewKey: pageFilter.viewKey,
+      listKey: pageFilter.listKey,
       showsEmptyMessage: _libraryBucketIndex == 0
           ? 'Watchlist is empty.'
           : (_libraryBucketIndex == 1
@@ -3544,7 +3546,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// button that opens its sheet, and Clear while it is on there.
   /// `viewKey` changes with the profile, what the filter keeps or a pull to
   /// refresh.
-  ({PageFilter filter, Widget button, VoidCallback? onClear, String viewKey})
+  /// `listKey` is the part of it the user chose.
+  ({
+    PageFilter filter,
+    Widget button,
+    VoidCallback? onClear,
+    String viewKey,
+    String listKey,
+  })
   _pageFilterFor(HomeSnapshot data, FilterPage page) {
     final profileId = _activeProfileId ?? data.session.activeProfileId;
     final filter = profileId == null
@@ -3570,6 +3579,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       ),
       onClear: isOn ? () => save(filter.clearedOn(page)) : null,
       viewKey: '$_visit|$profileId|${effective.encode()}',
+      listKey: '$profileId|${filter.encode()}',
     );
   }
 

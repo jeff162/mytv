@@ -17,6 +17,7 @@ void main() {
             shows: const [],
             libraryShows: const [],
             viewKey: '',
+            listKey: '',
             onRefresh: () async => refreshes++,
             controls: ListControls(
               search: '',
@@ -91,6 +92,7 @@ void main() {
                 shows: shows,
                 libraryShows: shows,
                 viewKey: viewKey,
+                listKey: '',
                 onRefresh: () async {},
                 controls: ListControls(
                   search: '',
@@ -322,6 +324,7 @@ void main() {
             shows: shows,
             libraryShows: shows,
             viewKey: '',
+            listKey: '',
             onRefresh: () async {},
             controls: ListControls(
               search: '',
@@ -452,6 +455,7 @@ void main() {
                 bravoShow('after-pause', 'Aired After Pause', '2026-09-01'),
               ],
               viewKey: '',
+              listKey: '',
               onRefresh: () async {},
               controls: ListControls(
                 search: '',
@@ -555,6 +559,7 @@ void main() {
                 shows: shows,
                 libraryShows: shows,
                 viewKey: '',
+                listKey: '',
                 onRefresh: () async {},
                 controls: ListControls(
                   search: '',

@@ -29,6 +29,7 @@ import {
   watchNowSections,
 } from "../lib/watchNowSections";
 import { useHeldLayout } from "../lib/useHeldLayout";
+import { useScrollToTop } from "../lib/useScrollToTop";
 import { useWatchLater } from "../lib/useWatchLater";
 import UpdateProgressModal from "./UpdateProgressModal";
 import ArchiveModal from "./ArchiveModal";
@@ -183,11 +184,12 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
   const newReleases = sections.find(({ key }) => key === "newReleases")?.shows ?? [];
   const listGroups = sections.filter(({ key }) => key !== "newReleases");
   const listedCards = listGroups.flatMap((group) => group.shows);
+  const root = useScrollToTop(`${view}|${sort}|${search.trim()}|${JSON.stringify(filter)}`);
 
   if (loading) return <div className="flex justify-center p-12 text-zinc-400">Loading...</div>;
 
   return (
-    <div className="p-4 pb-24">
+    <div ref={root} className="p-4 pb-24">
       <PageHeader
         title="Watch Now"
         subtitle="Find something to watch now"

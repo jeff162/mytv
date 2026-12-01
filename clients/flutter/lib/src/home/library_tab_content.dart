@@ -22,6 +22,7 @@ import 'letter_strip.dart';
 import 'list_controls_bar.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
+import 'scroll_to_top.dart';
 
 class LibraryTabContent extends StatelessWidget {
   const LibraryTabContent({
@@ -38,6 +39,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.searchable,
     required this.libraryShows,
     required this.viewKey,
+    required this.listKey,
     required this.showsEmptyMessage,
     required this.sources,
     required this.posterUrlForPath,
@@ -79,6 +81,10 @@ class LibraryTabContent extends StatelessWidget {
   /// Changes when the page shows another profile or filter, which starts a
   /// new visit for the held layout.
   final String viewKey;
+
+  /// The profile and filter as the user chose them, which with the page's
+  /// own choices decides when it scrolls to the top ([ScrollToTop]).
+  final String listKey;
 
   /// Pull to refresh; the spinner shows until it completes.
   final Future<void> Function() onRefresh;
@@ -198,60 +204,66 @@ class LibraryTabContent extends StatelessWidget {
         color: palette.accent,
         backgroundColor: palette.surface,
         // Below the pinned header, which it would otherwise cover.
-        edgeOffset: 120,
+        edgeOffset: 136,
         child: CustomScrollView(
           slivers: [
             // The web pins the Library header while the list scrolls under it.
-            PinnedHeaderSliver(
-              child: ColoredBox(
-                color: palette.page.faded(0.9),
-                child: shareSelection != null
-                    ? _ShareModeHeader(
-                        selectedCount: shareSelection.length,
-                        onCancel: onCancelShare,
-                        onNext: onShareSelected,
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                        child: Column(
-                          spacing: 4,
-                          children: [
-                            PageHeader(
-                              title: 'My Library',
-                              subtitle: _bucketSubtitles[selectedBucketIndex],
-                              leading: profileButton,
-                              titleAction: PageIconButton.outlined(
-                                icon: Icons.sensors,
-                                tooltip: 'Manage Sources',
-                                onPressed: onManageSources,
+            // Solid, unlike the web's see-through and blurred one: a blur is
+            // redrawn every frame of a scroll, and without it cards show through.
+            ScrollToTop(
+              listKey:
+                  '$selectedBucketIndex|$filterNewOnly|${controls.viewKey}|$listKey',
+              sliver: PinnedHeaderSliver(
+                child: ColoredBox(
+                  color: palette.page,
+                  child: shareSelection != null
+                      ? _ShareModeHeader(
+                          selectedCount: shareSelection.length,
+                          onCancel: onCancelShare,
+                          onNext: onShareSelected,
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.all(16),
+                          child: Column(
+                            spacing: 4,
+                            children: [
+                              PageHeader(
+                                title: 'My Library',
+                                subtitle: _bucketSubtitles[selectedBucketIndex],
+                                leading: profileButton,
+                                titleAction: PageIconButton.outlined(
+                                  icon: Icons.sensors,
+                                  tooltip: 'Manage Sources',
+                                  onPressed: onManageSources,
+                                ),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  spacing: 8,
+                                  children: [
+                                    ?filterButton,
+                                    PageAddButton(
+                                      tooltip: 'Add title',
+                                      onPressed: onAddShow,
+                                    ),
+                                  ],
+                                ),
                               ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
-                                spacing: 8,
-                                children: [
-                                  ?filterButton,
-                                  PageAddButton(
-                                    tooltip: 'Add title',
-                                    onPressed: onAddShow,
-                                  ),
-                                ],
+                              ListControlsBar(
+                                controls: controls,
+                                sortList: controls.searching
+                                    ? null
+                                    : _sortLists[selectedBucketIndex],
                               ),
-                            ),
-                            ListControlsBar(
-                              controls: controls,
-                              sortList: controls.searching
-                                  ? null
-                                  : _sortLists[selectedBucketIndex],
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
+                ),
               ),
             ),
             // The web hides the section tabs in share mode.
             if (shareSelection == null && !controls.searching)
               SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 24, 16, 16),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
                 sliver: SliverToBoxAdapter(
                   child: _LibrarySectionTabs(
                     labels: _bucketLabels,
@@ -273,7 +285,11 @@ class LibraryTabContent extends StatelessWidget {
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 16,
-                shareSelection == null && !controls.searching ? 0 : 24,
+                shareSelection != null
+                    ? 24
+                    : controls.searching
+                    ? 8
+                    : 0,
                 16,
                 96,
               ),

@@ -28,6 +28,8 @@ void main() {
     ValueChanged<LocalShow>? onStartWatching,
     ValueChanged<LocalShow>? onWatchLater,
     List<HeldSection> searchable = const [],
+    String viewKey = '',
+    String listKey = '',
   }) {
     return MaterialApp(
       home: Scaffold(
@@ -43,7 +45,8 @@ void main() {
             ...shows,
             for (final section in searchable) ...section.shows,
           ],
-          viewKey: '',
+          viewKey: viewKey,
+          listKey: listKey,
           onRefresh: onRefresh ?? () async {},
           controls:
               controls ??
@@ -397,6 +400,94 @@ void main() {
       // Below the pinned header, and in the top half of the screen.
       expect(tester.getTopLeft(card).dy, inInclusiveRange(100, 300));
     }
+  });
+
+  testWidgets('choosing what to list starts it at the top', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final shows = [
+      for (final letter in 'ABCDEFGHIJKLMNOPQRSTUVW'.split(''))
+        for (var i = 0; i < 3; i++) titled('$letter show $i'),
+      titled('The Last Thing'),
+    ];
+    Future<void> pump({
+      String search = '',
+      ListSort sort = ListSort.title,
+      int bucket = 0,
+      bool newOnly = false,
+      String viewKey = '',
+      String listKey = '',
+    }) async {
+      await tester.pumpWidget(
+        buildLibrary(
+          shows: shows,
+          selectedBucketIndex: bucket,
+          filterNewOnly: newOnly,
+          viewKey: viewKey,
+          listKey: listKey,
+          controls: ListControls(
+            search: search,
+            onSearch: (_) {},
+            sort: sort,
+            onSort: (_) {},
+          ),
+          searchable: [(key: 'Active', shows: shows)],
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    double offset() => tester
+        .state<ScrollableState>(
+          find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        )
+        .position
+        .pixels;
+    Future<void> scrollDown() async {
+      await pump();
+      await tester.tap(find.text('J'));
+      await tester.pumpAndSettle();
+      expect(offset(), greaterThan(1000));
+    }
+
+    await scrollDown();
+    // The keyboard is up, so even one result is taller than what is left.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 400);
+    for (final search in ['t', 'the', 'the last']) {
+      await pump(search: search);
+      expect(offset(), 0, reason: search);
+    }
+    final result = tester.getTopLeft(find.text('The Last Thing')).dy;
+    expect(
+      result,
+      greaterThan(tester.getBottomLeft(find.byType(ListControlsBar)).dy),
+    );
+    tester.view.viewInsets = FakeViewPadding.zero;
+
+    await scrollDown();
+    await pump(sort: ListSort.recentlyAdded);
+    expect(offset(), 0, reason: 'sort');
+    await scrollDown();
+    await pump(bucket: 2);
+    expect(offset(), 0, reason: 'tab');
+    await scrollDown();
+    await pump(newOnly: true);
+    expect(offset(), 0, reason: 'New only');
+    await scrollDown();
+    await pump(listKey: 'filtered');
+    expect(offset(), 0, reason: 'filter');
+
+    // A sync's new visit leaves the user where they have scrolled to.
+    await scrollDown();
+    final before = offset();
+    await pump(viewKey: 'refreshed');
+    expect(offset(), before);
   });
 
   testWidgets('source management opens from the library utility control', (

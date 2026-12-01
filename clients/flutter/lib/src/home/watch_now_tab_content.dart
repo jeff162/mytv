@@ -17,6 +17,7 @@ import 'list_controls_bar.dart';
 import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
+import 'scroll_to_top.dart';
 
 /// Which of Watch Now's views is shown: shows, or movies (which have no
 /// episodes to step through, so get their own view).
@@ -38,6 +39,7 @@ class WatchNowTabContent extends StatelessWidget {
     required this.controls,
     required this.libraryShows,
     required this.viewKey,
+    required this.listKey,
     required this.sources,
     required this.posterUrlForPath,
     required this.onAddShow,
@@ -66,6 +68,10 @@ class WatchNowTabContent extends StatelessWidget {
   /// Changes when the page shows another profile or filter, which starts a
   /// new visit for the held layout.
   final String viewKey;
+
+  /// The profile and filter as the user chose them, which with the page's
+  /// own choices decides when it scrolls to the top ([ScrollToTop]).
+  final String listKey;
 
   /// Pull to refresh; the spinner shows until it completes.
   final Future<void> Function() onRefresh;
@@ -152,20 +158,26 @@ class WatchNowTabContent extends StatelessWidget {
         backgroundColor: palette.surface,
         child: CustomScrollView(
           slivers: [
-            SliverPadding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              sliver: SliverToBoxAdapter(
-                child: PageHeader(
-                  title: 'Watch Now',
-                  subtitle: 'Find something to watch now',
-                  leading: profileButton,
-                  trailing: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    spacing: 8,
-                    children: [
-                      ?filterButton,
-                      PageAddButton(tooltip: 'Add title', onPressed: onAddShow),
-                    ],
+            ScrollToTop(
+              listKey: '${view.name}|${controls.viewKey}|$listKey',
+              sliver: SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                sliver: SliverToBoxAdapter(
+                  child: PageHeader(
+                    title: 'Watch Now',
+                    subtitle: 'Find something to watch now',
+                    leading: profileButton,
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 8,
+                      children: [
+                        ?filterButton,
+                        PageAddButton(
+                          tooltip: 'Add title',
+                          onPressed: onAddShow,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -212,7 +224,7 @@ class WatchNowTabContent extends StatelessWidget {
                         background: Color.alphaBlend(
                           palette.accentTint,
                           palette.page,
-                        ).faded(0.9),
+                        ),
                         border: palette.accentBorder.faded(0.5),
                         foreground: palette.accent,
                         countForeground: palette.onAccent,
@@ -236,7 +248,7 @@ class WatchNowTabContent extends StatelessWidget {
                   PinnedHeaderSliver(
                     child: WatchNowSectionHeader(
                       label: 'AVAILABLE NOW',
-                      background: palette.page.faded(0.9),
+                      background: palette.page,
                       border: palette.border.faded(0.5),
                       foreground: palette.textTertiary,
                     ),

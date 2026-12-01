@@ -69,6 +69,7 @@ import { useListSort } from "../lib/useListSort";
 import { isWatchingStatus } from "../lib/showStatus";
 import { useWatchLater } from "../lib/useWatchLater";
 import { useHeldLayout } from "../lib/useHeldLayout";
+import { useScrollToTop } from "../lib/useScrollToTop";
 import { usePageFilter } from "../lib/usePageFilter";
 
 const ShowCard = memo(
@@ -464,12 +465,15 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const activeNewCount = useMemo(() => getNewCount(activeShows), [activeShows]);
   const archivedNewCount = useMemo(() => getNewCount(archivedShows), [archivedShows]);
   const suspendedNewCount = useMemo(() => getNewCount(suspendedShows), [suspendedShows]);
+  const root = useScrollToTop(
+    `${activeTab}|${filterNewOnly}|${sort}|${search.trim()}|${JSON.stringify(filter)}`,
+  );
 
   if (loading)
     return <div className="flex justify-center p-12 text-zinc-400">Loading library...</div>;
 
   return (
-    <div className="p-4 pb-24">
+    <div ref={root} className="p-4 pb-24">
       <header
         className={cn(
           "sticky top-0 z-40 bg-zinc-50/90 dark:bg-zinc-900/90 backdrop-blur-md pb-4 -mx-4 px-4 transition-all duration-300 -mt-4 pt-4",
