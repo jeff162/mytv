@@ -29,10 +29,11 @@ export type ListSort =
   | "recentlyAdded"
   | "service";
 
-export type SortList = "watchNow" | "active" | "suspended" | "archive";
+export type SortList = "watchNow" | "caughtUp" | "active" | "suspended" | "archive";
 
 export const SORT_CHOICES: Record<SortList, ListSort[]> = {
   watchNow: ["lastWatched", "recentlyAired", "title", "episodesLeft"],
+  caughtUp: ["standard", "title", "lastWatched"],
   active: ["title", "recentlyAdded", "service"],
   suspended: ["standard", "title", "recentlyAdded"],
   archive: ["standard", "title", "lastWatched", "recentlyAdded"],
@@ -41,6 +42,7 @@ export const SORT_CHOICES: Record<SortList, ListSort[]> = {
 export function sortLabel(sort: ListSort, list: SortList): string {
   switch (sort) {
     case "standard":
+      if (list === "caughtUp") return "By next episode";
       return list === "suspended" ? "By service" : "By outcome";
     case "title":
       return "Title";

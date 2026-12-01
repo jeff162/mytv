@@ -21,6 +21,7 @@ import {
   sortByTitle,
 } from "../../src/lib/libraryGroups";
 import {
+  caughtUpGroups,
   isAvailableNow,
   newReleaseEpisode,
   sortAvailableNow,
@@ -72,6 +73,10 @@ type Fixture = {
   cases: FixtureCase[];
   archive: { cases: Array<{ id: string; show: Record<string, unknown>; expected: string }> };
   availableNowOrder: string[];
+  caughtUp: Pick<LibraryFixture, "sources" | "shows"> & {
+    today: string;
+    expected: Record<string, string[]>;
+  };
   library: LibraryFixture;
 };
 
@@ -172,6 +177,22 @@ function asSources(list: FixtureSource[]): Source[] {
     suspendedAt: source.suspendedAt ?? null,
   }));
 }
+
+test("show parity fixture: caught-up groups", () => {
+  const { today, sources, shows, expected } = fixture.caughtUp;
+  const groups = caughtUpGroups(
+    annotateShows(
+      shows.map((show) => ({
+        ...asShow(show, show.id),
+        nextEpisodeReleaseDate: (show.nextEpisodeReleaseDate as string | undefined) ?? null,
+      })),
+      asSources(sources),
+    ),
+    today,
+  );
+  const ids = Object.entries(groups).map(([key, list]) => [key, list.map((show) => show.id)]);
+  assert.deepEqual(Object.fromEntries(ids), expected);
+});
 
 test("show parity fixture: library membership and ordering", () => {
   const { library } = fixture;

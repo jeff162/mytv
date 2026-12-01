@@ -18,11 +18,11 @@ passes should close rows in this file rather than relying on memory.
 
 ## Remaining Work
 
-Every row below is closed. This is the work left, in the order it is planned, and it is the project's
+Every row below is closed, except those of item 1. This is the work left, in the order it is planned, and it is the project's
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. Watch Now's tabs and Library's state filter, the last step of
+1. Watch Now's tabs in Flutter (the web has them), then Library's state filter, the last steps of
    [watch-now-library.md](backlog/watch-now-library.md), which has the design, what is left to settle and
    what has not been tried yet.
 2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
@@ -104,6 +104,7 @@ Primary Flutter surfaces:
 | Header | Profile circle, "Watch Now" title, subtitle, add button. | matched | Uses the shared Flutter `PageHeader` (in-page, italic title, square indigo add button). Every page uses it, so the app bar holds only the server banner. |
 | Server/offline banner | A dark "Offline Mode" bar above every page, shown only while the server cannot be reached. Tapping it checks the server again straight away. | intentional | Offline is the installed app's normal state (it works without a server), so Flutter shows no offline bar. Instead a green dot on the profile button marks a connected server: at the top of the circle when this profile syncs with it, at the bottom when only the device is connected (the profile is only on this device, or this device kept its own copy after a reset). A bar appears only when this profile's copy was kept on the device after a reset and is not syncing; tapping it offers the reload. |
 | New Releases section | Archived shows, and watching shows on a paused source, with something new by `hasNewContent` (a suspended show counts only what aired after the suspension), in the order the shows load (most recently changed first). | matched | Both clients decide the sections through a shared-rule helper (`src/lib/watchNowSections.ts`, `lib/src/shows/watch_now_sections.dart`) held to the shared fixture's cases, including future-dated episodes, announced seasons, early archives, suspended sources and Want to Watch. |
+| Tabs and Caught Up | Available, Caught Up and Movies in one row, remembered, with an old or unknown value reading as Available. Available has no heading. Caught Up lists watching shows with nothing to watch under Coming, No date yet and Ended, with a sort of its own. Its cards are under _Show card actions_ in [ui-patterns](ui-patterns.md#show-card-actions), and a caught-up card has no NEW strip. | open | The rules are in both clients, held to the fixture's `caughtUp`. The page is web only: `WatchNow.tsx`, `WatchNowShowCard.tsx`. |
 | Available Now section | Watching shows that are not archived or suspended and not caught up, most recently watched (else added) first. A caught-up show comes back by itself when something airs, however many episodes. A show with no TMDB data is listed until its user says they are caught up (the card's I'm caught up). | matched | Same helper, held to the fixture's cases and `availableNowOrder`. Flutter falls back to the row's last change for a show added on the device that has not synced its creation time yet. |
 | Empty states | Uses server copy and placement for no available shows / no new releases. | matched | Available Now empty copy and its centered italic treatment match the server. When there are no new releases, the section is hidden, as on the web. |
 | Add title action | Opens the same add/search flow semantics as the server. | matched | Opens the shared Add Title dialog; its rows are under Add Title Workflow. |

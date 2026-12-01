@@ -20,8 +20,11 @@ enum ListSort {
   service;
 
   String label(SortList list) => switch (this) {
-    ListSort.standard =>
-      list == SortList.suspended ? 'By service' : 'By outcome',
+    ListSort.standard => switch (list) {
+      SortList.caughtUp => 'By next episode',
+      SortList.suspended => 'By service',
+      _ => 'By outcome',
+    },
     ListSort.title => 'Title',
     ListSort.lastWatched => 'Last watched',
     ListSort.recentlyAired => 'Recently aired',
@@ -39,6 +42,7 @@ enum SortList {
     ListSort.title,
     ListSort.episodesLeft,
   ]),
+  caughtUp([ListSort.standard, ListSort.title, ListSort.lastWatched]),
   active([ListSort.title, ListSort.recentlyAdded, ListSort.service]),
   suspended([ListSort.standard, ListSort.title, ListSort.recentlyAdded]),
   archive([

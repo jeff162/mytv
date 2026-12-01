@@ -352,6 +352,27 @@ export function getUpcomingSeason(show: Show): UpcomingSeason | null {
   return null;
 }
 
+// The next date after `today` on which something airs, mid-season or a new
+// season, from TMDB data alone: the stored `nextEpisodeReleaseDate` outlives
+// a date TMDB withdraws. Today's own date does not count, because TMDB can
+// still name an episode as next after it was watched. Specials are ignored.
+// Flutter's `ShowPayloadHelper.nextAirDate` is the same.
+export function getNextAirDate(show: Show, today = todayCalendarDate()): string | null {
+  const data = parseTmdbData(show.tmdbData);
+  if (!data) return null;
+  const regular = (data.seasons ?? []).filter((s) => (s.season_number ?? 0) > 0);
+  const dates = [
+    data.next_episode_to_air?.air_date,
+    ...regular.flatMap((s) =>
+      s.episodes?.length ? s.episodes.map((episode) => episode.air_date) : [s.air_date],
+    ),
+  ];
+  const coming = dates.filter(
+    (date): date is string => parseCalendarDate(date) !== null && date! > today,
+  );
+  return coming.sort()[0] ?? null;
+}
+
 export function hasNewSeasonAnnounced(show: Show): number | false {
   const upcoming = getUpcomingSeason(show);
   return upcoming ? upcoming.seasonNumber : false;

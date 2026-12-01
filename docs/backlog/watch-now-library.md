@@ -5,8 +5,8 @@ everything, with a filter for each state, and both pages get better ways to find
 get the same design.
 
 The design under [Settled](#settled) is agreed. Search, sort, the letter strip and the status with its
-rules (_Show status_ in [architecture.md](../architecture.md#show-status)) are built, on today's pages.
-Watch Now's tabs and Library's state filter are not: see [Order of work](#order-of-work).
+rules (_Show status_ in [architecture.md](../architecture.md#show-status)) are built, and so are Watch Now's
+tabs on the web. The tabs in Flutter and Library's state filter are not: see [Order of work](#order-of-work).
 [To settle](#to-settle) lists what the design leaves open.
 
 ## Why
@@ -92,18 +92,14 @@ visit.
 
 ## To settle
 
-1. **Caught Up when an ended show returns.** Recommended: nothing special. TMDB's status and dates decide
-   its group each time.
-2. **The page filter with the state filter.** Library reads different filter groups on Archive than on
+1. **The page filter with the state filter.** Library reads different filter groups on Archive than on
    its other tabs (_Page filter_ in [architecture.md](../architecture.md#page-filter)). Recommended: All,
    Want to Watch and Archive offer Type, because they hold movies too.
 
-3. **The card of an unwatched movie in Library.** Library shows a movie only once watched, so Want to Watch
+2. **The card of an unwatched movie in Library.** Library shows a movie only once watched, so Want to Watch
    needs a card for one not watched. Recommended: the Library card with the availability line of the Watch
    Now movie card in place of the progress line, and Watched in place of Start Watching.
-4. **Cards on the Caught Up tab.** Recommended: the Available card, with Watched disabled and reading Caught
-   Up. A show its user said they were caught up on has There's More, as on its Library card today.
-5. **The new-episode badges on Library's tabs.** A tab's count is a filter for New only today. A watching
+3. **The new-episode badges on Library's tabs.** A tab's count is a filter for New only today. A watching
    show with something new is on Watch Now, so the counts may earn a place only on Suspended and Archive.
 
 [watched-episodes.md](watched-episodes.md) replaces the position with a set of watched episodes. The two
@@ -112,7 +108,7 @@ should not be built at the same time.
 
 ## Order of work
 
-Watch Now's tabs, then Library's state filter, each tried in both clients. Until then a caught-up show and
+Watch Now's tabs in Flutter once the web's have been tried, then Library's state filter. Until that filter, a caught-up show and
 a Want to Watch show are both in Library Active, and the cards carry Start Watching, There's More and Watch Later.
 
 The held layout, search, sort and letter strip are keyed by what a page lists (`useHeldLayout` and
@@ -128,5 +124,7 @@ What tests cannot judge in the steps built so far. Remove a line once it has bee
   Watch Later, then reconnect. The show is Watching with the episode counted.
 - On a phone, light and dark: the bookmark and Watch Later, Start Watching, the search box and sort fit and
   read well; the search box does not zoom the page; the letter strip follows a drag.
+- Watch Now's tabs on the web, phone width and desktop, light and dark: three tabs, the Caught Up groups and
+  a Coming date fit and read well, and Available is clear under New Releases without a heading.
 - Pull to refresh on Android and on an iPhone's home screen, and where its spinner appears on Library
   (`edgeOffset`, set by estimate).

@@ -197,6 +197,11 @@
       "expected": "title"
     },
     {
+      "list": "caughtUp",
+      "stored": "recentlyAired",
+      "expected": "standard"
+    },
+    {
       "list": "watchNow",
       "stored": "nonsense",
       "expected": "lastWatched"

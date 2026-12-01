@@ -82,11 +82,11 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
 - **A movie has no position.** Add Title offers it no service, season, episode or Caught Up, and its
   `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
 - **Where a movie lives.** A movie is one item, so it has one home at each stage. Not yet watched, it is
-  on Watch Now under the Shows | Movies selector (remembered per browser or device), and Library Active
+  on Watch Now's Movies tab (the open tab is remembered per browser or device), and Library Active
   and Suspended, which hold shows only, leave it out. Watched opens the archive dialog, which records it
   `completed` (a movie has no episodes, so `isFullyWatched` is true for one), and it is listed in the
-  Library Archive with the shows; Unarchive returns it to Watch Now. Shows' Available Now and New
-  Releases leave movies out.
+  Library Archive with the shows; Unarchive returns it to Watch Now. Shows' Available, Caught Up
+  and New Releases leave movies out.
 - **A watched movie records where it was watched.** The archive dialog's Watched on field saves it as
   the movie's `service`, and the Archive card shows it, because once watched the place is a fact about
   the movie rather than a question of availability. The field starts from the one source the movie is
@@ -431,7 +431,7 @@ later, unless it says Want to Watch itself (an undo, a restored backup). Neither
 
 ### Notification System (New Content)
 
-Archived shows and watching shows (including those on Suspended services) can automatically surface as new on the Home page or Library tabs if TMDB signals a newer episode is available. New Releases lists only the archived and the suspended; a watching show with an episode left is in Available Now. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
+Archived shows and watching shows (including those on Suspended services) can automatically surface as new on the Home page or Library tabs if TMDB signals a newer episode is available. New Releases lists only the archived and the suspended; a watching show is in Available with an episode left, and in Caught Up, grouped by what it waits for (`caughtUpGroups` in `src/lib/watchNowSections.ts`), without one. The next air date there is worked out from TMDB data (`getNextAirDate`) and not the stored `nextEpisodeReleaseDate`, because a refresh keeps that date after TMDB withdraws it. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
 
 **Early Archive/Suspend Notification Rule**:
 We apply a shared logic (`hasNewContent` in `src/lib/utils.ts`) across all tabs (Active, Suspended, Archived) to prevent notification fatigue.
@@ -440,7 +440,7 @@ We apply a shared logic (`hasNewContent` in `src/lib/utils.ts`) across all tabs 
 2. For all shows (including suspended and archived shows), if the `unwatchedCount` is greater than 1, we quietly drop the "New Releases" badge.
    - _Side effect/Feature_: This ensures that when a completed show gets a new season, the user is notified exactly once (when episode 1 drops). Once episode 2 drops, `unwatchedCount > 1`, so the notification goes quiet until they start watching again.
 3. A season that TMDB has only announced (`episode_count` is `0`) is upcoming context, not watchable content. A caught-up show in that state should still read as caught up and show the last watched episode; once TMDB has aired episode data for the new season, the show can surface as new content with the next episode in that season.
-4. When cached TMDB season details include per-episode `air_date` values, aired counts use those episode dates rather than the season-level `episode_count`. Future-dated episodes are known schedule, not available content. A watching show is caught up after the last currently aired episode is marked watched, and comes back to Available Now only when the next episode's air date arrives.
+4. When cached TMDB season details include per-episode `air_date` values, aired counts use those episode dates rather than the season-level `episode_count`. Future-dated episodes are known schedule, not available content. A watching show is caught up after the last currently aired episode is marked watched, and comes back to Available only when the next episode's air date arrives.
    - For suspended shows, if the user was already behind when the service was suspended, they won't get bothered by new episode notifications.
 
 ### Sharing & Import Bundles
@@ -541,7 +541,7 @@ by Sid" means. The sheet and button are `PageFilter.tsx` and `page_filter_sheet.
   as TV.
 - **Pages.** Recommendations have no rating or "Suggest to others", so Recs reads only Type and
   Recommended by. Type applies only where both kinds are listed: Recs and the Library Archive. Watch Now
-  has its own Shows | Movies selector, and Library Active and Suspended hold only shows, so the Archive
+  has its own Movies tab, and Library Active and Suspended hold only shows, so the Archive
   is a page of its own to the filter (`archive`, beside `library` for Active and Suspended). A group a
   page does not read is hidden in its sheet and ignored, but keeps its setting for the pages
   that read it, and Clear on a page clears only the groups that page reads. A rating filter on Watch Now

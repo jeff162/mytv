@@ -677,6 +677,247 @@
     "caught-up-one-new-episode",
     "watching-last-aired-episode"
   ],
+  "caughtUp": {
+    "description": "Watch Now's Caught Up groups. `today` is far ahead so the dates after it stay future on the clock that decides what has aired.",
+    "today": "2099-01-01",
+    "sources": [
+      { "id": "netflix", "name": "Netflix", "isActive": true },
+      { "id": "hulu", "name": "Hulu", "isActive": false, "suspendedAt": 1590969600000 }
+    ],
+    "shows": [
+      {
+        "id": "mid-season",
+        "title": "Zulu",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 4,
+              "air_date": "2020-01-01",
+              "episodes": [
+                { "episode_number": 1, "air_date": "2020-01-01" },
+                { "episode_number": 2, "air_date": "2020-01-08" },
+                { "episode_number": 3, "air_date": "2099-03-01" },
+                { "episode_number": 4, "air_date": "2099-03-08" }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "id": "new-season",
+        "title": "Émile",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 8, "air_date": "2099-02-01" }
+          ]
+        }
+      },
+      {
+        "id": "same-date",
+        "title": "fargo",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }],
+          "next_episode_to_air": { "air_date": "2099-02-01" }
+        }
+      },
+      {
+        "id": "ended-but-returning",
+        "title": "Revival",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }],
+          "next_episode_to_air": { "air_date": "2099-06-01" }
+        }
+      },
+      {
+        "id": "airs-today",
+        "title": "Today",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }],
+          "next_episode_to_air": { "air_date": "2099-01-01" }
+        }
+      },
+      {
+        "id": "stale-next-date",
+        "title": "Stale",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        },
+        "nextEpisodeReleaseDate": "2099-04-01"
+      },
+      {
+        "id": "special-only",
+        "title": "Special",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" },
+            { "season_number": 0, "episode_count": 1, "air_date": "2099-04-01" }
+          ]
+        }
+      },
+      {
+        "id": "announced",
+        "title": "announced",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            { "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" },
+            { "season_number": 2, "episode_count": 0, "air_date": null }
+          ]
+        }
+      },
+      {
+        "id": "by-hand",
+        "title": "By Hand",
+        "status": "caught-up",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "service": "Netflix"
+      },
+      {
+        "id": "ended",
+        "title": "Over",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "canceled",
+        "title": "Canceled",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Canceled",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "behind",
+        "title": "Behind",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "paused",
+        "title": "Paused",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Hulu",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "put-aside",
+        "title": "Put Aside",
+        "status": "want-to-watch",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "archived",
+        "title": "Archived",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [{ "season_number": 1, "episode_count": 2, "air_date": "2020-01-01" }]
+        }
+      },
+      {
+        "id": "movie",
+        "title": "Movie",
+        "status": "caught-up",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "service": "Netflix",
+        "mediaType": "movie"
+      }
+    ],
+    "expected": {
+      "coming": ["new-season", "same-date", "mid-season", "ended-but-returning"],
+      "noDate": ["announced", "by-hand", "special-only", "stale-next-date", "airs-today"],
+      "ended": ["canceled", "ended"]
+    }
+  },
   "library": {
     "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed). Movies are kept out of Active and Suspended (they live on Watch Now's Movies view), and a watched movie is in Completed.",
     "sources": [

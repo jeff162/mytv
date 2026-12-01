@@ -458,6 +458,43 @@ class ShowPayloadHelper {
     return null;
   }
 
+  /// The next date after [today] on which something airs; the web's
+  /// `getNextAirDate` has the rule.
+  static String? nextAirDate(Map<String, Object?> payload, String today) {
+    final tmdbData = extractTmdbData(payload);
+    if (tmdbData == null) return null;
+    final dates = <String?>[];
+    void add(Map? item) => dates.add(
+      asStringValue(item?['air_date']) ?? asStringValue(item?['airDate']),
+    );
+    final next = tmdbData['next_episode_to_air'];
+    if (next is Map) add(next);
+    final seasons = tmdbData['seasons'];
+    if (seasons is List) {
+      for (final season in seasons.whereType<Map>()) {
+        final number =
+            asIntValue(season['season_number']) ??
+            asIntValue(season['seasonNumber']) ??
+            0;
+        if (number <= 0) continue;
+        final episodes = season['episodes'];
+        if (episodes is List && episodes.isNotEmpty) {
+          episodes.whereType<Map>().forEach(add);
+        } else {
+          add(season);
+        }
+      }
+    }
+    final coming = [
+      for (final date in dates)
+        if (date != null &&
+            RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(date) &&
+            date.compareTo(today) > 0)
+          date,
+    ]..sort();
+    return coming.firstOrNull;
+  }
+
   static ({int season, int episode})? latestAiredEpisode(
     Map<String, Object?>? tmdbData,
   ) {

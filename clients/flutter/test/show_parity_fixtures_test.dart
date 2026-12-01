@@ -117,6 +117,19 @@ void main() {
     );
   });
 
+  test('show parity fixture: caught-up groups', () {
+    final caughtUp = fixture['caughtUp'] as Map<String, dynamic>;
+    final groups = WatchNowSections.caughtUpGroups(
+      _shows(caughtUp['shows'] as List<dynamic>),
+      _sources(caughtUp['sources'] as List<dynamic>),
+      caughtUp['today'] as String,
+    );
+    expect({
+      for (final MapEntry(:key, :value) in groups.entries)
+        key.name: [for (final show in value) show.id],
+    }, caughtUp['expected']);
+  });
+
   test('show parity fixture: library membership and ordering', () {
     final library = fixture['library'] as Map<String, dynamic>;
     final expected = library['expected'] as Map<String, dynamic>;

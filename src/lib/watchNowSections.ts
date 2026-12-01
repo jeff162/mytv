@@ -11,17 +11,28 @@
 // - Available Now: watching shows that are not archived or suspended and are
 //   not caught up, most recently watched (else added) first. A caught-up show
 //   comes back by itself, however many episodes have aired.
+// - Caught Up: watching shows that are not archived or suspended and have
+//   nothing to watch, grouped by what they wait for. A future date is Coming,
+//   even for a show TMDB calls ended; then Ended; the rest have No date yet.
+//   Coming is by date then title, the others by title, ties by id.
 // - New Releases: archived shows, and watching shows on a paused source, with
 //   something new (see hasNewContent); a suspended show counts only what aired
 //   after the suspension. Listed in the order the shows arrive, most recently
 //   changed first.
-// - Movies are in neither: they have their own view (movieAvailability.ts).
+// - Movies are in none of them: they have their own view (movieAvailability.ts).
 
-import type { AnnotatedShow } from "./libraryGroups";
+import { compareLibraryNames, type AnnotatedShow } from "./libraryGroups";
 import { isMovie } from "./titleIdentity";
 import type { Show } from "./types";
 import { isWatchingStatus } from "./showStatus";
-import { hasNewContent, hasNewContentSince, isCaughtUp } from "./utils";
+import {
+  getNextAirDate,
+  hasNewContent,
+  hasNewContentSince,
+  isCaughtUp,
+  parseTmdbData,
+  todayCalendarDate,
+} from "./utils";
 
 export function isActiveWatching(show: AnnotatedShow) {
   return !show.isArchived && !show.isSuspended && isWatchingStatus(show.status);
@@ -29,6 +40,33 @@ export function isActiveWatching(show: AnnotatedShow) {
 
 export function isAvailableNow(show: AnnotatedShow): boolean {
   return !isMovie(show) && isActiveWatching(show) && !isCaughtUp(show);
+}
+
+export function isWaiting(show: AnnotatedShow): boolean {
+  return !isMovie(show) && isActiveWatching(show) && isCaughtUp(show);
+}
+
+export type CaughtUpGroup = "coming" | "noDate" | "ended";
+
+export function caughtUpGroup(show: Show, today = todayCalendarDate()): CaughtUpGroup {
+  if (getNextAirDate(show, today)) return "coming";
+  const status = parseTmdbData(show.tmdbData)?.status;
+  return status === "Ended" || status === "Canceled" ? "ended" : "noDate";
+}
+
+export function caughtUpGroups<T extends AnnotatedShow>(
+  shows: T[],
+  today = todayCalendarDate(),
+): Record<CaughtUpGroup, T[]> {
+  const date = (show: T) => getNextAirDate(show, today) ?? "";
+  const order = (a: T, b: T) =>
+    (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) ||
+    compareLibraryNames(a.title, b.title) ||
+    (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  const waiting = shows.filter(isWaiting).sort(order);
+  const group = (key: CaughtUpGroup) =>
+    waiting.filter((show) => caughtUpGroup(show, today) === key);
+  return { coming: group("coming"), noDate: group("noDate"), ended: group("ended") };
 }
 
 // The latest aired episode when the show is listed under New Releases (what

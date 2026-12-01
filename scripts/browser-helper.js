@@ -228,7 +228,7 @@ export async function withApp(
     }, profileId);
     await page.goto(url);
     const heading = page.locator("h3");
-    await page.getByText("Available Now").waitFor();
+    await page.getByRole("tab", { name: "Available" }).waitFor();
     const cardOf = (titles) =>
       titles.locator(
         "xpath=ancestor::div[contains(@class,'rounded-2xl') or contains(@class,'rounded-3xl')][1]",

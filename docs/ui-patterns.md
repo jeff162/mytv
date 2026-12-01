@@ -6,7 +6,7 @@ This document records the UI patterns MyTV should follow to maintain visual and 
 
 - **Maintainability over Cleverness:** Favor simple, readable implementations over overly abstract solutions.
 - **Compact Layouts:** Utilize mobile-first Tailwind design (`sm:`, `md:`). Avoid fixed `px` widths where possible; use responsive wrappers like `w-full max-w-lg`.
-- **"Title" where both kinds can appear:** a screen that can hold shows and movies says "title" (Add Title, Select Titles), and one that only ever holds shows says "show" (Library Active and Suspended, Watch Now's Shows view), so the copy never calls a movie a show.
+- **"Title" where both kinds can appear:** a screen that can hold shows and movies says "title" (Add Title, Select Titles), and one that only ever holds shows says "show" (Library Active and Suspended, Watch Now's Available and Caught Up tabs), so the copy never calls a movie a show.
 - **Styling and motion:** New components use **Tailwind CSS 4** utility classes and **Motion** (`motion/react`) for layout transitions, so the web client keeps one styling approach and one animation library.
 
 ## Page Structure
@@ -21,6 +21,11 @@ The Watch Now and Library cards reach the same two dialogs the same way, in both
 - **The pencil opens the Notes dialog**, which also holds the movie's Delete, since Watch Now cards have no delete rail and adding one only for movies would make the two kinds of card differ.
 - **Watched opens the archive dialog**, which moves the movie to the Library archive.
 
+On Watch Now's Caught Up tab a show card's wide button is what there is to do instead of Watched: Archive
+for an ended show, There's More for one with nothing known to have aired, and otherwise a disabled Caught
+Up. Available keeps the disabled Caught Up for all of them, because a card held there changes under a
+finger still tapping Watched. A caught-up card always names the last episode watched.
+
 - **The progress line opens Update Progress on both cards**, because it is the larger target.
 - **The Watch Now pencil opens the Notes dialog**, because the Watched button leaves no room for an action row on that card.
 - **The Library card keeps Notes in its action row** rather than adding a pencil, because the row has room and a pencil would duplicate it.
@@ -32,7 +37,7 @@ On Watch Now and Library, acting on a card does not move or remove it, so the us
 visit starts, and the layout is then held, in both clients:
 
 - **A visit starts** when the page is opened (a tab switch, a reload, a pull to refresh), when
-  the profile changes, and when the user changes what the page lists (Shows or Movies, a Library tab,
+  the profile changes, and when the user changes what the page lists (a Watch Now or Library tab,
   New only, the page filter, the search, the sort), because those ask for a different list.
 - **A held card shows its title's current state.** An action that no longer applies is disabled or
   replaced by what happened (Caught Up, Want to Watch, Watching, Dismissed, Archived); on Library an archived card
@@ -49,13 +54,14 @@ Watch Now and Library have a search box and a sort under their header, in both c
 rules (`src/lib/listControls.ts`, `clients/flutter/lib/src/shows/list_controls.dart`, held together by
 `test/fixtures/list-controls.json`).
 
-- **Search narrows the list as the user types.** On Library it covers every tab, whichever is open, and
+- **Search narrows the list as the user types.** On Watch Now it narrows the open tab, and the text stays
+  when the tab changes. On Library it covers every tab, whichever is open, and
   ignores New only, because it answers "where is that show?". The tabs and the sort are hidden meanwhile,
   having nothing to act on. The page filter still applies, and an empty result says so when it is on,
   with Clear Filter. A search is not remembered: leaving the page clears it, so a list is never
   short for a reason the user has forgotten.
-- **Each list has its own sort**, remembered on the device: Watch Now's Available Now, and Library's
-  Active, Suspended and Archive. The first choice is the list's usual order. Suspended and Archive are in
+- **Each list has its own sort**, remembered on the device: Watch Now's Available and Caught Up, and Library's
+  Active, Suspended and Archive. The first choice is the list's usual order. Caught Up, Suspended and Archive are in
   groups only in that order; any other is one list, since the order would otherwise start over in each
   group. New Releases and Movies keep their own order.
 - **The letter strip** shows down the right edge of a long list sorted by title. A tap or drag jumps to
