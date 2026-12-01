@@ -91,9 +91,8 @@ visit.
   something new, and `caught-up` is no longer stored. New Releases already lists a completed show with
   something new, and archiving is the user's decision.
 
-[watched-episodes.md](watched-episodes.md) replaces the position with a set of watched episodes. The two
-fit together, since this makes caught up something worked out, but both change the same rules, so they
-should not be built at the same time.
+[watched-episodes.md](watched-episodes.md) adds watched and skipped marks to the position. The two fit
+together, since this makes caught up something worked out.
 
 ## Not yet tried by the user
 

@@ -205,6 +205,96 @@
       }
     },
     {
+      "id": "future-season-without-episodes-is-not-up-next",
+      "show": {
+        "title": "Future Season",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            },
+            {
+              "season_number": 2,
+              "episode_count": 8,
+              "air_date": "2099-01-13"
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E3",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": {
+          "season": 2,
+          "date": "2099-01-13"
+        },
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "position-in-a-future-season-without-episodes",
+      "show": {
+        "title": "Future Position",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 2,
+        "currentEpisode": 0,
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01"
+            },
+            {
+              "season_number": 2,
+              "episode_count": 8,
+              "air_date": "2099-01-13"
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S2 Not started",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": {
+          "season": 2,
+          "date": "2099-01-13"
+        },
+        "afterWatched": {
+          "currentSeason": 2,
+          "currentEpisode": 0,
+          "status": "watching"
+        }
+      }
+    },
+    {
       "id": "announced-season-stays-caught-up",
       "show": {
         "title": "Announced Season",

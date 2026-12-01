@@ -511,6 +511,11 @@ class ShowPayloadHelper {
             )) {
           return null;
         }
+      } else {
+        final airDate =
+            asStringValue(nextSeasonData?['air_date']) ??
+            asStringValue(nextSeasonData?['airDate']);
+        if (airDate != null && !_hasAiredByDate(airDate)) return null;
       }
     }
 

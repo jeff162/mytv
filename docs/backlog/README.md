@@ -14,7 +14,8 @@ Each of these has its own file because it carries a plan, a design or open quest
 | Project | Summary |
 | --- | --- |
 | [local-first-sync.md](local-first-sync.md) | Each installed device owns its database; the household server is an optional sync hub. Mostly built, including the cursor design (whole joins and uploads, collisions held for the user to decide, the gap rule); splitting `main.dart` and watched/unwatched episode operations remain. |
-| [watched-episodes.md](watched-episodes.md) | Replace the season/episode position with a set of watched episodes, add TVmaze as an early source for new episodes, and reconcile numbering between providers. |
+| [watched-episodes.md](watched-episodes.md) | Keep the season/episode position and add marks for the exceptions: episodes watched out of order or skipped, and specials, which count from when the user started watching. Designed, with details to confirm. |
+| [tvmaze.md](tvmaze.md) | TVmaze as an early source for episodes TMDB does not list yet, and reconciling numbering between providers. After watched-episodes. |
 | [watch-now-library.md](watch-now-library.md) | Watch Now becomes the shows being watched, under Available and Caught Up tabs, and Library holds everything with a filter for each state. Adds a Want to Watch status, and search and sort on both pages. Built; what the user has not yet tried remains. |
 | [profiles.md](profiles.md) | The profile editor, private profiles (on the device, taking household sends), settling which server a device has reached before anything talks to it, and open questions: household sources for private profiles, which server profiles a device lists, first run. |
 | [guest-connections.md](guest-connections.md) | Visiting another household's server from a native app: sends between guest and host, and the host's household sources while there. One home server per profile; not possible from the iPhone web build. |

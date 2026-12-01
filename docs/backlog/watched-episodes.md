@@ -1,148 +1,162 @@
-# Watched-set model, TVmaze fallback and cross-provider reconciliation
+# Watched, skipped and special episodes
 
-Three changes that share a root cause: TMDB's `currentSeason`/`currentEpisode` position counter is
-brittle in three real-world cases the app currently handles badly:
+A show's position (`currentSeason`/`currentEpisode`) says everything up to it was watched and nothing after
+it was. That is right for nearly every show, and wrong for three things:
 
-1. A surprise special drops between seasons (The Bear 2026: TVmaze lists as S5E1, IMDb lists as S4E11,
-   TMDB hasn't surfaced it yet at the time of writing).
-2. A user wants to watch a special mid-season without redirecting their "Up Next" pointer.
-3. TMDB eventually catches up and re-numbers, silently shifting what "S5E1" refers to.
+- **Any order.** Episodes of some shows stand alone (Black Mirror), and nothing is wrong with watching them
+  in any order.
+- **Skipping.** An episode the user will never watch has to be called watched, or the show is never caught
+  up.
+- **Specials.** They have a timeline of their own, and may or may not be watched in step with the seasons.
+  TMDB lists them as season 0, which every position is past, so a new one counts as watched when it airs.
 
-The position model can't represent (1)–(3) cleanly. A watched-set model can.
+Not built. The design is settled except for [To confirm](#to-confirm).
 
-## Watched-set data model
+Finding episodes TMDB does not list yet is separate: [tvmaze.md](tvmaze.md).
 
-New table `watched_episodes`:
+## The model
 
-```sql
-CREATE TABLE watched_episodes (
-  id TEXT PRIMARY KEY,
-  userId TEXT NOT NULL,
-  profileId TEXT NOT NULL,
-  showId TEXT NOT NULL,
-  seasonNumber INTEGER NOT NULL,
-  episodeNumber INTEGER NOT NULL,
-  -- Stable cross-provider key when available. IMDb episode IDs are
-  -- the closest thing to a universal episode identifier; TMDB
-  -- exposes them via /tv/{id}/season/{n}/episode/{m}/external_ids,
-  -- TVmaze via the episode's externals.imdb. Brand-new episodes
-  -- often lack one until IMDb's editors process the show.
-  imdbEpisodeId TEXT,
-  -- Provider that surfaced this episode at watch-time. Used during
-  -- reconciliation to decide which numbering to trust.
-  sourceProvider TEXT NOT NULL,   -- 'tmdb' | 'tvmaze'
-  airDate TEXT,
-  title TEXT,
-  watchedAt INTEGER NOT NULL,     -- epoch milliseconds (ADR-014)
-  UNIQUE (showId, seasonNumber, episodeNumber)
-);
-CREATE INDEX idx_watched_episodes_show ON watched_episodes (showId);
-CREATE INDEX idx_watched_episodes_imdb ON watched_episodes (imdbEpisodeId) WHERE imdbEpisodeId IS NOT NULL;
-```
+**The position stays, and only the exceptions are stored.** Since almost everything is watched in order, most
+shows have no exceptions, existing positions need no conversion, and a Watched click stays the small edit it
+is. A row for every watched episode would make the common case pay for the rare one.
 
-`currentSeason`/`currentEpisode` on `shows` become **derived** state, computed from the watched-set and
-the show's regular-season episode list:
+An exception is a **mark** on one episode: `watched`, `skipped` or `unwatched`.
 
-```text
-Up Next = min(season+episode) of regular-season episodes (season > 0) NOT in watched-set
-```
+| Episode | With no mark | `watched` | `skipped` | `unwatched` |
+| --- | --- | --- | --- | --- |
+| Regular, up to the position | watched | watched | skipped | unwatched |
+| Regular, past the position | unwatched | watched | skipped | unwatched |
+| Special | unwatched | watched | skipped | unwatched |
 
-Specials (season 0) and named-but-non-regular seasons are excluded from "Up Next" by default. A future
-per-user toggle can change that.
+- **A regular episode** is one in a season numbered 1 or higher, including a season TMDB has named. A
+  special is in season 0.
+- **Skipped is neither watched nor remaining.** It is never Up Next. It is only ever the user's explicit
+  choice: starting at season 3 does not say the first two were skipped.
+- **`unwatched` is a mark** because undoing a skip before the position would otherwise make the episode
+  watched, which is untrue. It is also what a cleared mark is, so clearing needs no delete to sync.
+- **Remaining** is every aired episode that is unwatched, specials included if they
+  [count](#specials). Nothing remaining is caught up.
+- **Marking never moves the position**, and nothing tidies marks the position has passed. A position written
+  from worked-out state would be a progress edit nobody made, competing with real ones in sync.
+- **Shows with no TMDB data** have no episode list, so they have no marks, and caught up stays what the user
+  says (_Show status_ in [architecture.md](../architecture.md#show-status)).
 
-## Migration
+### Up Next
 
-A new migration seeds `watched_episodes` from existing `currentSeason`/`currentEpisode`: for each show
-row, every regular-season episode `(season, episode)` where
-`season < currentSeason OR (season === currentSeason AND episode <= currentEpisode)` is inserted.
-`sourceProvider = 'tmdb'`; `imdbEpisodeId` left NULL (a background backfill job can hydrate it later).
+The first unwatched episode that has aired, looking in this order:
 
-Existing `currentSeason`/`currentEpisode` columns stay on `shows` for backward compatibility with the
-optimistic-update path and as a fast-path cache, but the server recomputes them from `watched_episodes`
-on every read so they can't drift. Server-side helpers in `server/services/watched.ts`:
+1. Regular episodes after the position.
+2. Regular episodes up to the position. Only an `unwatched` mark puts one here, and the user should not be
+   sent back to it while still moving forward.
+3. Specials that count, oldest first.
 
-- `getNextEpisode(profileId, showId)` → `{ season, episode }` or `null` if caught up
-- `getWatchedProgress(profileId, showId)` → `{ aired, watched, unwatched }`
-- `markEpisodeWatched(profileId, showId, { season, episode, sourceProvider, imdbEpisodeId? })` —
-  idempotent INSERT OR IGNORE
-- `markWatchedThrough(profileId, showId, { season, episode })` — bulk insert every regular episode at or
-  before this position
+Watched on an Up Next from step 1 moves the position to it, which is safe because every episode passed over
+has a mark. From step 2 or 3 it marks the episode watched. Each has its undo. While regular episodes remain,
+a special shows beside Up Next as "+1 special".
 
-## Client helper rewrites in `src/lib/utils.ts`
+### Specials
 
-- `getNextEpisodeString` — read from `show.watched` (a new field on the API response) instead of
-  incrementing `currentEpisode`
-- `getWatchProgress` — `aired - watched.length` instead of position arithmetic
-- `isFullyWatched` — `unwatched === 0 && status !== 'Returning Series'`
-- `hasNewContent` — true when `aired > watched.length` (modulo the existing notification-fatigue caveats)
-- `markWatched` in `LibraryContext` — adds one episode rather than mutating position
+- **A special never moves the position.** Placing it into the episode order by air date was considered, and
+  would make the user watch or skip it before going on.
+- **One counts if it aired on or after the local day the user started watching** (`startedAt`). TMDB's
+  season 0 also holds recaps, clips and extras, often dozens, and counting old ones would bring most caught-up
+  shows back. New extras do count, and Skip is the answer to them.
+- One with no air date, or on a show never started, does not count.
+- Any special can be marked in Update Progress, whether or not it counts.
 
-## Update-progress modal: two-action picker
+### startedAt
 
-Today: pick a `(season, episode)` and Save sets `currentSeason`/`currentEpisode`.
+When the user started watching, in epoch milliseconds, stored on the show and synced.
 
-After: same picker, two buttons:
+- Set the first time a show becomes Watching, however that happens: added with a position or as watching,
+  Start Watching, Watched or Update Progress. One shared rule sets it, so no path can miss it.
+- It does not change afterwards. Watch Later, archiving and starting again all keep it.
+- Where two devices disagree, the earlier wins, because both are claims about a first time.
+- A show already started when this ships gets the migration's time, so no old special appears. Started means
+  anything but Want to Watch, or a Want to Watch show with a position or a last-watched date. Movies have none.
+- A backup from before this is treated as the migration treats rows.
 
-- **Watched up to here** (preserves today's semantic — every regular-season episode at or before this
-  becomes watched)
-- **Just this one** (additive — marks only the picked episode watched, doesn't touch the rest)
+## What the rules become
 
-Default highlighted button stays "Watched up to here" so the 95% case is one decision-point.
+Both clients work these out, because Flutter has to without a server, and the shared fixtures
+(`test/fixtures/show-parity.json`) hold them to the same result. The server stores and merges, and works
+nothing out.
 
-The main "Watched" button on WatchNow rows keeps doing exactly what it does today (mark
-next-in-sequence), so the muscle-memory flow doesn't change.
+- **`getWatchProgress`, `isCaughtUp`, `getNextWatchableEpisode`, `getWatchedProgressUpdate`:** as above.
+- **`isFullyWatched`:** nothing regular remaining. Skipped episodes do not prevent Completed, for a returning
+  series too. Specials do not either: see [To confirm](#to-confirm).
+- **`hasNewContent`:** the newest episode to air, regular or a special that counts, is unwatched. The rules
+  against notification fatigue go on applying (_Notification System_ in
+  [architecture.md](../architecture.md#notification-system-new-content)), and Finished Early stays silent.
+- **`getUpcoming`** does not change. It already shows a dated special as Coming, and the special now brings
+  the show back to Available when it airs, where today the date just disappears.
 
-## TVmaze advance scout
+## Update Progress
 
-Once watched-set lands, TVmaze becomes a useful tipster for the "TMDB hasn't caught up" case. Background
-job (weekly is enough — caught-up users aren't impatient):
+The episode list shows each episode's state, and choosing one offers:
 
-- For each show where being watched and caught up (`isCaughtUp`), with `lastAiredDate` within 24 months:
-  - Resolve the show's IMDb ID (from `tmdbData.external_ids.imdb_id`; backfill via
-    `/tv/{id}/external_ids` if missing).
-  - Query TVmaze `GET /lookup/shows?imdb=tt...` → `_embed=episodes` or follow-up `/shows/{id}/episodes`.
-  - For each TVmaze episode whose air date is in the past and whose `(seasonNumber, episodeNumber)` is not
-    already in `watched_episodes` AND not already known to TMDB's seasons array: insert a row into a new
-    `tvmaze_known_episodes` table (or just bump `lastAiredDate` to trigger the existing "new content"
-    badge with a flag indicating provider).
-- Surface in the new-content badge as `New ep available (TVmaze)` so the user knows it's not yet
-  TMDB-confirmed.
+- **Watched up to here**, the default: moves the position, as Save does today. Not offered on a special.
+- **Just this one:** marks it watched.
+- **Skip**, or on one skipped, **Not watched**.
 
-TVmaze API requires no key and has no published rate limit, but the README's "do not abuse" line warrants
-weekly rather than daily.
+A skipped episode shows as Skipped here, where it can be undone, and nowhere else. "+1 special" opens Update
+Progress at the specials. The Watched button on a card works as it does now.
 
-## Cross-provider reconciliation
+Moving the position back clears the `watched` marks after it, since going back says the user is watching
+those again. `skipped` marks stay. Undo restores both.
 
-When TMDB eventually lists an episode that TVmaze already surfaced, reconciliation runs (during the daily
-TMDB refresh):
+### Season 0 positions
 
-1. For each TVmaze-sourced episode in `watched_episodes` for this show, look up its IMDb ID in TMDB's
-   season-episode list (TMDB exposes IMDb IDs per episode via `external_ids`).
-2. If a match is found at a **different** `(seasonNumber, episodeNumber)` than the TVmaze record stored —
-   i.e. numbering shifted (The Bear special: TVmaze S5E1 → TMDB S4E11 or S0E5) — **do not silently
-   re-map**. Surface a per-show prompt: "TMDB has reorganized episodes for *The Bear*. You marked S5E1
-   (TVmaze: *Gary*) watched — TMDB now lists this as S4E11. Apply TMDB's numbering? [Apply / Keep TVmaze
-   numbering]". On Apply, update the row's `seasonNumber`/`episodeNumber` and flip `sourceProvider` to
-   `'tmdb'`.
-3. If no IMDb ID is available on either side, fuzzy match on air-date (±2 days) + title similarity. If
-   multiple candidates, surface the prompt.
-4. If no match found at all, leave the TVmaze row in place — TMDB still hasn't caught up.
+- Flutter's Update Progress and Add Show save season 0 as season 1 (`_season < 1 ? 1 : _season` and the same
+  in `add_show_dialog.dart`), so picking Specials E3 records S1 E3. Choosing a special becomes a mark in
+  both clients, which removes the case.
+- The web saves it as the position. The migration makes such a position S1 E0 with `watched` marks on the
+  specials up to it.
 
-Treat TMDB as source of truth when it agrees; treat TVmaze as advance rumor when it doesn't. The prompt is
-the only thing that resolves an ambiguity, and it's small and infrequent enough to be acceptable UX rather
-than silent breakage.
+## Storage and sync
 
-## Rollout sequencing
+One table in each client and the server, `episode_marks`: profile, show, season, episode, state, TMDB's
+episode id and the edit time.
 
-Do this in three PRs so each is reviewable:
+- **A mark's id is derived** from the show, season and episode, so two devices marking one episode make one
+  row.
+- **Marks are operations of their own**, and the newest edit of each mark wins. They leave `progressVersion`
+  alone, so a mark and a progress edit made apart both apply.
+- **The position keeps its rule**, farther wins. One device watching an episode another skips leaves it
+  marked skipped. Both mean done, so this is accepted.
+- **A watched mark also sets the show's `lastWatchedAt`.** A skip does not.
+- **Marks go with their show:** deleted with it, and in the snapshot, backups (a new `backupFormat`), Merge and
+  everything that lists the tables. Shares and recommendations do not carry them.
 
-1. **Schema + helpers**: the migration, `server/services/watched.ts`, helper rewrites in `utils.ts`,
-   derived `currentSeason`/`currentEpisode` on read, and tests for the helpers. UI keeps using
-   `currentSeason`/`currentEpisode` as before.
-2. **Update-progress modal**: two-action picker, plus the optional "include specials in chronological
-   order" toggle if you want it.
-3. **TVmaze fallback + reconciliation**: the new background job, the per-provider badge styling, the
-   reorganization prompt.
+### Episode dates
 
-Each PR is independently shippable. Splitting like this also lets PR #1 prove out the watched-set model
-with no UX change before any user-visible behavior shifts.
+Season 0's dates are not fetched today: `episodeDateSeasonTargets`, and Flutter's
+`_episodeDateSeasonTargets`, take only seasons above 0. A show that has a season 0 needs it fetched, one
+more request in each refresh of such a show, and without pushing out a regular season at the limit those
+functions apply. [tmdb-usage.md](tmdb-usage.md) is about bounding these.
+
+### Renumbering
+
+TMDB can renumber episodes, and a mark or a position then points at another one. Marks record TMDB's episode
+id from the start, because it cannot be recovered after a renumbering. Stored episodes drop the id today, so
+keep it there too. Whether TMDB keeps an episode's id when it renumbers has to be checked before relying on
+it. Acting on a renumbering is in [tvmaze.md](tvmaze.md#renumbering).
+
+## Order of work
+
+Each step can ship by itself.
+
+1. **Marks:** the table, migration, sync, backups and rules in both clients, with fixture cases. Nothing
+   writes a mark yet, so nothing visible changes.
+2. **Update Progress:** the choices and states, Up Next and Watched, and season 0 positions.
+3. **Specials:** `startedAt`, season 0's dates, "+1 special", and specials in what remains and what is new.
+
+## To confirm
+
+Filled in while writing the design, and not yet agreed with the user:
+
+- An unwatched special does not stop a show archiving as Completed. Otherwise one unwatched special makes it
+  Finished Early, which silences the next season too.
+- An episode set back to unwatched before the position is Up Next only when nothing after it is left.
+- Moving the position back clears the watched marks after it.
+- Skip is only in Update Progress, not on cards.

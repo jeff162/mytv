@@ -22,7 +22,9 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+1. Marks for episodes watched out of order, skipped episodes, and specials:
+   [watched-episodes.md](backlog/watched-episodes.md), which has details to confirm first.
+2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; the plan is in [cross-client-sync-test.md](backlog/cross-client-sync-test.md),
    waiting on a manual pass through the app.

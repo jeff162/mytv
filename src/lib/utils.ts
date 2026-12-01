@@ -396,6 +396,8 @@ export function getNextWatchableEpisode(show: Show): { season: number; episode: 
     if (nextSeasonData?.episodes?.length) {
       const episode = nextSeasonData.episodes.find((e) => e.episode_number === nextEp);
       if (!episode || !hasAiredByDate(episode.air_date)) return null;
+    } else if (nextSeasonData?.air_date && !hasAiredByDate(nextSeasonData.air_date)) {
+      return null;
     }
   }
 

@@ -304,8 +304,9 @@ covers syncs normally.
   sending someone a share that holds nothing new for them.
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered
-  metadata. A watched-episode-set model with TVmaze fallback is planned in
-  [backlog/watched-episodes.md](backlog/watched-episodes.md).
+  metadata. Marks for watched, skipped and special episodes are planned in
+  [backlog/watched-episodes.md](backlog/watched-episodes.md), and TVmaze as an early source in
+  [backlog/tvmaze.md](backlog/tvmaze.md).
 
 ## Design Rationale and Lessons
 
