@@ -18,6 +18,7 @@ import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
+import '../shows/upcoming.dart';
 import '../shows/where_to_watch_dialog.dart';
 import '../sources/source_helper.dart';
 import 'held_layout_builder.dart';
@@ -684,99 +685,122 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
             children: [
               _buildPoster(palette),
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _buildTitleRow(palette),
-                      if (presentation.lastWatchedLabel != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Last watched: ${presentation.lastWatchedLabel}',
-                            style: TextStyle(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w500,
-                              color: palette.textTertiary,
-                            ),
-                          ),
-                        ),
-                      if (presentation.availabilityLabel != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: _CardButton(
-                            label: 'Watched',
-                            onPressed: widget.onArchive,
-                          ),
-                        )
-                      else if (!show.isArchived && (wantToWatch || watching))
-                        Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: Wrap(
-                            spacing: 8,
-                            runSpacing: 4,
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            children: [
-                              if (wantToWatch || saidCaughtUp)
-                                _CardButton(
-                                  label: wantToWatch
-                                      ? 'Start Watching'
-                                      : "There's More",
-                                  onPressed: widget.isSuspended
-                                      ? null
-                                      : widget.onStartWatching,
-                                ),
-                              if (watching)
-                                _TextAction(
-                                  label: 'Watch Later',
-                                  color: palette.textTertiary,
-                                  leadingIcon: Icons.bookmark_outline,
-                                  onTap: widget.onWatchLater,
-                                ),
-                              if (widget.isSuspended && wantToWatch)
-                                Text(
-                                  'SOURCE PAUSED',
-                                  style: TextStyle(
-                                    fontSize: 8,
-                                    fontWeight: FontWeight.w900,
-                                    color: palette.warning.foreground,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      if (show.isArchived && presentation.commentsLabel != null)
-                        Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          padding: const EdgeInsets.only(left: 8),
-                          decoration: BoxDecoration(
-                            border: Border(
-                              left: BorderSide(
-                                color: palette.accentBorder,
-                                width: 2,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // The badges end level with the trash icon, over the
+                    // delete rail's column.
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 15, 0),
+                      child: _buildTitleRow(palette),
+                    ),
+                    Expanded(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Expanded(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (presentation.lastWatchedLabel != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 4),
+                                      child: Text(
+                                        'Last watched: ${presentation.lastWatchedLabel}',
+                                        style: TextStyle(
+                                          fontSize: 8,
+                                          fontWeight: FontWeight.w500,
+                                          color: palette.textTertiary,
+                                        ),
+                                      ),
+                                    ),
+                                  if (presentation.availabilityLabel != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: _CardButton(
+                                        label: 'Watched',
+                                        onPressed: widget.onArchive,
+                                      ),
+                                    )
+                                  else if (!show.isArchived &&
+                                      (wantToWatch || watching))
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Wrap(
+                                        spacing: 8,
+                                        runSpacing: 4,
+                                        crossAxisAlignment:
+                                            WrapCrossAlignment.center,
+                                        children: [
+                                          if (wantToWatch || saidCaughtUp)
+                                            _CardButton(
+                                              label: wantToWatch
+                                                  ? 'Start Watching'
+                                                  : "There's More",
+                                              onPressed: widget.isSuspended
+                                                  ? null
+                                                  : widget.onStartWatching,
+                                            ),
+                                          if (watching)
+                                            _TextAction(
+                                              label: 'Watch Later',
+                                              color: palette.textTertiary,
+                                              leadingIcon:
+                                                  Icons.bookmark_outline,
+                                              onTap: widget.onWatchLater,
+                                            ),
+                                          if (widget.isSuspended && wantToWatch)
+                                            Text(
+                                              'SOURCE PAUSED',
+                                              style: TextStyle(
+                                                fontSize: 8,
+                                                fontWeight: FontWeight.w900,
+                                                color:
+                                                    palette.warning.foreground,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  if (show.isArchived &&
+                                      presentation.commentsLabel != null)
+                                    Container(
+                                      margin: const EdgeInsets.only(top: 2),
+                                      padding: const EdgeInsets.only(left: 8),
+                                      decoration: BoxDecoration(
+                                        border: Border(
+                                          left: BorderSide(
+                                            color: palette.accentBorder,
+                                            width: 2,
+                                          ),
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '"${presentation.commentsLabel}"',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          fontStyle: FontStyle.italic,
+                                          color: palette.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 4),
+                                  _buildActions(palette),
+                                ],
                               ),
                             ),
                           ),
-                          child: Text(
-                            '"${presentation.commentsLabel}"',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontStyle: FontStyle.italic,
-                              color: palette.textSecondary,
-                            ),
-                          ),
-                        ),
-                      const SizedBox(height: 4),
-                      _buildActions(palette),
-                    ],
-                  ),
+                          _buildDeleteRail(palette),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              _buildDeleteRail(palette),
             ],
           ),
         ),
@@ -1047,6 +1071,7 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 300),
             width: confirming ? 80 : 48,
+            constraints: const BoxConstraints(minHeight: 44),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -1341,13 +1366,8 @@ class _LibraryShowPresentation {
     final progressLabel = nextEpisodeLabel == null
         ? 'Last watched: ${ShowPayloadHelper.lastWatchedEpisodeLabel(payload)}'
         : 'Up Next: $nextEpisodeLabel';
-    final upcoming = ShowPayloadHelper.upcomingSeason(payload);
-    final upcomingLabel = upcoming == null
-        ? null
-        : upcoming.status == 'scheduled' && upcoming.airDate != null
-        ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${ShowPayloadHelper.formatDate(upcoming.airDate)}'
-        : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
     final today = MovieAvailabilityRules.todayCalendarDate();
+    final upcomingLabel = UpcomingRules.text(payload, today);
     final availabilityLabel = LibraryTabContent._isUnwatchedMovie(show)
         ? movieAvailabilityText(
             MovieAvailabilityRules.availability(

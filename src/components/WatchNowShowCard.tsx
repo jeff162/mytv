@@ -20,15 +20,14 @@ import { getDisplaySourceName } from "../lib/sourceGraph";
 import type { Source } from "../lib/types";
 import {
   cn,
-  formatDate,
   getLastWatchedEpisodeString,
-  getNextAirDate,
   getNextEpisodeString,
   getUnwatchedCount,
   hasAiredSeasonData,
   isCaughtUp,
   parseCalendarDate,
 } from "../lib/utils";
+import { upcomingText } from "../lib/upcoming";
 import { caughtUpGroup, isAvailableNow, isWaiting } from "../lib/watchNowSections";
 
 interface WatchNowShowCardProps {
@@ -70,7 +69,7 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
     const isNew =
       !caughtUp && !!lastAired && Date.now() - lastAired.getTime() < 7 * 24 * 60 * 60 * 1000;
     const unwatchedCount = getUnwatchedCount(show);
-    const comingDate = waiting ? getNextAirDate(show) : null;
+    const upcoming = waiting ? upcomingText(show) : null;
     // A next episode can be known before it airs, or only assumed with nothing
     // known to have aired, so a caught-up show names the last one watched.
     const nextEpisode = caughtUp ? null : getNextEpisodeString(show);
@@ -153,7 +152,7 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
                     {show.totalSeasons} {show.totalSeasons === 1 ? "Season" : "Seasons"}
                   </span>
                 )}
-                {comingDate && <span>Coming {formatDate(comingDate)}</span>}
+                {upcoming && <span>{upcoming}</span>}
                 {/* Nothing says what has aired, so its user does. */}
                 {canWatch && !hasAiredSeasonData(show) && (
                   <button

@@ -25,8 +25,8 @@ import { compareLibraryNames, type AnnotatedShow } from "./libraryGroups";
 import { isMovie } from "./titleIdentity";
 import type { Show } from "./types";
 import { isWatchingStatus } from "./showStatus";
+import { getUpcoming } from "./upcoming";
 import {
-  getNextAirDate,
   hasNewContent,
   hasNewContentSince,
   isCaughtUp,
@@ -49,7 +49,7 @@ export function isWaiting(show: AnnotatedShow): boolean {
 export type CaughtUpGroup = "coming" | "noDate" | "ended";
 
 export function caughtUpGroup(show: Show, today = todayCalendarDate()): CaughtUpGroup {
-  if (getNextAirDate(show, today)) return "coming";
+  if (getUpcoming(show, today)?.date) return "coming";
   const status = parseTmdbData(show.tmdbData)?.status;
   return status === "Ended" || status === "Canceled" ? "ended" : "noDate";
 }
@@ -58,7 +58,7 @@ export function caughtUpGroups<T extends AnnotatedShow>(
   shows: T[],
   today = todayCalendarDate(),
 ): Record<CaughtUpGroup, T[]> {
-  const date = (show: T) => getNextAirDate(show, today) ?? "";
+  const date = (show: T) => getUpcoming(show, today)?.date ?? "";
   const order = (a: T, b: T) =>
     (date(a) === date(b) ? 0 : date(a) < date(b) ? -1 : 1) ||
     compareLibraryNames(a.title, b.title) ||

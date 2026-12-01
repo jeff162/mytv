@@ -32,7 +32,7 @@
         "lastWatched": "S1 E1",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 2,
@@ -70,7 +70,7 @@
         "lastWatched": "S1 Not started",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 1,
@@ -107,7 +107,7 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 2,
@@ -145,7 +145,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 4,
@@ -196,7 +196,7 @@
         "lastWatched": "S1 E2",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null,
+        "upcoming": { "season": null, "date": "2099-01-01" },
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 2,
@@ -238,10 +238,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": {
-          "season": 2,
-          "status": "announced"
-        },
+        "upcoming": { "season": 2, "date": null },
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 3,
@@ -279,7 +276,7 @@
         "lastWatched": "S1 E1",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 2,
@@ -316,7 +313,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": true,
         "fullyWatched": true,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 3,
@@ -355,7 +352,7 @@
         "lastWatched": "S1 E2",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 3,
@@ -394,7 +391,7 @@
         "lastWatched": "S1 E2",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 3,
@@ -422,7 +419,7 @@
         "lastWatched": "S1 Not started",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 1,
@@ -464,7 +461,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 2,
           "currentEpisode": 1,
@@ -519,7 +516,7 @@
         "lastWatched": "S1 E2",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": { "season": null, "date": "2099-01-01" },
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 3,
@@ -557,7 +554,7 @@
         "lastWatched": "S1 E1",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 2,
@@ -595,7 +592,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 4,
@@ -633,7 +630,7 @@
         "lastWatched": "S1 E3",
         "caughtUp": false,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 4,
@@ -661,7 +658,7 @@
         "lastWatched": "S1 Not started",
         "caughtUp": true,
         "fullyWatched": false,
-        "upcomingSeason": null,
+        "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 1,
@@ -913,10 +910,789 @@
       }
     ],
     "expected": {
-      "coming": ["new-season", "same-date", "mid-season", "ended-but-returning"],
-      "noDate": ["announced", "by-hand", "special-only", "stale-next-date", "airs-today"],
+      "coming": ["new-season", "same-date", "mid-season", "special-only", "ended-but-returning"],
+      "noDate": ["announced", "by-hand", "stale-next-date", "airs-today"],
       "ended": ["canceled", "ended"]
     }
+  },
+  "upcoming": {
+    "description": "What Library's and Caught Up's cards say is coming, as if it were `today`.",
+    "today": "2099-01-01",
+    "cases": [
+      {
+        "id": "new-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2099-02-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2099-02-08"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "new-season-with-no-episodes-listed",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 0,
+                "air_date": "2099-02-01"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "new-season-with-undated-episodes",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 2,
+                "air_date": "2099-02-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": null
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": null
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "premiere-today-is-mid-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 2,
+                "air_date": "2099-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2099-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2099-02-01"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "mid-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 3,
+                "air_date": "2020-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2020-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2020-01-08"
+                  },
+                  {
+                    "episode_number": 3,
+                    "air_date": "2099-02-01"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "started-season-with-a-later-date-only",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": null
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2099-02-01"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "tied-date-names-its-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ],
+            "next_episode_to_air": {
+              "air_date": "2099-02-01"
+            }
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "next-episode-starts-an-unlisted-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ],
+            "next_episode_to_air": {
+              "air_date": "2099-02-01",
+              "season_number": 2,
+              "episode_number": 1
+            }
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "next-episode-mid-unlisted-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ],
+            "next_episode_to_air": {
+              "air_date": "2099-02-01",
+              "season_number": 2,
+              "episode_number": 3
+            }
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "next-episode-with-no-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ],
+            "next_episode_to_air": {
+              "air_date": "2099-02-01"
+            }
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "special-next",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 0,
+                "episode_count": 1,
+                "air_date": "2019-01-01"
+              },
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ],
+            "next_episode_to_air": {
+              "air_date": "2099-02-01",
+              "season_number": 0,
+              "episode_number": 1
+            }
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "special-dated-in-season-zero",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 0,
+                "episode_count": 2,
+                "air_date": "2019-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2019-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2099-02-01"
+                  }
+                ]
+              },
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "special-on-the-day-a-season-starts",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 0,
+                "episode_count": 1,
+                "air_date": "2099-02-01"
+              },
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "special-position-announces-no-specials",
+        "show": {
+          "currentSeason": 0,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 0,
+                "episode_count": 0,
+                "air_date": null
+              },
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ]
+          }
+        },
+        "expected": null,
+        "text": null
+      },
+      {
+        "id": "announced",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 0,
+                "air_date": null
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": null
+        },
+        "text": "S2 Announced"
+      },
+      {
+        "id": "announced-with-undated-episodes",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 2,
+                "air_date": null,
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": null
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": null
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": null
+        },
+        "text": "S2 Announced"
+      },
+      {
+        "id": "date-over-a-later-announced-season",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 3,
+                "air_date": "2020-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2020-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2020-01-08"
+                  },
+                  {
+                    "episode_number": 3,
+                    "air_date": "2099-02-01"
+                  }
+                ]
+              },
+              {
+                "season_number": 2,
+                "episode_count": 0,
+                "air_date": null
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": null,
+          "date": "2099-02-01"
+        },
+        "text": "Coming Feb 1, 2099"
+      },
+      {
+        "id": "custom-season-name",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01",
+                "name": "Flux"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "Flux Coming Feb 1, 2099"
+      },
+      {
+        "id": "ended-with-a-date",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "ended-announces-nothing",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 0,
+                "air_date": null
+              }
+            ]
+          }
+        },
+        "expected": null,
+        "text": null
+      },
+      {
+        "id": "canceled-announces-nothing",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "tmdbData": {
+            "status": "Canceled",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 0,
+                "air_date": null
+              }
+            ]
+          }
+        },
+        "expected": null,
+        "text": null
+      },
+      {
+        "id": "withdrawn-date",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching",
+          "nextEpisodeReleaseDate": "2099-02-01",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              }
+            ]
+          }
+        },
+        "expected": null,
+        "text": null
+      },
+      {
+        "id": "archived-early",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "archived",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ]
+          },
+          "isArchived": true
+        },
+        "expected": null,
+        "text": null
+      },
+      {
+        "id": "archived-completed",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "completed",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ]
+          },
+          "isArchived": true
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      },
+      {
+        "id": "want-to-watch-behind",
+        "show": {
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "status": "want-to-watch",
+          "tmdbData": {
+            "status": "Returning Series",
+            "seasons": [
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01"
+              },
+              {
+                "season_number": 2,
+                "episode_count": 8,
+                "air_date": "2099-02-01"
+              }
+            ]
+          }
+        },
+        "expected": {
+          "season": 2,
+          "date": "2099-02-01"
+        },
+        "text": "S2 Coming Feb 1, 2099"
+      }
+    ]
   },
   "library": {
     "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed). Want to Watch holds a show to watch later, on a paused source or not, and every unwatched movie, whatever its status and the service it was once watched on. A show not archived with a status no list is for is in Watching, so none is hidden. A watched movie is in Completed.",

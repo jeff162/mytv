@@ -322,62 +322,6 @@ export function hasUnacknowledgedContent(
     : !!hasNewContent(show);
 }
 
-// "Announced" = TMDB lists the season but episode_count is 0 (no
-// schedule yet). "Scheduled" = episodes exist but the first hasn't
-// aired. Both surface as a single upcoming-season badge upstream;
-// scheduled carries the air date for "Coming <date>" rendering.
-export interface UpcomingSeason {
-  seasonNumber: number;
-  airDate: string | null;
-  status: "announced" | "scheduled";
-}
-
-export function getUpcomingSeason(show: Show): UpcomingSeason | null {
-  const data = parseTmdbData(show.tmdbData);
-  if (!data || !data.seasons) return null;
-  if (data.status === "Ended" || data.status === "Canceled") return null;
-  const now = new Date();
-
-  for (const s of data.seasons) {
-    if (s.season_number === undefined) continue;
-    if (s.season_number < show.currentSeason) continue;
-    const epCount = s.episode_count ?? 0;
-    if (epCount === 0) {
-      return { seasonNumber: s.season_number, airDate: s.air_date ?? null, status: "announced" };
-    }
-    if (s.air_date && !hasAiredByDate(s.air_date, now)) {
-      return { seasonNumber: s.season_number, airDate: s.air_date, status: "scheduled" };
-    }
-  }
-  return null;
-}
-
-// The next date after `today` on which something airs, mid-season or a new
-// season, from TMDB data alone: the stored `nextEpisodeReleaseDate` outlives
-// a date TMDB withdraws. Today's own date does not count, because TMDB can
-// still name an episode as next after it was watched. Specials are ignored.
-// Flutter's `ShowPayloadHelper.nextAirDate` is the same.
-export function getNextAirDate(show: Show, today = todayCalendarDate()): string | null {
-  const data = parseTmdbData(show.tmdbData);
-  if (!data) return null;
-  const regular = (data.seasons ?? []).filter((s) => (s.season_number ?? 0) > 0);
-  const dates = [
-    data.next_episode_to_air?.air_date,
-    ...regular.flatMap((s) =>
-      s.episodes?.length ? s.episodes.map((episode) => episode.air_date) : [s.air_date],
-    ),
-  ];
-  const coming = dates.filter(
-    (date): date is string => parseCalendarDate(date) !== null && date! > today,
-  );
-  return coming.sort()[0] ?? null;
-}
-
-export function hasNewSeasonAnnounced(show: Show): number | false {
-  const upcoming = getUpcomingSeason(show);
-  return upcoming ? upcoming.seasonNumber : false;
-}
-
 // Instants (lastWatchedAt, updatedAt, ...) are epoch milliseconds. Calendar
 // dates (TMDB air dates, lastAiredDate) are "YYYY-MM-DD" strings naming a day,
 // and are read as that day in local time. new Date("2026-11-01") would be UTC

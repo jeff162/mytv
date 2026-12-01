@@ -43,11 +43,10 @@ import {
   getLibraryBadgeStatus,
   getLastWatchedEpisodeString,
   getNextEpisodeString,
-  getUpcomingSeason,
   hasUnacknowledgedContent,
-  getSeasonLabel,
   todayCalendarDate,
 } from "../lib/utils";
+import { upcomingText } from "../lib/upcoming";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import { isMovie } from "../lib/titleIdentity";
 import { movieAvailability } from "../lib/movieAvailability";
@@ -196,8 +195,9 @@ const ShowCard = memo(
             </div>
           )}
         </div>
-        <div className="flex-1 p-4 flex flex-col justify-center min-w-0">
-          <div className="flex justify-between items-start mb-0.5">
+        {/* The badges end level with the trash icon, over the delete button's column. */}
+        <div className="flex-1 flex flex-col min-w-0">
+          <div className="flex justify-between items-start px-4 pt-4 pb-0.5">
             <div className="flex-1 min-w-0 pr-2">
               <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate italic tracking-tight mb-0.5">
                 {show.title}
@@ -244,14 +244,11 @@ const ShowCard = memo(
             </div>
             <div className="flex flex-col items-end gap-1">
               {(() => {
-                const upcoming = getUpcomingSeason(show);
+                const upcoming = upcomingText(show);
                 if (!upcoming) return null;
                 return (
                   <span className="text-[8px] bg-indigo-100/50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 px-1.5 py-0.5 border border-indigo-200 dark:border-indigo-800 rounded-full font-bold uppercase tracking-tighter shrink-0 mb-[1px]">
-                    {getSeasonLabel(show.tmdbData, upcoming.seasonNumber)}{" "}
-                    {upcoming.status === "scheduled" && upcoming.airDate
-                      ? `Coming ${formatDate(upcoming.airDate)}`
-                      : "Announced"}
+                    {upcoming}
                   </span>
                 );
               })()}
@@ -287,157 +284,161 @@ const ShowCard = memo(
             </div>
           </div>
 
-          {show.lastWatchedAt && (
-            <p className="text-[8px] text-zinc-400 font-medium mt-1">
-              Last watched: {formatDate(show.lastWatchedAt)}
-            </p>
-          )}
+          <div className="flex-1 flex items-stretch">
+            <div className="flex-1 min-w-0 px-4 pb-4">
+              {show.lastWatchedAt && (
+                <p className="text-[8px] text-zinc-400 font-medium mt-1">
+                  Last watched: {formatDate(show.lastWatchedAt)}
+                </p>
+              )}
 
-          {!!show.isArchived && !!show.comments && (
-            <p className="text-[10px] text-zinc-500 dark:text-zinc-400 italic line-clamp-1 border-l-2 border-indigo-100 dark:border-indigo-900 pl-2">
-              "{show.comments}"
-            </p>
-          )}
+              {!!show.isArchived && !!show.comments && (
+                <p className="text-[10px] text-zinc-500 dark:text-zinc-400 italic line-clamp-1 border-l-2 border-indigo-100 dark:border-indigo-900 pl-2">
+                  "{show.comments}"
+                </p>
+              )}
 
-          {unwatchedMovie && (
-            <div className="mt-2">
-              <button
-                onClick={() => {
-                  setArchiveMode("archive");
-                  setShowArchiveModal(show);
-                }}
-                className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
-              >
-                Watched
-              </button>
-            </div>
-          )}
-
-          {!show.isArchived &&
-            !unwatchedMovie &&
-            (show.status === "want-to-watch" || isWatchingStatus(show.status)) && (
-              <div className="flex items-center gap-2 mt-2">
-                {/* A show said to be caught up with nothing known to have aired
-                  says nothing more by itself, so its user says there is more. */}
-                {(show.status === "want-to-watch" ||
-                  (show.status === "caught-up" && !hasAiredSeasonData(show))) && (
+              {unwatchedMovie && (
+                <div className="mt-2">
                   <button
-                    onClick={() => startWatching(show)}
-                    disabled={show.isSuspended}
-                    className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
+                    onClick={() => {
+                      setArchiveMode("archive");
+                      setShowArchiveModal(show);
+                    }}
+                    className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
                   >
-                    {show.status === "want-to-watch" ? "Start Watching" : "There's More"}
+                    Watched
                   </button>
+                </div>
+              )}
+
+              {!show.isArchived &&
+                !unwatchedMovie &&
+                (show.status === "want-to-watch" || isWatchingStatus(show.status)) && (
+                  <div className="flex items-center gap-2 mt-2">
+                    {/* A show said to be caught up with nothing known to have aired
+                  says nothing more by itself, so its user says there is more. */}
+                    {(show.status === "want-to-watch" ||
+                      (show.status === "caught-up" && !hasAiredSeasonData(show))) && (
+                      <button
+                        onClick={() => startWatching(show)}
+                        disabled={show.isSuspended}
+                        className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
+                      >
+                        {show.status === "want-to-watch" ? "Start Watching" : "There's More"}
+                      </button>
+                    )}
+                    {isWatchingStatus(show.status) && (
+                      <button
+                        onClick={() => watchLater(show)}
+                        className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
+                      >
+                        <Bookmark size={10} /> Watch Later
+                      </button>
+                    )}
+                    {show.isSuspended && show.status === "want-to-watch" && (
+                      <span className="text-[8px] font-black text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded uppercase border border-amber-100 dark:border-amber-500/20">
+                        Source Paused
+                      </span>
+                    )}
+                  </div>
                 )}
-                {isWatchingStatus(show.status) && (
+
+              {!show.isArchived ? (
+                <div className="flex items-center gap-3 mt-2">
                   <button
-                    onClick={() => watchLater(show)}
+                    onClick={() => {
+                      setArchiveMode("review");
+                      setShowArchiveModal(show);
+                    }}
                     className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
                   >
-                    <Bookmark size={10} /> Watch Later
+                    <Edit3 size={10} /> Notes
                   </button>
-                )}
-                {show.isSuspended && show.status === "want-to-watch" && (
-                  <span className="text-[8px] font-black text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded uppercase border border-amber-100 dark:border-amber-500/20">
-                    Source Paused
-                  </span>
-                )}
-              </div>
-            )}
-
-          {!show.isArchived ? (
-            <div className="flex items-center gap-3 mt-2">
-              <button
-                onClick={() => {
-                  setArchiveMode("review");
-                  setShowArchiveModal(show);
-                }}
-                className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
-              >
-                <Edit3 size={10} /> Notes
-              </button>
-              {/* A movie's Watched opens the same dialog. */}
-              {!unwatchedMovie && (
-                <button
-                  onClick={() => {
-                    setArchiveMode("archive");
-                    setShowArchiveModal(show);
-                  }}
-                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
-                >
-                  {/* Names the group archiving will put the show in. */}
-                  {isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
-                  <ChevronRight size={10} />
-                </button>
+                  {/* A movie's Watched opens the same dialog. */}
+                  {!unwatchedMovie && (
+                    <button
+                      onClick={() => {
+                        setArchiveMode("archive");
+                        setShowArchiveModal(show);
+                      }}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
+                    >
+                      {/* Names the group archiving will put the show in. */}
+                      {isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
+                      <ChevronRight size={10} />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => onShare(show.id)}
+                    className={cn(
+                      "text-[10px] font-bold flex items-center gap-1 transition-all w-fit ml-auto",
+                      isSelectedForShare
+                        ? "text-indigo-600 dark:text-indigo-400"
+                        : "text-zinc-400 hover:text-indigo-600",
+                    )}
+                  >
+                    {isSelectedForShare ? <Check size={10} /> : <Share2 size={10} />}
+                    {isSelectedForShare ? "Selected" : isShareMode ? "Select" : "Share"}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-3 mt-2">
+                  <button
+                    onClick={() => {
+                      setArchiveMode("review");
+                      setShowArchiveModal(show);
+                    }}
+                    className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
+                  >
+                    <Edit3 size={10} /> Notes
+                  </button>
+                  <button
+                    onClick={() => restoreShow(show)}
+                    className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:gap-1.5 transition-all w-fit"
+                  >
+                    <RotateCcw size={10} /> Unarchive
+                  </button>
+                  <button
+                    onClick={() => onShare(show.id)}
+                    className={cn(
+                      "text-[10px] font-bold flex items-center gap-1 transition-all w-fit ml-auto",
+                      isSelectedForShare
+                        ? "text-indigo-600 dark:text-indigo-400"
+                        : "text-zinc-400 hover:text-indigo-600",
+                    )}
+                  >
+                    {isSelectedForShare ? <Check size={10} /> : <Share2 size={10} />}
+                    {isSelectedForShare ? "Selected" : isShareMode ? "Select" : "Share"}
+                  </button>
+                </div>
               )}
-              <button
-                onClick={() => onShare(show.id)}
-                className={cn(
-                  "text-[10px] font-bold flex items-center gap-1 transition-all w-fit ml-auto",
-                  isSelectedForShare
-                    ? "text-indigo-600 dark:text-indigo-400"
-                    : "text-zinc-400 hover:text-indigo-600",
-                )}
-              >
-                {isSelectedForShare ? <Check size={10} /> : <Share2 size={10} />}
-                {isSelectedForShare ? "Selected" : isShareMode ? "Select" : "Share"}
-              </button>
             </div>
-          ) : (
-            <div className="flex items-center gap-3 mt-2">
-              <button
-                onClick={() => {
-                  setArchiveMode("review");
-                  setShowArchiveModal(show);
-                }}
-                className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
-              >
-                <Edit3 size={10} /> Notes
-              </button>
-              <button
-                onClick={() => restoreShow(show)}
-                className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 hover:gap-1.5 transition-all w-fit"
-              >
-                <RotateCcw size={10} /> Unarchive
-              </button>
-              <button
-                onClick={() => onShare(show.id)}
-                className={cn(
-                  "text-[10px] font-bold flex items-center gap-1 transition-all w-fit ml-auto",
-                  isSelectedForShare
-                    ? "text-indigo-600 dark:text-indigo-400"
-                    : "text-zinc-400 hover:text-indigo-600",
-                )}
-              >
-                {isSelectedForShare ? <Check size={10} /> : <Share2 size={10} />}
-                {isSelectedForShare ? "Selected" : isShareMode ? "Select" : "Share"}
-              </button>
-            </div>
-          )}
+            <button
+              onClick={() => {
+                if (deletingId === show.id) {
+                  deleteShow(show.id);
+                  setDeletingId(null);
+                } else {
+                  setDeletingId(show.id);
+                  setTimeout(() => setDeletingId(null), 3000);
+                }
+              }}
+              className={cn(
+                "w-12 min-h-11 shrink-0 flex flex-col items-center justify-center transition-all duration-300",
+                deletingId === show.id
+                  ? "bg-red-600 text-white w-20"
+                  : "text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-500 dark:hover:bg-red-500/10",
+              )}
+              title="Delete from history"
+            >
+              <Trash2 size={deletingId === show.id ? 20 : 16} />
+              {deletingId === show.id && (
+                <span className="text-[8px] font-black uppercase mt-1">Confirm</span>
+              )}
+            </button>
+          </div>
         </div>
-        <button
-          onClick={() => {
-            if (deletingId === show.id) {
-              deleteShow(show.id);
-              setDeletingId(null);
-            } else {
-              setDeletingId(show.id);
-              setTimeout(() => setDeletingId(null), 3000);
-            }
-          }}
-          className={cn(
-            "w-12 flex flex-col items-center justify-center transition-all duration-300",
-            deletingId === show.id
-              ? "bg-red-600 text-white w-20"
-              : "text-zinc-300 hover:text-red-500 hover:bg-red-50 dark:text-zinc-500 dark:hover:bg-red-500/10",
-          )}
-          title="Delete from history"
-        >
-          <Trash2 size={deletingId === show.id ? 20 : 16} />
-          {deletingId === show.id && (
-            <span className="text-[8px] font-black uppercase mt-1">Confirm</span>
-          )}
-        </button>
       </motion.div>
     );
   },

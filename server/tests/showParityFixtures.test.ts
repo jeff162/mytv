@@ -6,7 +6,6 @@ import {
   getLastWatchedEpisodeString,
   getLibraryBadgeStatus,
   getNextEpisodeString,
-  getUpcomingSeason,
   getWatchedProgressUpdate,
   hasNewContent,
   hasNewContentSince,
@@ -26,6 +25,7 @@ import {
   newReleaseEpisode,
   sortAvailableNow,
 } from "../../src/lib/watchNowSections";
+import { getUpcoming, upcomingText, type Upcoming } from "../../src/lib/upcoming";
 import type { AnnotatedShow, LibraryBucket } from "../../src/lib/libraryGroups";
 import type { Show, Source } from "../../src/lib/types";
 
@@ -37,7 +37,7 @@ type Expected = {
   lastWatched: string;
   caughtUp: boolean;
   fullyWatched: boolean;
-  upcomingSeason: { season: number; status: string } | null;
+  upcoming: Upcoming | null;
   libraryBadge: string;
   afterWatched: Pick<Show, "currentSeason" | "currentEpisode" | "status">;
 };
@@ -77,6 +77,15 @@ type Fixture = {
   caughtUp: Pick<LibraryFixture, "sources" | "shows"> & {
     today: string;
     expected: Record<string, string[]>;
+  };
+  upcoming: {
+    today: string;
+    cases: Array<{
+      id: string;
+      show: Record<string, unknown>;
+      expected: Upcoming | null;
+      text: string | null;
+    }>;
   };
   library: LibraryFixture;
 };
@@ -130,7 +139,6 @@ for (const fixtureCase of fixture.cases) {
     const show = annotated(fixtureCase);
     const availableNow = isAvailableNow(show);
     const newRelease = !!newReleaseEpisode(show);
-    const upcoming = getUpcomingSeason(show);
 
     assert.equal(availableNow, fixtureCase.expected.availableNow);
     assert.equal(newRelease, fixtureCase.expected.newRelease);
@@ -143,10 +151,7 @@ for (const fixtureCase of fixture.cases) {
       ? !!hasNewContentSince(show, fixtureCase.suspendedSince)
       : !!hasNewContent(show);
     assert.equal(getLibraryBadgeStatus(show, hasNew), fixtureCase.expected.libraryBadge);
-    assert.deepEqual(
-      upcoming == null ? null : { season: upcoming.seasonNumber, status: upcoming.status },
-      fixtureCase.expected.upcomingSeason,
-    );
+    assert.deepEqual(getUpcoming(show), fixtureCase.expected.upcoming);
     assert.deepEqual(getWatchedProgressUpdate(show), fixtureCase.expected.afterWatched);
   });
 }
@@ -194,6 +199,14 @@ test("show parity fixture: caught-up groups", () => {
   const ids = Object.entries(groups).map(([key, list]) => [key, list.map((show) => show.id)]);
   assert.deepEqual(Object.fromEntries(ids), expected);
 });
+
+for (const { id, show: input, expected, text } of fixture.upcoming.cases) {
+  test(`show parity upcoming fixture: ${id}`, () => {
+    const show = asShow(input, id);
+    assert.deepEqual(getUpcoming(show, fixture.upcoming.today), expected);
+    assert.equal(upcomingText(show, fixture.upcoming.today), text);
+  });
+}
 
 test("show parity fixture: library membership and ordering", () => {
   const { library } = fixture;

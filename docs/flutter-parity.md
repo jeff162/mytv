@@ -22,12 +22,13 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. One rule for what is coming, shared by Library's and Caught Up's cards, the last step of
-   [watch-now-library.md](backlog/watch-now-library.md), which also has what has not been tried yet.
-2. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
+1. A shared test for the last open [logic case](#logic-cases-to-verify): changes made in one client
    appear in the other after sync. Larger than the other shared fixtures, because it runs a real server
    against Flutter's sync code; the plan is in [cross-client-sync-test.md](backlog/cross-client-sync-test.md),
    waiting on a manual pass through the app.
+
+What the user has not yet tried of the Watch Now and Library rework is in
+[watch-now-library.md](backlog/watch-now-library.md#not-yet-tried-by-the-user).
 
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.
@@ -141,7 +142,8 @@ Primary Flutter surfaces:
 
 | Area | Server behavior | Flutter status | Notes |
 | --- | --- | --- | --- |
-| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: an archived show reads Completed or Archived by the same `isCompletedArchive` rule that picks its archive group, never Caught Up. A watched movie shows its Movie badge and where it was watched in place of the service and progress. |
+| Card visual treatment | Poster, title, source/status badges, progress text, and action layout match server tone. | matched | Ported from the web `ShowCard`: edge-to-edge poster with the archived dim and rating, service and progress on one line, small status badges, one row of text actions, and the delete rail, which starts below the badges so they can run over its column. Dates use the web format in local time. The status badge comes from a shared rule (`getLibraryBadgeStatus` / `ShowPayloadHelper.libraryBadgeStatus`) held to the fixture's `libraryBadge`: an archived show reads Completed or Archived by the same `isCompletedArchive` rule that picks its archive group, never Caught Up. A watched movie shows its Movie badge and where it was watched in place of the service and progress. |
+| Coming label | What is coming, on Library's cards and Caught Up's: a new season with its date, a date alone mid-season or for a special, or an announced season. None on a show archived early. Seasons use the short label. | matched | `upcoming.ts` and `upcoming.dart` have the rules, held to the fixture's `upcoming`. The same rule groups Caught Up. |
 | Progress label | "Up Next" with the next aired episode, else "Last watched" with the current position, using custom season names. | matched | Watch Now and Library cards use the same helpers, held to the fixture's `nextEpisode` and `lastWatched`. |
 | Update progress action | Opens the same update-progress workflow used by Watch Now. | matched | Its rows are under Update Progress Workflow. |
 | Watch Later | A text link on the card of every show being watched, caught up or on a paused source included, which makes it Want to Watch with an undo. | matched | The same action as the Watch Now bookmark. |

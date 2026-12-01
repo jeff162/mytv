@@ -672,6 +672,43 @@ void main() {
     expect(nextTapped, isFalse);
   });
 
+  testWidgets('badges end level with the trash icon, which keeps a full tap '
+      'area on a short card', (tester) async {
+    await tester.pumpWidget(
+      buildLibrary(
+        state: LibraryState.archive,
+        shows: [
+          LocalShow(
+            id: 'show-1',
+            profileId: 'profile-1',
+            title: 'Short Card',
+            status: 'completed',
+            isArchived: true,
+            updatedAt: 1782864000000,
+          ),
+        ],
+      ),
+    );
+
+    final icon = find.byIcon(Icons.delete_outline);
+    final delete = find.byTooltip('Delete from history');
+    final badge = find
+        .ancestor(
+          of: find.text('COMPLETED').last,
+          matching: find.byType(Container),
+        )
+        .first;
+    expect(
+      tester.getTopRight(badge).dx,
+      moreOrLessEquals(tester.getTopRight(icon).dx, epsilon: 1),
+    );
+    expect(
+      tester.getTopLeft(delete).dy,
+      greaterThanOrEqualTo(tester.getBottomLeft(badge).dy),
+    );
+    expect(tester.getSize(delete).height, greaterThanOrEqualTo(44));
+  });
+
   testWidgets('library cards route delete action', (tester) async {
     LocalShow? deletedShow;
     final shows = [

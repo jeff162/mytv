@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/library_ordering.dart';
+import 'package:mytv_flutter/src/shows/movie_availability.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/shows/upcoming.dart';
 import 'package:mytv_flutter/src/shows/watch_now_sections.dart';
 
 void main() {
@@ -48,7 +50,10 @@ void main() {
         suspended: sourceSuspended,
         suspendedSince: suspendedSince,
       );
-      final upcoming = ShowPayloadHelper.upcomingSeason(show);
+      final upcoming = UpcomingRules.upcoming(
+        show,
+        MovieAvailabilityRules.todayCalendarDate(),
+      );
 
       expect(availableNow, expected['availableNow']);
       expect(newRelease, expected['newRelease']);
@@ -78,8 +83,8 @@ void main() {
       expect(
         upcoming == null
             ? null
-            : {'season': upcoming.seasonNumber, 'status': upcoming.status},
-        expected['upcomingSeason'],
+            : {'season': upcoming.season, 'date': upcoming.date},
+        expected['upcoming'],
       );
       final afterWatched = ShowPayloadHelper.watchedProgressUpdates(
         show,
@@ -129,6 +134,23 @@ void main() {
         key.name: [for (final show in value) show.id],
     }, caughtUp['expected']);
   });
+
+  final upcomingFixture = fixture['upcoming'] as Map<String, dynamic>;
+  for (final upcomingCase
+      in (upcomingFixture['cases'] as List<dynamic>)
+          .cast<Map<String, dynamic>>()) {
+    test('show parity upcoming fixture: ${upcomingCase['id']}', () {
+      final show = (upcomingCase['show'] as Map<String, dynamic>)
+          .cast<String, Object?>();
+      final today = upcomingFixture['today'] as String;
+      final found = UpcomingRules.upcoming(show, today);
+      expect(
+        found == null ? null : {'season': found.season, 'date': found.date},
+        upcomingCase['expected'],
+      );
+      expect(UpcomingRules.text(show, today), upcomingCase['text']);
+    });
+  }
 
   test('show parity fixture: library membership and ordering', () {
     final library = fixture['library'] as Map<String, dynamic>;

@@ -7,6 +7,7 @@ import 'library_ordering.dart';
 import 'movie_availability.dart';
 import 'show_payload_helper.dart';
 import 'show_status.dart';
+import 'upcoming.dart';
 
 /// What a caught-up show waits for.
 enum CaughtUpGroup { coming, noDate, ended }
@@ -61,7 +62,7 @@ class WatchNowSections {
   /// ([MovieAvailabilityRules.todayCalendarDate]).
   static CaughtUpGroup caughtUpGroup(LocalShow show, String today) {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    if (ShowPayloadHelper.nextAirDate(raw, today) != null) {
+    if (UpcomingRules.upcoming(raw, today)?.date != null) {
       return CaughtUpGroup.coming;
     }
     return switch (ShowPayloadHelper.extractTmdbData(raw)?['status']) {
@@ -84,10 +85,10 @@ class WatchNowSections {
           (
             show: show,
             date:
-                ShowPayloadHelper.nextAirDate(
+                UpcomingRules.upcoming(
                   ShowPayloadHelper.decodeObjectMap(show.rawJson),
                   today,
-                ) ??
+                )?.date ??
                 '',
           ),
     ];

@@ -270,8 +270,6 @@ void main() {
       expect(ShowPayloadHelper.nextEpisodeLabel(payload), isNull);
       expect(ShowPayloadHelper.lastWatchedEpisodeLabel(payload), 'S3 E10');
       expect(ShowPayloadHelper.hasNewContent(payload), isFalse);
-      expect(ShowPayloadHelper.upcomingSeason(payload)?.seasonNumber, 4);
-      expect(ShowPayloadHelper.upcomingSeason(payload)?.status, 'announced');
     });
 
     test('released new season becomes watchable content', () {

@@ -9,6 +9,7 @@ import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_status.dart';
+import '../shows/upcoming.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
@@ -624,9 +625,7 @@ class WatchNowTabContent extends StatelessWidget {
       ShowPayloadHelper.extractTmdbData(raw),
     );
     final asksCaughtUp = canWatch && !hasAired;
-    final comingDate = waiting
-        ? ShowPayloadHelper.nextAirDate(raw, _today)
-        : null;
+    final upcoming = waiting ? UpcomingRules.text(raw, _today) : null;
     final action = _cardAction(
       show,
       canWatch: canWatch,
@@ -775,7 +774,7 @@ class WatchNowTabContent extends StatelessWidget {
                           // Seasons and remaining wrap together, like the
                           // web's inner stats row.
                           if (asksCaughtUp ||
-                              comingDate != null ||
+                              upcoming != null ||
                               presentation.seasonsLabel != null ||
                               presentation.remainingLabel != null)
                             Wrap(
@@ -786,10 +785,9 @@ class WatchNowTabContent extends StatelessWidget {
                                     presentation.seasonsLabel!.toUpperCase(),
                                     style: statStyle,
                                   ),
-                                if (comingDate != null)
+                                if (upcoming != null)
                                   Text(
-                                    'COMING ${ShowPayloadHelper.formatDate(comingDate)}'
-                                        .toUpperCase(),
+                                    upcoming.toUpperCase(),
                                     style: statStyle,
                                   ),
                                 // Nothing says what has aired, so its user

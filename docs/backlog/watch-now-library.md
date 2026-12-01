@@ -4,8 +4,8 @@ Watch Now becomes the shows the user is watching, whether or not an episode is o
 everything, with a filter for each state, and both pages get better ways to find a title. Both clients
 get the same design.
 
-The design under [Settled](#settled) is built, in both clients. One step is left: see
-[Order of work](#order-of-work).
+The design under [Settled](#settled) is built, in both clients. What is left is
+[trying it](#not-yet-tried-by-the-user).
 
 ## Why
 
@@ -95,21 +95,7 @@ visit.
 fit together, since this makes caught up something worked out, but both change the same rules, so they
 should not be built at the same time.
 
-## Order of work
-
-**One rule for what is coming**, used by Library's and Caught Up's cards in both clients. Today Library's
-badge asks for the next season (`getUpcomingSeason`) and Caught Up for the next air date (`getNextAirDate`),
-so the same show reads differently: Library has no date mid-season, and drops the date of a season with no
-episodes listed.
-
-- A date is known: "Season N Coming (date)" for a new season, "Coming (date)" mid-season.
-- A season is announced without a date: "Season N Announced", on the Caught Up card too.
-- An ended show with a future date is coming, as Caught Up has it.
-
-New Episodes and the NEW strip stay apart: New Episodes matches what New Releases lists, with its limits on
-notifying, and NEW only says an episode is recent.
-
-### Not yet tried by the user
+## Not yet tried by the user
 
 What tests cannot judge in the steps built so far. Remove a line once it has been tried.
 
@@ -126,3 +112,5 @@ What tests cannot judge in the steps built so far. Remove a line once it has bee
   is suspended, the pinned header's height, and an unwatched movie's card.
 - An unarchived movie whose service is paused, in Library: no Source Paused, and Watched still works.
 - A search in Library with Type set to Movies, started from Watching or Suspended: only movies are listed.
+- Coming labels in both clients, phone width and desktop, light and dark: the badges end level with the trash
+  icon, a long one leaves the title readable, the trash is easy to tap, and Confirm stays clear of the badges.

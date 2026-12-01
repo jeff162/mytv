@@ -681,7 +681,15 @@ void main() {
     );
     final over = show('Over', tmdb: ended);
     final byHand = show('By Hand', status: 'caught-up', tmdb: null);
-    final waiting = show('Waiting');
+    final waiting = show(
+      'Waiting',
+      tmdb: {
+        'seasons': [
+          {'season_number': 1, 'episode_count': 3, 'air_date': '2020-01-01'},
+          {'season_number': 2, 'episode_count': 0},
+        ],
+      },
+    );
     final behind = show('Behind', episode: 2, tmdb: ended);
     final library = [coming, over, byHand, waiting, behind];
 
@@ -767,6 +775,7 @@ void main() {
       );
     }
     expect(find.text('COMING FEB 1, 2099'), findsOneWidget);
+    expect(find.text('S2 ANNOUNCED'), findsOneWidget);
     expect(find.textContaining('Up Next'), findsNothing);
     expect(find.text('NEW'), findsNothing);
 
