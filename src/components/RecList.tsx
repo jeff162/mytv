@@ -188,7 +188,7 @@ function RecCard({
   const duplicateBadge = existingShow
     ? isArchived
       ? "Already Watched"
-      : "Already Watching"
+      : "Already in Library"
     : null;
 
   // The details are stored with the recommendation and refreshed with the
@@ -514,7 +514,7 @@ function pendingActionError(action: "accept" | "decline", error: unknown): strin
 }
 
 const existingBadge = {
-  watching: "Already Watching",
+  watching: "Already in Library",
   archived: "Already Watched",
   recommendation: "Already in Recs",
 } as const;

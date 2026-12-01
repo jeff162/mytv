@@ -235,6 +235,9 @@ export function hasNewContent(show: Show) {
   const latest = getLatestEpisode(show);
   if (!latest) return false;
 
+  // Nothing is new in a show its user has not started following.
+  if (!show.isArchived && show.status === "want-to-watch") return false;
+
   // For something that has been archived early - where the user didn't finish watching
   // - we shouldn't ever tell them that there are new episodes available
   if (show.isArchived && show.status === "archived") {
@@ -283,6 +286,7 @@ export function hasNewContentSince(show: Show, since?: number | null) {
   const latest = getLatestEpisode(show);
   if (!latest) return false;
 
+  if (!show.isArchived && show.status === "want-to-watch") return false;
   if (show.isArchived && show.status === "archived") {
     return false;
   }
@@ -437,24 +441,10 @@ export function getWatchedProgressUpdate(
   show: Show,
 ): Pick<Show, "currentSeason" | "currentEpisode" | "status"> {
   const next = getNextWatchableEpisode(show);
-  const latest = getLatestEpisode(show);
-  if (!next) {
-    return {
-      currentSeason: show.currentSeason ?? 1,
-      currentEpisode: show.currentEpisode ?? 0,
-      status: "caught-up",
-    };
-  }
-
-  const caughtUpAfterThis =
-    !!latest &&
-    (next.season > latest.season ||
-      (next.season === latest.season && next.episode >= latest.episode));
-
   return {
-    currentSeason: next.season,
-    currentEpisode: next.episode,
-    status: caughtUpAfterThis ? "caught-up" : "watching",
+    currentSeason: next?.season ?? show.currentSeason ?? 1,
+    currentEpisode: next?.episode ?? show.currentEpisode ?? 0,
+    status: "watching",
   };
 }
 
@@ -486,40 +476,29 @@ export function getUnwatchedCount(show: Show) {
 // unwatched" as caught up only when this holds, so a show with no TMDB
 // data (entered by hand) is not caught up: there is nothing to compare its
 // position against, and it stays in Available Now until its user says
-// otherwise. Mirrored by `ShowPayloadHelper.hasAiredSeasonData` in Flutter.
+// otherwise (`caught-up`). Mirrored by `ShowPayloadHelper.hasAiredSeasonData` in Flutter.
 export function hasAiredSeasonData(show: Show): boolean {
   const data = parseTmdbData(show.tmdbData);
   if (!data) return false;
   return (data.seasons ?? []).some((s) => (s.season_number ?? 0) > 0 && airedEpisodeCount(s) > 0);
 }
 
-// Whether the user is effectively caught up on this show. Combines two
-// signals because they can disagree:
-//   1. The stored `status` column: 'caught-up' is the explicit answer.
-//   2. Derived from position: zero unwatched aired episodes is the
-//      implicit answer.
-// The disagreement happens when the user manually sets their position
-// to the latest episode without flipping status to 'caught-up' (e.g.
-// via UpdateProgressModal with the status field left at 'watching').
-// WatchNow's "Available Now" filter already handles this case; the
-// Library views need the same lens for their badge and archive-link
-// labels.
+// Whether there is nothing to watch: worked out from the position and what
+// has aired, or where nothing is known to have aired, what the user said.
 export function isCaughtUp(show: Show): boolean {
-  if (show.status === "caught-up") return true;
-  return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);
+  if (!hasAiredSeasonData(show)) return show.status === "caught-up";
+  return getUnwatchedCount(show) === 0;
 }
 
 export type LibraryBadgeStatus = "new" | Show["status"];
 
 // Whether an archived show is listed and badged as Completed rather than
 // Archived (finished early). Archive writes `completed` when every aired
-// episode was watched, so that is the main answer. A `caught-up` show had
-// also watched everything aired; older data archived shows that way, and
-// turning their source back on relies on it (`sourceReactivation.ts`), so
-// it counts too. Any other status was stopped partway. Decided from the
-// stored status, not from episodes, so it does not change as new ones air.
+// episode was watched; any other status was stopped partway. Decided from
+// the stored status, not from episodes, so it does not change as new ones
+// air.
 export function isCompletedArchive(show: Pick<Show, "status">): boolean {
-  return show.status === "completed" || show.status === "caught-up";
+  return show.status === "completed";
 }
 
 // The status Add Show's search badge names for a show already in the
@@ -540,6 +519,6 @@ export function getTrackedStatus(show: Pick<Show, "status" | "isArchived">): Sho
 export function getLibraryBadgeStatus(show: Show, hasNew: boolean): LibraryBadgeStatus {
   if (hasNew) return "new";
   if (show.isArchived) return isCompletedArchive(show) ? "completed" : "archived";
-  if (isCaughtUp(show)) return "caught-up";
-  return show.status;
+  if (show.status === "want-to-watch") return show.status;
+  return isCaughtUp(show) ? "caught-up" : "watching";
 }

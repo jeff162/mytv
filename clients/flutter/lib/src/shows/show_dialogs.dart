@@ -19,6 +19,7 @@ import 'show_rating.dart';
 import 'title_identity.dart';
 
 const _showStatusOptions = <String>[
+  'want-to-watch',
   'watching',
   'caught-up',
   'archived',

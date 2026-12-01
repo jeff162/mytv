@@ -19,7 +19,12 @@ import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
 import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
-import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
+import {
+  isStaleShowProgressEdit,
+  isStaleWatchLater,
+  STALE_SHOW_PROGRESS,
+  STALE_WATCH_LATER,
+} from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
@@ -231,6 +236,13 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
     const existing = selectShowForSync(id, req.profileId);
     if (existing && isStaleShowProgressEdit(updates, baseProgressVersion, existing)) {
       return res.status(409).json({ error: STALE_SHOW_PROGRESS, show: showSyncPayload(existing) });
+    }
+  }
+
+  if (updates.status === "want-to-watch") {
+    const existing = selectShowForSync(id, req.profileId);
+    if (existing && isStaleWatchLater(updates, baseProgressVersion, existing)) {
+      return res.status(409).json({ error: STALE_WATCH_LATER, show: showSyncPayload(existing) });
     }
   }
 

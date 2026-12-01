@@ -181,7 +181,6 @@ void main() {
         },
       };
 
-      expect(ShowPayloadHelper.hasAvailableContent(payload), isTrue);
       expect(ShowPayloadHelper.isCaughtUp(payload), isFalse);
     });
 
@@ -251,7 +250,7 @@ void main() {
 
       expect(updates['currentSeason'], 2);
       expect(updates['currentEpisode'], 6);
-      expect(updates['status'], 'caught-up');
+      expect(updates['status'], 'watching');
     });
 
     test('announced season does not become new watchable content yet', () {
@@ -328,7 +327,7 @@ void main() {
       );
       expect(updates['currentSeason'], 1);
       expect(updates['currentEpisode'], 5);
-      expect(updates['status'], 'caught-up');
+      expect(updates['status'], 'watching');
     });
 
     test('aired episode rows become available content', () {
@@ -365,7 +364,7 @@ void main() {
       );
       expect(updates['currentSeason'], 1);
       expect(updates['currentEpisode'], 6);
-      expect(updates['status'], 'caught-up');
+      expect(updates['status'], 'watching');
     });
   });
 }

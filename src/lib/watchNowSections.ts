@@ -8,26 +8,27 @@
 // Flutter client mirrors these rules in `watch_now_sections.dart`, and the
 // shared fixture `test/fixtures/show-parity.json` holds both to the same
 // result, so change them together.
-// - Available Now: watching shows that are not archived or suspended and have
-//   an aired episode left, most recently watched (else added) first. Without
-//   TMDB season data a show counts as having nothing left.
-// - New Releases: every other show with something new (see hasNewContent); a
-//   suspended show counts only what aired after the suspension. Listed in the
-//   order the shows arrive, most recently changed first.
+// - Available Now: watching shows that are not archived or suspended and are
+//   not caught up, most recently watched (else added) first. A caught-up show
+//   comes back by itself, however many episodes have aired.
+// - New Releases: archived shows, and watching shows on a paused source, with
+//   something new (see hasNewContent); a suspended show counts only what aired
+//   after the suspension. Listed in the order the shows arrive, most recently
+//   changed first.
 // - Movies are in neither: they have their own view (movieAvailability.ts).
 
 import type { AnnotatedShow } from "./libraryGroups";
 import { isMovie } from "./titleIdentity";
 import type { Show } from "./types";
-import { getUnwatchedCount, hasAiredSeasonData, hasNewContent, hasNewContentSince } from "./utils";
+import { isWatchingStatus } from "./showStatus";
+import { hasNewContent, hasNewContentSince, isCaughtUp } from "./utils";
 
 export function isActiveWatching(show: AnnotatedShow) {
-  return !show.isArchived && !show.isSuspended && show.status === "watching";
+  return !show.isArchived && !show.isSuspended && isWatchingStatus(show.status);
 }
 
 export function isAvailableNow(show: AnnotatedShow): boolean {
-  if (isMovie(show) || !isActiveWatching(show)) return false;
-  return !(getUnwatchedCount(show) === 0 && hasAiredSeasonData(show));
+  return !isMovie(show) && isActiveWatching(show) && !isCaughtUp(show);
 }
 
 // The latest aired episode when the show is listed under New Releases (what

@@ -171,6 +171,8 @@ void main() {
             onArchiveShow: (_) {},
             onEditNotes: (_) {},
             onRestoreShow: (_) {},
+            onStartWatching: (_) {},
+            onWatchLater: (_) {},
             onShareShow: (_) {},
             onDeleteShow: (_) {},
             onManageSources: () {},

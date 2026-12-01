@@ -20,7 +20,6 @@ import {
   libraryBuckets,
   sortByTitle,
 } from "../../src/lib/libraryGroups";
-import { getShowsToRestoreOnReactivation } from "../../src/lib/sourceReactivation";
 import {
   isAvailableNow,
   newReleaseEpisode,
@@ -69,21 +68,11 @@ type LibraryFixture = {
 
 type FixtureSource = LibraryFixture["sources"][number];
 
-type ReactivationFixture = {
-  sources: FixtureSource[];
-  reactivate: string;
-  shows: Array<Record<string, unknown> & { id: string }>;
-  expected: {
-    restored: Array<{ id: string; badge: "season" | "episode"; season?: number; count?: number }>;
-  };
-};
-
 type Fixture = {
   cases: FixtureCase[];
   archive: { cases: Array<{ id: string; show: Record<string, unknown>; expected: string }> };
   availableNowOrder: string[];
   library: LibraryFixture;
-  reactivation: ReactivationFixture;
 };
 
 const fixture = JSON.parse(
@@ -124,10 +113,10 @@ function annotated(fixtureCase: FixtureCase): AnnotatedShow {
   };
 }
 
-function libraryBucket(show: Show, sourceSuspended: boolean) {
-  if (show.isArchived) return "archived";
-  if (sourceSuspended) return "suspended";
-  return "active";
+function libraryBucket(show: AnnotatedShow) {
+  const buckets = libraryBuckets([show]);
+  if (buckets.archived.length > 0) return "archived";
+  return buckets.suspended.length > 0 ? "suspended" : "active";
 }
 
 for (const fixtureCase of fixture.cases) {
@@ -139,10 +128,7 @@ for (const fixtureCase of fixture.cases) {
 
     assert.equal(availableNow, fixtureCase.expected.availableNow);
     assert.equal(newRelease, fixtureCase.expected.newRelease);
-    assert.equal(
-      libraryBucket(show, fixtureCase.sourceSuspended),
-      fixtureCase.expected.libraryBucket,
-    );
+    assert.equal(libraryBucket(show), fixtureCase.expected.libraryBucket);
     assert.equal(getNextEpisodeString(show), fixtureCase.expected.nextEpisode);
     assert.equal(getLastWatchedEpisodeString(show), fixtureCase.expected.lastWatched);
     assert.equal(isCaughtUp(show), fixtureCase.expected.caughtUp);
@@ -210,22 +196,4 @@ test("show parity fixture: library membership and ordering", () => {
     { finishedEarly: ids(archived.finishedEarly), completed: ids(archived.completed) },
     library.expected.archived,
   );
-});
-
-test("show parity fixture: shows restored when a source is turned back on", () => {
-  const { reactivation } = fixture;
-  const sources = asSources(reactivation.sources);
-  const source = sources.find((candidate) => candidate.id === reactivation.reactivate);
-  assert.ok(source);
-  const shows = reactivation.shows.map((show) => asShow(show, show.id));
-
-  const restored = getShowsToRestoreOnReactivation(shows, sources, source).map(
-    ({ show, badge }) => ({
-      id: show.id,
-      badge: badge.type,
-      ...(badge.type === "season" ? { season: badge.season } : { count: badge.count }),
-    }),
-  );
-
-  assert.deepEqual(restored, reactivation.expected.restored);
 });

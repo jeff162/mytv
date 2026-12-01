@@ -13,7 +13,7 @@ import '../shows/show_payload_helper.dart';
 /// `BACKUP_FORMAT_VERSION` (server/backupFormat.ts) so a device backup
 /// restores wherever a server backup does. The shared fixture
 /// test/fixtures/backup-export.json holds both sides to it.
-const backupFormatVersion = 7;
+const backupFormatVersion = 8;
 
 /// The oldest format a device restores. Format 3 changed only household
 /// sends, which a full backup alone carries and which a device does not

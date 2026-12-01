@@ -24,6 +24,7 @@ import 'src/home/home_snapshot.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
 import 'src/home/list_controls_bar.dart';
+import 'src/shows/show_status.dart';
 import 'src/shows/list_controls.dart';
 import 'src/home/page_filter_sheet.dart';
 import 'src/home/page_filter_store.dart';
@@ -63,8 +64,6 @@ import 'src/shows/show_payload_helper.dart';
 import 'src/shows/title_identity.dart';
 import 'src/sources/source_edit_sheet.dart';
 import 'src/sources/source_helper.dart';
-import 'src/sources/source_reactivated_dialog.dart';
-import 'src/sources/source_reactivation.dart';
 import 'src/sources/sources_page.dart';
 import 'src/sources/source_mutation_service.dart';
 import 'src/settings/device_settings_dialogs.dart';
@@ -1096,7 +1095,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       title: show.title,
       service: request.service,
       status: request.status,
-      isArchived: false,
+      isArchived: show.isArchived,
       payloadUpdates: request.payloadUpdates,
     );
 
@@ -1158,7 +1157,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       show,
       title: show.title,
       service: show.service,
-      status: 'watching',
+      // Unarchiving shows interest and not a decision to start.
+      status: ShowStatus.wantToWatch,
       isArchived: false,
     );
 
@@ -1745,15 +1745,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// Suspending records when, which the Library's suspended groups and the
-  /// new-episode checks read; turning a source back on clears it. Turning
-  /// one on also restores archived caught-up shows on it with something new
-  /// since it was suspended, and lists them in a summary. All as on the
-  /// web, with no message otherwise.
+  /// new-episode checks read; turning a source back on clears it. No message,
+  /// as on the web.
   Future<void> _setSourceActive(LocalSource source, bool active) async {
-    final data = _lastSnapshot;
-    final restores = active && data != null
-        ? showsToRestoreOnReactivation(data.shows, data.sources, source)
-        : const <({LocalShow show, NewReleaseBadge badge})>[];
     try {
       await _updateLocalSource(
         source,
@@ -1765,29 +1759,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         suspendedAt: active ? null : DateTime.now().millisecondsSinceEpoch,
         isActive: active,
       );
-      for (final (:show, badge: _) in restores) {
-        await _updateLocalShow(
-          show,
-          title: show.title,
-          service: show.service,
-          status: 'watching',
-          isArchived: false,
-        );
-      }
     } catch (e) {
       debugPrint('Updating source ${source.name} failed: $e');
       _showMessage('Unable to update source status. Try again.');
       return;
     }
-    if (restores.isEmpty || !mounted) return;
-    await showSourceReactivatedDialog(
-      context: context,
-      sourceName: source.name,
-      shows: [
-        for (final (:show, :badge) in restores)
-          (title: show.title, badgeLabel: restoreBadgeLabel(show, badge)),
-      ],
-    );
   }
 
   /// The Sources page's Edit sheet. Availability is read from the current
@@ -2919,6 +2895,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onStartWatchingNewRelease: _startWatchingNewRelease,
       onDismissNewRelease: _dismissNewRelease,
       onMarkShowWatched: _markShowWatched,
+      onWatchLater: _toggleWatchLater,
+      onCaughtUp: (show) =>
+          unawaited(_setShowStatus(show, ShowStatus.caughtUp)),
       onUpdateProgress: _showUpdateProgressDialog,
       onEditNotes: _showNotesDialog,
       onArchiveMovie: _showArchiveShowDialog,
@@ -3070,6 +3049,30 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _setShowStatus(LocalShow show, String status) =>
+      _updateLocalShow(
+        show,
+        title: show.title,
+        service: show.service,
+        status: status,
+        isArchived: show.isArchived,
+      );
+
+  /// Off Watch Now without archiving, keeping the position. The card stays
+  /// for the visit, where the same button takes it back.
+  Future<void> _toggleWatchLater(LocalShow show) async {
+    if (show.status == ShowStatus.wantToWatch) {
+      await _setShowStatus(show, ShowStatus.watching);
+      return;
+    }
+    await _setShowStatus(show, ShowStatus.wantToWatch);
+    if (!mounted) return;
+    _toasts.undo(
+      'Watch later: ${show.title}',
+      () => unawaited(_setShowStatus(show, show.status)),
+    );
+  }
+
   Future<void> _dismissNewRelease(LocalShow show) async {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final latest = ShowPayloadHelper.latestAiredEpisode(
@@ -3209,6 +3212,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onArchiveShow: _showArchiveShowDialog,
       onEditNotes: _showNotesDialog,
       onRestoreShow: _restoreShow,
+      onStartWatching: _startWatchingNewRelease,
+      onWatchLater: _toggleWatchLater,
       onShareShow: _toggleShareSelection,
       shareSelection: _libraryShareSelection,
       onCancelShare: () => setState(() => _libraryShareSelection = null),

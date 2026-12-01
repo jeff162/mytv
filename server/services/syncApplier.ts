@@ -4,7 +4,13 @@
  */
 
 import { db } from "../db";
-import { isStaleShowProgressEdit, STALE_SHOW_PROGRESS } from "../showProgress";
+import {
+  isStaleShowProgressEdit,
+  isStaleWatchLater,
+  STALE_SHOW_PROGRESS,
+  STALE_WATCH_LATER,
+  watchedBeatsWatchLater,
+} from "../showProgress";
 import { isValidRating } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
 import type { SourceRow } from "../db/types";
@@ -126,6 +132,9 @@ function applyShowOperation(
     ) {
       return { status: "skipped", reason: STALE_SHOW_PROGRESS };
     }
+    if (existingShow && isStaleWatchLater(updates, baseVersions.progress ?? null, existingShow)) {
+      return { status: "skipped", reason: STALE_WATCH_LATER };
+    }
     // A versioned progress edit was judged above, with the watch time it
     // brings; every other field goes to the newest edit of that field.
     const kept = newerFields(
@@ -136,6 +145,12 @@ function applyShowOperation(
     );
     if (Object.keys(kept).length === 0) {
       return { status: "skipped", reason: "stale show update" };
+    }
+    if (
+      hasAnyKey(kept, ["currentSeason", "currentEpisode"]) &&
+      watchedBeatsWatchLater(updates, existingShow)
+    ) {
+      kept.status = "watching";
     }
     const lost = lostFields(updates, kept);
     const keptProgress = hasAnyKey(kept, ["currentSeason", "currentEpisode"]);
@@ -962,7 +977,7 @@ function sourceHasUnversionedConcernChange({
 function getShowRow(id: string, profileId: string): ShowProgressRow | null {
   const row = db
     .prepare(
-      "SELECT id, profileId, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ? AND profileId = ?",
+      "SELECT id, profileId, status, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ? AND profileId = ?",
     )
     .get(id, profileId) as ShowProgressRow | undefined;
   return row ?? null;
@@ -984,6 +999,7 @@ function showPayload(id: string, profileId: string): Record<string, unknown> | u
 interface ShowProgressRow {
   id: string;
   profileId: string;
+  status: string;
   currentSeason: number;
   currentEpisode: number;
   progressVersion: number;

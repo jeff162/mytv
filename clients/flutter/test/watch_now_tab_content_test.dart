@@ -29,6 +29,8 @@ void main() {
             onAddShow: () {},
             onStartWatchingNewRelease: (_) {},
             onDismissNewRelease: (_) {},
+            onWatchLater: (_) {},
+            onCaughtUp: (_) {},
             onMarkShowWatched: (_) {},
             onUpdateProgress: (_) {},
             onEditNotes: (_) {},
@@ -101,6 +103,8 @@ void main() {
                 onAddShow: () {},
                 onStartWatchingNewRelease: (_) {},
                 onDismissNewRelease: (_) {},
+                onWatchLater: (_) {},
+                onCaughtUp: (_) {},
                 onMarkShowWatched: (show) => watched.add(show.id),
                 onUpdateProgress: (_) {},
                 onEditNotes: (_) {},
@@ -125,7 +129,7 @@ void main() {
     expect(watched, ['Second']);
 
     // Watched again: out of episodes, but still listed, with nothing to mark.
-    final caughtUp = show('Second', 3, 'caught-up', 4000);
+    final caughtUp = show('Second', 3, 'watching', 4000);
     await pump([first, caughtUp]);
     expect(top('First'), lessThan(top('Second')));
     await tester.tap(find.text('Caught Up'));
@@ -225,7 +229,7 @@ void main() {
         id: 'suspended-release',
         profileId: 'profile-1',
         title: 'Paused Provider Show',
-        status: 'completed',
+        status: 'watching',
         updatedAt: 1782864000000,
         service: 'Dormant Plus',
         rawJson: jsonEncode({
@@ -247,7 +251,8 @@ void main() {
         id: 'too-far-behind',
         profileId: 'profile-1',
         title: 'Too Far Behind',
-        status: 'caught-up',
+        status: 'completed',
+        isArchived: true,
         updatedAt: 1782864000000,
         service: 'Netflix',
         rawJson: jsonEncode({
@@ -269,7 +274,8 @@ void main() {
         id: 'acknowledged-latest',
         profileId: 'profile-1',
         title: 'Acknowledged Latest',
-        status: 'caught-up',
+        status: 'completed',
+        isArchived: true,
         updatedAt: 1782864000000,
         service: 'Netflix',
         rawJson: jsonEncode({
@@ -334,6 +340,8 @@ void main() {
             onDismissNewRelease: (show) {
               dismissedShow = show;
             },
+            onWatchLater: (_) {},
+            onCaughtUp: (_) {},
             onMarkShowWatched: (show) {
               watchedShow = show;
             },
@@ -456,6 +464,8 @@ void main() {
               onAddShow: () {},
               onStartWatchingNewRelease: (show) {},
               onDismissNewRelease: (show) {},
+              onWatchLater: (_) {},
+              onCaughtUp: (_) {},
               onMarkShowWatched: (show) {},
               onUpdateProgress: (show) {},
               onEditNotes: (show) {},
@@ -557,6 +567,8 @@ void main() {
                 onAddShow: () {},
                 onStartWatchingNewRelease: (show) {},
                 onDismissNewRelease: (show) {},
+                onWatchLater: (_) {},
+                onCaughtUp: (_) {},
                 onMarkShowWatched: (show) {},
                 onUpdateProgress: (show) {},
                 onEditNotes: (show) {},

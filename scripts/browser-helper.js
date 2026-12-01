@@ -148,14 +148,16 @@ export const SAMPLE = {
     { title: "Alpha", currentEpisode: 1 },
     { title: "Bravo", currentEpisode: 1 },
     { title: "Charlie", currentEpisode: 1 },
-    // New Releases takes a show with exactly one unwatched episode.
-    { title: "New One", status: "caught-up", currentEpisode: 2, lastAcknowledgedEpisode: "S1E2" },
-    { title: "New Two", status: "caught-up", currentEpisode: 2, lastAcknowledgedEpisode: "S1E2" },
-    { title: "Caught Up Show", status: "caught-up", currentEpisode: 3 },
+    // New Releases takes an archived show with exactly one unwatched episode.
+    { title: "New One", status: "completed", isArchived: 1, currentEpisode: 2 },
+    { title: "New Two", status: "completed", isArchived: 1, currentEpisode: 2 },
+    { title: "Caught Up Show", currentEpisode: 3 },
+    { title: "Wanted Show", status: "want-to-watch" },
     { title: "Paused Show", service: "Hulu", currentEpisode: 1 },
     { title: "Finished Show", status: "completed", isArchived: 1, currentEpisode: 3 },
     {
       title: "Streaming Movie",
+      status: "want-to-watch",
       mediaType: "movie",
       tmdbData: { watch_providers: { flatrate: [{ provider_name: "Netflix" }] } },
     },

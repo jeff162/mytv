@@ -66,12 +66,12 @@ interface LibraryContextType {
   updateShow: (id: string, updates: ShowUpdate) => Promise<boolean>;
   deleteShow: (id: string) => Promise<void>;
   // Bumps episode/season; rolls into the next aired season when
-  // the current one is exhausted; flips status to 'caught-up' when
-  // there is no next season available. Mirrors the calculation
+  // the current one is exhausted, and marks the show watching. Mirrors the calculation
   // previously inlined in WatchNow.markWatched. Returns this click's
   // undo; the save itself continues in the background.
   markWatched: (show: AnnotatedShow) => () => void;
-  // Un-archive: clears `isArchived` and sets status back to 'watching'.
+  // Un-archive: clears `isArchived` and sets status to 'want-to-watch',
+  // because unarchiving shows interest and not a decision to start.
   restore: (show: AnnotatedShow) => Promise<void>;
   // Records the latest aired episode as acknowledged so the show
   // stops surfacing as a "New Release" until something newer airs.
@@ -193,11 +193,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       }
       const changesProgress =
         enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
-      const baseProgressVersion = changesProgress ? current?.progressVersion : undefined;
+      // Watch Later is judged against the progress too (server/showProgress.ts),
+      // but does not change it.
+      const watchLater = !changesProgress && enriched.status === "want-to-watch";
+      const baseProgressVersion =
+        changesProgress || watchLater ? current?.progressVersion : undefined;
       // The server bumps progressVersion by one on a progress change, so
       // the next click's base matches what the server will hold.
       const optimistic =
-        baseProgressVersion == null
+        baseProgressVersion == null || watchLater
           ? enriched
           : { ...enriched, progressVersion: baseProgressVersion + 1 };
       changeShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
@@ -207,7 +211,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
           await api.updateShow(id, enriched, baseProgressVersion);
           return true;
         } catch (e) {
-          if ((e as { error?: unknown })?.error === "stale show progress version") {
+          const refused = (e as { error?: unknown })?.error;
+          if (refused === "stale show progress version" || refused === "stale show watch later") {
             toast.info(
               `"${current?.title ?? "This show"}" was updated on another device, so this change wasn't saved. Showing the latest.`,
             );
@@ -254,7 +259,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         tmdbId: null,
         currentSeason: 1,
         currentEpisode: 0,
-        status: "watching",
+        status: "want-to-watch",
         posterUrl: null,
         nextEpisodeReleaseDate: null,
         lastAiredDate: null,
@@ -321,7 +326,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
 
   const restore = useCallback(
     async (show: AnnotatedShow) => {
-      await updateShow(show.id, { isArchived: 0, status: "watching" });
+      await updateShow(show.id, { isArchived: 0, status: "want-to-watch" });
     },
     [updateShow],
   );

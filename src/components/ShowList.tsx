@@ -5,7 +5,8 @@
 
 // --- Library Coordination Model ---
 // Filters the global list into three primary buckets based on status and Source state:
-// 1. Active: Default state. Shows user is watching or planning to watch.
+// 1. Active: Default state. Shows user is watching or wants to watch, the
+//    latter whether or not their source is paused.
 // 2. Suspended: Shows attached to a streaming service (Source) that the user
 //    has temporarily marked as inactive (e.g., cancelled subscription).
 // 3. Archived: Shows the user has manually retired (finished or abandoned).
@@ -16,6 +17,7 @@
 import { useState, useEffect, useCallback, memo, useMemo } from "react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import {
+  Bookmark,
   Trash2,
   List,
   Archive,
@@ -34,6 +36,7 @@ import {
   cn,
   formatDate,
   hasNewContent,
+  hasAiredSeasonData,
   isFullyWatched,
   getLibraryBadgeStatus,
   getLastWatchedEpisodeString,
@@ -63,6 +66,8 @@ import { filterShows } from "../lib/pageFilter";
 import { LetterStrip, ListControls, SearchEmptyState } from "./ListControls";
 import { matchesSearch, sortTitles } from "../lib/listControls";
 import { useListSort } from "../lib/useListSort";
+import { isWatchingStatus } from "../lib/showStatus";
+import { useWatchLater } from "../lib/useWatchLater";
 import { useHeldLayout } from "../lib/useHeldLayout";
 import { usePageFilter } from "../lib/usePageFilter";
 
@@ -74,6 +79,8 @@ const ShowCard = memo(
     setArchiveMode,
     setShowUpdateModal,
     restoreShow,
+    startWatching,
+    watchLater,
     deleteShow,
     deletingId,
     setDeletingId,
@@ -181,7 +188,7 @@ const ShowCard = memo(
                     ? "New Episodes"
                     : effectiveStatus === "archived"
                       ? "Archived"
-                      : effectiveStatus.replace("-", " ");
+                      : effectiveStatus.replaceAll("-", " ");
                 return (
                   <span
                     className={cn(
@@ -207,6 +214,37 @@ const ShowCard = memo(
               "{show.comments}"
             </p>
           )}
+
+          {!show.isArchived &&
+            (show.status === "want-to-watch" || isWatchingStatus(show.status)) && (
+              <div className="flex items-center gap-2 mt-2">
+                {/* A show said to be caught up with nothing known to have aired
+                  says nothing more by itself, so its user says there is more. */}
+                {(show.status === "want-to-watch" ||
+                  (show.status === "caught-up" && !hasAiredSeasonData(show))) && (
+                  <button
+                    onClick={() => startWatching(show)}
+                    disabled={show.isSuspended}
+                    className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
+                  >
+                    {show.status === "want-to-watch" ? "Start Watching" : "There's More"}
+                  </button>
+                )}
+                {isWatchingStatus(show.status) && (
+                  <button
+                    onClick={() => watchLater(show)}
+                    className="text-[10px] font-bold text-zinc-400 flex items-center gap-1 hover:text-indigo-500 transition-all w-fit"
+                  >
+                    <Bookmark size={10} /> Watch Later
+                  </button>
+                )}
+                {show.isSuspended && show.status === "want-to-watch" && (
+                  <span className="text-[8px] font-black text-amber-600 dark:text-amber-500 bg-amber-50 dark:bg-amber-500/10 px-1.5 py-0.5 rounded uppercase border border-amber-100 dark:border-amber-500/20">
+                    Source Paused
+                  </span>
+                )}
+              </div>
+            )}
 
           {!show.isArchived ? (
             <div className="flex items-center gap-3 mt-2">
@@ -304,7 +342,7 @@ const ShowCard = memo(
 );
 
 export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
-  const { shows, sources, loading, deleteShow, restore } = useLibrary();
+  const { shows, sources, loading, deleteShow, restore, updateShow } = useLibrary();
   const [activeTab, setActiveTab] = useState<"active" | "archived" | "suspended">("active");
   const [filterNewOnly, setFilterNewOnly] = useState(false);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
@@ -322,6 +360,14 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
       setIsShareMode(false);
     }
   }, [showShareModal, shareShowIds]);
+
+  // Recorded as watched now, so it heads Available Now.
+  const startWatching = useCallback(
+    (show: AnnotatedShow) => updateShow(show.id, { status: "watching", lastWatchedAt: Date.now() }),
+    [updateShow],
+  );
+
+  const watchLater = useWatchLater();
 
   const handleShareClick = useCallback(
     (id: string) => {
@@ -657,6 +703,8 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     setArchiveMode={setArchiveMode}
                     setShowUpdateModal={setShowUpdateModal}
                     restoreShow={restore}
+                    startWatching={startWatching}
+                    watchLater={watchLater}
                     deleteShow={deleteShow}
                     deletingId={deletingId}
                     setDeletingId={setDeletingId}

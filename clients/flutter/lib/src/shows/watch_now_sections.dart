@@ -5,6 +5,7 @@ import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import 'movie_availability.dart';
 import 'show_payload_helper.dart';
+import 'show_status.dart';
 
 typedef WatchNowSectionLists = ({
   List<LocalShow> newReleases,
@@ -16,19 +17,19 @@ typedef WatchNowSectionLists = ({
 /// The shared fixture `test/fixtures/show-parity.json` holds both clients to
 /// the same result, so change them together.
 /// - Available Now: watching shows that are not archived or suspended and
-///   have an aired episode left, most recently watched (else added) first.
-///   Without TMDB season data a show counts as having nothing left.
-/// - New Releases: every other show with something new (see
-///   [ShowPayloadHelper.hasNewContent]); a suspended show counts only what
-///   aired after the suspension. Listed in the order given, which is most
-///   recently changed first.
+///   are not caught up, most recently watched (else added) first. A caught-up
+///   show comes back by itself, however many episodes have aired.
+/// - New Releases: archived shows, and watching shows on a paused source,
+///   with something new (see [ShowPayloadHelper.hasNewContent]); a suspended
+///   show counts only what aired after the suspension. Listed in the order
+///   given, which is most recently changed first.
 /// - Movies are in neither: they have their own view
 ///   (`movie_availability.dart`).
 class WatchNowSections {
   const WatchNowSections._();
 
   static bool isActiveWatching(LocalShow show, {required bool suspended}) {
-    return !show.isArchived && !suspended && show.status == 'watching';
+    return !show.isArchived && !suspended && ShowStatus.isWatching(show.status);
   }
 
   static bool isAvailableNow(LocalShow show, {required bool suspended}) {
@@ -36,7 +37,7 @@ class WatchNowSections {
         !isActiveWatching(show, suspended: suspended)) {
       return false;
     }
-    return ShowPayloadHelper.hasAvailableContent(
+    return !ShowPayloadHelper.isCaughtUp(
       ShowPayloadHelper.decodeObjectMap(show.rawJson),
     );
   }

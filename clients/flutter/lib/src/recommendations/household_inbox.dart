@@ -14,7 +14,7 @@ import 'share_bundle.dart';
 /// rule the accept uses, except for a private profile, whose lists only
 /// its device has ([IncomingShowContext.existing]).
 enum ExistingShow {
-  watching('Already Watching'),
+  watching('Already in Library'),
   archived('Already Watched'),
   recommendation('Already in Recs');
 

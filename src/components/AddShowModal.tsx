@@ -22,12 +22,8 @@ import {
   sortSeasonsByAirDate,
   storedSeasonEpisodes,
 } from "../lib/utils";
-import type {
-  SearchResult,
-  ShowStatus,
-  TmdbSearchSuggestion,
-  TmdbSeasonDetails,
-} from "../lib/types";
+import type { SearchResult, TmdbSearchSuggestion, TmdbSeasonDetails } from "../lib/types";
+import { addedStatus } from "../lib/showStatus";
 import ServicePicker from "./ServicePicker";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
@@ -40,7 +36,7 @@ import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
 const EMPTY_CUSTOM_INFO = {
   season: 1,
   episode: 0,
-  status: "watching" as ShowStatus,
+  caughtUp: false,
   service: "",
   title: "",
   mediaType: "tv" as MediaType,
@@ -79,7 +75,7 @@ export default function AddShowModal({
   const [customInfo, setCustomInfo] = useState<{
     season: number;
     episode: number;
-    status: ShowStatus;
+    caughtUp: boolean;
     service: string;
     title: string;
     // Manual entry's TV / Movie choice; a TMDB result carries its own.
@@ -90,6 +86,11 @@ export default function AddShowModal({
   // hand takes nothing from an earlier result, least of all its TMDB id
   // under a different media type.
   const picked = step === "confirm" ? details : null;
+  // A position or being caught up starts the show without being told to.
+  const started =
+    customInfo.caughtUp ||
+    customInfo.episode > 0 ||
+    customInfo.season > (firstRegularSeason(details?.seasons ?? []) ?? 1);
   const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
   // A movie has no position to set and no service to pick: its
   // availability comes from all its TMDB providers (architecture.md →
@@ -268,7 +269,7 @@ export default function AddShowModal({
     }
   }, [details?.tmdbId, details?.mediaType, details?.tmdbData, customInfo.season]);
 
-  const handleSave = async () => {
+  const handleSave = async (start: boolean) => {
     if (!activeProfile) return;
 
     try {
@@ -287,14 +288,14 @@ export default function AddShowModal({
 
       // A movie keeps the default position, which nothing reads, whatever
       // the form held for an earlier TV result.
-      const status: ShowStatus = isMovie ? "watching" : customInfo.status;
       if (isMovie) {
         finalSeason = EMPTY_CUSTOM_INFO.season;
         finalEpisode = EMPTY_CUSTOM_INFO.episode;
       }
 
       // When "Caught Up" is clicked, ensure we set the currently watched progress to the latest
-      if (status === "caught-up") {
+      const caughtUp = !isMovie && customInfo.caughtUp;
+      if (caughtUp) {
         const latest = getLatestEpisodeFromData(dataForLatest);
         if (latest) {
           finalSeason = latest.season;
@@ -327,7 +328,15 @@ export default function AddShowModal({
         tmdbId: picked?.tmdbId || null,
         currentSeason: finalSeason,
         currentEpisode: finalEpisode,
-        status,
+        status: addedStatus({
+          isMovie,
+          start,
+          caughtUp,
+          hasAired: !!getLatestEpisodeFromData(dataForLatest),
+          season: finalSeason,
+          episode: finalEpisode,
+          firstSeason: firstRegularSeason(details?.seasons ?? []) ?? 1,
+        }),
         posterUrl: picked?.posterUrl || "",
         nextEpisodeReleaseDate: picked?.nextEpisodeReleaseDate || null,
         lastAiredDate: picked?.lastAiredDate || null,
@@ -480,8 +489,8 @@ export default function AddShowModal({
                                   )}
                                   {s.isTracking && (
                                     <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded-sm bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300">
-                                      {s.existingStatus === "caught-up"
-                                        ? "Caught Up"
+                                      {s.existingStatus === "want-to-watch"
+                                        ? "Want to Watch"
                                         : s.existingStatus === "archived"
                                           ? "Archived"
                                           : s.existingStatus === "completed"
@@ -613,7 +622,7 @@ export default function AddShowModal({
                           <select
                             id="add-show-season"
                             name="add-show-season"
-                            disabled={customInfo.status === "caught-up"}
+                            disabled={customInfo.caughtUp}
                             className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
                             value={customInfo.season}
                             onChange={(e) =>
@@ -637,7 +646,7 @@ export default function AddShowModal({
                             name="add-show-season"
                             type="number"
                             min="1"
-                            disabled={customInfo.status === "caught-up"}
+                            disabled={customInfo.caughtUp}
                             className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
                             value={customInfo.season || ""}
                             placeholder="Season #"
@@ -662,7 +671,7 @@ export default function AddShowModal({
                             <select
                               id="add-show-episode"
                               name="add-show-episode"
-                              disabled={loadingEpisodes || customInfo.status === "caught-up"}
+                              disabled={loadingEpisodes || customInfo.caughtUp}
                               className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-sm appearance-none cursor-pointer disabled:opacity-30 transition-all shadow-sm"
                               value={customInfo.episode}
                               onChange={(e) =>
@@ -690,7 +699,7 @@ export default function AddShowModal({
                             name="add-show-episode"
                             type="number"
                             min="0"
-                            disabled={customInfo.status === "caught-up"}
+                            disabled={customInfo.caughtUp}
                             className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-3 py-2.5 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm disabled:opacity-30 transition-all shadow-sm"
                             value={customInfo.episode || ""}
                             placeholder="Not started"
@@ -711,26 +720,22 @@ export default function AddShowModal({
                           I'm Caught Up
                         </p>
                         <p className="text-[10px] font-bold text-zinc-400 leading-tight">
-                          Archive and wait for new episodes
+                          Watching, waiting for new episodes
                         </p>
                       </div>
                       <button
                         onClick={() => {
-                          const isCaughtUp = customInfo.status === "caught-up";
-                          setCustomInfo({
-                            ...customInfo,
-                            status: isCaughtUp ? "watching" : "caught-up",
-                          });
+                          setCustomInfo({ ...customInfo, caughtUp: !customInfo.caughtUp });
                         }}
                         className={cn(
                           "w-11 h-6 rounded-full transition-all relative flex items-center px-1 border-2",
-                          customInfo.status === "caught-up"
+                          customInfo.caughtUp
                             ? "bg-indigo-600 border-indigo-600"
                             : "bg-zinc-100 dark:bg-zinc-800 border-zinc-200 dark:border-zinc-700",
                         )}
                       >
                         <motion.div
-                          animate={{ x: customInfo.status === "caught-up" ? 20 : 0 }}
+                          animate={{ x: customInfo.caughtUp ? 20 : 0 }}
                           className="w-3.5 h-3.5 bg-white rounded-full shadow-sm"
                         />
                       </button>
@@ -778,14 +783,23 @@ export default function AddShowModal({
                     Back
                   </button>
                   <button
-                    onClick={handleSave}
+                    onClick={() => void handleSave(false)}
                     disabled={loading || (step === "manual" && !customInfo.title)}
                     className="flex-1 bg-indigo-600 text-white py-3.5 rounded-2xl font-black uppercase tracking-widest shadow-xl shadow-indigo-100 dark:shadow-none hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-30 flex items-center justify-center gap-2"
                   >
                     {loading && <Loader2 size={16} className="animate-spin" />}
-                    Add to Library
+                    {isMovie || !started ? "Want to Watch" : "Add to Watching"}
                   </button>
                 </div>
+                {!isMovie && !started && (
+                  <button
+                    onClick={() => void handleSave(true)}
+                    disabled={loading || (step === "manual" && !customInfo.title)}
+                    className="w-full py-2 rounded-2xl text-xs font-black uppercase tracking-widest text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-900/30 transition-colors disabled:opacity-30"
+                  >
+                    Start Watching
+                  </button>
+                )}
               </div>
             )}
           </div>

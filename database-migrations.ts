@@ -6,6 +6,9 @@
 import crypto from "crypto";
 import Database from "better-sqlite3";
 import { matchFriendByName, recommenderId } from "./src/lib/recommenders";
+import { convertedStatus } from "./src/lib/showStatus";
+import { hasAiredSeasonData } from "./src/lib/utils";
+import type { Show } from "./src/lib/types";
 import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommenderConversion";
 
 /**
@@ -27,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 36;
+export const LATEST_SCHEMA_VERSION = 37;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -1668,6 +1671,28 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // Flutter keeps it in the show's rawJson, so needs no upgrade.
       console.log("[DB] Migration v36: Movie availableSince");
       addColumnIfMissing(db, "shows", "availableSince", "INTEGER");
+    },
+    37: (db) => {
+      // Show status is what the user decided, with want-to-watch, and caught
+      // up is worked out (src/lib/showStatus.ts). Flutter's local database
+      // version 13 converts the device's own copies the same way, so this
+      // leaves updatedAt alone and records no field edit.
+      console.log("[DB] Migration v37: Want to Watch");
+      const shows = db
+        .prepare(
+          "SELECT id, status, isArchived, mediaType, currentSeason, currentEpisode, lastWatchedAt, tmdbData FROM shows",
+        )
+        .all() as Show[];
+      const update = db.prepare("UPDATE shows SET status = ? WHERE id = ?");
+      for (const show of shows) {
+        const status = convertedStatus({
+          ...show,
+          isArchived: !!show.isArchived,
+          isMovie: show.mediaType === "movie",
+          hasAired: hasAiredSeasonData(show),
+        });
+        if (status !== show.status) update.run(status, show.id);
+      }
     },
   };
 

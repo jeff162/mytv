@@ -69,7 +69,8 @@ export interface ProfileUpdate {
 
 // --- Show ---
 
-export type ShowStatus = "watching" | "caught-up" | "archived" | "completed";
+// What each means is in showStatus.ts.
+export type ShowStatus = "want-to-watch" | "watching" | "caught-up" | "archived" | "completed";
 
 export interface Show {
   id: string;

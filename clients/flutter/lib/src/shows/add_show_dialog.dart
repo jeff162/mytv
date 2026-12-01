@@ -18,6 +18,7 @@ import 'media_type_widgets.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
+import 'show_status.dart';
 import 'title_identity.dart';
 
 class CreateShowRequest {
@@ -50,7 +51,7 @@ class CreateShowRequest {
 /// `AddShowModal` uses the same labels.
 String trackedShowLabel(String status) {
   return switch (status) {
-    'caught-up' => 'Caught Up',
+    ShowStatus.wantToWatch => 'Want to Watch',
     'archived' => 'Archived',
     'completed' => 'Completed',
     _ => 'Tracking',
@@ -410,7 +411,21 @@ class _AddShowDialogState extends State<_AddShowDialog> {
           (_step == _Step.manual &&
               _manualTitleController.text.trim().isNotEmpty));
 
-  void _save() {
+  /// Where a show not started is: its first regular season, or 1.
+  int get _firstSeason => _step == _Step.confirm
+      ? firstRegularSeason(seasonOptions(_tmdbData)) ?? 1
+      : 1;
+
+  /// A position or being caught up starts the show without being told to.
+  bool get _started =>
+      _caughtUp ||
+      (_step == _Step.manual
+          ? (int.tryParse(_episodeController.text.trim()) ?? 0) > 0 ||
+                (int.tryParse(_seasonController.text.trim()) ?? 1) >
+                    _firstSeason
+          : _episode > 0 || _season > _firstSeason);
+
+  void _save({bool start = false}) {
     if (!_canSave) return;
     final bundle = _step == _Step.confirm ? _bundle : null;
     final tmdbData = _step == _Step.confirm ? _tmdbData : null;
@@ -446,7 +461,15 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       CreateShowRequest(
         title: title,
         service: service.isEmpty ? null : service,
-        status: caughtUp ? 'caught-up' : 'watching',
+        status: ShowStatus.added(
+          isMovie: isMovie,
+          start: start,
+          caughtUp: caughtUp,
+          hasAired: latest != null,
+          season: season,
+          episode: episode,
+          firstSeason: _firstSeason,
+        ),
         mediaType: _mediaType,
         tmdbBundle: bundle == null
             ? null
@@ -726,6 +749,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                         else
                           TextField(
                             controller: _seasonController,
+                            // The add button names where the title goes.
+                            onChanged: (_) => setState(() {}),
                             keyboardType: TextInputType.number,
                             textAlign: TextAlign.center,
                             style: fieldText,
@@ -797,6 +822,8 @@ class _AddShowDialogState extends State<_AddShowDialog> {
                         else
                           TextField(
                             controller: _episodeController,
+                            // The add button names where the title goes.
+                            onChanged: (_) => setState(() {}),
                             keyboardType: TextInputType.number,
                             textAlign: TextAlign.center,
                             style: fieldText,
@@ -859,9 +886,28 @@ class _AddShowDialogState extends State<_AddShowDialog> {
               ),
             ),
             const SizedBox(width: 12),
-            Expanded(child: _AddButton(onPressed: _canSave ? _save : null)),
+            Expanded(
+              child: _AddButton(
+                label: _isMovie || !_started
+                    ? 'WANT TO WATCH'
+                    : 'ADD TO WATCHING',
+                onPressed: _canSave ? () => _save() : null,
+              ),
+            ),
           ],
         ),
+        if (!_isMovie && !_started)
+          TextButton(
+            onPressed: _canSave ? () => _save(start: true) : null,
+            child: const Text(
+              'START WATCHING',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w900,
+                letterSpacing: 1.2,
+              ),
+            ),
+          ),
       ],
     );
   }
@@ -1326,7 +1372,7 @@ class _CaughtUpSwitch extends StatelessWidget {
                     ),
                   ),
                   Text(
-                    'Archive and wait for new episodes',
+                    'Watching, waiting for new episodes',
                     style: TextStyle(
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -1346,7 +1392,9 @@ class _CaughtUpSwitch extends StatelessWidget {
 }
 
 class _AddButton extends StatelessWidget {
-  const _AddButton({required this.onPressed});
+  const _AddButton({required this.label, required this.onPressed});
+
+  final String label;
 
   final VoidCallback? onPressed;
 
@@ -1364,7 +1412,7 @@ class _AddButton extends StatelessWidget {
           child: Padding(
             padding: const EdgeInsets.symmetric(vertical: 14),
             child: Text(
-              'ADD TO LIBRARY',
+              label,
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 14,

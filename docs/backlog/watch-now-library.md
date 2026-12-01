@@ -4,8 +4,10 @@ Watch Now becomes the shows the user is watching, whether or not an episode is o
 everything, with a filter for each state, and both pages get better ways to find a title. Both clients
 get the same design.
 
-The design under [Settled](#settled) is agreed. Search, sort and the letter strip are built, on today's
-pages; the rest is not. [To settle](#to-settle) lists what the design leaves open.
+The design under [Settled](#settled) is agreed. Search, sort, the letter strip and the status with its
+rules (_Show status_ in [architecture.md](../architecture.md#show-status)) are built, on today's pages.
+Watch Now's tabs and Library's state filter are not: see [Order of work](#order-of-work).
+[To settle](#to-settle) lists what the design leaves open.
 
 ## Why
 
@@ -37,7 +39,8 @@ position and what has aired, so it is worked out rather than stored.
 - **A new show starts as Want to Watch**, unless the user enters a position or chooses Start Watching
   while adding it.
 - **Watch Later** takes a show off Watch Now without archiving it. It becomes Want to Watch and keeps its
-  position.
+  position. It is on the Watch Now card and on every watching show's Library card, or a caught-up or
+  suspended show could not be put aside.
 - **Existing shows:** one with no watched episodes and no last-watched date becomes Want to Watch. Every
   other show that is not archived becomes Watching.
 
@@ -80,7 +83,7 @@ visit.
   only watching shows. Otherwise pausing a source takes its shows out of the list of things to watch
   next, which is the list that shows what turning it on would bring.
 - **Unarchive** puts a show in Want to Watch, because unarchiving shows interest and not a decision to
-  start. Undoing an archive still restores the state it had.
+  start.
 - **Update Progress** changes only the position, with a shortcut to the latest aired episode. Saving a new
   position on a Want to Watch show starts it.
 - **Source reactivation goes.** Turning a source on unarchives the archived `caught-up` shows with
@@ -89,29 +92,19 @@ visit.
 
 ## To settle
 
-1. **Edits that meet in sync.** Watch Later on one device and Watched on another can both be waiting.
-   Watched carries a position and a progress version; a status change alone does not. Decide which wins,
-   and confirm neither loses the position.
-2. **Caught Up when an ended show returns.** Recommended: nothing special. TMDB's status and dates decide
+1. **Caught Up when an ended show returns.** Recommended: nothing special. TMDB's status and dates decide
    its group each time.
-3. **The page filter with the state filter.** Library reads different filter groups on Archive than on
+2. **The page filter with the state filter.** Library reads different filter groups on Archive than on
    its other tabs (_Page filter_ in [architecture.md](../architecture.md#page-filter)). Recommended: All,
    Want to Watch and Archive offer Type, because they hold movies too.
 
-## What it touches
-
-- **The status value:** `ShowStatus` and the Flutter payload helper, the server's inserts and sync
-  applier, every default of `watching`, and a migration in both databases. Archived `caught-up` rows
-  become `completed`.
-- **The rules, in both clients:** `watchNowSections`, `libraryGroups`, `hasNewContent` and the badges,
-  `getWatchedProgressUpdate`, `isCompletedArchive` and source reactivation, with the
-  `show-parity.json` cases that hold them together.
-- **Where a show enters or changes state:** Add Title and its search badges, Accept, share import and the
-  household inbox, Update Progress, Archive and Unarchive, Start Watching.
-- **Backups:** an export holds the new status, and an import of an older one maps it as the migration
-  does.
-- **Docs:** a new ADR, since [ADR-019](../decisions.md) reads the stored `caught-up`; _Notification
-  System_ and _Where a movie lives_ in architecture.md; the parity rows; and the user guide.
+3. **The card of an unwatched movie in Library.** Library shows a movie only once watched, so Want to Watch
+   needs a card for one not watched. Recommended: the Library card with the availability line of the Watch
+   Now movie card in place of the progress line, and Watched in place of Start Watching.
+4. **Cards on the Caught Up tab.** Recommended: the Available card, with Watched disabled and reading Caught
+   Up. A show its user said they were caught up on has There's More, as on its Library card today.
+5. **The new-episode badges on Library's tabs.** A tab's count is a filter for New only today. A watching
+   show with something new is on Watch Now, so the counts may earn a place only on Suspended and Archive.
 
 [watched-episodes.md](watched-episodes.md) replaces the position with a set of watched episodes. The two
 fit together, since this makes caught up something worked out, but both change the same rules, so they
@@ -119,7 +112,21 @@ should not be built at the same time.
 
 ## Order of work
 
-1. **The status and its rules:** the migration, sync, the shared rules and their fixtures, in both
-   clients and the server together, because a client that does not know Want to Watch would misplace it.
-2. **The pages:** Watch Now's tabs and Library's state filter, each tried in both clients before the next.
-   Until this lands, today's pages need a place for Want to Watch: Library Active.
+Watch Now's tabs, then Library's state filter, each tried in both clients. Until then a caught-up show and
+a Want to Watch show are both in Library Active, and the cards carry Start Watching, There's More and Watch Later.
+
+The held layout, search, sort and letter strip are keyed by what a page lists (`useHeldLayout` and
+`HeldLayoutBuilder`, `SortList`), so a new tab or state gets a layout and a sort of its own by adding a
+key. `SortList` and the page filter's pages are named after today's Library tabs and change with them.
+
+### Not yet tried by the user
+
+What tests cannot judge in the steps built so far. Remove a line once it has been tried.
+
+- The migration on real data: what becomes Want to Watch, and the caught-up shows that return to Available.
+- Watched and Watch Later meeting in sync: offline on a phone mark an episode watched, on the web choose
+  Watch Later, then reconnect. The show is Watching with the episode counted.
+- On a phone, light and dark: the bookmark and Watch Later, Start Watching, the search box and sort fit and
+  read well; the search box does not zoom the page; the letter strip follows a drag.
+- Pull to refresh on Android and on an iPhone's home screen, and where its spinner appears on Library
+  (`edgeOffset`, set by estimate).

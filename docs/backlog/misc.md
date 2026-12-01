@@ -105,11 +105,10 @@ place of the one picked. Flutter opens the picked show by its TMDB id. The fix i
 its id, which needs a server route that returns the same show details as `/api/search` for a given TMDB id.
 Found during the Flutter Add Title port and left out to keep that work to Flutter.
 
-### Web Undo of Accept leaves the card marked Already Watching
+### Web Undo of Accept leaves the card marked Already in Library
 
 On the web, undoing an Accept deletes the new show with `api.deleteShow` and adds the recommendation
-back (`RecList.tsx`), but nothing refetches the library, so the restored card still says "Already
-Watching" and hides Accept until the page reloads. Deleting the show through the shows context, rather
+back (`RecList.tsx`), but nothing refetches the library, so the restored card still says "Already in Library" and hides Accept until the page reloads. Deleting the show through the shows context, rather
 than the API directly, would drop it from the list the card checks.
 
 ### Web Notes dialog stores an empty string for no notes

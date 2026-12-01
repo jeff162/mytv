@@ -290,7 +290,8 @@ class ShowMutationService {
     );
     // Nothing the server keeps changed, so there is nothing to save or send.
     if (operation == null) return;
-    if (operation.containsKey('baseVersions')) {
+    // Watch Later carries a version too, but does not move the progress.
+    if (operation.containsKey('currentEpisode')) {
       // The server assigns progress versions; this is the one it will give
       // the edit, so the next edit made before a sync builds on it.
       payload['progressVersion'] =

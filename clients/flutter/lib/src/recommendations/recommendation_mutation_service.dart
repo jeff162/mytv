@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import '../tmdb/tmdb_models.dart';
@@ -181,7 +182,7 @@ class RecommendationMutationService {
       profileId: recommendation.profileId,
       title: recommendation.title,
       service: showService,
-      status: 'watching',
+      status: ShowStatus.wantToWatch,
       isArchived: false,
       updatedAt: now,
       existingPayload: const <String, Object?>{},
@@ -197,7 +198,7 @@ class RecommendationMutationService {
       id: showId,
       profileId: recommendation.profileId,
       title: recommendation.title,
-      status: 'watching',
+      status: ShowStatus.wantToWatch,
       updatedAt: now,
       service: showService,
       rawJson: jsonEncode(showPayload),

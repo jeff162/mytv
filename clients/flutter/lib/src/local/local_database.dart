@@ -8,6 +8,7 @@ import 'package:sqflite/sqflite.dart';
 import '../config/client_config.dart';
 import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
+import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import 'database_location.dart';
 import 'local_models.dart';
@@ -16,7 +17,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 12;
+  static const int schemaVersion = 13;
   Database? _db;
   Future<void>? _initializing;
 
@@ -101,6 +102,9 @@ class LocalDatabase {
               definition: _mediaTypeColumn,
             );
           }
+        }
+        if (oldVersion < 13) {
+          await _migrateToVersion13(db);
         }
       },
     );
@@ -287,6 +291,55 @@ class LocalDatabase {
         {'payloadJson': jsonEncode(payload)},
         where: 'id = ?',
         whereArgs: [item['id']],
+      );
+    }
+  }
+
+  /// Show status is what the user decided, with want-to-watch
+  /// (`show_status.dart`), as the server's migration 37 makes it. A show not
+  /// yet sent to the server is converted in its queued create as well.
+  Future<void> _migrateToVersion13(Database db) async {
+    Map<String, Object?>? decode(Object? json) {
+      if (json is! String) return null;
+      try {
+        final decoded = jsonDecode(json);
+        return decoded is Map ? decoded.cast<String, Object?>() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    for (final row in await db.query('shows')) {
+      final payload = decode(row['rawJson']) ?? <String, Object?>{};
+      final status = ShowPayloadHelper.convertedStatus({
+        ...payload,
+        'status': row['status'],
+        'isArchived': row['isArchived'],
+      });
+      await db.update(
+        'shows',
+        {
+          'status': status,
+          if (row['rawJson'] != null)
+            'rawJson': jsonEncode({...payload, 'status': status}),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+    final creates = await db.query(
+      'sync_queue',
+      where: "lower(entityType) = 'show' AND action = 'create'",
+    );
+    for (final row in creates) {
+      final payload = decode(row['payloadJson']);
+      if (payload == null) continue;
+      payload['status'] = ShowPayloadHelper.convertedStatus(payload);
+      await db.update(
+        'sync_queue',
+        {'payloadJson': jsonEncode(payload)},
+        where: 'id = ?',
+        whereArgs: [row['id']],
       );
     }
   }

@@ -158,7 +158,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 7,
+      "backupFormat": 8,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -325,11 +325,11 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "cfe5cd2e8a851d507aad9bbe6137007cc9bf442068cadb9f063084b85f1edf7a"
+      "integrityHash": "52139c43a9f721e3866feb84b920a21f75de1daebc833af8bceeff9502357c88"
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 7,
+      "backupFormat": 8,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -417,7 +417,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "12baf9bf6cbdc3979cb7b99918c7b5fb60f8da521f3dcdd2c0af3773b0077e92"
+      "integrityHash": "57b93f50102a37720b5fdaf3ee4b279d530e73e40b84d49ca3cc189534644f3c"
     }
   },
   "hashVectors": [

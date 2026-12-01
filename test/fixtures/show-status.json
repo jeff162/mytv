@@ -1,0 +1,223 @@
+{
+  "converted": [
+    {
+      "id": "never started",
+      "show": {
+        "status": "watching",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": "want-to-watch"
+    },
+    {
+      "id": "partway",
+      "show": {
+        "status": "watching",
+        "currentSeason": 1,
+        "currentEpisode": 2
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "a later season with no episode",
+      "show": {
+        "status": "watching",
+        "currentSeason": 2,
+        "currentEpisode": 0
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "started from New Releases",
+      "show": {
+        "status": "watching",
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "lastWatchedAt": 5
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "caught up by what has aired",
+      "show": {
+        "status": "caught-up",
+        "hasAired": true,
+        "currentSeason": 1,
+        "currentEpisode": 9
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "caught up with nothing known to have aired",
+      "show": {
+        "status": "caught-up",
+        "currentSeason": 1,
+        "currentEpisode": 9
+      },
+      "expected": "caught-up"
+    },
+    {
+      "id": "archived as caught up",
+      "show": {
+        "status": "caught-up",
+        "isArchived": true,
+        "hasAired": true
+      },
+      "expected": "completed"
+    },
+    {
+      "id": "finished early",
+      "show": {
+        "status": "archived",
+        "isArchived": true
+      },
+      "expected": "archived"
+    },
+    {
+      "id": "completed",
+      "show": {
+        "status": "completed",
+        "isArchived": true
+      },
+      "expected": "completed"
+    },
+    {
+      "id": "a movie not watched",
+      "show": {
+        "status": "watching",
+        "isMovie": true,
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": "want-to-watch"
+    },
+    {
+      "id": "a watched movie",
+      "show": {
+        "status": "completed",
+        "isArchived": true,
+        "isMovie": true
+      },
+      "expected": "completed"
+    },
+    {
+      "id": "no status",
+      "show": {
+        "currentEpisode": 0
+      },
+      "expected": "want-to-watch"
+    }
+  ],
+  "added": [
+    {
+      "id": "plain",
+      "added": {},
+      "expected": "want-to-watch"
+    },
+    {
+      "id": "started",
+      "added": {
+        "start": true
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "with an episode",
+      "added": {
+        "episode": 3
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "at a later season",
+      "added": {
+        "season": 2
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "a show whose first season is not 1",
+      "added": {
+        "season": 2,
+        "firstSeason": 2
+      },
+      "expected": "want-to-watch"
+    },
+    {
+      "id": "caught up",
+      "added": {
+        "caughtUp": true,
+        "hasAired": true,
+        "episode": 9
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "caught up with nothing known to have aired",
+      "added": {
+        "caughtUp": true
+      },
+      "expected": "caught-up"
+    },
+    {
+      "id": "a movie, whatever the form holds",
+      "added": {
+        "isMovie": true,
+        "start": true,
+        "episode": 3
+      },
+      "expected": "want-to-watch"
+    }
+  ],
+  "progress": [
+    {
+      "id": "a new position starts it",
+      "progress": {
+        "status": "want-to-watch",
+        "moved": true
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "only the service changed",
+      "progress": {
+        "status": "want-to-watch"
+      },
+      "expected": "want-to-watch"
+    },
+    {
+      "id": "caught up by what has aired",
+      "progress": {
+        "status": "want-to-watch",
+        "caughtUp": true,
+        "hasAired": true
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "caught up with nothing known to have aired",
+      "progress": {
+        "status": "watching",
+        "caughtUp": true
+      },
+      "expected": "caught-up"
+    },
+    {
+      "id": "there is more after all",
+      "progress": {
+        "status": "caught-up",
+        "moved": true
+      },
+      "expected": "watching"
+    },
+    {
+      "id": "an archived show",
+      "progress": {
+        "status": "archived",
+        "isArchived": true,
+        "moved": true
+      },
+      "expected": "archived"
+    }
+  ]
+}

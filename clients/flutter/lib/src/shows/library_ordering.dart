@@ -5,6 +5,7 @@ import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import 'movie_availability.dart';
 import 'show_payload_helper.dart';
+import 'show_status.dart';
 
 typedef LibraryBuckets = ({
   List<LocalShow> active,
@@ -67,7 +68,8 @@ class LibraryOrdering {
         archived.add(show);
       } else if (MovieAvailabilityRules.isMovie(show)) {
         continue;
-      } else if (SourceHelper.isShowSuspended(show, sources)) {
+      } else if (show.status != ShowStatus.wantToWatch &&
+          SourceHelper.isShowSuspended(show, sources)) {
         suspended.add(show);
       } else {
         active.add(show);
@@ -101,11 +103,9 @@ class LibraryOrdering {
           name: name,
           shows: grouped[name]!
             ..sort((a, b) {
-              final aWatching = a.status == 'watching' ? 0 : 1;
-              final bWatching = b.status == 'watching' ? 0 : 1;
-              if (aWatching != bWatching) {
-                return aWatching.compareTo(bWatching);
-              }
+              final aCaughtUp = _isCaughtUp(a);
+              final bCaughtUp = _isCaughtUp(b);
+              if (aCaughtUp != bCaughtUp) return aCaughtUp ? 1 : -1;
               return compareNames(a.title, b.title);
             }),
         ),
@@ -130,6 +130,11 @@ class LibraryOrdering {
     );
     return (finishedEarly: finishedEarly, completed: completed);
   }
+
+  static bool _isCaughtUp(LocalShow show) => ShowPayloadHelper.isCaughtUp({
+    ...ShowPayloadHelper.decodeObjectMap(show.rawJson),
+    'status': show.status,
+  });
 
   static int _lastWatchedAtMillis(LocalShow show) {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);

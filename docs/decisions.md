@@ -287,8 +287,7 @@ counts: a show archived with nothing left to watch is still told about its
 next season, because only Finished Early shows never surface new episodes.
 Announced seasons with no aired episodes do not count against it. An archived
 show's badge reads the stored status, so it always matches the group it is
-listed under. An archived `caught-up` show (older data) counts as Completed
-for both, since it too had watched everything aired.
+listed under.
 
 The web's archive button and its card badge used to decide differently: the
 button compared the position against TMDB's season count, and the badge said
@@ -416,3 +415,22 @@ device's comparison is there so the user sees the collision.
 The alternative was native Flutter as the installed app everywhere. That needs Apple's paid developer
 program on iPhone (ADR-020) and sideloading on Android, which is too much to ask of a household, and it
 would have left the React app as a client on its way out while desktops had no better one.
+
+## ADR-024: A show's status is what its user decided, and caught up is worked out
+
+**Status:** Accepted. Refines ADR-019.
+
+Status used to mix two things: what the user had decided (watching, archived)
+and where they stood (caught up). Nothing said "interested, not started", so
+every added show was one being watched, and a caught-up show had to be asked
+about again for each new episode, or dropped from view once it had two.
+
+Want to Watch is a stored status because it cannot be worked out: "added but
+never watched" does not describe a show put aside partway. Caught up is not
+stored, because it follows from the position and what has aired, and a stored
+copy goes stale by itself the day an episode airs. The exception is a show with
+nothing known to have aired, where only its user can say.
+
+Turning a source on no longer unarchives shows with something new. It relied on
+the stored caught-up status, New Releases lists those shows already, and
+archiving is the user's decision to reverse.

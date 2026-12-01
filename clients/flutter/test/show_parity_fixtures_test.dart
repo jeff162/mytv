@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/shows/library_ordering.dart';
-import 'package:mytv_flutter/src/sources/source_reactivation.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/shows/watch_now_sections.dart';
 
@@ -54,10 +53,7 @@ void main() {
       expect(availableNow, expected['availableNow']);
       expect(newRelease, expected['newRelease']);
       expect(
-        _libraryBucket(
-          isArchived: isArchived,
-          sourceSuspended: sourceSuspended,
-        ),
+        _libraryBucket(localShow, sourceSuspended: sourceSuspended),
         expected['libraryBucket'],
       );
       expect(ShowPayloadHelper.nextEpisodeLabel(show), expected['nextEpisode']);
@@ -143,39 +139,6 @@ void main() {
       'completed': ids(archived.completed),
     }, expected['archived']);
   });
-
-  test(
-    'show parity fixture: shows restored when a source is turned back on',
-    () {
-      final reactivation = fixture['reactivation'] as Map<String, dynamic>;
-      final sources = _sources(reactivation['sources'] as List<dynamic>);
-      final source = sources.singleWhere(
-        (candidate) => candidate.id == reactivation['reactivate'],
-      );
-      final shows = _shows(reactivation['shows'] as List<dynamic>);
-
-      final restored = [
-        for (final (:show, :badge) in showsToRestoreOnReactivation(
-          shows,
-          sources,
-          source,
-        ))
-          {
-            'id': show.id,
-            'badge': badge.type,
-            if (badge.type == 'season')
-              'season': badge.season
-            else
-              'count': badge.count,
-          },
-      ];
-
-      expect(
-        restored,
-        (reactivation['expected'] as Map<String, dynamic>)['restored'],
-      );
-    },
-  );
 }
 
 /// A fixture case's show as a stored row. `updatedAt` is 0 so a show with
@@ -245,11 +208,32 @@ Map<String, dynamic> _loadFixture() {
   }
 }
 
-String _libraryBucket({
-  required bool isArchived,
-  required bool sourceSuspended,
-}) {
-  if (isArchived) return 'archived';
-  if (sourceSuspended) return 'suspended';
-  return 'active';
+String _libraryBucket(LocalShow show, {required bool sourceSuspended}) {
+  final service = show.service ?? 'Fixture Source';
+  final buckets = LibraryOrdering.buckets(
+    [
+      LocalShow(
+        id: show.id,
+        profileId: show.profileId,
+        title: show.title,
+        status: show.status,
+        updatedAt: show.updatedAt,
+        service: service,
+        isArchived: show.isArchived,
+        rawJson: show.rawJson,
+      ),
+    ],
+    [
+      LocalSource(
+        id: 'source',
+        profileId: show.profileId,
+        name: service,
+        type: 'streaming',
+        isActive: !sourceSuspended,
+        updatedAt: 0,
+      ),
+    ],
+  );
+  if (buckets.archived.isNotEmpty) return 'archived';
+  return buckets.suspended.isNotEmpty ? 'suspended' : 'active';
 }

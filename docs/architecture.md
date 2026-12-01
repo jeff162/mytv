@@ -55,7 +55,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
 - **What is the same title.** Every match compares the media type first: a TMDB match is the same media
   type and TMDB id (`isSameTmdbTitle`), and a match that also allows the title is the same media type and
   either the TMDB id or the title ignoring case (`isSameTitle`). A series and a film of one name are two
-  titles. This covers search's library check, a recommendation's Already Watching badge, share-code and
+  titles. This covers search's library check, a recommendation's Already in Library badge, share-code and
   household imports, household send marks, the sent record and backup merges.
 - **Missing reads as TV.** Nothing before movies could hold one, so a row, sync payload, share code,
   household send or backup without a media type is TV. A value that is not a media type is refused
@@ -407,18 +407,40 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   Screen app's storage apart from Safari's: adding the page to the Home Screen starts a new device,
   even after using it in Safari.
 
+### Show status
+
+A show's `status` is what its user has decided about it; whether they are caught up is worked out from the
+position and what has aired. The rules are `src/lib/showStatus.ts` and Flutter's `show_status.dart`, held
+together by `test/fixtures/show-status.json`. Why is in [ADR-024](decisions.md).
+
+- **`want-to-watch`:** interested, not following it now, perhaps partway. Where a title starts when added
+  or accepted, where Watch Later and Unarchive put a show, and where an unwatched movie stays. It is never
+  new, so it is in neither section of Watch Now, and it stays in Library Active on a paused source.
+- **`watching`:** following it, with or without an episode to watch. Adding with a position, Start Watching
+  and any new position set it.
+- **`caught-up`:** watching a show with nothing known to have aired (no TMDB data), whose user says there
+  is nothing to watch. This is the one case that cannot be worked out. Once TMDB data says what has aired,
+  it reads as watching.
+- **`completed` and `archived`:** archived, finished or early.
+
+**Watched wins over Watch Later** when two devices make them without seeing each other
+(`server/showProgress.ts`). An episode watched is something that happened, and Watch Later is easily chosen
+again. Watch Later carries the progress version its device last saw and is refused once the progress has
+moved on, and its user is told. A progress edit takes a Want to Watch show to watching, whichever clock is
+later, unless it says Want to Watch itself (an undo, a restored backup). Neither loses the position.
+
 ### Notification System (New Content)
 
-Shows in the "Archived", "Caught Up", or "Watching" state (including those on Suspended services) can automatically surface on the Home page or Library tabs if TMDB signals a newer episode is available. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
+Archived shows and watching shows (including those on Suspended services) can automatically surface as new on the Home page or Library tabs if TMDB signals a newer episode is available. New Releases lists only the archived and the suspended; a watching show with an episode left is in Available Now. This is evaluated against the `lastAcknowledgedEpisode` string (e.g., `S2E5`) to prevent re-prompting.
 
 **Early Archive/Suspend Notification Rule**:
 We apply a shared logic (`hasNewContent` in `src/lib/utils.ts`) across all tabs (Active, Suspended, Archived) to prevent notification fatigue.
 
-1. If a show is manually archived before completion (`status === 'archived'`), we assume the user lost interest and **never** notify them of new episodes. Archiving records `completed` when every aired episode has been watched (`isFullyWatched`), returning series included, so a show archived with nothing left to watch is still told about its next season; announced seasons with no aired episodes do not count. An archived show's badge reads this stored status, so it always matches the Completed or Finished Early group it is listed under (see [ADR-019](decisions.md)). An archived `caught-up` show, which older data holds and source reactivation relies on, counts as Completed; any other status as Finished Early, so no archived show is left out of both groups (`isCompletedArchive`).
-2. For all shows (including suspended and caught-up archived shows), if the `unwatchedCount` is greater than 1, we quietly drop the "New Releases" badge.
+1. If a show is manually archived before completion (`status === 'archived'`), we assume the user lost interest and **never** notify them of new episodes. Archiving records `completed` when every aired episode has been watched (`isFullyWatched`), returning series included, so a show archived with nothing left to watch is still told about its next season; announced seasons with no aired episodes do not count. An archived show's badge reads this stored status, so it always matches the Completed or Finished Early group it is listed under (see [ADR-019](decisions.md)). Any status but `completed` counts as Finished Early, so no archived show is left out of both groups (`isCompletedArchive`).
+2. For all shows (including suspended and archived shows), if the `unwatchedCount` is greater than 1, we quietly drop the "New Releases" badge.
    - _Side effect/Feature_: This ensures that when a completed show gets a new season, the user is notified exactly once (when episode 1 drops). Once episode 2 drops, `unwatchedCount > 1`, so the notification goes quiet until they start watching again.
 3. A season that TMDB has only announced (`episode_count` is `0`) is upcoming context, not watchable content. A caught-up show in that state should still read as caught up and show the last watched episode; once TMDB has aired episode data for the new season, the show can surface as new content with the next episode in that season.
-4. When cached TMDB season details include per-episode `air_date` values, aired counts use those episode dates rather than the season-level `episode_count`. Future-dated episodes are known schedule, not available content. A show should move to caught-up after the last currently aired episode is marked watched, then re-enter New Releases only when the next episode's air date arrives.
+4. When cached TMDB season details include per-episode `air_date` values, aired counts use those episode dates rather than the season-level `episode_count`. Future-dated episodes are known schedule, not available content. A watching show is caught up after the last currently aired episode is marked watched, and comes back to Available Now only when the next episode's air date arrives.
    - For suspended shows, if the user was already behind when the service was suspended, they won't get bothered by new episode notifications.
 
 ### Sharing & Import Bundles

@@ -128,7 +128,8 @@ Future<ImportFile> readImportFile(String text) async {
   }
   final rated = format < 4 ? _withThreePointRatings(backup) : backup;
   final upgraded = format < 6 ? _withRecommenderRows(rated) : rated;
-  if (_list(upgraded['shows']).any((show) => !isValidRating(show['rating']))) {
+  final current = format < 8 ? _withConvertedStatuses(upgraded) : upgraded;
+  if (_list(current['shows']).any((show) => !isValidRating(show['rating']))) {
     return const RefusedImportFile(
       "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
     );
@@ -137,7 +138,7 @@ Future<ImportFile> readImportFile(String text) async {
   // a title without one reads as TV, so it needs no upgrade step. One that
   // is not a media type is refused, as the server's
   // `readBackupMediaTypes` refuses it.
-  final titles = _withMediaTypes(upgraded);
+  final titles = _withMediaTypes(current);
   if (titles == null) {
     return const RefusedImportFile(
       "This backup holds a title MyTV can't read.",
@@ -166,6 +167,29 @@ Map<String, Object?>? _withMediaTypes(Map<String, Object?> backup) {
     ...backup,
     if (backup['shows'] is List) 'shows': shows,
     if (backup['recommendations'] is List) 'recommendations': recommendations,
+  };
+}
+
+/// Format 8 holds what the user decided in a show's status, converted as the
+/// server's backup upgrade (`BACKUP_FORMAT_UPGRADES` in
+/// server/backupFormat.ts) and local database version 13 convert it.
+Map<String, Object?> _withConvertedStatuses(Map<String, Object?> backup) {
+  final shows = backup['shows'];
+  if (shows is! List) return backup;
+  return {
+    ...backup,
+    'shows': [
+      for (final show in shows)
+        if (show is Map)
+          {
+            ...show.cast<String, Object?>(),
+            'status': ShowPayloadHelper.convertedStatus(
+              show.cast<String, Object?>(),
+            ),
+          }
+        else
+          show,
+    ],
   };
 }
 
@@ -664,7 +688,7 @@ class _MergeWriter {
       after: payload,
     );
     if (operation == null) return;
-    if (operation.containsKey('baseVersions')) {
+    if (operation.containsKey('currentEpisode')) {
       payload['progressVersion'] =
           (ShowPayloadHelper.asIntValue(existingPayload['progressVersion']) ??
               1) +

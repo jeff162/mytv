@@ -264,8 +264,8 @@ announced season with no aired episode.
 after the release time.
 
 **Expected:** The show stays caught up before an episode is available. Once an
-episode is available, it returns to watching/new-release behavior with the
-correct first unwatched episode. This must remain true after sync, not merely
+episode is available, it returns to Available Now with the correct first
+unwatched episode. This must remain true after sync, not merely
 in one local UI.
 
 ### 15. A restore or wipe on the server reaches devices

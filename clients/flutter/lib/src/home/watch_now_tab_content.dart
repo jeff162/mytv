@@ -7,6 +7,7 @@ import '../local/local_models.dart';
 import '../shows/list_controls.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
+import '../shows/show_status.dart';
 import '../shows/watch_now_sections.dart';
 import '../sources/source_helper.dart';
 import '../theme/mytv_theme.dart';
@@ -43,6 +44,8 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onStartWatchingNewRelease,
     required this.onDismissNewRelease,
     required this.onMarkShowWatched,
+    required this.onWatchLater,
+    required this.onCaughtUp,
     required this.onUpdateProgress,
     required this.onEditNotes,
     required this.onArchiveMovie,
@@ -74,6 +77,13 @@ class WatchNowTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onStartWatchingNewRelease;
   final ValueChanged<LocalShow> onDismissNewRelease;
   final ValueChanged<LocalShow> onMarkShowWatched;
+
+  /// Puts a show aside, or back to watching when it is.
+  final ValueChanged<LocalShow> onWatchLater;
+
+  /// The user says there is nothing to watch of a show nothing is known to
+  /// have aired of.
+  final ValueChanged<LocalShow> onCaughtUp;
   final ValueChanged<LocalShow> onUpdateProgress;
   final ValueChanged<LocalShow> onEditNotes;
 
@@ -472,10 +482,17 @@ class WatchNowTabContent extends StatelessWidget {
   Widget _buildWatchNowCard(BuildContext context, LocalShow show) {
     final palette = MyTvPalette.of(context);
     final presentation = _buildShowPresentation(show);
+    final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
+    final wantToWatch = show.status == ShowStatus.wantToWatch;
     final canWatch = WatchNowSections.isAvailableNow(
       show,
       suspended: SourceHelper.isShowSuspended(show, sources),
     );
+    final asksCaughtUp =
+        canWatch &&
+        !ShowPayloadHelper.hasAiredSeasonData(
+          ShowPayloadHelper.extractTmdbData(raw),
+        );
     final serviceName = SourceHelper.displaySourceName(show.service, sources);
     final statStyle = TextStyle(
       color: palette.textTertiary,
@@ -611,7 +628,8 @@ class WatchNowTabContent extends StatelessWidget {
                           ),
                           // Seasons and remaining wrap together, like the
                           // web's inner stats row.
-                          if (presentation.seasonsLabel != null ||
+                          if (asksCaughtUp ||
+                              presentation.seasonsLabel != null ||
                               presentation.remainingLabel != null)
                             Wrap(
                               spacing: 8,
@@ -620,6 +638,18 @@ class WatchNowTabContent extends StatelessWidget {
                                   Text(
                                     presentation.seasonsLabel!.toUpperCase(),
                                     style: statStyle,
+                                  ),
+                                // Nothing says what has aired, so its user
+                                // does.
+                                if (asksCaughtUp)
+                                  InkWell(
+                                    onTap: () => onCaughtUp(show),
+                                    child: Text(
+                                      "I'M CAUGHT UP",
+                                      style: statStyle.copyWith(
+                                        color: palette.accent,
+                                      ),
+                                    ),
                                   ),
                                 if (presentation.remainingLabel != null)
                                   Text(
@@ -635,37 +665,67 @@ class WatchNowTabContent extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: canWatch
-                          ? () => onMarkShowWatched(show)
-                          : null,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: palette.inverse,
-                        foregroundColor: palette.onInverse,
-                        disabledBackgroundColor: palette.surfaceStrong,
-                        disabledForegroundColor: palette.textTertiary,
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        minimumSize: const Size(0, 30),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
+                  Row(
+                    spacing: 8,
+                    children: [
+                      Expanded(
+                        child: FilledButton.icon(
+                          onPressed: canWatch
+                              ? () => onMarkShowWatched(show)
+                              : null,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: palette.inverse,
+                            foregroundColor: palette.onInverse,
+                            disabledBackgroundColor: palette.surfaceStrong,
+                            disabledForegroundColor: palette.textTertiary,
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            minimumSize: const Size(0, 30),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.check_circle_outline,
+                            size: 13,
+                          ),
+                          // Styled on the label, not the button, so it keeps the
+                          // theme font.
+                          label: Text(
+                            canWatch
+                                ? 'Watched'
+                                : show.isArchived
+                                ? 'Archived'
+                                : wantToWatch
+                                ? 'Want to Watch'
+                                : ShowPayloadHelper.isCaughtUp(raw)
+                                ? 'Caught Up'
+                                : 'Watched',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w900,
+                            ),
+                          ),
                         ),
                       ),
-                      icon: const Icon(Icons.check_circle_outline, size: 13),
-                      // Styled on the label, not the button, so it keeps the
-                      // theme font.
-                      label: Text(
-                        !canWatch && show.status == 'caught-up'
-                            ? 'Caught Up'
-                            : 'Watched',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w900,
+                      if (!show.isArchived)
+                        PageIconButton(
+                          icon: wantToWatch
+                              ? Icons.bookmark
+                              : Icons.bookmark_outline,
+                          tooltip: wantToWatch
+                              ? 'Start Watching'
+                              : 'Watch Later',
+                          onPressed: () => onWatchLater(show),
+                          background: wantToWatch
+                              ? palette.accent
+                              : palette.surfaceMuted,
+                          foreground: wantToWatch
+                              ? palette.onAccent
+                              : palette.textSecondary,
+                          iconSize: 14,
                         ),
-                      ),
-                    ),
+                    ],
                   ),
                 ],
               ),

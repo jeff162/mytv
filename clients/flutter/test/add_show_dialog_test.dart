@@ -179,6 +179,13 @@ Future<void> _pick(WidgetTester tester, Finder dropdown, String item) async {
   await tester.pumpAndSettle();
 }
 
+/// The add button, which names where the title goes.
+final _addButton = find.byWidgetPredicate(
+  (widget) =>
+      widget is Text &&
+      (widget.data == 'WANT TO WATCH' || widget.data == 'ADD TO WATCHING'),
+);
+
 void main() {
   testWidgets('without TMDB, search says so plainly and Enter opens Manual '
       'Entry, which still saves', (tester) async {
@@ -202,7 +209,7 @@ void main() {
     );
     expect(find.text('Better'), findsOneWidget);
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     expect(harness.request?.title, 'Better');
     expect(harness.request?.tmdbBundle, isNull);
   });
@@ -217,12 +224,12 @@ void main() {
     expect(find.text('Season 1 (2016)'), findsOneWidget);
     expect(find.text('Hulu'), findsOneWidget);
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
 
     final request = harness.request!;
     expect(request.title, 'Better Things');
     expect(request.service, 'Hulu');
-    expect(request.status, 'watching');
+    expect(request.status, 'want-to-watch');
     expect(request.tmdbBundle?.tmdbId, 42);
     expect(request.payloadUpdates['currentSeason'], 1);
     expect(request.payloadUpdates['currentEpisode'], 0);
@@ -248,7 +255,7 @@ void main() {
       find.byType(DropdownButtonFormField<int>).last,
       'Ep 2: Finale',
     );
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
 
     final request = harness.request!;
     expect(request.payloadUpdates['currentSeason'], 2);
@@ -257,15 +264,25 @@ void main() {
     expect((seasons[2] as Map)['episodes'], hasLength(2));
   });
 
+  testWidgets('Start Watching adds a show not started as watching', (
+    tester,
+  ) async {
+    final harness = await _open(tester, search: false);
+    await tester.enterText(find.byType(TextField).first, 'By Hand');
+    await tester.pump();
+    await _tap(tester, find.text('START WATCHING'));
+    expect(harness.request!.status, 'watching');
+  });
+
   testWidgets("I'm Caught Up saves the latest aired episode", (tester) async {
     final harness = await _open(tester);
     await _typeAndWait(tester, 'bet');
     await _tap(tester, find.text('Better Things'));
     await _tap(tester, find.byType(Switch));
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
 
     final request = harness.request!;
-    expect(request.status, 'caught-up');
+    expect(request.status, 'watching');
     expect(request.payloadUpdates['currentSeason'], 2);
     expect(request.payloadUpdates['currentEpisode'], 2);
   });
@@ -281,7 +298,7 @@ void main() {
     await _tap(tester, find.text('Better Things'));
     expect(find.text('Select a service...'), findsOneWidget);
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     expect(harness.request!.service, isNull);
   });
 
@@ -297,7 +314,7 @@ void main() {
     expect(find.widgetWithText(TextField, 'Homemade'), findsOneWidget);
     await tester.enterText(find.widgetWithText(TextField, 'Season #'), '3');
     await tester.enterText(find.widgetWithText(TextField, 'Not started'), '4');
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
 
     final request = harness.request!;
     expect(request.title, 'Homemade');
@@ -310,13 +327,13 @@ void main() {
     final harness = await _open(tester, search: false);
     expect(find.text('Manual Entry'), findsOneWidget);
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     expect(harness.request, isNull);
     expect(find.text('Manual Entry'), findsOneWidget);
 
     await tester.enterText(find.widgetWithText(TextField, 'Title...'), 'Mine');
     await tester.pump();
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     expect(harness.request!.title, 'Mine');
   });
 
@@ -349,7 +366,7 @@ void main() {
     final notes = find.widgetWithText(TextField, "Why it's worth watching...");
     await tester.ensureVisible(notes);
     await tester.enterText(notes, 'Sid swears by it');
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     expect(harness.request!.recommenders, [(contactId: 'c-sid', name: 'Sid')]);
     expect(harness.request!.payloadUpdates['comments'], 'Sid swears by it');
   });
@@ -414,12 +431,12 @@ void main() {
     expect(find.byType(Switch), findsNothing);
     expect(find.text('Hulu'), findsNothing, reason: 'no service picker');
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     final request = harness.request!;
     expect(request.mediaType, MediaType.movie);
     expect(request.title, 'Better Things');
     expect(request.service, isNull);
-    expect(request.status, 'watching');
+    expect(request.status, 'want-to-watch');
     expect(request.tmdbBundle?.tmdbId, 42);
     expect(request.payloadUpdates, {'currentSeason': 1, 'currentEpisode': 0});
   });
@@ -480,7 +497,7 @@ void main() {
     expect(find.textContaining('You already have'), findsNothing);
     expect(find.widgetWithText(TextField, 'Season #'), findsNothing);
 
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
     final request = harness.request!;
     expect(request.mediaType, MediaType.movie);
     expect(request.tmdbBundle, isNull);
@@ -497,7 +514,7 @@ void main() {
     await _tap(tester, find.text('SKIP SEARCH AND ENTER MANUALLY'));
     await tester.enterText(find.widgetWithText(TextField, 'Title...'), 'Mine');
     await _tap(tester, find.text('Movie'));
-    await _tap(tester, find.text('ADD TO LIBRARY'));
+    await _tap(tester, _addButton);
 
     final request = harness.request!;
     expect(request.mediaType, MediaType.movie);
@@ -506,7 +523,7 @@ void main() {
 
   test('tracked labels name each library status', () {
     expect(trackedShowLabel('watching'), 'Tracking');
-    expect(trackedShowLabel('caught-up'), 'Caught Up');
+    expect(trackedShowLabel('want-to-watch'), 'Want to Watch');
     expect(trackedShowLabel('archived'), 'Archived');
     expect(trackedShowLabel('completed'), 'Completed');
   });

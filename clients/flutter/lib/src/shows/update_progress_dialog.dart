@@ -11,6 +11,7 @@ import '../theme/mytv_theme.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
 import 'show_payload_helper.dart';
+import 'show_status.dart';
 
 class UpdateProgressRequest {
   const UpdateProgressRequest({
@@ -95,7 +96,9 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
 
   late int _season;
   late int _episode;
-  late String _status;
+
+  /// Said by the user, until they pick another position.
+  var _caughtUp = false;
   late String _service = (widget.show.service ?? '').trim();
   var _loadingEpisodes = false;
   var _episodesId = 0;
@@ -107,10 +110,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
     final hasNew = ShowPayloadHelper.hasNewContent(_payload);
     _season = ShowPayloadHelper.asIntValue(_payload['currentSeason']) ?? 1;
     _episode = ShowPayloadHelper.asIntValue(_payload['currentEpisode']) ?? 0;
-    if (show.status == 'caught-up' && hasNew) _startNewlyAiredSeason();
-
-    final isCaughtUp = show.status == 'caught-up' && !hasNew;
-    _status = isCaughtUp ? 'caught-up' : 'watching';
+    if (!show.isArchived && hasNew) _startNewlyAiredSeason();
     _syncManualControllers();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_loadEpisodes());
@@ -196,7 +196,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
   void _markCaughtUp() {
     final latest = _latestAired;
     setState(() {
-      _status = 'caught-up';
+      _caughtUp = true;
       if (latest != null) {
         _season = latest.season;
         _episode = latest.episode;
@@ -212,13 +212,23 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
       _episode = int.tryParse(_episodeController.text.trim()) ?? 0;
     }
     final latest = _latestAired;
-    var status = _status;
-    if (latest != null) {
-      final atOrPastLatest =
-          _season > latest.season ||
-          (_season == latest.season && _episode >= latest.episode);
-      status = atOrPastLatest ? 'caught-up' : 'watching';
-    }
+    final atOrPastLatest =
+        latest != null &&
+        (_season > latest.season ||
+            (_season == latest.season && _episode >= latest.episode));
+    final status = ShowStatus.afterProgress(
+      status: widget.show.status,
+      isArchived: widget.show.isArchived,
+      moved:
+          _season !=
+              (ShowPayloadHelper.asIntValue(_payload['currentSeason']) ?? 1) ||
+          _episode !=
+              (ShowPayloadHelper.asIntValue(_payload['currentEpisode']) ?? 0),
+      caughtUp: _caughtUp,
+      hasAired: ShowPayloadHelper.hasAiredSeasonData(
+        ShowPayloadHelper.extractTmdbData(_payload),
+      ),
+    );
     final service = _service.trim();
     Navigator.of(context).pop(
       UpdateProgressRequest(
@@ -227,7 +237,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         payloadUpdates: {
           'currentSeason': _season < 1 ? 1 : _season,
           'currentEpisode': _episode < 0 ? 0 : _episode,
-          if (status == 'caught-up' && latest != null)
+          if (atOrPastLatest)
             'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
         },
       ),
@@ -276,16 +286,9 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
               ),
               const SizedBox(height: 24),
               const _Label('Your Progress'),
-              _StatusToggle(
-                status: _status,
-                onWatching: () => setState(() => _status = 'watching'),
-                onCaughtUp: _markCaughtUp,
-              ),
+              _CaughtUpButton(value: _caughtUp, onPressed: _markCaughtUp),
               const SizedBox(height: 24),
-              if (_status == 'watching')
-                _buildPosition(seasons, hasPickers)
-              else
-                const _CaughtUpBanner(),
+              _buildPosition(seasons, hasPickers),
               const SizedBox(height: 24),
               ServicePicker(
                 value: _service,
@@ -352,6 +355,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         onChanged: (value) {
           if (value == null) return;
           setState(() {
+            _caughtUp = false;
             _season = value;
             _episode = 0;
             _syncManualControllers();
@@ -386,6 +390,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
             : (value) {
                 if (value == null) return;
                 setState(() {
+                  _caughtUp = false;
                   _episode = value;
                   _syncManualControllers();
                 });
@@ -395,6 +400,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
       seasonField = TextField(
         controller: _seasonController,
         keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() => _caughtUp = false),
         textAlign: TextAlign.center,
         style: fieldText,
         decoration: _fieldDecoration(context, hint: 'Season #'),
@@ -402,6 +408,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
       episodeField = TextField(
         controller: _episodeController,
         keyboardType: TextInputType.number,
+        onChanged: (_) => setState(() => _caughtUp = false),
         textAlign: TextAlign.center,
         style: fieldText,
         decoration: _fieldDecoration(context, hint: 'No episodes watched'),
@@ -511,108 +518,41 @@ class _Label extends StatelessWidget {
   }
 }
 
-/// The web's Watching / Caught Up switch: a grey track with the chosen
-/// option raised in white.
-class _StatusToggle extends StatelessWidget {
-  const _StatusToggle({
-    required this.status,
-    required this.onWatching,
-    required this.onCaughtUp,
-  });
+/// Moves the position to the latest aired episode, or with nothing known to
+/// have aired, says there is nothing to watch.
+class _CaughtUpButton extends StatelessWidget {
+  const _CaughtUpButton({required this.value, required this.onPressed});
 
-  final String status;
-  final VoidCallback onWatching;
-  final VoidCallback onCaughtUp;
+  final bool value;
+  final VoidCallback onPressed;
 
   @override
   Widget build(BuildContext context) {
     final palette = MyTvPalette.of(context);
-    Widget option(String label, bool selected, VoidCallback onTap) {
-      return Expanded(
-        child: Semantics(
-          button: true,
-          selected: selected,
-          // The shadow sits behind the white fill; painted with `Ink` it
-          // would draw over the fill and grey it.
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: selected ? palette.segmentSelected : Colors.transparent,
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: selected ? palette.shadowSm : null,
-            ),
-            child: Material(
-              type: MaterialType.transparency,
-              child: InkWell(
-                borderRadius: BorderRadius.circular(12),
-                onTap: onTap,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 12),
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w800,
-                      color: selected ? palette.text : palette.textTertiary,
-                    ),
-                  ),
-                ),
+    return Semantics(
+      button: true,
+      selected: value,
+      child: Material(
+        color: value ? palette.successSoft.background : palette.surfaceMuted,
+        borderRadius: BorderRadius.circular(16),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: onPressed,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Text(
+              value ? 'Caught up with what has aired' : "I'm Caught Up",
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w800,
+                color: value
+                    ? palette.successSoft.foreground
+                    : palette.textMedium,
               ),
             ),
           ),
         ),
-      );
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: palette.surfaceMuted,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(
-        spacing: 4,
-        children: [
-          option('Watching', status == 'watching', onWatching),
-          option('Caught Up', status == 'caught-up', onCaughtUp),
-        ],
-      ),
-    );
-  }
-}
-
-class _CaughtUpBanner extends StatelessWidget {
-  const _CaughtUpBanner();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = MyTvPalette.of(context);
-    final tint = palette.successSoft;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: tint.background,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: tint.border!),
-      ),
-      child: Column(
-        children: [
-          Text(
-            'Status: Caught Up',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w700,
-              color: tint.foreground,
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            'Watching flow will resume when new episodes air.',
-            textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12, color: palette.success),
-          ),
-        ],
       ),
     );
   }

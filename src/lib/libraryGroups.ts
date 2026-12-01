@@ -16,13 +16,17 @@
 //   which also picks the card's badge) and "Finished Early" (every other
 //   archived show, so none is hidden; most recently watched first, then
 //   alphabetical, so ties sort the same in both clients).
+// - Suspended holds only watching shows. A show to watch later stays in
+//   Active on a paused source, which would otherwise take it out of the list
+//   of what to watch next.
 // - Suspended shows group by the name shown on the card (carrier or alias
-//   root), watching shows first within a group, then alphabetical.
+//   root), those with something to watch first within a group, then
+//   alphabetical.
 
 import { getBlockingSource, getDisplaySourceName, getSourceByServiceName } from "./sourceGraph";
 import { isMovie } from "./titleIdentity";
 import type { Show, Source } from "./types";
-import { isCompletedArchive } from "./utils";
+import { isCaughtUp, isCompletedArchive } from "./utils";
 
 // A show with `isSuspended` computed from whether its `service`
 // matches a source whose `isActive === 0`.
@@ -51,12 +55,16 @@ export function sortByTitle<T extends Show>(shows: T[]): T[] {
   return [...shows].sort((a, b) => compareLibraryNames(a.title, b.title));
 }
 
+function isSuspendedShow(show: AnnotatedShow) {
+  return show.isSuspended && show.status !== "want-to-watch";
+}
+
 // Active and Suspended hold shows only: a movie not yet watched lives on
 // Watch Now's Movies view, and a watched one in the archive with the shows.
 export function libraryBuckets<T extends AnnotatedShow>(shows: T[]) {
   return {
-    active: shows.filter((s) => !s.isArchived && !s.isSuspended && !isMovie(s)),
-    suspended: shows.filter((s) => !s.isArchived && s.isSuspended && !isMovie(s)),
+    active: shows.filter((s) => !s.isArchived && !isSuspendedShow(s) && !isMovie(s)),
+    suspended: shows.filter((s) => !s.isArchived && isSuspendedShow(s) && !isMovie(s)),
     archived: shows.filter((s) => !!s.isArchived),
   };
 }
@@ -73,9 +81,8 @@ export function groupSuspendedShows<T extends Show>(shows: T[], sources: Source[
   return [...groups.keys()].sort(compareLibraryNames).map((name) => ({
     name,
     shows: [...groups.get(name)!].sort((a, b) => {
-      const aWatching = a.status === "watching" ? 0 : 1;
-      const bWatching = b.status === "watching" ? 0 : 1;
-      if (aWatching !== bWatching) return aWatching - bWatching;
+      const byCaughtUp = Number(isCaughtUp(a)) - Number(isCaughtUp(b));
+      if (byCaughtUp !== 0) return byCaughtUp;
       return compareLibraryNames(a.title, b.title);
     }),
   }));

@@ -465,7 +465,7 @@ class _RecCard extends StatelessWidget {
         ? null
         : existingShow!.isArchived
         ? 'Already Watched'
-        : 'Already Watching';
+        : 'Already in Library';
     final watchLine = recommendationWatchLine(recommendation, sources, today);
     final notes = recommendation.notes?.trim() ?? '';
     final palette = MyTvPalette.of(context);

@@ -1289,3 +1289,91 @@ test("sent creates apply once and other actions are refused", () => {
     1,
   );
 });
+
+// Watched and Watch Later on two devices, neither having seen the other.
+function insertShow(id: string, status: string, progressVersion: number) {
+  db.prepare(
+    `INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode,
+       progressVersion, status, createdAt, updatedAt)
+     VALUES (?, 'local', 'profile-1', ?, 1, 3, ?, ?, 1000, 1000)`,
+  ).run(id, id, progressVersion, status);
+}
+
+function pushShow(id: string, createdAt: number, fields: Record<string, unknown>) {
+  return applySyncOperation(
+    {
+      operationId: `op-${id}-${createdAt}`,
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "show",
+      entityId: id,
+      action: "update",
+      payload: { id, profileId: "profile-1", updatedAt: createdAt, ...fields },
+      createdAt,
+    },
+    { accountId: "local", profileId: "profile-1" },
+  );
+}
+
+function storedShow(id: string) {
+  return db
+    .prepare("SELECT status, currentEpisode, progressVersion FROM shows WHERE id = ?")
+    .get(id) as Record<string, unknown>;
+}
+
+const WATCHED = { currentSeason: 1, currentEpisode: 4, baseVersions: { progress: 1 } };
+
+test("Watch Later made without seeing a Watched is refused", () => {
+  insertShow("later-second", "watching", 1);
+  assert.equal(pushShow("later-second", 2000, WATCHED).status, "applied");
+  const later = pushShow("later-second", 3000, {
+    status: "want-to-watch",
+    baseVersions: { progress: 1 },
+  });
+  assert.equal(later.status, "skipped");
+  assert.equal(later.reason, "stale show watch later");
+  assert.deepEqual(storedShow("later-second"), {
+    status: "watching",
+    currentEpisode: 4,
+    progressVersion: 2,
+  });
+});
+
+test("a Watched made without seeing Watch Later wins, even when made before it", () => {
+  insertShow("later-first", "watching", 1);
+  const later = pushShow("later-first", 3000, {
+    status: "want-to-watch",
+    baseVersions: { progress: 1 },
+  });
+  assert.equal(later.status, "applied");
+  assert.equal(storedShow("later-first").progressVersion, 1);
+  // The device was watching it already, so it sends no status.
+  const watched = pushShow("later-first", 2000, WATCHED);
+  assert.equal(watched.status, "applied");
+  assert.equal(watched.canonicalPayload?.status, "watching");
+  assert.equal(storedShow("later-first").status, "watching");
+});
+
+test("Watch Later chosen after the Watched applies, and keeps the position", () => {
+  insertShow("later-seen", "watching", 1);
+  pushShow("later-seen", 2000, WATCHED);
+  pushShow("later-seen", 3000, { status: "want-to-watch", baseVersions: { progress: 2 } });
+  assert.deepEqual(storedShow("later-seen"), {
+    status: "want-to-watch",
+    currentEpisode: 4,
+    progressVersion: 2,
+  });
+});
+
+test("undoing the Watched that started a show puts it back in Want to Watch", () => {
+  insertShow("undone", "want-to-watch", 1);
+  pushShow("undone", 2000, { ...WATCHED, status: "watching" });
+  assert.equal(storedShow("undone").status, "watching");
+  pushShow("undone", 3000, {
+    currentSeason: 1,
+    currentEpisode: 3,
+    status: "want-to-watch",
+    baseVersions: { progress: 2 },
+  });
+  assert.equal(storedShow("undone").status, "want-to-watch");
+});

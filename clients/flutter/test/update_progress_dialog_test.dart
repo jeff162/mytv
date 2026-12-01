@@ -102,12 +102,12 @@ void main() {
       ),
     );
 
-    await _tap(tester, find.text('Caught Up'));
-    expect(find.text('Status: Caught Up'), findsOneWidget);
+    await _tap(tester, find.text("I'm Caught Up"));
+    expect(find.text('Caught up with what has aired'), findsOneWidget);
     await _save(tester);
 
     final request = harness.request!;
-    expect(request.status, 'caught-up');
+    expect(request.status, 'watching');
     expect(request.payloadUpdates['currentSeason'], 1);
     expect(request.payloadUpdates['currentEpisode'], 8);
     expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E8');
@@ -119,7 +119,7 @@ void main() {
     final harness = await _open(
       tester,
       _show(
-        status: 'caught-up',
+        status: 'watching',
         payload: {
           'tmdbId': 7,
           'currentSeason': 3,
@@ -160,7 +160,7 @@ void main() {
     final harness = await _open(
       tester,
       _show(
-        status: 'caught-up',
+        status: 'watching',
         payload: {
           'currentSeason': 1,
           'currentEpisode': 5,
@@ -186,7 +186,7 @@ void main() {
     await _save(tester);
 
     final request = harness.request!;
-    expect(request.status, 'caught-up');
+    expect(request.status, 'watching');
     expect(request.payloadUpdates['currentSeason'], 1);
     expect(request.payloadUpdates['currentEpisode'], 6);
     expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E6');
@@ -197,7 +197,7 @@ void main() {
     final harness = await _open(
       tester,
       _show(
-        status: 'caught-up',
+        status: 'watching',
         payload: {
           'currentSeason': 1,
           'currentEpisode': 5,
@@ -222,7 +222,7 @@ void main() {
     await _save(tester);
 
     final request = harness.request!;
-    expect(request.status, 'caught-up');
+    expect(request.status, 'watching');
     expect(request.payloadUpdates['currentEpisode'], 5);
     expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E5');
   });
@@ -321,7 +321,7 @@ void main() {
 
     final request = harness.request!;
     expect(request.payloadUpdates['currentEpisode'], 1);
-    expect(request.status, 'caught-up');
+    expect(request.status, 'watching');
     expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E1');
     // The TMDB suggestion is only a hint: no service was picked.
     expect(request.service, isNull);
@@ -392,5 +392,39 @@ void main() {
     await _pickEpisode(tester, 'Ep 2');
     await _save(tester);
     expect(harness.request!.payloadUpdates['currentEpisode'], 2);
+  });
+
+  testWidgets('a new position starts a show in Want to Watch, and a new '
+      'service alone does not', (tester) async {
+    final show = _show(
+      status: 'want-to-watch',
+      payload: {'currentSeason': 1, 'currentEpisode': 3},
+    );
+    final unmoved = await _open(tester, show);
+    await _save(tester);
+    expect(unmoved.request!.status, 'want-to-watch');
+
+    final moved = await _open(tester, show);
+    await tester.enterText(find.byType(TextField).at(1), '4');
+    await _save(tester);
+    expect(moved.request!.status, 'watching');
+  });
+
+  testWidgets('with nothing known to have aired, caught up is what the user '
+      'says, until they pick another position', (tester) async {
+    final show = _show(
+      status: 'watching',
+      payload: {'currentSeason': 1, 'currentEpisode': 3},
+    );
+    final said = await _open(tester, show);
+    await _tap(tester, find.text("I'm Caught Up"));
+    await _save(tester);
+    expect(said.request!.status, 'caught-up');
+
+    final changed = await _open(tester, show);
+    await _tap(tester, find.text("I'm Caught Up"));
+    await tester.enterText(find.byType(TextField).at(1), '4');
+    await _save(tester);
+    expect(changed.request!.status, 'watching');
   });
 }

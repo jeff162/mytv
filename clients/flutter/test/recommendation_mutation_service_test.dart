@@ -57,69 +57,72 @@ void main() {
       ShowPayloadHelper.decodeObjectMap(show.rawJson);
 
   // Cases come from the server's POST /api/recommendations/:id/accept.
-  test('accept creates a watching show from the recommendation and its TMDB '
-      'details, then deletes the recommendation', () async {
-    final (service, recommendation) = await seed();
-    final bundle = TmdbShowBundle(
-      tmdbId: 111803,
-      rawDetails: const {
-        'name': 'The White Lotus (TMDB name)',
-        'number_of_seasons': 3,
-        'number_of_episodes': 22,
-        'next_episode_to_air': {'air_date': '2027-02-15'},
-        'last_episode_to_air': {'air_date': '2025-04-06'},
-      },
-      posterUrl: 'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
-    );
+  test(
+    'accept creates a Want to Watch show from the recommendation and its TMDB '
+    'details, then deletes the recommendation',
+    () async {
+      final (service, recommendation) = await seed();
+      final bundle = TmdbShowBundle(
+        tmdbId: 111803,
+        rawDetails: const {
+          'name': 'The White Lotus (TMDB name)',
+          'number_of_seasons': 3,
+          'number_of_episodes': 22,
+          'next_episode_to_air': {'air_date': '2027-02-15'},
+          'last_episode_to_air': {'air_date': '2025-04-06'},
+        },
+        posterUrl: 'https://image.tmdb.org/t/p/w500/tmdb-poster.jpg',
+      );
 
-    final show = await service.acceptRecommendation(
-      recommendation,
-      service: 'Max',
-      tmdbBundle: bundle,
-    );
+      final show = await service.acceptRecommendation(
+        recommendation,
+        service: 'Max',
+        tmdbBundle: bundle,
+      );
 
-    final stored = (await database.getShows(
-      profileId: recommendation.profileId,
-    )).single;
-    final payload = payloadOf(stored);
-    expect(stored.id, show.id);
-    expect(stored.title, 'The White Lotus');
-    // The source picked for this profile, not where the recommender
-    // watches it.
-    expect(stored.service, 'Max');
-    expect(stored.status, 'watching');
-    expect(stored.isArchived, isFalse);
-    expect(payload['currentSeason'], 1);
-    expect(payload['currentEpisode'], 0);
-    expect(payload['tmdbId'], 111803);
-    // The server keeps the recommendation's poster over TMDB's.
-    expect(
-      payload['posterUrl'],
-      'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
-    );
-    expect(payload['totalSeasons'], 3);
-    expect(payload['totalEpisodes'], 22);
-    expect(payload['nextEpisodeReleaseDate'], '2027-02-15');
-    expect(payload['lastAiredDate'], '2025-04-06');
-    expect(payload['tmdbData'], isNotNull);
-    // The notes as they are; who recommended it is in its rows.
-    expect(payload['comments'], 'Watch it with subtitles');
+      final stored = (await database.getShows(
+        profileId: recommendation.profileId,
+      )).single;
+      final payload = payloadOf(stored);
+      expect(stored.id, show.id);
+      expect(stored.title, 'The White Lotus');
+      // The source picked for this profile, not where the recommender
+      // watches it.
+      expect(stored.service, 'Max');
+      expect(stored.status, 'want-to-watch');
+      expect(stored.isArchived, isFalse);
+      expect(payload['currentSeason'], 1);
+      expect(payload['currentEpisode'], 0);
+      expect(payload['tmdbId'], 111803);
+      // The server keeps the recommendation's poster over TMDB's.
+      expect(
+        payload['posterUrl'],
+        'https://image.tmdb.org/t/p/w500/rec-poster.jpg',
+      );
+      expect(payload['totalSeasons'], 3);
+      expect(payload['totalEpisodes'], 22);
+      expect(payload['nextEpisodeReleaseDate'], '2027-02-15');
+      expect(payload['lastAiredDate'], '2025-04-06');
+      expect(payload['tmdbData'], isNotNull);
+      // The notes as they are; who recommended it is in its rows.
+      expect(payload['comments'], 'Watch it with subtitles');
 
-    expect(
-      await database.getRecommendations(profileId: recommendation.profileId),
-      isEmpty,
-    );
-    final queued = await database.getQueuedOperations(
-      profileId: recommendation.profileId,
-    );
-    expect(
-      queued.map((op) => (op.entityType, op.action, op.entityId)),
-      containsAll([
-        ('show', 'create', show.id),
-        ('recommendation', 'delete', recommendation.id),
-      ]),
-    );
-  });
+      expect(
+        await database.getRecommendations(profileId: recommendation.profileId),
+        isEmpty,
+      );
+      final queued = await database.getQueuedOperations(
+        profileId: recommendation.profileId,
+      );
+      expect(
+        queued.map((op) => (op.entityType, op.action, op.entityId)),
+        containsAll([
+          ('show', 'create', show.id),
+          ('recommendation', 'delete', recommendation.id),
+        ]),
+      );
+    },
+  );
 
   test('accept carries the recommendation\'s recommenders to the show, '
       'queued between the show and the delete', () async {

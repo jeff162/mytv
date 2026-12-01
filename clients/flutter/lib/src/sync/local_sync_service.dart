@@ -615,6 +615,11 @@ class LocalSyncService {
     }
 
     if (item.entityType.toLowerCase() == 'show' &&
+        reason == 'stale show watch later') {
+      return '$entityLabel stays in Watching, because an episode was marked watched on another device.';
+    }
+
+    if (item.entityType.toLowerCase() == 'show' &&
         reason == 'stale show update after delete') {
       return 'A local change for $entityLabel was skipped because that show was already removed on the server. The device now reflects the server copy.';
     }

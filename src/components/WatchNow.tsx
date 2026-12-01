@@ -6,13 +6,13 @@
 // --- Home Screen Coordination ---
 // This is the main "triage" view for the user's active library.
 // Shows are bucketed into two states based on progress and TMDB air dates:
-// 1. New Releases: Shows that are archived, suspended, or "caught-up", but
-//    TMDB indicates a newer episode is now available. We require explicit dismissal
-//    of these notifications.
-// 2. Available Now: Shows currently being watched ("watching").
+// 1. New Releases: shows not being followed here, archived or on a paused
+//    source, with something new. We require explicit dismissal of these
+//    notifications.
+// 2. Available Now: shows being watched that have an episode left.
 //
-// Caught-up shows waiting for future seasons live in the Library tab,
-// not here — WatchNow is for things to watch *now*.
+// Caught-up shows are in the Library tab and come back by themselves when
+// something airs.
 //
 // Both lists hold their layout for the visit (heldLayout.ts), so a card can
 // outlive its place in the rules; it then shows what became of the show.
@@ -25,14 +25,16 @@ import { useState, useEffect, useMemo } from "react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import { useToast } from "../lib/ToastContext";
-import { CheckCircle2, Plus, Edit3 } from "lucide-react";
+import { CheckCircle2, Plus, Edit3, Bookmark } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
   getNewReleaseBadge,
   getLastWatchedEpisodeString,
   getUnwatchedCount,
+  hasAiredSeasonData,
   getNextEpisodeString,
   getSeasonLabel,
+  isCaughtUp,
   parseCalendarDate,
 } from "../lib/utils";
 import {
@@ -42,6 +44,7 @@ import {
   watchNowSections,
 } from "../lib/watchNowSections";
 import { useHeldLayout } from "../lib/useHeldLayout";
+import { useWatchLater } from "../lib/useWatchLater";
 import UpdateProgressModal from "./UpdateProgressModal";
 import ArchiveModal from "./ArchiveModal";
 import Portal from "./Portal";
@@ -107,6 +110,16 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     const timeoutId = setTimeout(checkAutoRefresh, 1500);
     return () => clearTimeout(timeoutId);
   }, [refreshIfDue]);
+
+  // The card stays for the visit, where the same button takes the show back.
+  const watchLater = useWatchLater();
+  const toggleWatchLater = (show: AnnotatedShow) => {
+    if (show.status === "want-to-watch") {
+      void updateShow(show.id, { status: "watching" });
+      return;
+    }
+    watchLater(show);
+  };
 
   const startWatchingNewRelease = (show: AnnotatedShow) =>
     updateShow(show.id, {
@@ -421,6 +434,17 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                                     {show.totalSeasons === 1 ? "Season" : "Seasons"}
                                   </span>
                                 )}
+                                {/* Nothing says what has aired, so its user does. */}
+                                {canWatch && !hasAiredSeasonData(show) && (
+                                  <button
+                                    onClick={() =>
+                                      void updateShow(show.id, { status: "caught-up" })
+                                    }
+                                    className="uppercase text-indigo-600 dark:text-indigo-400 hover:underline"
+                                  >
+                                    I'm caught up
+                                  </button>
+                                )}
                                 {unwatchedCount !== null && unwatchedCount > 0 && (
                                   <span className="text-emerald-600 dark:text-emerald-500">
                                     • {unwatchedCount}{" "}
@@ -431,14 +455,43 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                             </div>
                           </div>
 
-                          <button
-                            onClick={() => handleMarkWatched(show)}
-                            disabled={!canWatch}
-                            className="mt-2.5 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all enabled:active:scale-95 enabled:hover:bg-zinc-800 dark:enabled:hover:bg-white disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
-                          >
-                            <CheckCircle2 size={12} />
-                            {!canWatch && show.status === "caught-up" ? "Caught Up" : "Watched"}
-                          </button>
+                          <div className="mt-2.5 flex gap-2">
+                            <button
+                              onClick={() => handleMarkWatched(show)}
+                              disabled={!canWatch}
+                              className="flex-1 flex items-center justify-center gap-2 bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 py-1.5 rounded-lg text-[11px] font-black shadow-sm transition-all enabled:active:scale-95 enabled:hover:bg-zinc-800 dark:enabled:hover:bg-white disabled:bg-zinc-200 dark:disabled:bg-zinc-800 disabled:text-zinc-400 dark:disabled:text-zinc-500 disabled:cursor-not-allowed"
+                            >
+                              <CheckCircle2 size={12} />
+                              {canWatch
+                                ? "Watched"
+                                : show.isArchived
+                                  ? "Archived"
+                                  : show.status === "want-to-watch"
+                                    ? "Want to Watch"
+                                    : isCaughtUp(show)
+                                      ? "Caught Up"
+                                      : "Watched"}
+                            </button>
+                            {!show.isArchived && (
+                              <button
+                                onClick={() => toggleWatchLater(show)}
+                                className={cn(
+                                  "px-2.5 rounded-lg transition-all active:scale-95",
+                                  show.status === "want-to-watch"
+                                    ? "bg-indigo-600 text-white"
+                                    : "bg-zinc-100 dark:bg-zinc-700 text-zinc-500 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-600",
+                                )}
+                                title={
+                                  show.status === "want-to-watch" ? "Start Watching" : "Watch Later"
+                                }
+                                aria-label={
+                                  show.status === "want-to-watch" ? "Start Watching" : "Watch Later"
+                                }
+                              >
+                                <Bookmark size={14} />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </motion.div>
                     );

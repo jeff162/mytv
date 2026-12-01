@@ -97,7 +97,7 @@ next-in-sequence), so the muscle-memory flow doesn't change.
 Once watched-set lands, TVmaze becomes a useful tipster for the "TMDB hasn't caught up" case. Background
 job (weekly is enough — caught-up users aren't impatient):
 
-- For each show where `status === 'caught-up' AND lastAiredDate within 24 months`:
+- For each show where being watched and caught up (`isCaughtUp`), with `lastAiredDate` within 24 months:
   - Resolve the show's IMDb ID (from `tmdbData.external_ids.imdb_id`; backfill via
     `/tv/{id}/external_ids` if missing).
   - Query TVmaze `GET /lookup/shows?imdb=tt...` → `_embed=episodes` or follow-up `/shows/{id}/episodes`.

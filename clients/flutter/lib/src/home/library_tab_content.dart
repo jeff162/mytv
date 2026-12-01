@@ -14,6 +14,7 @@ import '../shows/movie_availability.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
+import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
 import '../sources/source_helper.dart';
 import 'held_layout_builder.dart';
@@ -45,6 +46,8 @@ class LibraryTabContent extends StatelessWidget {
     required this.onArchiveShow,
     required this.onEditNotes,
     required this.onRestoreShow,
+    required this.onStartWatching,
+    required this.onWatchLater,
     required this.onShareShow,
     required this.onDeleteShow,
     required this.onManageSources,
@@ -93,6 +96,8 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onArchiveShow;
   final ValueChanged<LocalShow> onEditNotes;
   final ValueChanged<LocalShow> onRestoreShow;
+  final ValueChanged<LocalShow> onStartWatching;
+  final ValueChanged<LocalShow> onWatchLater;
   final ValueChanged<LocalShow> onShareShow;
   final ValueChanged<LocalShow> onDeleteShow;
   final VoidCallback onManageSources;
@@ -374,6 +379,12 @@ class LibraryTabContent extends StatelessWidget {
         onNotes: () => onEditNotes(show),
         onArchive: () => onArchiveShow(show),
         onRestore: () => onRestoreShow(show),
+        onStartWatching: () => onStartWatching(show),
+        onWatchLater: () => onWatchLater(show),
+        isSuspended: SourceHelper.isShowSuspended(show, sources),
+        hasAired: ShowPayloadHelper.hasAiredSeasonData(
+          ShowPayloadHelper.extractTmdbData(payload),
+        ),
         onShare: () => onShareShow(show),
         onDelete: () => onDeleteShow(show),
         shareState: switch (shareSelection) {
@@ -562,6 +573,10 @@ class _LibraryShowCard extends StatefulWidget {
     required this.onNotes,
     required this.onArchive,
     required this.onRestore,
+    required this.onStartWatching,
+    required this.onWatchLater,
+    required this.isSuspended,
+    required this.hasAired,
     required this.onShare,
     required this.onDelete,
     required this.shareState,
@@ -574,6 +589,10 @@ class _LibraryShowCard extends StatefulWidget {
   final VoidCallback onNotes;
   final VoidCallback onArchive;
   final VoidCallback onRestore;
+  final VoidCallback onStartWatching;
+  final VoidCallback onWatchLater;
+  final bool isSuspended;
+  final bool hasAired;
   final VoidCallback onShare;
   final VoidCallback onDelete;
 
@@ -610,6 +629,12 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
   Widget build(BuildContext context) {
     final show = widget.show;
     final presentation = widget.presentation;
+    final wantToWatch = show.status == ShowStatus.wantToWatch;
+    // A show said to be caught up with nothing known to have aired says
+    // nothing more by itself, so its user says there is more.
+    final saidCaughtUp = show.status == ShowStatus.caughtUp && !widget.hasAired;
+
+    final watching = ShowStatus.isWatching(show.status);
 
     final selected = widget.shareState == _CardShareState.selected;
     final palette = MyTvPalette.of(context);
@@ -656,6 +681,66 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                               fontWeight: FontWeight.w500,
                               color: palette.textTertiary,
                             ),
+                          ),
+                        ),
+                      if (!show.isArchived && (wantToWatch || watching))
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (wantToWatch || saidCaughtUp)
+                                FilledButton(
+                                  onPressed: widget.isSuspended
+                                      ? null
+                                      : widget.onStartWatching,
+                                  style: FilledButton.styleFrom(
+                                    backgroundColor: palette.accent,
+                                    foregroundColor: palette.onAccent,
+                                    disabledBackgroundColor:
+                                        palette.surfaceStrong,
+                                    disabledForegroundColor:
+                                        palette.textTertiary,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 12,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: const Size(0, 24),
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    wantToWatch
+                                        ? 'Start Watching'
+                                        : "There's More",
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              if (watching)
+                                _TextAction(
+                                  label: 'Watch Later',
+                                  color: palette.textTertiary,
+                                  leadingIcon: Icons.bookmark_outline,
+                                  onTap: widget.onWatchLater,
+                                ),
+                              if (widget.isSuspended && wantToWatch)
+                                Text(
+                                  'SOURCE PAUSED',
+                                  style: TextStyle(
+                                    fontSize: 8,
+                                    fontWeight: FontWeight.w900,
+                                    color: palette.warning.foreground,
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
                       if (show.isArchived && presentation.commentsLabel != null)
@@ -1217,7 +1302,7 @@ class _LibraryShowPresentation {
     );
     final statusLabel = switch (badge) {
       'new' => 'New Episodes',
-      _ => badge.replaceFirst('-', ' '),
+      _ => badge.replaceAll('-', ' '),
     };
     final statusTone = switch (badge) {
       'new' => _StatusTone.newContent,

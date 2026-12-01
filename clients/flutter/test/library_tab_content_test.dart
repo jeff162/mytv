@@ -25,6 +25,8 @@ void main() {
     VoidCallback? onManageSources,
     Future<void> Function()? onRefresh,
     ListControls? controls,
+    ValueChanged<LocalShow>? onStartWatching,
+    ValueChanged<LocalShow>? onWatchLater,
     List<HeldSection> searchable = const [],
   }) {
     return MaterialApp(
@@ -62,6 +64,8 @@ void main() {
           onArchiveShow: (_) {},
           onEditNotes: (_) {},
           onRestoreShow: onRestoreShow ?? (_) {},
+          onStartWatching: onStartWatching ?? (_) {},
+          onWatchLater: onWatchLater ?? (_) {},
           onShareShow: onShareShow ?? (_) {},
           onDeleteShow: onDeleteShow ?? (_) {},
           onManageSources: onManageSources ?? () {},
@@ -306,6 +310,41 @@ void main() {
     isArchived: archived,
     updatedAt: 0,
   );
+
+  testWidgets('Watch Later is on watching cards and Start Watching on Want to '
+      'Watch, and neither on an archived one', (tester) async {
+    LocalShow show(String status, {bool archived = false}) => LocalShow(
+      id: status,
+      profileId: 'profile-1',
+      title: status,
+      status: status,
+      isArchived: archived,
+      updatedAt: 0,
+    );
+    final later = <String>[];
+    final started = <String>[];
+    Future<void> pump(LocalShow only) => tester.pumpWidget(
+      buildLibrary(
+        shows: [only],
+        onStartWatching: (show) => started.add(show.id),
+        onWatchLater: (show) => later.add(show.id),
+      ),
+    );
+
+    await pump(show('watching'));
+    expect(find.text('Start Watching'), findsNothing);
+    await tester.tap(find.text('Watch Later'));
+    expect(later, ['watching']);
+
+    await pump(show('want-to-watch'));
+    expect(find.text('Watch Later'), findsNothing);
+    await tester.tap(find.text('Start Watching'));
+    expect(started, ['want-to-watch']);
+
+    await pump(show('completed', archived: true));
+    expect(find.text('Watch Later'), findsNothing);
+    expect(find.text('Start Watching'), findsNothing);
+  });
 
   testWidgets('a search covers every bucket', (tester) async {
     var search = 'bear';

@@ -35,7 +35,7 @@ visit starts, and the layout is then held, in both clients:
   the profile changes, and when the user changes what the page lists (Shows or Movies, a Library tab,
   New only, the page filter, the search, the sort), because those ask for a different list.
 - **A held card shows its title's current state.** An action that no longer applies is disabled or
-  replaced by what happened (Caught Up, Watching, Dismissed, Archived); on Library an archived card
+  replaced by what happened (Caught Up, Want to Watch, Watching, Dismissed, Archived); on Library an archived card
   offers Unarchive whichever tab it is in.
 - **Deleted titles leave and new ones are placed by the rules**, without reordering the rest. Anything
   else a sync changes updates in place.

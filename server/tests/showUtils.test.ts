@@ -70,7 +70,7 @@ test("future-dated episode rows do not count as available content", () => {
   assert.deepEqual(getWatchedProgressUpdate(show), {
     currentSeason: 1,
     currentEpisode: 5,
-    status: "caught-up",
+    status: "watching",
   });
 });
 
@@ -106,7 +106,7 @@ test("aired episode rows become available content", () => {
   assert.deepEqual(getWatchedProgressUpdate(show), {
     currentSeason: 1,
     currentEpisode: 6,
-    status: "caught-up",
+    status: "watching",
   });
 });
 

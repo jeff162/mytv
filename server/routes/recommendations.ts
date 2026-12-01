@@ -225,7 +225,7 @@ router.post("/api/recommendations/:id/accept", authMiddleware, async (req: Authe
     rec.tmdbId || null,
     1,
     0,
-    "watching",
+    "want-to-watch",
     rec.posterUrl || null,
     tmdbDataStr,
     nextEpisodeDate,

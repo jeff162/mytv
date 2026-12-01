@@ -5,6 +5,9 @@
 
 import { matchFriendByName, recommenderId } from "../src/lib/recommenders";
 import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommenderConversion";
+import { convertedStatus } from "../src/lib/showStatus";
+import type { Show } from "../src/lib/types";
+import { hasAiredSeasonData } from "../src/lib/utils";
 import { readMediaType } from "../src/lib/titleIdentity";
 
 // Backups carry their own format version, separate from the database
@@ -42,7 +45,10 @@ import { readMediaType } from "../src/lib/titleIdentity";
 // 7: titles carry a media type (`mediaType`, tv or movie; see
 // src/lib/titleIdentity.ts). An older backup holds only TV and reads as it
 // is. The bump keeps an older MyTV from restoring movies as TV shows.
-export const BACKUP_FORMAT_VERSION = 7;
+// 8: a show's status is what its user decided, with want-to-watch, and caught
+// up is worked out (src/lib/showStatus.ts), converted as migration 37 converts
+// the database.
+export const BACKUP_FORMAT_VERSION = 8;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -201,6 +207,19 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
   // Every title in an older backup is TV, and a title without a media type
   // reads as TV (`readBackupMediaTypes`), so nothing changes.
   7: (backup) => backup,
+  8: (backup) => {
+    if (!Array.isArray(backup.shows)) return backup;
+    const shows = (backup.shows as Array<Backup & Show>).map((show) => ({
+      ...show,
+      status: convertedStatus({
+        ...show,
+        isArchived: !!show.isArchived,
+        isMovie: show.mediaType === "movie",
+        hasAired: hasAiredSeasonData(show),
+      }),
+    }));
+    return { ...backup, shows };
+  },
 };
 
 // The lists of a backup whose rows are titles, each with a media type.

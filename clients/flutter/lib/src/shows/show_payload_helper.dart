@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
+import 'show_status.dart';
 import 'title_identity.dart';
 
 /// A show's new-release badge: `season` with the new season's number, or
@@ -257,28 +258,32 @@ class ShowPayloadHelper {
     });
   }
 
-  static bool hasAvailableContent(Map<String, Object?> payload) {
+  static bool isCaughtUp(Map<String, Object?> payload) {
     final tmdbData = extractTmdbData(payload);
+    // Nothing known to have aired: what the user said.
+    if (!hasAiredSeasonData(tmdbData)) {
+      return asStringValue(payload['status']) == ShowStatus.caughtUp;
+    }
     final progress = watchProgress(
       tmdbData,
       currentSeason: asIntValue(payload['currentSeason']) ?? 1,
       currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
     );
-    final unwatched = progress?.unwatched ?? 0;
-    if (unwatched == 0 && hasAiredSeasonData(tmdbData)) return false;
-    return true;
+    return (progress?.unwatched ?? 0) == 0;
   }
 
-  static bool isCaughtUp(Map<String, Object?> payload) {
-    if (asStringValue(payload['status']) == 'caught-up') return true;
-    final tmdbData = extractTmdbData(payload);
-    final progress = watchProgress(
-      tmdbData,
-      currentSeason: asIntValue(payload['currentSeason']) ?? 1,
-      currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
-    );
-    return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
-  }
+  /// [ShowStatus.converted] for a whole show row: a stored payload, a backup's
+  /// row or a queued create.
+  static String convertedStatus(Map<String, Object?> row) =>
+      ShowStatus.converted(
+        status: asStringValue(row['status']),
+        isArchived: asBoolValue(row['isArchived']) ?? false,
+        isMovie: mediaTypeOf(row) == MediaType.movie,
+        hasAired: hasAiredSeasonData(extractTmdbData(row)),
+        currentSeason: asIntValue(row['currentSeason']),
+        currentEpisode: asIntValue(row['currentEpisode']),
+        lastWatchedAt: asIntValue(row['lastWatchedAt']),
+      );
 
   /// Whether every episode that has aired has been watched, which is what
   /// archiving calls completed. The web's `isFullyWatched` explains the
@@ -304,14 +309,11 @@ class ShowPayloadHelper {
 
   /// Whether an archived show is listed and badged as Completed rather than
   /// Archived (finished early). Mirrors the web `isCompletedArchive`:
-  /// Archive writes `completed` when every aired episode was watched, and a
-  /// `caught-up` show had also watched everything aired (older data archived
-  /// shows that way, and turning their source back on relies on it), so it
-  /// counts too. Any other status was stopped partway. Decided from the
-  /// stored status, not from episodes, so it does not change as new ones
-  /// air.
+  /// Archive writes `completed` when every aired episode was watched; any
+  /// other status was stopped partway. Decided from the stored status, not
+  /// from episodes, so it does not change as new ones air.
   static bool isCompletedArchive(String status) =>
-      status == 'completed' || status == 'caught-up';
+      status == ShowStatus.completed;
 
   /// The status Add Show's search badge names for a show already in the
   /// library: an archived show reads completed or archived by
@@ -326,7 +328,7 @@ class ShowPayloadHelper {
   }
 
   /// The Library card's status badge: `new`, `completed`, `archived`,
-  /// `caught-up`, or otherwise the stored status. Mirrors the web
+  /// `want-to-watch`, `caught-up` or `watching`. Mirrors the web
   /// `getLibraryBadgeStatus`: an archived show reads completed or archived
   /// by [isCompletedArchive], the rule that picks its archive group, so the
   /// badge always agrees with the group; never caught up, because caught up
@@ -343,8 +345,8 @@ class ShowPayloadHelper {
     if (isArchived) {
       return isCompletedArchive(status) ? 'completed' : 'archived';
     }
-    if (isCaughtUp(payload)) return 'caught-up';
-    return status;
+    if (status == ShowStatus.wantToWatch) return status;
+    return isCaughtUp(payload) ? ShowStatus.caughtUp : ShowStatus.watching;
   }
 
   static bool hasNewContent(Map<String, Object?> payload, {int? since}) {
@@ -352,10 +354,11 @@ class ShowPayloadHelper {
     final latest = latestAiredEpisode(tmdbData);
     if (latest == null) return false;
 
-    if (asBoolValue(payload['isArchived']) == true &&
-        asStringValue(payload['status']) == 'archived') {
-      return false;
-    }
+    final isArchived = asBoolValue(payload['isArchived']) == true;
+    final status = asStringValue(payload['status']);
+    if (isArchived && status == ShowStatus.archived) return false;
+    // Nothing is new in a show its user has not started following.
+    if (!isArchived && status == ShowStatus.wantToWatch) return false;
 
     final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
     final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
@@ -589,24 +592,16 @@ class ShowPayloadHelper {
     Map<String, Object?> payload, {
     required int watchedAt,
   }) {
-    final tmdbData = extractTmdbData(payload);
     final next = nextWatchableEpisode(payload);
-    final latest = latestAiredEpisode(tmdbData);
     final nextSeason =
         next?.season ?? asIntValue(payload['currentSeason']) ?? 1;
     final nextEpisode =
         next?.episode ?? asIntValue(payload['currentEpisode']) ?? 0;
-    final caughtUpAfterThis =
-        next == null ||
-        (latest != null &&
-            (next.season > latest.season ||
-                (next.season == latest.season &&
-                    next.episode >= latest.episode)));
 
     return {
       'currentSeason': nextSeason,
       'currentEpisode': nextEpisode,
-      'status': caughtUpAfterThis ? 'caught-up' : 'watching',
+      'status': ShowStatus.watching,
       'isArchived': false,
       'lastWatchedAt': watchedAt,
     };
@@ -734,6 +729,18 @@ class ShowPayloadHelper {
     if (changesProgress(before: before, after: after)) {
       changes['currentSeason'] = asIntValue(after['currentSeason']) ?? 1;
       changes['currentEpisode'] = asIntValue(after['currentEpisode']) ?? 0;
+      changes['baseVersions'] = {
+        'progress': asIntValue(before['progressVersion']) ?? 1,
+      };
+      // The server takes a progress edit as watching when it says nothing
+      // else (server/showProgress.ts), so one that means Want to Watch, such
+      // as an undo, says so.
+      if (after['status'] == ShowStatus.wantToWatch) {
+        changes['status'] = ShowStatus.wantToWatch;
+      }
+    } else if (changes['status'] == ShowStatus.wantToWatch) {
+      // Watch Later loses to a Watched it was made without seeing, so it
+      // carries the version it was made against.
       changes['baseVersions'] = {
         'progress': asIntValue(before['progressVersion']) ?? 1,
       };
