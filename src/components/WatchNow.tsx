@@ -371,11 +371,10 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
           {listGroups.map(({ key, title, shows: listed }) => (
             <section key={key} className={title ? "mb-10" : "mb-10 pt-1"}>
               {title && (
-                <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50 flex items-center justify-between">
+                <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50">
                   <h2 className="text-xs uppercase tracking-[0.2em] text-zinc-400 font-black">
                     {title}
                   </h2>
-                  <span className="text-[10px] text-zinc-400 font-bold">{listed.length}</span>
                 </div>
               )}
               <div className="grid gap-4 px-1">

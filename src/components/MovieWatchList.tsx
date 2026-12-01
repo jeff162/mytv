@@ -210,13 +210,10 @@ export default function MovieWatchList({
             if (listings.length === 0 && (searching || !empty)) return null;
             return (
               <section key={key} className="mb-10">
-                <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50 flex items-center justify-between">
+                <div className="sticky top-0 -mx-4 px-4 py-3 bg-zinc-50/90 dark:bg-zinc-950/90 backdrop-blur-md z-20 mb-4 border-b border-zinc-100/50 dark:border-zinc-900/50">
                   <h2 className="text-xs uppercase tracking-[0.2em] text-zinc-400 font-black">
                     {title}
                   </h2>
-                  {listings.length > 0 && (
-                    <span className="text-[10px] text-zinc-400 font-bold">{listings.length}</span>
-                  )}
                 </div>
                 <div className="grid gap-4 px-1">
                   <AnimatePresence mode="popLayout">

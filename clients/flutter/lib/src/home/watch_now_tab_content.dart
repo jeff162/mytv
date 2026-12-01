@@ -355,7 +355,6 @@ class WatchNowTabContent extends StatelessWidget {
               background: palette.page,
               border: palette.border.faded(0.5),
               foreground: palette.textTertiary,
-              trailing: '${group.shows.length}',
             ),
           ),
         SliverPadding(
@@ -1038,7 +1037,6 @@ class WatchNowSectionHeader extends StatelessWidget {
     this.countForeground,
     this.showDot = false,
     this.count,
-    this.trailing,
   });
 
   final String label;
@@ -1050,10 +1048,6 @@ class WatchNowSectionHeader extends StatelessWidget {
   final Color? countForeground;
   final bool showDot;
   final int? count;
-
-  /// Plain text at the end, in [foreground], where [count]'s pill is not
-  /// wanted.
-  final String? trailing;
 
   @override
   Widget build(BuildContext context) {
@@ -1086,15 +1080,6 @@ class WatchNowSectionHeader extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            if (trailing != null)
-              Text(
-                trailing!,
-                style: TextStyle(
-                  color: foreground,
-                  fontSize: 10,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
             if (count != null)
               DecoratedBox(
                 decoration: BoxDecoration(

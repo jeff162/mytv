@@ -162,7 +162,6 @@ class MovieWatchList extends StatelessWidget {
               background: palette.page,
               border: palette.border.faded(0.5),
               foreground: palette.textTertiary,
-              trailing: listings.isEmpty ? null : '${listings.length}',
             ),
           ),
           if (listings.isEmpty)
