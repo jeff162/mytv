@@ -7,32 +7,103 @@ import 'package:material_ui/material_ui.dart';
 
 import '../local/local_models.dart';
 import '../theme/mytv_theme.dart';
+import '../shows/just_watch_credit.dart';
 import '../shows/library_ordering.dart';
 import '../shows/list_controls.dart';
 import '../shows/media_type_widgets.dart';
 import '../shows/movie_availability.dart';
+import '../shows/page_filter.dart';
 import '../shows/poster_image.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
+import '../shows/where_to_watch_dialog.dart';
 import '../sources/source_helper.dart';
 import 'held_layout_builder.dart';
 import 'letter_strip.dart';
 import 'list_controls_bar.dart';
+import 'movie_watch_list.dart';
 import 'page_filter_sheet.dart';
 import 'page_header.dart';
 import 'scroll_to_top.dart';
+
+/// Library's states, the web's `STATES` in `ShowList.tsx`, which says what
+/// each lists. The name is what is remembered.
+enum LibraryState {
+  all(
+    'All',
+    SortList.all,
+    FilterPage.library,
+    subtitle: 'Everything in your library',
+    empty: 'Your library is empty.',
+  ),
+  wantToWatch(
+    'Want to Watch',
+    SortList.wantToWatch,
+    FilterPage.library,
+    tab: 'To Watch',
+    subtitle: 'What to watch next',
+    empty: 'Nothing to watch next. Add a title with +.',
+  ),
+  watching(
+    'Watching',
+    SortList.watching,
+    FilterPage.libraryShows,
+    subtitle: 'Currently watching',
+    empty: 'You are not watching any shows.',
+  ),
+  suspended(
+    'Suspended',
+    SortList.suspended,
+    FilterPage.libraryShows,
+    subtitle: 'Temporarily unavailable',
+    empty: 'No suspended shows found.',
+    emptyIcon: null,
+  ),
+  archive(
+    'Archive',
+    SortList.archive,
+    FilterPage.library,
+    subtitle: 'Completed collection',
+    empty: 'Archive is empty.',
+    emptyIcon: Icons.archive_outlined,
+  );
+
+  const LibraryState(
+    this.label,
+    this.sortList,
+    this.filterPage, {
+    this.tab,
+    required this.subtitle,
+    required this.empty,
+    this.emptyIcon = Icons.format_list_bulleted,
+  });
+
+  final String label;
+
+  /// The label on the state filter, where "Want to Watch" would not fit a
+  /// 360px phone beside the other four.
+  final String? tab;
+  final SortList sortList;
+
+  /// How the page filter reads this state, outside a search.
+  final FilterPage filterPage;
+  final String subtitle;
+  final String empty;
+  final IconData? emptyIcon;
+
+  /// Anything not a state reads as Want to Watch.
+  static LibraryState parse(String? stored) =>
+      values.where((state) => state.name == stored).firstOrNull ?? wantToWatch;
+}
 
 class LibraryTabContent extends StatelessWidget {
   const LibraryTabContent({
     super.key,
     required this.hasSuspendedShows,
-    required this.newCounts,
-    required this.selectedBucketIndex,
-    required this.filterNewOnly,
-    required this.onBucketSelected,
-    required this.onToggleNewFilter,
+    required this.state,
+    required this.onStateChanged,
     required this.visibleShows,
     required this.onRefresh,
     required this.controls,
@@ -40,7 +111,6 @@ class LibraryTabContent extends StatelessWidget {
     required this.libraryShows,
     required this.viewKey,
     required this.listKey,
-    required this.showsEmptyMessage,
     required this.sources,
     required this.posterUrlForPath,
     required this.onAddShow,
@@ -50,6 +120,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.onRestoreShow,
     required this.onStartWatching,
     required this.onWatchLater,
+    required this.onAddMovieSource,
     required this.onShareShow,
     required this.onDeleteShow,
     required this.onManageSources,
@@ -61,17 +132,14 @@ class LibraryTabContent extends StatelessWidget {
     this.onClearFilter,
   });
 
-  /// The web hides the Suspended tab while no show is suspended.
+  /// The web leaves out Suspended while no show is suspended, unless it is
+  /// the open state.
   final bool hasSuspendedShows;
 
-  /// New-episode counts for the Active, Suspended and Archive buckets.
-  final List<int> newCounts;
-  final int selectedBucketIndex;
-  final bool filterNewOnly;
-  final ValueChanged<int> onBucketSelected;
-  final VoidCallback onToggleNewFilter;
+  final LibraryState state;
+  final ValueChanged<LibraryState> onStateChanged;
 
-  /// What the open bucket lists by the rules now.
+  /// What the open state lists by the rules now.
   final List<LocalShow> visibleShows;
 
   /// Every title in the profile, where a held card finds its show even when
@@ -91,10 +159,9 @@ class LibraryTabContent extends StatelessWidget {
 
   final ListControls controls;
 
-  /// Every bucket's shows by its label, which a search covers whichever is
+  /// Every state's titles by its label, which a search covers whichever is
   /// open.
   final List<HeldSection> searchable;
-  final String showsEmptyMessage;
   final List<LocalSource> sources;
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
@@ -104,6 +171,10 @@ class LibraryTabContent extends StatelessWidget {
   final ValueChanged<LocalShow> onRestoreShow;
   final ValueChanged<LocalShow> onStartWatching;
   final ValueChanged<LocalShow> onWatchLater;
+
+  /// Makes a provider one of the profile's sources, from a movie's provider
+  /// list.
+  final Future<void> Function(String name) onAddMovieSource;
   final ValueChanged<LocalShow> onShareShow;
   final ValueChanged<LocalShow> onDeleteShow;
   final VoidCallback onManageSources;
@@ -124,18 +195,10 @@ class LibraryTabContent extends StatelessWidget {
   /// that nothing matches it in place of the page's empty copy.
   final VoidCallback? onClearFilter;
 
-  static const _bucketLabels = ['Active', 'Suspended', 'Archive'];
-  static const _bucketSubtitles = [
-    'Currently tracking',
-    'Temporarily unavailable',
-    'Completed collection',
-  ];
-
   @override
   Widget build(BuildContext context) {
     return HeldLayoutBuilder(
-      viewKey:
-          '$selectedBucketIndex|$filterNewOnly|${controls.viewKey}|$viewKey',
+      viewKey: '${state.name}|${controls.viewKey}|$viewKey',
       live: [
         for (final (:key, :shows) in _liveGroups())
           (key: key, ids: [for (final show in shows) show.id]),
@@ -145,18 +208,12 @@ class LibraryTabContent extends StatelessWidget {
     );
   }
 
-  static const _sortLists = [
-    SortList.active,
-    SortList.suspended,
-    SortList.archive,
-  ];
-
   /// A group has a heading unless it is the whole list, which is any sort
   /// but the standard one.
   bool get _showHeadings =>
       controls.searching || controls.sort == ListSort.standard;
 
-  /// What is listed, in its groups, by the rules. A search ignores New only.
+  /// What is listed, in its groups, by the rules.
   List<HeldSection> _liveGroups() {
     if (controls.searching) {
       return [
@@ -174,7 +231,7 @@ class LibraryTabContent extends StatelessWidget {
         (key: 'All', shows: sortTitles(visibleShows, controls.sort, sources)),
       ];
     }
-    if (selectedBucketIndex == 1) {
+    if (state == LibraryState.suspended) {
       return [
         for (final group in LibraryOrdering.suspendedGroups(
           visibleShows,
@@ -204,15 +261,14 @@ class LibraryTabContent extends StatelessWidget {
         color: palette.accent,
         backgroundColor: palette.surface,
         // Below the pinned header, which it would otherwise cover.
-        edgeOffset: 136,
+        edgeOffset: 176,
         child: CustomScrollView(
           slivers: [
             // The web pins the Library header while the list scrolls under it.
             // Solid, unlike the web's see-through and blurred one: a blur is
             // redrawn every frame of a scroll, and without it cards show through.
             ScrollToTop(
-              listKey:
-                  '$selectedBucketIndex|$filterNewOnly|${controls.viewKey}|$listKey',
+              listKey: '${state.name}|${controls.viewKey}|$listKey',
               sliver: PinnedHeaderSliver(
                 child: ColoredBox(
                   color: palette.page,
@@ -229,7 +285,7 @@ class LibraryTabContent extends StatelessWidget {
                             children: [
                               PageHeader(
                                 title: 'My Library',
-                                subtitle: _bucketSubtitles[selectedBucketIndex],
+                                subtitle: state.subtitle,
                                 leading: profileButton,
                                 titleAction: PageIconButton.outlined(
                                   icon: Icons.sensors,
@@ -252,44 +308,33 @@ class LibraryTabContent extends StatelessWidget {
                                 controls: controls,
                                 sortList: controls.searching
                                     ? null
-                                    : _sortLists[selectedBucketIndex],
+                                    : state.sortList,
                               ),
+                              if (!controls.searching)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: _StateFilter(
+                                    value: state,
+                                    offered: [
+                                      for (final option in LibraryState.values)
+                                        if (option != LibraryState.suspended ||
+                                            hasSuspendedShows ||
+                                            state == option)
+                                          option,
+                                    ],
+                                    onChanged: onStateChanged,
+                                  ),
+                                ),
                             ],
                           ),
                         ),
                 ),
               ),
             ),
-            // The web hides the section tabs in share mode.
-            if (shareSelection == null && !controls.searching)
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-                sliver: SliverToBoxAdapter(
-                  child: _LibrarySectionTabs(
-                    labels: _bucketLabels,
-                    visible: [true, hasSuspendedShows, true],
-                    newCounts: newCounts,
-                    selectedIndex: selectedBucketIndex,
-                    filterNewOnly: filterNewOnly,
-                    onTap: (index) {
-                      if (selectedBucketIndex == index &&
-                          newCounts[index] > 0) {
-                        onToggleNewFilter();
-                      } else {
-                        onBucketSelected(index);
-                      }
-                    },
-                  ),
-                ),
-              ),
             SliverPadding(
               padding: EdgeInsets.fromLTRB(
                 16,
-                shareSelection != null
-                    ? 24
-                    : controls.searching
-                    ? 8
-                    : 0,
+                shareSelection != null ? 24 : 0,
                 16,
                 96,
               ),
@@ -299,18 +344,14 @@ class LibraryTabContent extends StatelessWidget {
                     : groups.isEmpty && onClearFilter != null
                     ? [FilterEmptyState(onClear: onClearFilter!)]
                     : groups.isEmpty
-                    ? [
-                        _EmptyState(
-                          message: showsEmptyMessage,
-                          // The web shows no icon for an empty Suspended tab.
-                          icon: switch (selectedBucketIndex) {
-                            0 => Icons.format_list_bulleted,
-                            2 => Icons.archive_outlined,
-                            _ => null,
-                          },
-                        ),
-                      ]
-                    : _buildShowGroups(context, groups, jumper),
+                    ? [_EmptyState(message: state.empty, icon: state.emptyIcon)]
+                    : [
+                        ..._buildShowGroups(context, groups, jumper),
+                        if (groups.any(
+                          (group) => group.shows.any(_isUnwatchedMovie),
+                        ))
+                          const JustWatchCredit(textAlign: TextAlign.center),
+                      ],
               ),
             ),
           ],
@@ -332,7 +373,7 @@ class LibraryTabContent extends StatelessWidget {
               key: ValueKey(show.id),
               jumper: jumper,
               id: show.id,
-              child: _buildShowCard(show),
+              child: _buildShowCard(context, show),
             )
         else
           _buildGroup(context, key, shows),
@@ -373,12 +414,15 @@ class LibraryTabContent extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 12),
-        ...groupShows.map(_buildShowCard),
+        for (final show in groupShows) _buildShowCard(context, show),
       ],
     );
   }
 
-  Widget _buildShowCard(LocalShow show) {
+  static bool _isUnwatchedMovie(LocalShow show) =>
+      MovieAvailabilityRules.isMovie(show) && !show.isArchived;
+
+  Widget _buildShowCard(BuildContext context, LocalShow show) {
     final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     return Padding(
       padding: const EdgeInsets.only(bottom: 16),
@@ -400,6 +444,14 @@ class LibraryTabContent extends StatelessWidget {
         isSuspended: SourceHelper.isShowSuspended(show, sources),
         hasAired: ShowPayloadHelper.hasAiredSeasonData(
           ShowPayloadHelper.extractTmdbData(payload),
+        ),
+        onOpenProviders: () => showWhereToWatchDialog(
+          context: context,
+          heading: 'Where to watch',
+          subheading: show.title,
+          tmdbData: ShowPayloadHelper.extractTmdbData(payload),
+          sources: sources,
+          onAddSource: onAddMovieSource,
         ),
         onShare: () => onShareShow(show),
         onDelete: () => onDeleteShow(show),
@@ -456,25 +508,18 @@ class _EmptyState extends StatelessWidget {
   }
 }
 
-/// The web's segmented Active / Suspended / Archive control. A bucket with
-/// new episodes is tinted emerald and shows a count; tapping the selected
-/// bucket again toggles the new-only filter, which turns it solid emerald.
-class _LibrarySectionTabs extends StatelessWidget {
-  const _LibrarySectionTabs({
-    required this.labels,
-    required this.visible,
-    required this.newCounts,
-    required this.selectedIndex,
-    required this.filterNewOnly,
-    required this.onTap,
+/// The state filter, styled as Watch Now's tabs. Each label has room for its
+/// length, because five of equal width do not fit a phone.
+class _StateFilter extends StatelessWidget {
+  const _StateFilter({
+    required this.value,
+    required this.offered,
+    required this.onChanged,
   });
 
-  final List<String> labels;
-  final List<bool> visible;
-  final List<int> newCounts;
-  final int selectedIndex;
-  final bool filterNewOnly;
-  final ValueChanged<int> onTap;
+  final LibraryState value;
+  final List<LibraryState> offered;
+  final ValueChanged<LibraryState> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -487,91 +532,48 @@ class _LibrarySectionTabs extends StatelessWidget {
       ),
       child: Row(
         children: [
-          for (var index = 0; index < labels.length; index++)
-            if (visible[index]) Expanded(child: _buildTab(palette, index)),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildTab(MyTvPalette palette, int index) {
-    final selected = index == selectedIndex;
-    final newCount = newCounts[index];
-    final filtering = selected && filterNewOnly;
-
-    final Color? background;
-    final Color foreground;
-    if (filtering) {
-      background = palette.positive;
-      foreground = palette.onPositive;
-    } else if (selected) {
-      background = palette.segmentSelected;
-      foreground = palette.text;
-    } else if (newCount > 0) {
-      background = palette.positiveTint;
-      foreground = palette.positive;
-    } else {
-      background = null;
-      foreground = palette.textSecondary;
-    }
-
-    final (Color badgeBackground, Color badgeForeground) = filtering
-        ? (palette.onPositive, palette.positive)
-        : selected
-        ? (palette.accent, palette.onAccent)
-        : (palette.positive, palette.onPositive);
-
-    return Material(
-      type: MaterialType.transparency,
-      child: InkWell(
-        onTap: () => onTap(index),
-        borderRadius: BorderRadius.circular(8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: background,
-            borderRadius: BorderRadius.circular(8),
-            boxShadow: selected ? palette.shadowSm : null,
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Flexible(
-                child: Text(
-                  labels[index],
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 16 / 12,
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
-                  ),
-                ),
-              ),
-              if (newCount > 0) ...[
-                const SizedBox(width: 8),
-                Container(
-                  width: 16,
-                  height: 16,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: badgeBackground,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    '$newCount',
-                    style: TextStyle(
-                      fontSize: 8,
-                      fontWeight: FontWeight.w900,
-                      color: badgeForeground,
+          for (final option in offered)
+            Expanded(
+              flex: (option.tab ?? option.label).length + 2,
+              child: Semantics(
+                selected: option == value,
+                button: true,
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    onTap: () => onChanged(option),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      alignment: Alignment.center,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: option == value ? palette.segmentSelected : null,
+                        borderRadius: BorderRadius.circular(8),
+                        boxShadow: option == value ? palette.shadowSm : null,
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          option.tab ?? option.label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 16 / 12,
+                            fontWeight: FontWeight.w700,
+                            color: option == value
+                                ? palette.text
+                                : palette.textSecondary,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ],
-            ],
-          ),
-        ),
+              ),
+            ),
+        ],
       ),
     );
   }
@@ -593,6 +595,7 @@ class _LibraryShowCard extends StatefulWidget {
     required this.onWatchLater,
     required this.isSuspended,
     required this.hasAired,
+    required this.onOpenProviders,
     required this.onShare,
     required this.onDelete,
     required this.shareState,
@@ -609,6 +612,7 @@ class _LibraryShowCard extends StatefulWidget {
   final VoidCallback onWatchLater;
   final bool isSuspended;
   final bool hasAired;
+  final VoidCallback onOpenProviders;
   final VoidCallback onShare;
   final VoidCallback onDelete;
 
@@ -699,7 +703,15 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                             ),
                           ),
                         ),
-                      if (!show.isArchived && (wantToWatch || watching))
+                      if (presentation.availabilityLabel != null)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: _CardButton(
+                            label: 'Watched',
+                            onPressed: widget.onArchive,
+                          ),
+                        )
+                      else if (!show.isArchived && (wantToWatch || watching))
                         Padding(
                           padding: const EdgeInsets.only(top: 8),
                           child: Wrap(
@@ -708,37 +720,13 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                             crossAxisAlignment: WrapCrossAlignment.center,
                             children: [
                               if (wantToWatch || saidCaughtUp)
-                                FilledButton(
+                                _CardButton(
+                                  label: wantToWatch
+                                      ? 'Start Watching'
+                                      : "There's More",
                                   onPressed: widget.isSuspended
                                       ? null
                                       : widget.onStartWatching,
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: palette.accent,
-                                    foregroundColor: palette.onAccent,
-                                    disabledBackgroundColor:
-                                        palette.surfaceStrong,
-                                    disabledForegroundColor:
-                                        palette.textTertiary,
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 4,
-                                    ),
-                                    minimumSize: const Size(0, 24),
-                                    tapTargetSize:
-                                        MaterialTapTargetSize.shrinkWrap,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                  ),
-                                  child: Text(
-                                    wantToWatch
-                                        ? 'Start Watching'
-                                        : "There's More",
-                                    style: const TextStyle(
-                                      fontSize: 10,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
                                 ),
                               if (watching)
                                 _TextAction(
@@ -872,14 +860,38 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                   ),
                 ),
                 const SizedBox(height: 2),
-                // A movie is only here once watched (in the archive): it
-                // has no position, and its service is where it was watched.
+                // A movie has no position.
                 if (MovieAvailabilityRules.isMovie(show))
                   Row(
                     spacing: 6,
                     children: [
                       const MediaTypeBadge(mediaType: MediaType.movie),
-                      if (presentation.serviceLabel.isNotEmpty)
+                      if (presentation.availabilityLabel case final label?)
+                        Flexible(
+                          child: Tooltip(
+                            message: 'Where to watch',
+                            child: InkWell(
+                              onTap: widget.onOpenProviders,
+                              hoverColor: palette.accentTint,
+                              borderRadius: BorderRadius.circular(4),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 4,
+                                ),
+                                child: Text(
+                                  label,
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    height: 1.5,
+                                    fontWeight: FontWeight.w900,
+                                    color: palette.accent,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else if (presentation.serviceLabel.isNotEmpty)
                         Flexible(
                           child: Text(
                             'Watched on ${presentation.serviceLabel}'
@@ -984,7 +996,10 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Flexible(
-                child: show.isArchived
+                // A movie's Watched opens the same dialog as Archive.
+                child: presentation.availabilityLabel != null
+                    ? const SizedBox.shrink()
+                    : show.isArchived
                     ? _TextAction(
                         label: 'Unarchive',
                         color: palette.positive,
@@ -1237,6 +1252,36 @@ class _TextAction extends StatelessWidget {
   }
 }
 
+/// The card's filled button: Start Watching, There's More or Watched.
+class _CardButton extends StatelessWidget {
+  const _CardButton({required this.label, required this.onPressed});
+
+  final String label;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    return FilledButton(
+      onPressed: onPressed,
+      style: FilledButton.styleFrom(
+        backgroundColor: palette.accent,
+        foregroundColor: palette.onAccent,
+        disabledBackgroundColor: palette.surfaceStrong,
+        disabledForegroundColor: palette.textTertiary,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+        minimumSize: const Size(0, 24),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
 /// Badge colors; `archived` is also the web's neutral fallback for any
 /// other stored status.
 enum _StatusTone {
@@ -1256,6 +1301,7 @@ class _LibraryShowPresentation {
     required this.archiveActionLabel,
     required this.serviceLabel,
     required this.rating,
+    this.availabilityLabel,
     this.posterUrl,
     this.upcomingLabel,
     this.lastWatchedLabel,
@@ -1268,6 +1314,11 @@ class _LibraryShowPresentation {
   final String archiveActionLabel;
   final String serviceLabel;
   final int rating;
+
+  /// A movie's not yet watched, else null. Such a movie's service says nothing
+  /// about it, being where it was watched before it was unarchived: this
+  /// line does, pause included.
+  final String? availabilityLabel;
   final String? posterUrl;
   final String? upcomingLabel;
   final String? lastWatchedLabel;
@@ -1280,7 +1331,7 @@ class _LibraryShowPresentation {
     String? Function(String? path) posterUrlForPath,
   ) {
     // A paused service only counts episodes that aired after the pause,
-    // matching the web card and this tab's new-episode counts.
+    // matching the web card.
     final hasNewContent = ShowPayloadHelper.hasNewContent(
       payload,
       since: SourceHelper.suspendedAtForShow(show, sources),
@@ -1296,6 +1347,17 @@ class _LibraryShowPresentation {
         : upcoming.status == 'scheduled' && upcoming.airDate != null
         ? '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Coming ${ShowPayloadHelper.formatDate(upcoming.airDate)}'
         : '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(payload), upcoming.seasonNumber)} Announced';
+    final today = MovieAvailabilityRules.todayCalendarDate();
+    final availabilityLabel = LibraryTabContent._isUnwatchedMovie(show)
+        ? movieAvailabilityText(
+            MovieAvailabilityRules.availability(
+              ShowPayloadHelper.extractTmdbData(payload),
+              sources,
+              today,
+            ).line,
+            today,
+          )
+        : null;
     final posterUrl = ShowPayloadHelper.posterUrl(
       payload,
       posterUrlForPath,
@@ -1338,6 +1400,7 @@ class _LibraryShowPresentation {
           : 'Archive Early',
       serviceLabel: serviceLabel,
       rating: rating,
+      availabilityLabel: availabilityLabel,
       posterUrl: posterUrl,
       upcomingLabel: upcomingLabel,
       lastWatchedLabel: lastWatchedLabel,

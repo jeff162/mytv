@@ -4,10 +4,8 @@ Watch Now becomes the shows the user is watching, whether or not an episode is o
 everything, with a filter for each state, and both pages get better ways to find a title. Both clients
 get the same design.
 
-The design under [Settled](#settled) is agreed. Search, sort, the letter strip and the status with its
-rules (_Show status_ in [architecture.md](../architecture.md#show-status)) are built, and so are Watch Now's
-tabs. Library's state filter is not: see [Order of work](#order-of-work).
-[To settle](#to-settle) lists what the design leaves open.
+The design under [Settled](#settled) is built, in both clients. One step is left: see
+[Order of work](#order-of-work).
 
 ## Why
 
@@ -93,30 +91,23 @@ visit.
   something new, and `caught-up` is no longer stored. New Releases already lists a completed show with
   something new, and archiving is the user's decision.
 
-## To settle
-
-1. **The page filter with the state filter.** Library reads different filter groups on Archive than on
-   its other tabs (_Page filter_ in [architecture.md](../architecture.md#page-filter)). Recommended: All,
-   Want to Watch and Archive offer Type, because they hold movies too.
-
-2. **The card of an unwatched movie in Library.** Library shows a movie only once watched, so Want to Watch
-   needs a card for one not watched. Recommended: the Library card with the availability line of the Watch
-   Now movie card in place of the progress line, and Watched in place of Start Watching.
-3. **The new-episode badges on Library's tabs.** A tab's count is a filter for New only today. A watching
-   show with something new is on Watch Now, so the counts may earn a place only on Suspended and Archive.
-
 [watched-episodes.md](watched-episodes.md) replaces the position with a set of watched episodes. The two
 fit together, since this makes caught up something worked out, but both change the same rules, so they
 should not be built at the same time.
 
 ## Order of work
 
-Library's state filter, tried in both clients. Until then, a caught-up show and a Want to Watch show are
-both in Library Active, and the cards carry Start Watching, There's More and Watch Later.
+**One rule for what is coming**, used by Library's and Caught Up's cards in both clients. Today Library's
+badge asks for the next season (`getUpcomingSeason`) and Caught Up for the next air date (`getNextAirDate`),
+so the same show reads differently: Library has no date mid-season, and drops the date of a season with no
+episodes listed.
 
-The held layout, search, sort and letter strip are keyed by what a page lists (`useHeldLayout` and
-`HeldLayoutBuilder`, `SortList`), so a new tab or state gets a layout and a sort of its own by adding a
-key. `SortList` and the page filter's pages are named after today's Library tabs and change with them.
+- A date is known: "Season N Coming (date)" for a new season, "Coming (date)" mid-season.
+- A season is announced without a date: "Season N Announced", on the Caught Up card too.
+- An ended show with a future date is coming, as Caught Up has it.
+
+New Episodes and the NEW strip stay apart: New Episodes matches what New Releases lists, with its limits on
+notifying, and NEW only says an episode is recent.
 
 ### Not yet tried by the user
 
@@ -130,4 +121,6 @@ What tests cannot judge in the steps built so far. Remove a line once it has bee
 - Watch Now's tabs in both clients, phone width and desktop, light and dark: three tabs, the Caught Up groups and
   a Coming date fit and read well, and Available is clear under New Releases without a heading.
 - Pull to refresh on Android and on an iPhone's home screen, and where its spinner appears on Library
-  (`edgeOffset`, set by estimate).
+  (`edgeOffset`, set by estimate and moved for the state filter).
+- Library's state filter in both clients, phone width and desktop, light and dark: five labels while a show
+  is suspended, the pinned header's height, and an unwatched movie's card.

@@ -140,8 +140,8 @@
       "expected": []
     },
     {
-      "id": "type narrows the archive to movies",
-      "page": "archive",
+      "id": "type narrows the library to movies",
+      "page": "library",
       "filter": {
         "recommendedBy": [],
         "ratings": [],
@@ -153,14 +153,14 @@
     },
     {
       "id": "type TV keeps the shows, a missing type read as TV",
-      "page": "archive",
+      "page": "library",
       "filter": { "recommendedBy": [], "ratings": [], "suggestToOthers": false, "mediaType": "tv" },
       "on": true,
       "expected": ["s1", "s3", "s4", "s5"]
     },
     {
-      "id": "type and people narrow each other on the archive",
-      "page": "archive",
+      "id": "type and people narrow each other on the library",
+      "page": "library",
       "filter": {
         "recommendedBy": ["contact:c-sid"],
         "ratings": [],
@@ -171,8 +171,8 @@
       "expected": ["s1"]
     },
     {
-      "id": "the archive reads the show groups too",
-      "page": "archive",
+      "id": "the library reads the show groups beside type",
+      "page": "library",
       "filter": { "recommendedBy": [], "ratings": ["ok"], "suggestToOthers": false },
       "on": true,
       "expected": ["s2"]
@@ -190,8 +190,8 @@
       "expected": ["r2"]
     },
     {
-      "id": "library active and suspended do not read type",
-      "page": "library",
+      "id": "library watching and suspended do not read type",
+      "page": "libraryShows",
       "filter": {
         "recommendedBy": [],
         "ratings": [],

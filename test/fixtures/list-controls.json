@@ -110,24 +110,33 @@
       "createdAt": 5,
       "currentSeason": 1,
       "currentEpisode": 0
+    },
+    {
+      "id": "m",
+      "title": "Moon",
+      "mediaType": "movie",
+      "status": "want-to-watch",
+      "isArchived": 0,
+      "service": "Bravo",
+      "createdAt": 1
     }
   ],
   "sorted": {
-    "title": ["e", "d", "f", "b", "a", "c"],
-    "lastWatched": ["b", "d", "a", "e", "f", "c"],
-    "recentlyAdded": ["d", "f", "a", "c", "b", "e"],
-    "recentlyAired": ["b", "a", "d", "e", "f", "c"],
-    "episodesLeft": ["b", "a", "d", "e", "f", "c"],
-    "service": ["b", "d", "f", "a", "e", "c"]
+    "title": ["e", "d", "f", "b", "m", "a", "c"],
+    "lastWatched": ["b", "d", "a", "e", "f", "m", "c"],
+    "recentlyAdded": ["d", "f", "a", "c", "b", "e", "m"],
+    "recentlyAired": ["b", "a", "d", "e", "f", "m", "c"],
+    "episodesLeft": ["b", "a", "d", "e", "f", "m", "c"],
+    "service": ["b", "d", "f", "a", "e", "m", "c"]
   },
   "search": [
     {
       "search": "",
-      "expected": ["a", "b", "c", "d", "f", "e"]
+      "expected": ["a", "b", "c", "d", "f", "e", "m"]
     },
     {
       "search": "  ",
-      "expected": ["a", "b", "c", "d", "f", "e"]
+      "expected": ["a", "b", "c", "d", "f", "e", "m"]
     },
     {
       "search": "emi",
@@ -192,7 +201,7 @@
       "expected": "title"
     },
     {
-      "list": "active",
+      "list": "wantToWatch",
       "stored": "standard",
       "expected": "title"
     },

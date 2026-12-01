@@ -210,8 +210,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   bool _evaluatingScheduledTasks = false;
   bool _discoveringServers = false;
   int _selectedTabIndex = 0;
-  int _libraryBucketIndex = 0;
-  bool _libraryFilterNewOnly = false;
+  LibraryState _libraryState = LibraryState.wantToWatch;
   Set<String>? _libraryShareSelection;
   bool _hasHydratedUiFromSnapshot = false;
   List<DiscoveredServer> _discoveredServers = const [];
@@ -346,6 +345,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     unawaited(_webBuildUpdate.check());
     unawaited(_requestPersistentStorage());
     unawaited(_loadWatchNowView());
+    unawaited(_loadLibraryState());
     unawaited(_loadListSorts());
     _deviceIdFuture = _deviceIdentityService.getOrCreateDeviceId();
     _snapshotFuture = _initializeAndLoad();
@@ -2312,7 +2312,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _activeProfileId = null;
       _useMdnsDiscovery = ClientAppConfig.defaults.useMdnsDiscovery;
       _selectedTabIndex = 0;
-      _libraryBucketIndex = 0;
+      _libraryState = LibraryState.wantToWatch;
       _pageFilters.forgetAll();
       _hasHydratedUiFromSnapshot = false;
       _discoveredServers = const [];
@@ -2915,6 +2915,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   /// Remembered on this device, as the web remembers it in the browser.
   static const _watchNowViewKey = 'watchNow.view';
+  static const _libraryStateKey = 'library.state';
 
   ListSort _sortOf(SortList list) => _listSorts[list] ?? list.choices.first;
 
@@ -2972,6 +2973,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       LocalDatabase.instance.setSetting(
         key: _watchNowViewKey,
         value: view.name,
+      ),
+    );
+  }
+
+  Future<void> _loadLibraryState() async {
+    String? stored;
+    try {
+      stored = await LocalDatabase.instance.getSetting(_libraryStateKey);
+    } catch (_) {
+      // Unreadable reads as Want to Watch; the next change writes it again.
+    }
+    if (!mounted) return;
+    setState(() => _libraryState = LibraryState.parse(stored));
+  }
+
+  void _setLibraryState(LibraryState state) {
+    setState(() => _libraryState = state);
+    unawaited(
+      LocalDatabase.instance.setSetting(
+        key: _libraryStateKey,
+        value: state.name,
       ),
     );
   }
@@ -3116,101 +3138,49 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Widget _buildLibraryTab(HomeSnapshot data) {
-    // The Archive is its own page to the filter, because it alone holds
-    // movies and reads the Type group (`FilterPage`).
-    final pageFilter = _pageFilterFor(
-      data,
-      _libraryBucketIndex == 2 ? FilterPage.archive : FilterPage.library,
+    final state = _libraryState;
+    final controls = _listControls(data, state.sortList);
+    // A search is read by the filter as All is, so that Type can narrow the
+    // movies it finds whichever state is open ([FilterPage]).
+    final page = controls.searching ? FilterPage.library : state.filterPage;
+    final pageFilter = _pageFilterFor(data, page);
+    final listed = filterShows(
+      data.shows,
+      data.recommenders,
+      pageFilter.filter,
+      page,
     );
-    // The tabs, their counts and the lists all show only what the filter
-    // keeps; only whether the Suspended tab is offered reads the whole
-    // library, so the tab does not vanish while the filter hides its shows.
-    final (
-      active: activeShows,
-      suspended: suspendedShows,
-      archived: _,
-    ) = LibraryOrdering.buckets(
-      filterShows(
-        data.shows,
-        data.recommenders,
-        pageFilter.filter,
-        FilterPage.library,
-      ),
-      data.sources,
-    );
-    final archivedShows = LibraryOrdering.buckets(
-      filterShows(
-        data.shows,
-        data.recommenders,
-        pageFilter.filter,
-        FilterPage.archive,
-      ),
-      data.sources,
-    ).archived;
+    final buckets = LibraryOrdering.buckets(listed, data.sources);
+    // Whether Suspended is offered reads the whole library, so it does not
+    // vanish while the filter hides its shows.
     final hasSuspendedShows = LibraryOrdering.buckets(
       data.shows,
       data.sources,
     ).suspended.isNotEmpty;
-    final bucketShows = <List<LocalShow>>[
-      activeShows,
-      suspendedShows,
-      archivedShows,
-    ];
-    final newCounts = bucketShows
-        .map(
-          (shows) => shows
-              .where((show) => _hasUnacknowledgedContent(show, data.sources))
-              .length,
-        )
-        .toList();
-
-    final selectedShows = bucketShows[_libraryBucketIndex];
-    final visibleShows = _libraryFilterNewOnly
-        ? selectedShows
-              .where((show) => _hasUnacknowledgedContent(show, data.sources))
-              .toList()
-        : selectedShows;
+    List<LocalShow> titlesIn(LibraryState state) => switch (state) {
+      LibraryState.all => listed,
+      LibraryState.wantToWatch => buckets.wantToWatch,
+      LibraryState.watching => buckets.watching,
+      LibraryState.suspended => buckets.suspended,
+      LibraryState.archive => buckets.archive,
+    };
     return LibraryTabContent(
       hasSuspendedShows: hasSuspendedShows,
       filterButton: pageFilter.button,
       onClearFilter: pageFilter.onClear,
-      newCounts: newCounts,
-      selectedBucketIndex: _libraryBucketIndex,
-      filterNewOnly: _libraryFilterNewOnly,
-      onBucketSelected: (index) {
-        setState(() {
-          _libraryBucketIndex = index;
-          _libraryFilterNewOnly = false;
-        });
-      },
-      onToggleNewFilter: () {
-        setState(() {
-          _libraryFilterNewOnly = !_libraryFilterNewOnly;
-        });
-      },
-      visibleShows: visibleShows,
-      controls: _listControls(
-        data,
-        const [
-          SortList.active,
-          SortList.suspended,
-          SortList.archive,
-        ][_libraryBucketIndex],
-      ),
+      state: state,
+      onStateChanged: _setLibraryState,
+      visibleShows: titlesIn(state),
+      controls: controls,
       searchable: [
-        (key: 'Active', shows: activeShows),
-        (key: 'Suspended', shows: suspendedShows),
-        (key: 'Archive', shows: archivedShows),
+        for (final other in LibraryState.values)
+          if (other != LibraryState.all)
+            (key: other.label, shows: titlesIn(other)),
       ],
       onRefresh: _pullToRefresh,
       libraryShows: data.shows,
       viewKey: pageFilter.viewKey,
       listKey: pageFilter.listKey,
-      showsEmptyMessage: _libraryBucketIndex == 0
-          ? 'Watchlist is empty.'
-          : (_libraryBucketIndex == 1
-                ? 'No suspended shows found.'
-                : 'Archive is empty.'),
       sources: data.sources,
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
@@ -3220,6 +3190,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onRestoreShow: _restoreShow,
       onStartWatching: _startWatchingNewRelease,
       onWatchLater: _toggleWatchLater,
+      onAddMovieSource: _addStreamingSource,
       onShareShow: _toggleShareSelection,
       shareSelection: _libraryShareSelection,
       onCancelShare: () => setState(() => _libraryShareSelection = null),
@@ -3230,12 +3201,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onManageSources: _openSourcesPage,
       profileButton: _buildProfileChooser(data),
     );
-  }
-
-  bool _hasUnacknowledgedContent(LocalShow show, List<LocalSource> sources) {
-    final payload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final suspendedAt = SourceHelper.suspendedAtForShow(show, sources);
-    return ShowPayloadHelper.hasNewContent(payload, since: suspendedAt);
   }
 
   void _toggleShareSelection(LocalShow show) {

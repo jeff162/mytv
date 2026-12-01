@@ -82,10 +82,10 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
 - **A movie has no position.** Add Title offers it no service, season, episode or Caught Up, and its
   `currentSeason` and `currentEpisode` keep their defaults, which nothing reads for a movie.
 - **Where a movie lives.** A movie is one item, so it has one home at each stage. Not yet watched, it is
-  on Watch Now's Movies tab (the open tab is remembered per browser or device), and Library Active
-  and Suspended, which hold shows only, leave it out. Watched opens the archive dialog, which records it
+  on Watch Now's Movies tab (the open tab is remembered per browser or device) and under Library's Want to
+  Watch. Library Watching and Suspended hold shows only. Watched opens the archive dialog, which records it
   `completed` (a movie has no episodes, so `isFullyWatched` is true for one), and it is listed in the
-  Library Archive with the shows; Unarchive returns it to Watch Now. Shows' Available, Caught Up
+  Library Archive with the shows; Unarchive returns it to both. Shows' Available, Caught Up
   and New Releases leave movies out.
 - **A watched movie records where it was watched.** The archive dialog's Watched on field saves it as
   the movie's `service`, and the Archive card shows it, because once watched the place is a fact about
@@ -94,7 +94,8 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   empty with the profile's sources it is on listed first (`watchedOnSuggestions`, held by the
   `watchedOn` cases of `test/fixtures/movie-availability.json`). It is also offered in the Notes dialog
   of a watched movie, starting from what was saved, but not before the movie is watched, when its
-  availability is worked out instead (below), and nothing reads its `service` on Watch Now. Saving it
+  availability is worked out instead (below), and nothing reads its `service`: an unarchived movie keeps
+  the one it was watched on, so Library neither sorts it by that service nor calls it paused. Saving it
   adds no source.
 - **A movie's availability is worked out, not stored.** `src/lib/movieAvailability.ts` and Flutter's
   `movie_availability.dart` read all of TMDB's providers each time (JustWatch data, the watch region's
@@ -132,7 +133,7 @@ so TV 1234 and movie 1234 are unrelated: a TMDB id names a title only together w
   `lastAiredDate`, so no edit or sync operation carries it; devices take the server's from the profile
   snapshot and work out their own when they refresh, and backups carry it.
 - **JustWatch is credited wherever its data shows**, as TMDB's terms require: the movie provider list,
-  the Movies view, the service picker's suggestions and the About text.
+  the Movies view, Library while it lists an unwatched movie, the service picker's suggestions and the About text.
 
 ### Schema evolution
 
@@ -415,7 +416,7 @@ together by `test/fixtures/show-status.json`. Why is in [ADR-024](decisions.md).
 
 - **`want-to-watch`:** interested, not following it now, perhaps partway. Where a title starts when added
   or accepted, where Watch Later and Unarchive put a show, and where an unwatched movie stays. It is never
-  new, so it is in neither section of Watch Now, and it stays in Library Active on a paused source.
+  new, so it is in neither section of Watch Now, and it stays in Library's Want to Watch on a paused source.
 - **`watching`:** following it, with or without an episode to watch. Adding with a position, Start Watching
   and any new position set it.
 - **`caught-up`:** watching a show with nothing known to have aired (no TMDB data), whose user says there
@@ -540,9 +541,10 @@ by Sid" means. The sheet and button are `PageFilter.tsx` and `page_filter_sheet.
   because TV and Movies together would mean both, which is no filter; a title with no media type counts
   as TV.
 - **Pages.** Recommendations have no rating or "Suggest to others", so Recs reads only Type and
-  Recommended by. Type applies only where both kinds are listed: Recs and the Library Archive. Watch Now
-  has its own Movies tab, and Library Active and Suspended hold only shows, so the Archive
-  is a page of its own to the filter (`archive`, beside `library` for Active and Suspended). A group a
+  Recommended by. Type applies only where both kinds are listed: Recs, and Library's All, Want to Watch and
+  Archive (`library`). Watch Now has its own Movies tab, and Library Watching and Suspended hold only
+  shows, so they are a page of their own to the filter (`libraryShows`). A Library search covers every
+  state, so it is read as `library` whichever state is open, or Type could not narrow the movies it finds. A group a
   page does not read is hidden in its sheet and ignored, but keeps its setting for the pages
   that read it, and Clear on a page clears only the groups that page reads. A rating filter on Watch Now
   usually matches little, because ratings are mostly set on archiving; that is accepted to keep one
@@ -556,14 +558,11 @@ by Sid" means. The sheet and button are `PageFilter.tsx` and `page_filter_sheet.
 - **Showing that it is on.** There is no room for active-filter chips under the header, so the button
   is tinted with a dot while the filter is on there, and an empty list says "Nothing matches your
   filter" with Clear in place of the page's empty copy. The empty state matters most: an empty page
-  explained only by a small dot reads as lost data. The Library's tab counts count only what the filter
-  keeps, so they match the list, but whether the Suspended tab is offered reads the whole library, so
-  the tab does not vanish while the filter hides its shows.
+  explained only by a small dot reads as lost data. Whether Library's Suspended is offered
+  reads the whole library, so it does not vanish while the filter hides its shows.
 - **Storage.** Per profile, on each device (web `localStorage`, Flutter's settings table), remembered
   across launches and not synced: it is a view preference, not data about a show, and other devices
   and household members have no use for it. The header indicator is what makes remembering it safe.
-- The Library's new-episodes filter on its tab control stays separate: it is a quick toggle tied to the
-  tabs' counts, not a question about the show, and folding it in would hide it behind the sheet.
 
 ### Cross-system backup warnings
 

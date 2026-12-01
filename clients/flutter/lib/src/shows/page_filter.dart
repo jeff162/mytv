@@ -15,10 +15,10 @@ import 'title_identity.dart';
 /// The web has the same rules (src/lib/pageFilter.ts), held to the same
 /// results by test/fixtures/page-filter.json, so change them together.
 ///
-/// The Library is two pages to the filter: its Active and Suspended tabs
-/// ([library]), which hold only shows, and its Archive ([archive]), which
-/// holds shows and watched movies and so also reads the Type group.
-enum FilterPage { watchNow, library, archive, recs }
+/// The Library is two pages to the filter: All, Want to Watch, Archive and any
+/// search ([library]), which hold movies too and so also read the Type group,
+/// and Watching and Suspended ([libraryShows]), which hold only shows.
+enum FilterPage { watchNow, library, libraryShows, recs }
 
 enum RatingChoice { liked, ok, notForMe, unrated }
 
@@ -123,14 +123,13 @@ class PageFilter {
 
 /// The groups each page reads. Recommendations have no rating or suggest
 /// flag. Type applies only where both kinds are listed: Watch Now has its
-/// own Shows / Movies selector, and Library Active and Suspended hold only
-/// shows.
+/// own Movies tab, and Library Watching and Suspended hold only shows.
 ({bool recommendedBy, bool rating, bool suggestToOthers, bool mediaType})
 pageFilterGroups(FilterPage page) => (
   recommendedBy: true,
   rating: page != FilterPage.recs,
   suggestToOthers: page != FilterPage.recs,
-  mediaType: page == FilterPage.archive || page == FilterPage.recs,
+  mediaType: page == FilterPage.library || page == FilterPage.recs,
 );
 
 /// Who a recommender row names: the friend when it has one, else the name

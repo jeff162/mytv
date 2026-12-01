@@ -26,13 +26,13 @@ import {
   newReleaseEpisode,
   sortAvailableNow,
 } from "../../src/lib/watchNowSections";
-import type { AnnotatedShow } from "../../src/lib/libraryGroups";
+import type { AnnotatedShow, LibraryBucket } from "../../src/lib/libraryGroups";
 import type { Show, Source } from "../../src/lib/types";
 
 type Expected = {
   availableNow: boolean;
   newRelease: boolean;
-  libraryBucket: "active" | "suspended" | "archived";
+  libraryBucket: LibraryBucket;
   nextEpisode: string | null;
   lastWatched: string;
   caughtUp: boolean;
@@ -61,9 +61,10 @@ type LibraryFixture = {
   }>;
   shows: Array<Record<string, unknown> & { id: string }>;
   expected: {
-    active: string[];
+    wantToWatch: string[];
+    watching: string[];
     suspendedGroups: Array<{ name: string; shows: string[] }>;
-    archived: { finishedEarly: string[]; completed: string[] };
+    archive: { finishedEarly: string[]; completed: string[] };
   };
 };
 
@@ -119,9 +120,9 @@ function annotated(fixtureCase: FixtureCase): AnnotatedShow {
 }
 
 function libraryBucket(show: AnnotatedShow) {
-  const buckets = libraryBuckets([show]);
-  if (buckets.archived.length > 0) return "archived";
-  return buckets.suspended.length > 0 ? "suspended" : "active";
+  const held = Object.entries(libraryBuckets([show])).filter(([, shows]) => shows.length > 0);
+  assert.equal(held.length, 1, "a title is in exactly one bucket");
+  return held[0][0];
 }
 
 for (const fixtureCase of fixture.cases) {
@@ -204,7 +205,8 @@ test("show parity fixture: library membership and ordering", () => {
   const ids = (list: Show[]) => list.map((show) => show.id);
   const buckets = libraryBuckets(shows);
 
-  assert.deepEqual(ids(sortByTitle(buckets.active)), library.expected.active);
+  assert.deepEqual(ids(sortByTitle(buckets.wantToWatch)), library.expected.wantToWatch);
+  assert.deepEqual(ids(sortByTitle(buckets.watching)), library.expected.watching);
   assert.deepEqual(
     groupSuspendedShows(buckets.suspended, sources).map((group) => ({
       name: group.name,
@@ -212,9 +214,9 @@ test("show parity fixture: library membership and ordering", () => {
     })),
     library.expected.suspendedGroups,
   );
-  const archived = groupArchivedShows(buckets.archived);
+  const archived = groupArchivedShows(buckets.archive);
   assert.deepEqual(
     { finishedEarly: ids(archived.finishedEarly), completed: ids(archived.completed) },
-    library.expected.archived,
+    library.expected.archive,
   );
 });

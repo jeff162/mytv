@@ -6,7 +6,7 @@
 // Where a title can be watched, from the TMDB providers stored with it:
 // every provider by kind, the profile's sources marked, and a service to
 // watch on (not a store) offered as a new source. Opened from a movie's
-// availability line on Watch Now, and from a recommendation's card, which
+// availability line on Watch Now or Library, and from a recommendation's card, which
 // adds the title's details above (`about`) and its Accept and Delete
 // buttons below (`actions`). Flutter's
 // `showWhereToWatchDialog` matches it.

@@ -139,18 +139,19 @@ void main() {
         list.map((show) => show.id).toList();
 
     final buckets = LibraryOrdering.buckets(shows, sources);
-    expect(ids(buckets.active), expected['active']);
+    expect(ids(buckets.wantToWatch), expected['wantToWatch']);
+    expect(ids(buckets.watching), expected['watching']);
     expect(
       LibraryOrdering.suspendedGroups(buckets.suspended, sources)
           .map((group) => {'name': group.name, 'shows': ids(group.shows)})
           .toList(),
       expected['suspendedGroups'],
     );
-    final archived = LibraryOrdering.archivedGroups(buckets.archived);
+    final archived = LibraryOrdering.archivedGroups(buckets.archive);
     expect({
       'finishedEarly': ids(archived.finishedEarly),
       'completed': ids(archived.completed),
-    }, expected['archived']);
+    }, expected['archive']);
   });
 }
 
@@ -247,6 +248,11 @@ String _libraryBucket(LocalShow show, {required bool sourceSuspended}) {
       ),
     ],
   );
-  if (buckets.archived.isNotEmpty) return 'archived';
-  return buckets.suspended.isNotEmpty ? 'suspended' : 'active';
+  // A title is in exactly one bucket.
+  return [
+    if (buckets.wantToWatch.isNotEmpty) 'wantToWatch',
+    if (buckets.watching.isNotEmpty) 'watching',
+    if (buckets.suspended.isNotEmpty) 'suspended',
+    if (buckets.archive.isNotEmpty) 'archive',
+  ].single;
 }

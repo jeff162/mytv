@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/home/library_tab_content.dart';
 import 'package:mytv_flutter/src/home/held_layout_builder.dart';
 import 'package:mytv_flutter/src/home/list_controls_bar.dart';
+import 'package:mytv_flutter/src/shows/just_watch_credit.dart';
 import 'package:mytv_flutter/src/shows/list_controls.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 
@@ -12,10 +13,10 @@ void main() {
   Widget buildLibrary({
     required List<LocalShow> shows,
     List<LocalSource> sources = const [],
-    int selectedBucketIndex = 0,
-    bool filterNewOnly = false,
+    LibraryState state = LibraryState.watching,
+    ValueChanged<LibraryState>? onStateChanged,
+    ValueChanged<LocalShow>? onArchiveShow,
     bool hasSuspendedShows = false,
-    List<int> newCounts = const [0, 0, 0],
     ValueChanged<LocalShow>? onRestoreShow,
     ValueChanged<LocalShow>? onShareShow,
     ValueChanged<LocalShow>? onDeleteShow,
@@ -35,11 +36,8 @@ void main() {
       home: Scaffold(
         body: LibraryTabContent(
           hasSuspendedShows: hasSuspendedShows,
-          newCounts: newCounts,
-          selectedBucketIndex: selectedBucketIndex,
-          filterNewOnly: filterNewOnly,
-          onBucketSelected: (_) {},
-          onToggleNewFilter: () {},
+          state: state,
+          onStateChanged: onStateChanged ?? (_) {},
           visibleShows: shows,
           libraryShows: [
             ...shows,
@@ -53,18 +51,16 @@ void main() {
               ListControls(
                 search: '',
                 onSearch: (_) {},
-                sort: selectedBucketIndex == 0
-                    ? ListSort.title
-                    : ListSort.standard,
+                sort: state.sortList.choices.first,
                 onSort: (_) {},
               ),
           searchable: searchable,
-          showsEmptyMessage: 'No shows',
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',
           onAddShow: () {},
           onUpdateProgress: (_) {},
-          onArchiveShow: (_) {},
+          onArchiveShow: onArchiveShow ?? (_) {},
+          onAddMovieSource: (_) async {},
           onEditNotes: (_) {},
           onRestoreShow: onRestoreShow ?? (_) {},
           onStartWatching: onStartWatching ?? (_) {},
@@ -206,7 +202,7 @@ void main() {
       buildLibrary(
         shows: shows,
         sources: sources,
-        selectedBucketIndex: 1,
+        state: LibraryState.suspended,
         hasSuspendedShows: true,
       ),
     );
@@ -272,7 +268,7 @@ void main() {
       buildLibrary(
         shows: [belowDeck('2020-01-08')],
         sources: sources,
-        selectedBucketIndex: 1,
+        state: LibraryState.suspended,
         hasSuspendedShows: true,
       ),
     );
@@ -282,7 +278,7 @@ void main() {
       buildLibrary(
         shows: [belowDeck('2020-07-01')],
         sources: sources,
-        selectedBucketIndex: 1,
+        state: LibraryState.suspended,
         hasSuspendedShows: true,
       ),
     );
@@ -349,7 +345,7 @@ void main() {
     expect(find.text('Start Watching'), findsNothing);
   });
 
-  testWidgets('a search covers every bucket', (tester) async {
+  testWidgets('a search covers every state', (tester) async {
     var search = 'bear';
     await tester.pumpWidget(
       StatefulBuilder(
@@ -362,16 +358,19 @@ void main() {
             onSort: (_) {},
           ),
           searchable: [
-            (key: 'Active', shows: [titled('The Bear'), titled('Andor')]),
+            (
+              key: 'Want to Watch',
+              shows: [titled('The Bear'), titled('Andor')],
+            ),
             (key: 'Archive', shows: [titled('Bear Park', archived: true)]),
           ],
         ),
       ),
     );
     expect(find.text('The Bear'), findsOneWidget);
-    // Both buckets' shows are in the library, but only those listed are drawn.
+    // Both states' titles are in the library, but only those listed are drawn.
     expect(find.text('Andor'), findsNothing);
-    expect(find.text('ACTIVE'), findsOneWidget);
+    expect(find.text('WANT TO WATCH'), findsOneWidget);
     expect(find.text('ARCHIVE'), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'nothing like it');
@@ -381,6 +380,101 @@ void main() {
     await tester.tap(find.byTooltip('Clear search'));
     await tester.pump();
     expect(find.text('Andor'), findsOneWidget);
+  });
+
+  testWidgets('Suspended is offered while a show is suspended or it is the '
+      'open state', (tester) async {
+    final chosen = <LibraryState>[];
+    Future<void> pump(LibraryState state, {required bool hasSuspended}) =>
+        tester.pumpWidget(
+          buildLibrary(
+            shows: const [],
+            state: state,
+            hasSuspendedShows: hasSuspended,
+            onStateChanged: chosen.add,
+          ),
+        );
+
+    await pump(LibraryState.watching, hasSuspended: false);
+    expect(find.text('Suspended'), findsNothing);
+    await pump(LibraryState.suspended, hasSuspended: false);
+    expect(find.text('Suspended'), findsOneWidget);
+    await pump(LibraryState.watching, hasSuspended: true);
+    await tester.tap(find.text('Suspended'));
+    expect(chosen, [LibraryState.suspended]);
+  });
+
+  testWidgets('the state filter stays while the list scrolls', (tester) async {
+    await tester.pumpWidget(
+      buildLibrary(shows: [for (var i = 0; i < 12; i++) titled('Show $i')]),
+    );
+    final before = tester.getTopLeft(find.text('To Watch'));
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -400));
+    await tester.pump();
+    expect(tester.getTopLeft(find.text('To Watch')), before);
+  });
+
+  testWidgets('an unwatched movie shows where to watch it and Watched, '
+      'whatever source it was once watched on', (tester) async {
+    LocalShow movie({required bool archived}) => LocalShow(
+      id: 'movie',
+      profileId: 'profile-1',
+      title: 'A Movie',
+      status: archived ? 'completed' : 'want-to-watch',
+      service: 'Hulu',
+      isArchived: archived,
+      updatedAt: 0,
+      rawJson: jsonEncode({
+        'mediaType': 'movie',
+        'tmdbData': {
+          'watch_providers': {
+            'flatrate': [
+              {'provider_name': 'Hulu'},
+            ],
+          },
+        },
+      }),
+    );
+    final sources = [
+      LocalSource(
+        id: 'hulu',
+        profileId: 'profile-1',
+        name: 'Hulu',
+        type: 'streaming',
+        isActive: false,
+        updatedAt: 0,
+      ),
+    ];
+    final watched = <String>[];
+    Future<void> pump(LocalShow only) => tester.pumpWidget(
+      buildLibrary(
+        shows: [only],
+        sources: sources,
+        state: LibraryState.all,
+        onArchiveShow: (show) => watched.add(show.id),
+      ),
+    );
+
+    await pump(movie(archived: false));
+    expect(find.text('WATCHED ON HULU'), findsNothing);
+    expect(find.text('SOURCE PAUSED'), findsNothing);
+    expect(find.text('Start Watching'), findsNothing);
+    expect(find.text('Archive Completed'), findsNothing);
+    expect(find.byType(JustWatchCredit), findsOneWidget);
+    await tester.tap(find.text('Watched'));
+    expect(watched, ['movie']);
+    await tester.tap(find.text('On Hulu · paused'));
+    await tester.pumpAndSettle();
+    expect(find.byType(Dialog), findsOneWidget);
+    await tester.tapAt(Offset.zero);
+    await tester.pumpAndSettle();
+
+    // The card stays for the visit once archived, as a watched movie's.
+    await pump(movie(archived: true));
+    expect(find.text('WATCHED ON HULU'), findsOneWidget);
+    expect(find.text('Watched'), findsNothing);
+    expect(find.text('Unarchive'), findsOneWidget);
+    expect(find.byType(JustWatchCredit), findsNothing);
   });
 
   testWidgets('the letter strip reaches a card far outside the screen', (
@@ -414,16 +508,14 @@ void main() {
     Future<void> pump({
       String search = '',
       ListSort sort = ListSort.title,
-      int bucket = 0,
-      bool newOnly = false,
+      LibraryState state = LibraryState.watching,
       String viewKey = '',
       String listKey = '',
     }) async {
       await tester.pumpWidget(
         buildLibrary(
           shows: shows,
-          selectedBucketIndex: bucket,
-          filterNewOnly: newOnly,
+          state: state,
           viewKey: viewKey,
           listKey: listKey,
           controls: ListControls(
@@ -432,7 +524,7 @@ void main() {
             sort: sort,
             onSort: (_) {},
           ),
-          searchable: [(key: 'Active', shows: shows)],
+          searchable: [(key: 'Watching', shows: shows)],
         ),
       );
       await tester.pumpAndSettle();
@@ -474,11 +566,8 @@ void main() {
     await pump(sort: ListSort.recentlyAdded);
     expect(offset(), 0, reason: 'sort');
     await scrollDown();
-    await pump(bucket: 2);
-    expect(offset(), 0, reason: 'tab');
-    await scrollDown();
-    await pump(newOnly: true);
-    expect(offset(), 0, reason: 'New only');
+    await pump(state: LibraryState.archive);
+    expect(offset(), 0, reason: 'state');
     await scrollDown();
     await pump(listKey: 'filtered');
     expect(offset(), 0, reason: 'filter');
@@ -555,7 +644,7 @@ void main() {
 
     expect(find.text('1 Selected'), findsOneWidget);
     expect(find.text('My Library'), findsNothing);
-    expect(find.text('Active'), findsNothing);
+    expect(find.text('To Watch'), findsNothing);
     expect(find.text('Share'), findsNothing);
     expect(find.text('Selected'), findsOneWidget);
 
@@ -658,7 +747,7 @@ void main() {
     await tester.pumpWidget(
       buildLibrary(
         shows: shows,
-        selectedBucketIndex: 2,
+        state: LibraryState.archive,
         onRestoreShow: (show) {
           restoredShow = show;
         },
@@ -694,7 +783,9 @@ void main() {
       ),
     ];
 
-    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
+    await tester.pumpWidget(
+      buildLibrary(shows: shows, state: LibraryState.archive),
+    );
 
     expect(find.text('FINISHED EARLY'), findsOneWidget);
     expect(find.text('COMPLETED'), findsWidgets);
@@ -734,7 +825,7 @@ void main() {
     await tester.pumpWidget(
       buildLibrary(
         shows: [archivedShow('completed', 5)],
-        selectedBucketIndex: 2,
+        state: LibraryState.archive,
       ),
     );
     expect(find.text('ARCHIVED'), findsNothing);
@@ -744,7 +835,7 @@ void main() {
     await tester.pumpWidget(
       buildLibrary(
         shows: [archivedShow('archived', 8)],
-        selectedBucketIndex: 2,
+        state: LibraryState.archive,
       ),
     );
     expect(find.text('ARCHIVED'), findsOneWidget);
@@ -780,7 +871,9 @@ void main() {
       ),
     ];
 
-    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
+    await tester.pumpWidget(
+      buildLibrary(shows: shows, state: LibraryState.archive),
+    );
 
     expect(find.text('Archived Early'), findsOneWidget);
     expect(find.text('ARCHIVED'), findsOneWidget);
@@ -806,7 +899,9 @@ void main() {
       ),
     ];
 
-    await tester.pumpWidget(buildLibrary(shows: shows, selectedBucketIndex: 2));
+    await tester.pumpWidget(
+      buildLibrary(shows: shows, state: LibraryState.archive),
+    );
 
     expect(find.text('Reviewed Show'), findsOneWidget);
     expect(find.text('Last watched: Jul 2, 2026'), findsOneWidget);

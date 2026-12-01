@@ -14,10 +14,10 @@
 import type { RecommenderParentKind } from "./recommenders";
 import { readMediaType, type MediaType } from "./titleIdentity";
 
-// The Library is two pages to the filter: its Active and Suspended tabs
-// ("library"), which hold only shows, and its Archive ("archive"), which
-// holds shows and watched movies and so also reads the Type group.
-export type FilterPage = "watchNow" | "library" | "archive" | "recs";
+// The Library is two pages to the filter: All, Want to Watch, Archive and any
+// search ("library"), which hold movies too and so also read the Type group,
+// and Watching and Suspended ("libraryShows"), which hold only shows.
+export type FilterPage = "watchNow" | "library" | "libraryShows" | "recs";
 
 export type RatingChoice = "liked" | "ok" | "notForMe" | "unrated";
 
@@ -43,15 +43,14 @@ export const EMPTY_PAGE_FILTER: PageFilter = {
 /**
  * The groups each page reads. Recommendations have no rating or suggest
  * flag. Type applies only where both kinds are listed: Watch Now has its
- * own Shows / Movies selector, and Library Active and Suspended hold only
- * shows.
+ * own Movies tab, and Library Watching and Suspended hold only shows.
  */
 export function pageFilterGroups(page: FilterPage) {
   return {
     recommendedBy: true,
     rating: page !== "recs",
     suggestToOthers: page !== "recs",
-    mediaType: page === "archive" || page === "recs",
+    mediaType: page === "library" || page === "recs",
   };
 }
 

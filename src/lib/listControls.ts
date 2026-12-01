@@ -17,6 +17,7 @@
 
 import { compareLibraryNames } from "./libraryGroups";
 import { getDisplaySourceName } from "./sourceGraph";
+import { isMovie } from "./titleIdentity";
 import type { Show, Source } from "./types";
 import { getUnwatchedCount, hasAiredSeasonData } from "./utils";
 
@@ -29,12 +30,15 @@ export type ListSort =
   | "recentlyAdded"
   | "service";
 
-export type SortList = "watchNow" | "caughtUp" | "active" | "suspended" | "archive";
+export type SortList =
+  "watchNow" | "caughtUp" | "all" | "wantToWatch" | "watching" | "suspended" | "archive";
 
 export const SORT_CHOICES: Record<SortList, ListSort[]> = {
   watchNow: ["lastWatched", "recentlyAired", "title", "episodesLeft"],
   caughtUp: ["standard", "title", "lastWatched"],
-  active: ["title", "recentlyAdded", "service"],
+  all: ["title", "recentlyAdded", "lastWatched", "service"],
+  wantToWatch: ["title", "recentlyAdded", "service"],
+  watching: ["title", "lastWatched", "recentlyAdded", "service"],
   suspended: ["standard", "title", "recentlyAdded"],
   archive: ["standard", "title", "lastWatched", "recentlyAdded"],
 };
@@ -86,7 +90,10 @@ export function sortTitles<T extends Show>(shows: T[], sort: ListSort, sources: 
     (value(b) ?? 0) - (value(a) ?? 0);
   const left = (show: T) =>
     hasAiredSeasonData(show) ? (getUnwatchedCount(show) ?? Infinity) : Infinity;
-  const service = (show: T) => getDisplaySourceName(show.service, sources);
+  // An unwatched movie's service is where it was watched before it was
+  // unarchived, not where it can be watched.
+  const service = (show: T) =>
+    isMovie(show) && !show.isArchived ? "" : getDisplaySourceName(show.service, sources);
   const aired = (show: T) => show.lastAiredDate ?? "";
   const compare: Record<ListSort, (a: T, b: T) => number> = {
     standard: () => 0,

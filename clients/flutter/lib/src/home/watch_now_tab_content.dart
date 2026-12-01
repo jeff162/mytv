@@ -926,7 +926,7 @@ class WatchNowTabContent extends StatelessWidget {
   }
 }
 
-/// The tabs, styled as the Library's section tabs.
+/// The tabs, styled as the Library's state filter.
 class _ViewTabs extends StatelessWidget {
   const _ViewTabs({required this.value, required this.onChanged});
 

@@ -102,9 +102,9 @@ void main() {
     expect(changes, hasLength(1));
   });
 
-  testWidgets('Type is one choice on the Archive, and left off Active and '
+  testWidgets('Type is one choice on the Library, and left off Watching and '
       'Suspended', (tester) async {
-    final changes = await openSheet(tester, page: FilterPage.archive);
+    final changes = await openSheet(tester, page: FilterPage.library);
     await tester.tap(find.text('Movies'));
     await tester.pump();
     expect(changes.last.mediaType, MediaType.movie);
@@ -118,7 +118,7 @@ void main() {
 
     await tester.tapAt(Offset.zero);
     await tester.pumpAndSettle();
-    await openSheet(tester, page: FilterPage.library);
+    await openSheet(tester, page: FilterPage.libraryShows);
     expect(find.text('TYPE'), findsNothing);
   });
 
@@ -147,11 +147,8 @@ void main() {
         home: Scaffold(
           body: LibraryTabContent(
             hasSuspendedShows: false,
-            newCounts: const [0, 0, 0],
-            selectedBucketIndex: 0,
-            filterNewOnly: false,
-            onBucketSelected: (_) {},
-            onToggleNewFilter: () {},
+            state: LibraryState.wantToWatch,
+            onStateChanged: (_) {},
             visibleShows: const [],
             libraryShows: const [],
             viewKey: '',
@@ -164,7 +161,6 @@ void main() {
               onSort: (_) {},
             ),
             searchable: const [],
-            showsEmptyMessage: 'Watchlist is empty.',
             sources: const [],
             posterUrlForPath: (_) => null,
             onAddShow: () {},
@@ -174,6 +170,7 @@ void main() {
             onRestoreShow: (_) {},
             onStartWatching: (_) {},
             onWatchLater: (_) {},
+            onAddMovieSource: (_) async {},
             onShareShow: (_) {},
             onDeleteShow: (_) {},
             onManageSources: () {},
@@ -187,11 +184,11 @@ void main() {
     );
 
     await pump();
-    expect(find.text('Watchlist is empty.'), findsOneWidget);
+    expect(find.text(LibraryState.wantToWatch.empty), findsOneWidget);
     expect(find.text('Clear Filter'), findsNothing);
 
     await pump(onClearFilter: () => cleared = true);
-    expect(find.text('Watchlist is empty.'), findsNothing);
+    expect(find.text(LibraryState.wantToWatch.empty), findsNothing);
     await tester.tap(find.text('Clear Filter'));
     expect(cleared, isTrue);
   });

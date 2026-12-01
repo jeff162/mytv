@@ -8,9 +8,10 @@ import 'show_payload_helper.dart';
 import 'show_status.dart';
 
 typedef LibraryBuckets = ({
-  List<LocalShow> active,
+  List<LocalShow> wantToWatch,
+  List<LocalShow> watching,
   List<LocalShow> suspended,
-  List<LocalShow> archived,
+  List<LocalShow> archive,
 });
 
 typedef SuspendedGroup = ({String name, List<LocalShow> shows});
@@ -24,10 +25,12 @@ typedef ArchivedGroups = ({
 ///
 /// The shared fixture `test/fixtures/show-parity.json` (`library` section)
 /// holds both clients to the same result, so change them together.
-/// - Archived wins over suspended: an archived show on a paused source is in
-///   the archive, not the suspended section.
-/// - Active and Suspended hold shows only: a movie not yet watched lives on
-///   Watch Now's Movies view, and a watched one in the archive.
+/// - A title is in exactly one bucket, by the first that fits: Archive, Want
+///   to Watch, Suspended, then Watching. So an archived show on a paused
+///   source is in the archive, and a status no bucket is for is in Watching,
+///   not hidden.
+/// - Want to Watch holds every movie not archived, whatever its status or
+///   service, since a movie is never partway.
 /// - Titles and group names sort case-insensitively and accent-aware, so
 ///   "Émile" sorts with E and "fubo" sorts before "Hulu".
 /// - Archive splits into "Completed" (alphabetical;
@@ -60,25 +63,27 @@ class LibraryOrdering {
     Iterable<LocalShow> shows,
     List<LocalSource> sources,
   ) {
-    final active = <LocalShow>[];
+    final wantToWatch = <LocalShow>[];
+    final watching = <LocalShow>[];
     final suspended = <LocalShow>[];
-    final archived = <LocalShow>[];
+    final archive = <LocalShow>[];
     for (final show in shows) {
       if (show.isArchived) {
-        archived.add(show);
-      } else if (MovieAvailabilityRules.isMovie(show)) {
-        continue;
-      } else if (show.status != ShowStatus.wantToWatch &&
-          SourceHelper.isShowSuspended(show, sources)) {
+        archive.add(show);
+      } else if (MovieAvailabilityRules.isMovie(show) ||
+          show.status == ShowStatus.wantToWatch) {
+        wantToWatch.add(show);
+      } else if (SourceHelper.isShowSuspended(show, sources)) {
         suspended.add(show);
       } else {
-        active.add(show);
+        watching.add(show);
       }
     }
     return (
-      active: sortedByTitle(active),
+      wantToWatch: sortedByTitle(wantToWatch),
+      watching: sortedByTitle(watching),
       suspended: sortedByTitle(suspended),
-      archived: sortedByTitle(archived),
+      archive: sortedByTitle(archive),
     );
   }
 

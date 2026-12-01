@@ -26,7 +26,7 @@
       "expected": {
         "availableNow": true,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "watching",
         "nextEpisode": "S1 E2",
         "lastWatched": "S1 E1",
@@ -64,7 +64,7 @@
       "expected": {
         "availableNow": true,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "watching",
         "nextEpisode": "S1 E1",
         "lastWatched": "S1 Not started",
@@ -101,7 +101,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "caught-up",
         "nextEpisode": null,
         "lastWatched": "S1 E2",
@@ -139,7 +139,7 @@
       "expected": {
         "availableNow": true,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "new",
         "nextEpisode": "S1 E4",
         "lastWatched": "S1 E3",
@@ -190,7 +190,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "caught-up",
         "nextEpisode": null,
         "lastWatched": "S1 E2",
@@ -232,7 +232,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "caught-up",
         "nextEpisode": null,
         "lastWatched": "S1 E3",
@@ -273,7 +273,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "archived",
+        "libraryBucket": "archive",
         "libraryBadge": "archived",
         "nextEpisode": "S1 E2",
         "lastWatched": "S1 E1",
@@ -310,7 +310,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "archived",
+        "libraryBucket": "archive",
         "libraryBadge": "completed",
         "nextEpisode": null,
         "lastWatched": "S1 E3",
@@ -416,7 +416,7 @@
       "expected": {
         "availableNow": true,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "watching",
         "nextEpisode": "S1 E1",
         "lastWatched": "S1 Not started",
@@ -458,7 +458,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "archived",
+        "libraryBucket": "archive",
         "libraryBadge": "completed",
         "nextEpisode": "S2 E1",
         "lastWatched": "S1 E3",
@@ -513,7 +513,7 @@
       "expected": {
         "availableNow": true,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "new",
         "nextEpisode": "S1 E3",
         "lastWatched": "S1 E2",
@@ -551,7 +551,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "wantToWatch",
         "libraryBadge": "want-to-watch",
         "nextEpisode": "S1 E2",
         "lastWatched": "S1 E1",
@@ -589,7 +589,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "wantToWatch",
         "libraryBadge": "want-to-watch",
         "nextEpisode": "S1 E4",
         "lastWatched": "S1 E3",
@@ -627,7 +627,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "wantToWatch",
         "libraryBadge": "want-to-watch",
         "nextEpisode": "S1 E4",
         "lastWatched": "S1 E3",
@@ -655,7 +655,7 @@
       "expected": {
         "availableNow": false,
         "newRelease": false,
-        "libraryBucket": "active",
+        "libraryBucket": "watching",
         "libraryBadge": "caught-up",
         "nextEpisode": "S1 E1",
         "lastWatched": "S1 Not started",
@@ -919,7 +919,7 @@
     }
   },
   "library": {
-    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed). Movies are kept out of Active and Suspended (they live on Watch Now's Movies view), and a watched movie is in Completed.",
+    "description": "Library section membership and ordering for one profile. Sources cover a carrier (Bravo provided by a paused fubo) and an alias (Hulu Plus for a paused Hulu), so membership and suspended group names come from each client's source rules. Titles include accents and lowercase starts, and the group names differ in case, to hold both clients to case-insensitive, accent-aware order. The archive holds a watching show (Finished Early) tied on last-watched time with another, listed after it so the title tie-break decides, and a caught-up one (Completed). Want to Watch holds a show to watch later, on a paused source or not, and every unwatched movie, whatever its status and the service it was once watched on. A show not archived with a status no list is for is in Watching, so none is hidden. A watched movie is in Completed.",
     "sources": [
       {
         "id": "src-netflix",
@@ -979,6 +979,27 @@
         "status": "watching",
         "isArchived": false,
         "service": "Peacock"
+      },
+      {
+        "id": "wanted-show",
+        "title": "Wanted Show",
+        "status": "want-to-watch",
+        "isArchived": false,
+        "service": "Netflix"
+      },
+      {
+        "id": "wanted-on-paused-source",
+        "title": "Able Wanted",
+        "status": "want-to-watch",
+        "isArchived": false,
+        "service": "fubo"
+      },
+      {
+        "id": "unexpected-status",
+        "title": "Odd Show",
+        "status": "completed",
+        "isArchived": false,
+        "service": "Netflix"
       },
       {
         "id": "suspended-zulu",
@@ -1101,7 +1122,19 @@
       }
     ],
     "expected": {
-      "active": ["active-apple", "active-banana", "active-emile", "active-zebra"],
+      "wantToWatch": [
+        "movie-unwatched",
+        "wanted-on-paused-source",
+        "movie-on-paused-source",
+        "wanted-show"
+      ],
+      "watching": [
+        "active-apple",
+        "active-banana",
+        "active-emile",
+        "unexpected-status",
+        "active-zebra"
+      ],
       "suspendedGroups": [
         {
           "name": "fubo",
@@ -1112,7 +1145,7 @@
           "shows": ["suspended-hulu"]
         }
       ],
-      "archived": {
+      "archive": {
         "finishedEarly": [
           "early-newest",
           "early-watching-tie",

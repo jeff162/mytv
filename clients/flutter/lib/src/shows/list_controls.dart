@@ -4,6 +4,7 @@
 import '../local/local_models.dart';
 import '../sources/source_helper.dart';
 import 'library_ordering.dart';
+import 'movie_availability.dart';
 import 'show_payload_helper.dart';
 
 /// Search, sort and letters for the Watch Now and Library lists, mirroring
@@ -43,7 +44,19 @@ enum SortList {
     ListSort.episodesLeft,
   ]),
   caughtUp([ListSort.standard, ListSort.title, ListSort.lastWatched]),
-  active([ListSort.title, ListSort.recentlyAdded, ListSort.service]),
+  all([
+    ListSort.title,
+    ListSort.recentlyAdded,
+    ListSort.lastWatched,
+    ListSort.service,
+  ]),
+  wantToWatch([ListSort.title, ListSort.recentlyAdded, ListSort.service]),
+  watching([
+    ListSort.title,
+    ListSort.lastWatched,
+    ListSort.recentlyAdded,
+    ListSort.service,
+  ]),
   suspended([ListSort.standard, ListSort.title, ListSort.recentlyAdded]),
   archive([
     ListSort.standard,
@@ -98,8 +111,12 @@ List<LocalShow> sortTitles(
         double.infinity;
   }
 
+  // An unwatched movie's service is where it was watched before it was
+  // unarchived, not where it can be watched.
   String service(LocalShow show) =>
-      SourceHelper.displaySourceName(show.service, sources);
+      MovieAvailabilityRules.isMovie(show) && !show.isArchived
+      ? ''
+      : SourceHelper.displaySourceName(show.service, sources);
 
   int compare(LocalShow a, LocalShow b) => switch (sort) {
     ListSort.standard || ListSort.title => 0,

@@ -17,6 +17,7 @@ void main() {
         title: row['title'] as String,
         status: 'watching',
         service: row['service'] as String?,
+        isArchived: row['isArchived'] == 1,
         updatedAt: 0,
         rawJson: jsonEncode(row),
       ),

@@ -4,15 +4,17 @@
  */
 
 // --- Library Coordination Model ---
-// Filters the global list into three primary buckets based on status and Source state:
-// 1. Active: Default state. Shows user is watching or wants to watch, the
-//    latter whether or not their source is paused.
-// 2. Suspended: Shows attached to a streaming service (Source) that the user
-//    has temporarily marked as inactive (e.g., cancelled subscription).
-// 3. Archived: Shows the user has manually retired (finished or abandoned).
+// Lists every title in the profile, narrowed by a state filter remembered in
+// this browser (libraryGroups.ts decides which state a title is in):
+// - Want to Watch, where it starts: shows not started or put aside, whether or
+//   not their source is paused, and movies not yet watched.
+// - Watching: shows being followed, with or without an episode to watch.
+// - Suspended: watching shows on a source the user has paused.
+// - Archive: what the user has finished or given up on.
+// - All of them. A search covers all of them too, whichever state is open.
 //
-// The open tab holds its layout for the visit (heldLayout.ts), so a card can
-// outlive its place in the tab; its actions follow the show's own state.
+// The open state holds its layout for the visit (heldLayout.ts), so a card can
+// outlive its place in the list; its actions follow the title's own state.
 
 import { useState, useEffect, useCallback, memo, useMemo } from "react";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
@@ -44,15 +46,21 @@ import {
   getUpcomingSeason,
   hasUnacknowledgedContent,
   getSeasonLabel,
+  todayCalendarDate,
 } from "../lib/utils";
 import { getDisplaySourceName } from "../lib/sourceGraph";
 import { isMovie } from "../lib/titleIdentity";
+import { movieAvailability } from "../lib/movieAvailability";
 import { MediaTypeBadge } from "./MediaType";
+import { movieAvailabilityText } from "./MovieWatchList";
+import JustWatchCredit from "./JustWatchCredit";
+import WhereToWatchModal from "./WhereToWatchModal";
 import {
   groupArchivedShows,
   groupSuspendedShows,
   libraryBuckets,
   sortByTitle,
+  type LibraryBucket,
 } from "../lib/libraryGroups";
 import { AnimatePresence, motion } from "motion/react";
 import ArchiveModal from "./ArchiveModal";
@@ -72,6 +80,63 @@ import { useHeldLayout } from "../lib/useHeldLayout";
 import { useScrollToTop } from "../lib/useScrollToTop";
 import { usePageFilter } from "../lib/usePageFilter";
 
+type LibraryState = "all" | LibraryBucket;
+
+// `tab` is the label on the state filter, where "Want to Watch" would not fit a
+// 360px phone beside the other four.
+const STATES: Array<{
+  key: LibraryState;
+  label: string;
+  tab?: string;
+  subtitle: string;
+  empty: string;
+}> = [
+  {
+    key: "all",
+    label: "All",
+    subtitle: "Everything in your library",
+    empty: "Your library is empty.",
+  },
+  {
+    key: "wantToWatch",
+    label: "Want to Watch",
+    tab: "To Watch",
+    subtitle: "What to watch next",
+    empty: "Nothing to watch next. Add a title with +.",
+  },
+  {
+    key: "watching",
+    label: "Watching",
+    subtitle: "Currently watching",
+    empty: "You are not watching any shows.",
+  },
+  {
+    key: "suspended",
+    label: "Suspended",
+    subtitle: "Temporarily unavailable",
+    empty: "No suspended shows found.",
+  },
+  {
+    key: "archive",
+    label: "Archive",
+    subtitle: "Completed collection",
+    empty: "Archive is empty.",
+  },
+];
+
+const STATE_KEY = "mytv_library_state";
+
+function readStoredState(): LibraryState {
+  try {
+    const stored = localStorage.getItem(STATE_KEY);
+    return STATES.find(({ key }) => key === stored)?.key ?? "wantToWatch";
+  } catch {
+    return "wantToWatch";
+  }
+}
+
+const isUnwatchedMovie = (show: AnnotatedShow) => isMovie(show) && !show.isArchived;
+
 const ShowCard = memo(
   ({
     show,
@@ -79,6 +144,7 @@ const ShowCard = memo(
     setShowArchiveModal,
     setArchiveMode,
     setShowUpdateModal,
+    onOpenProviders,
     restoreShow,
     startWatching,
     watchLater,
@@ -91,12 +157,21 @@ const ShowCard = memo(
   }: any) => {
     const { sources } = useLibrary();
     const displayService = getDisplaySourceName(show.service, sources);
+    // A movie's service is where it was watched, so it says nothing about one
+    // not watched (unarchived): its availability line does, pause included.
+    const unwatchedMovie = isUnwatchedMovie(show);
+    const availability = useMemo(() => {
+      if (!unwatchedMovie) return null;
+      const today = todayCalendarDate();
+      const { line } = movieAvailability(show.tmdbData, sources, today);
+      return movieAvailabilityText(line, today);
+    }, [unwatchedMovie, show.tmdbData, sources]);
     return (
       <motion.div
         layout
         data-title-id={show.id}
         className={cn(
-          "scroll-mt-36 bg-white dark:bg-zinc-800 rounded-3xl overflow-hidden border shadow-sm flex items-stretch group transition-colors",
+          "scroll-mt-48 bg-white dark:bg-zinc-800 rounded-3xl overflow-hidden border shadow-sm flex items-stretch group transition-colors",
           isSelectedForShare
             ? "border-indigo-400 dark:border-indigo-500 ring-2 ring-indigo-100 dark:ring-indigo-900/40"
             : "border-zinc-100 dark:border-zinc-700 hover:border-indigo-100 dark:hover:border-indigo-900",
@@ -127,12 +202,20 @@ const ShowCard = memo(
               <h3 className="font-bold text-zinc-900 dark:text-zinc-100 text-sm truncate italic tracking-tight mb-0.5">
                 {show.title}
               </h3>
-              {/* A movie is only here once watched (in the archive): it has
-                  no position, and its service is where it was watched. */}
+              {/* A movie has no position. */}
               {isMovie(show) ? (
                 <div className="flex items-center gap-1.5 min-w-0">
                   <MediaTypeBadge mediaType="movie" />
-                  {displayService && (
+                  {availability && (
+                    <button
+                      onClick={() => onOpenProviders(show)}
+                      className="min-w-0 text-left text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
+                      title="Where to watch"
+                    >
+                      {availability}
+                    </button>
+                  )}
+                  {!unwatchedMovie && displayService && (
                     <span className="text-[9px] text-zinc-400 font-black tracking-widest uppercase truncate">
                       Watched on {displayService}
                     </span>
@@ -216,7 +299,22 @@ const ShowCard = memo(
             </p>
           )}
 
+          {unwatchedMovie && (
+            <div className="mt-2">
+              <button
+                onClick={() => {
+                  setArchiveMode("archive");
+                  setShowArchiveModal(show);
+                }}
+                className="text-[10px] font-bold bg-indigo-600 text-white px-3 py-1 rounded-md hover:bg-indigo-700 transition-colors"
+              >
+                Watched
+              </button>
+            </div>
+          )}
+
           {!show.isArchived &&
+            !unwatchedMovie &&
             (show.status === "want-to-watch" || isWatchingStatus(show.status)) && (
               <div className="flex items-center gap-2 mt-2">
                 {/* A show said to be caught up with nothing known to have aired
@@ -258,17 +356,20 @@ const ShowCard = memo(
               >
                 <Edit3 size={10} /> Notes
               </button>
-              <button
-                onClick={() => {
-                  setArchiveMode("archive");
-                  setShowArchiveModal(show);
-                }}
-                className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
-              >
-                {/* Names the group archiving will put the show in. */}
-                {isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
-                <ChevronRight size={10} />
-              </button>
+              {/* A movie's Watched opens the same dialog. */}
+              {!unwatchedMovie && (
+                <button
+                  onClick={() => {
+                    setArchiveMode("archive");
+                    setShowArchiveModal(show);
+                  }}
+                  className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400 flex items-center gap-1 hover:gap-2 transition-all w-fit"
+                >
+                  {/* Names the group archiving will put the show in. */}
+                  {isFullyWatched(show) ? "Archive Completed" : "Archive Early"}{" "}
+                  <ChevronRight size={10} />
+                </button>
+              )}
               <button
                 onClick={() => onShare(show.id)}
                 className={cn(
@@ -344,8 +445,16 @@ const ShowCard = memo(
 
 export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const { shows, sources, loading, deleteShow, restore, updateShow } = useLibrary();
-  const [activeTab, setActiveTab] = useState<"active" | "archived" | "suspended">("active");
-  const [filterNewOnly, setFilterNewOnly] = useState(false);
+  const [state, setStateValue] = useState<LibraryState>(readStoredState);
+  const setState = (next: LibraryState) => {
+    setStateValue(next);
+    try {
+      localStorage.setItem(STATE_KEY, next);
+    } catch {
+      // Remembering the state is a convenience; it still switches.
+    }
+  };
+  const [providersFor, setProvidersFor] = useState<AnnotatedShow | null>(null);
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [archiveMode, setArchiveMode] = useState<"archive" | "review">("archive");
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
@@ -384,29 +493,28 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
     [isShareMode],
   );
 
-  // The Archive is its own page to the filter, because it alone holds
-  // movies and reads the Type group (pageFilter.ts → FilterPage).
-  const filterPage = activeTab === "archived" ? "archive" : "library";
-  const pageFilter = usePageFilter(filterPage);
-  const { filter, recommenders } = pageFilter;
-  // The tabs, their counts and the lists all show only what the filter
-  // keeps; only whether the Suspended tab is offered reads the whole library,
-  // so the tab does not vanish while the filter hides its shows.
-  const { active: activeShows, suspended: suspendedShows } = useMemo(
-    () => libraryBuckets(filterShows(shows, recommenders, filter, "library")),
-    [shows, recommenders, filter],
-  );
-  const archivedShows = useMemo(
-    () => libraryBuckets(filterShows(shows, recommenders, filter, "archive")).archived,
-    [shows, recommenders, filter],
-  );
-  const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
-
-  // A search covers every tab, whichever is open, and ignores New only.
+  // A search covers every state, whichever is open.
   const [search, setSearch] = useState("");
   const searching = search.trim() !== "";
-  const sortList = activeTab === "archived" ? "archive" : activeTab;
-  const { sort, setSort } = useListSort(sortList);
+  const { sort, setSort } = useListSort(state);
+
+  // A search is read by the filter as All is, so that Type can narrow the
+  // movies it finds whichever state is open (pageFilter.ts → FilterPage).
+  const filterPage =
+    !searching && (state === "watching" || state === "suspended") ? "libraryShows" : "library";
+  const pageFilter = usePageFilter(filterPage);
+  const { filter, recommenders } = pageFilter;
+  const listedShows = useMemo(
+    () => filterShows(shows, recommenders, filter, filterPage),
+    [shows, recommenders, filter, filterPage],
+  );
+  // Whether Suspended is offered reads the whole library, so it does not
+  // vanish while the filter hides its shows. Nor does it while it is open.
+  const hasSuspended = useMemo(() => libraryBuckets(shows).suspended.length > 0, [shows]);
+  const offeredStates = STATES.filter(
+    ({ key }) => key !== "suspended" || hasSuspended || state === "suspended",
+  );
+  const { subtitle, empty } = STATES.find(({ key }) => key === state)!;
 
   // The groups by the rules. A group has a heading unless it is the whole
   // list, which is any sort but the standard one.
@@ -415,36 +523,22 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
       key,
       ids: groupShows.map((show) => show.id),
     });
+    const buckets = libraryBuckets(listedShows);
     if (searching) {
-      const found = (tabShows: AnnotatedShow[]) =>
-        sortByTitle(tabShows.filter((show) => matchesSearch(show.title, search)));
-      return [
-        group("Active", found(activeShows)),
-        group("Suspended", found(suspendedShows)),
-        group("Archive", found(archivedShows)),
-      ];
+      return STATES.flatMap(({ key, label }) => {
+        if (key === "all") return [];
+        const found = buckets[key].filter((show) => matchesSearch(show.title, search));
+        return [group(label, sortByTitle(found))];
+      });
     }
-    const tabShows = { active: activeShows, suspended: suspendedShows, archived: archivedShows }[
-      activeTab
-    ];
-    const listed = filterNewOnly ? tabShows.filter(hasUnacknowledgedContent) : tabShows;
+    const listed = state === "all" ? listedShows : buckets[state];
     if (sort !== "standard") return [group("All", sortTitles(listed, sort, sources))];
-    if (activeTab === "suspended") {
+    if (state === "suspended") {
       return groupSuspendedShows(listed, sources).map((g) => group(g.name, g.shows));
     }
     const { finishedEarly, completed } = groupArchivedShows(listed);
     return [group("Finished Early", finishedEarly), group("Completed", completed)];
-  }, [
-    activeTab,
-    filterNewOnly,
-    activeShows,
-    suspendedShows,
-    archivedShows,
-    sources,
-    search,
-    searching,
-    sort,
-  ]);
+  }, [state, listedShows, sources, search, searching, sort]);
   const showHeadings = searching || sort === "standard";
 
   // Looked up in the whole library, so a card held for the visit
@@ -454,20 +548,13 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const groups = useHeldLayout(
     liveLayout,
     presentIds,
-    `${activeTab}|${filterNewOnly}|${sort}|${search.trim()}|${pageFilter.viewKey}`,
+    `${state}|${sort}|${search.trim()}|${pageFilter.viewKey}`,
     !loading,
   ).map(({ key, ids }) => ({ name: key, shows: ids.flatMap((id) => showsById.get(id) ?? []) }));
 
-  const getNewCount = (showsList: any[]) => {
-    return showsList.filter((s) => hasUnacknowledgedContent(s)).length;
-  };
+  const listsUnwatchedMovie = groups.some((group) => group.shows.some(isUnwatchedMovie));
 
-  const activeNewCount = useMemo(() => getNewCount(activeShows), [activeShows]);
-  const archivedNewCount = useMemo(() => getNewCount(archivedShows), [archivedShows]);
-  const suspendedNewCount = useMemo(() => getNewCount(suspendedShows), [suspendedShows]);
-  const root = useScrollToTop(
-    `${activeTab}|${filterNewOnly}|${sort}|${search.trim()}|${JSON.stringify(filter)}`,
-  );
+  const root = useScrollToTop(`${state}|${sort}|${search.trim()}|${JSON.stringify(filter)}`);
 
   if (loading)
     return <div className="flex justify-center p-12 text-zinc-400">Loading library...</div>;
@@ -534,11 +621,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     </button>
                   </div>
                   <div className="text-[10px] text-zinc-500 font-bold tracking-widest truncate pb-1">
-                    {activeTab === "active"
-                      ? "Currently tracking"
-                      : activeTab === "archived"
-                        ? "Completed collection"
-                        : "Temporarily unavailable"}
+                    {subtitle}
                   </div>
                 </div>
               </div>
@@ -557,129 +640,37 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
             <ListControls
               search={search}
               onSearch={setSearch}
-              sort={searching ? undefined : { list: sortList, value: sort, onChange: setSort }}
+              sort={searching ? undefined : { list: state, value: sort, onChange: setSort }}
               className="mt-3"
             />
+            {!searching && (
+              <div
+                role="tablist"
+                aria-label="What to list"
+                className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mt-2"
+              >
+                {offeredStates.map(({ key, label, tab }) => (
+                  <button
+                    key={key}
+                    role="tab"
+                    aria-selected={state === key}
+                    onClick={() => setState(key)}
+                    // Sized to its label: five of equal width do not fit a phone.
+                    className={cn(
+                      "flex-auto min-w-0 truncate px-1.5 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold transition-all whitespace-nowrap",
+                      state === key
+                        ? "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
+                        : "text-zinc-500",
+                    )}
+                  >
+                    {tab ?? label}
+                  </button>
+                ))}
+              </div>
+            )}
           </>
         )}
       </header>
-
-      {!isShareMode && !searching && (
-        <div className="flex bg-zinc-100 dark:bg-zinc-800 p-1 rounded-xl mb-4 overflow-x-auto">
-          <button
-            onClick={() => {
-              if (activeTab === "active" && activeNewCount > 0) setFilterNewOnly(!filterNewOnly);
-              else {
-                setActiveTab("active");
-                setFilterNewOnly(false);
-              }
-            }}
-            className={cn(
-              "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
-              activeTab === "active"
-                ? filterNewOnly
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
-                : "text-zinc-500",
-              activeNewCount > 0 &&
-                activeTab !== "active" &&
-                "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20",
-            )}
-          >
-            Active
-            {activeNewCount > 0 && (
-              <span
-                className={cn(
-                  "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                  activeTab === "active"
-                    ? filterNewOnly
-                      ? "bg-white text-emerald-600"
-                      : "bg-indigo-600 text-white"
-                    : "bg-emerald-600 dark:bg-emerald-500 text-white",
-                )}
-              >
-                {activeNewCount}
-              </span>
-            )}
-          </button>
-          {hasSuspended && (
-            <button
-              onClick={() => {
-                if (activeTab === "suspended" && suspendedNewCount > 0)
-                  setFilterNewOnly(!filterNewOnly);
-                else {
-                  setActiveTab("suspended");
-                  setFilterNewOnly(false);
-                }
-              }}
-              className={cn(
-                "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
-                activeTab === "suspended"
-                  ? filterNewOnly
-                    ? "bg-emerald-600 text-white shadow-sm"
-                    : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
-                  : "text-zinc-500",
-                suspendedNewCount > 0 &&
-                  activeTab !== "suspended" &&
-                  "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20",
-              )}
-            >
-              Suspended
-              {suspendedNewCount > 0 && (
-                <span
-                  className={cn(
-                    "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                    activeTab === "suspended"
-                      ? filterNewOnly
-                        ? "bg-white text-emerald-600"
-                        : "bg-indigo-600 text-white"
-                      : "bg-emerald-600 dark:bg-emerald-500 text-white",
-                  )}
-                >
-                  {suspendedNewCount}
-                </span>
-              )}
-            </button>
-          )}
-          <button
-            onClick={() => {
-              if (activeTab === "archived" && archivedNewCount > 0)
-                setFilterNewOnly(!filterNewOnly);
-              else {
-                setActiveTab("archived");
-                setFilterNewOnly(false);
-              }
-            }}
-            className={cn(
-              "flex-1 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center justify-center gap-2 whitespace-nowrap",
-              activeTab === "archived"
-                ? filterNewOnly
-                  ? "bg-emerald-600 text-white shadow-sm"
-                  : "bg-white dark:bg-zinc-700 shadow-sm text-zinc-900 dark:text-zinc-100"
-                : "text-zinc-500",
-              archivedNewCount > 0 &&
-                activeTab !== "archived" &&
-                "text-emerald-600 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-900/20",
-            )}
-          >
-            Archive
-            {archivedNewCount > 0 && (
-              <span
-                className={cn(
-                  "w-4 h-4 flex items-center justify-center rounded-full text-[8px] font-black",
-                  activeTab === "archived"
-                    ? filterNewOnly
-                      ? "bg-white text-emerald-600"
-                      : "bg-indigo-600 text-white"
-                    : "bg-emerald-600 dark:bg-emerald-500 text-white",
-                )}
-              >
-                {archivedNewCount}
-              </span>
-            )}
-          </button>
-        </div>
-      )}
 
       <div className="space-y-4">
         {!searching && sort === "title" && (
@@ -706,6 +697,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     setShowArchiveModal={setShowArchiveModal}
                     setArchiveMode={setArchiveMode}
                     setShowUpdateModal={setShowUpdateModal}
+                    onOpenProviders={setProvidersFor}
                     restoreShow={restore}
                     startWatching={startWatching}
                     watchLater={watchLater}
@@ -724,24 +716,21 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
           <SearchEmptyState onClearFilter={pageFilter.isOn ? pageFilter.clear : undefined} />
         ) : pageFilter.isOn ? (
           <FilterEmptyState onClear={pageFilter.clear} />
-        ) : activeTab === "suspended" ? (
-          <div className="text-center py-20 px-6">
-            <p className="text-zinc-400 text-sm italic">No suspended shows found.</p>
-          </div>
         ) : (
           <div className="text-center py-20 px-6">
-            <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">
-              {activeTab === "active" ? (
-                <List className="text-zinc-300" size={32} />
-              ) : (
-                <Archive className="text-zinc-300" size={32} />
-              )}
-            </div>
-            <p className="text-zinc-400 text-sm italic">
-              {activeTab === "active" ? "Watchlist is empty." : "Archive is empty."}
-            </p>
+            {state !== "suspended" && (
+              <div className="w-16 h-16 bg-zinc-50 dark:bg-zinc-800 rounded-3xl flex items-center justify-center mx-auto mb-4 border border-zinc-100 dark:border-zinc-700">
+                {state === "archive" ? (
+                  <Archive className="text-zinc-300" size={32} />
+                ) : (
+                  <List className="text-zinc-300" size={32} />
+                )}
+              </div>
+            )}
+            <p className="text-zinc-400 text-sm italic">{empty}</p>
           </div>
         )}
+        {listsUnwatchedMovie && <JustWatchCredit className="text-center" />}
       </div>
 
       <AnimatePresence>
@@ -760,6 +749,17 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
+            />
+          </Portal>
+        )}
+        {providersFor && (
+          <Portal>
+            <WhereToWatchModal
+              heading="Where to watch"
+              subheading={providersFor.title}
+              tmdbData={providersFor.tmdbData}
+              sources={sources}
+              onClose={() => setProvidersFor(null)}
             />
           </Portal>
         )}

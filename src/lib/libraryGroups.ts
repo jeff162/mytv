@@ -8,16 +8,19 @@
 // The Flutter client mirrors these rules in `library_ordering.dart`, and the
 // shared fixture `test/fixtures/show-parity.json` (`library` section) holds both
 // to the same result, so change them together.
-// - Archived wins over suspended: an archived show on a paused source is in
-//   the archive, not the suspended section.
+// - A title is in exactly one bucket, by the first that fits: Archive, Want to
+//   Watch, Suspended, then Watching. So an archived show on a paused source is
+//   in the archive, and a status no bucket is for is in Watching, not hidden.
+// - Want to Watch holds every movie not archived, whatever its status or
+//   service, since a movie is never partway.
 // - Titles and group names sort case-insensitively and accent-aware, so
 //   "Émile" sorts with E and "fubo" sorts before "Hulu".
 // - Archive splits into "Completed" (alphabetical; `isCompletedArchive`,
 //   which also picks the card's badge) and "Finished Early" (every other
 //   archived show, so none is hidden; most recently watched first, then
 //   alphabetical, so ties sort the same in both clients).
-// - Suspended holds only watching shows. A show to watch later stays in
-//   Active on a paused source, which would otherwise take it out of the list
+// - Suspended holds only watching shows. A show to watch later stays in Want
+//   to Watch on a paused source, which would otherwise take it out of the list
 //   of what to watch next.
 // - Suspended shows group by the name shown on the card (carrier or alias
 //   root), those with something to watch first within a group, then
@@ -55,17 +58,22 @@ export function sortByTitle<T extends Show>(shows: T[]): T[] {
   return [...shows].sort((a, b) => compareLibraryNames(a.title, b.title));
 }
 
-function isSuspendedShow(show: AnnotatedShow) {
-  return show.isSuspended && show.status !== "want-to-watch";
+export type LibraryBucket = "wantToWatch" | "watching" | "suspended" | "archive";
+
+function libraryBucket(show: AnnotatedShow): LibraryBucket {
+  if (show.isArchived) return "archive";
+  if (isMovie(show) || show.status === "want-to-watch") return "wantToWatch";
+  return show.isSuspended ? "suspended" : "watching";
 }
 
-// Active and Suspended hold shows only: a movie not yet watched lives on
-// Watch Now's Movies view, and a watched one in the archive with the shows.
-export function libraryBuckets<T extends AnnotatedShow>(shows: T[]) {
+export function libraryBuckets<T extends AnnotatedShow>(shows: T[]): Record<LibraryBucket, T[]> {
+  const inBucket = (bucket: LibraryBucket) =>
+    shows.filter((show) => libraryBucket(show) === bucket);
   return {
-    active: shows.filter((s) => !s.isArchived && !isSuspendedShow(s) && !isMovie(s)),
-    suspended: shows.filter((s) => !s.isArchived && isSuspendedShow(s) && !isMovie(s)),
-    archived: shows.filter((s) => !!s.isArchived),
+    wantToWatch: inBucket("wantToWatch"),
+    watching: inBucket("watching"),
+    suspended: inBucket("suspended"),
+    archive: inBucket("archive"),
   };
 }
 
