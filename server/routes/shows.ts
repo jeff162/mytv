@@ -12,13 +12,18 @@ import { cleanupCachedImage } from "../imageCache";
 import { refreshRecommendationDetails } from "../services/recommendationDetails";
 import { fetchTitleDetailsWithProviders, tmdbApiKey, tmdbPosterProxyUrl } from "../services/tmdb";
 import { recordServerSyncOperation } from "../services/syncLog";
-import { listEpisodeMarks } from "../services/episodeMarks";
+import {
+  hasMarkedShow,
+  listEpisodeMarks,
+  readEpisodeMarkEdits,
+  recordEpisodeMarks,
+} from "../services/episodeMarks";
 import { listShows, listSources } from "../services/profileSnapshot";
 import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
 import { todayCalendarDate } from "../../src/lib/utils";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
-import type { EpisodeMark } from "../../src/lib/episodeMarks";
+import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
 import type { Source } from "../../src/lib/types";
 import { findInvalidTimestampField } from "../timestamps";
 import {
@@ -172,6 +177,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       ? `/api/image-proxy?url=${encodeURIComponent(posterUrl)}`
       : posterUrl || "";
 
+  const specials = specialsWatched(currentSeason, currentEpisode, Date.now());
   const stmt = db.prepare(`
     INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -184,8 +190,8 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     service,
     mediaType,
     tmdbId,
-    currentSeason,
-    currentEpisode,
+    specials ? 1 : currentSeason,
+    specials ? 0 : currentEpisode,
     status,
     posterProxy,
     nextEpisodeReleaseDate,
@@ -213,9 +219,14 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       requestUrl: req.originalUrl,
     });
   }
+  if (row && specials)
+    recordEpisodeMarks(req.accountId ?? "local", row.profileId, id, specials, req);
   res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
 });
 
+// `marks` are edits of the show's episode marks that go with the change, so a
+// position refused as stale takes them with it: those cleared by moving back
+// would otherwise be lost with the position where it was. They may come alone.
 router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const updates = req.body;
@@ -239,6 +250,17 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   delete updates.baseVersions;
   delete updates.progressVersion;
 
+  const marks = readEpisodeMarkEdits(id, updates.marks);
+  if (!marks) return res.status(400).json({ error: "marks must be episode marks" });
+  delete updates.marks;
+  // Not a position, so it moves nothing (see specialsWatched).
+  const specials = specialsWatched(updates.currentSeason, updates.currentEpisode, Date.now());
+  if (specials) {
+    marks.push(...specials);
+    delete updates.currentSeason;
+    delete updates.currentEpisode;
+  }
+
   const changesProgress =
     updates.currentEpisode !== undefined || updates.currentSeason !== undefined;
   if (changesProgress && baseProgressVersion != null) {
@@ -255,13 +277,15 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
     }
   }
 
-  // If updating progress OR archiving, also update lastWatchedAt
+  // Watching something or archiving also sets lastWatchedAt. An undo sends
+  // its own, which may be null.
   if (
     updates.currentEpisode !== undefined ||
     updates.currentSeason !== undefined ||
-    updates.isArchived === 1
+    updates.isArchived === 1 ||
+    marks.some((mark) => mark.state === "watched")
   ) {
-    if (!updates.lastWatchedAt) {
+    if (updates.lastWatchedAt === undefined) {
       updates.lastWatchedAt = Date.now();
     }
   }
@@ -269,36 +293,41 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
     updates.progressVersion = sqlExpression("progressVersion + 1");
   }
 
+  const profileId = req.profileId ?? "";
+  if (!hasMarkedShow(profileId, id)) return res.json({ success: true });
   const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
-  if (!built) return res.json({ success: true, status: "no updates" });
-  const stmt = db.prepare(
-    `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
-  );
-  const editedAt = Date.now();
-  const result = stmt.run(...built.values, editedAt, id, req.profileId);
-  if (result.changes > 0) {
-    recordFieldEdits(
-      req.profileId ?? "",
-      "show",
-      id,
-      editedFields(updates, SHOW_UPDATABLE_COLUMNS),
-      editedAt,
-    );
-    const row = selectShowForSync(id, req.profileId);
-    if (row) {
-      recordServerSyncOperation({
-        accountId: req.accountId ?? "local",
-        profileId: req.profileId ?? row.profileId,
-        entityType: "show",
-        entityId: id,
-        action: "update",
-        payload: showSyncPayload(row),
-        createdAt: row.updatedAt,
-        requestMethod: req.method,
-        requestUrl: req.originalUrl,
-      });
+  if (!built && marks.length === 0) return res.json({ success: true, status: "no updates" });
+  const refusedMarks = db.transaction(() => {
+    if (built) {
+      const editedAt = Date.now();
+      db.prepare(
+        `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+      ).run(...built.values, editedAt, id, profileId);
+      recordFieldEdits(
+        profileId,
+        "show",
+        id,
+        editedFields(updates, SHOW_UPDATABLE_COLUMNS),
+        editedAt,
+      );
+      const row = selectShowForSync(id, profileId);
+      if (row) {
+        recordServerSyncOperation({
+          accountId: req.accountId ?? "local",
+          profileId,
+          entityType: "show",
+          entityId: id,
+          action: "update",
+          payload: showSyncPayload(row),
+          createdAt: row.updatedAt,
+          requestMethod: req.method,
+          requestUrl: req.originalUrl,
+        });
+      }
     }
-  }
+    return recordEpisodeMarks(req.accountId ?? "local", profileId, id, marks, req);
+  })();
+  if (refusedMarks > 0) return res.json({ success: true, refusedMarks });
   res.json({ success: true });
 });
 

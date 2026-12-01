@@ -19,14 +19,26 @@ void main() {
       p.join(directory.path, 'mytv_flutter_local.db'),
       options: OpenDatabaseOptions(
         version: 13,
-        onCreate: (db, version) => db.execute('''
-          CREATE TABLE shows (
-            id TEXT PRIMARY KEY, profileId TEXT NOT NULL, title TEXT NOT NULL,
-            service TEXT, status TEXT NOT NULL,
-            isArchived INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL,
-            rawJson TEXT
-          )
-        '''),
+        onCreate: (db, version) async {
+          await db.execute('''
+            CREATE TABLE shows (
+              id TEXT PRIMARY KEY, profileId TEXT NOT NULL, title TEXT NOT NULL,
+              service TEXT, status TEXT NOT NULL,
+              isArchived INTEGER NOT NULL DEFAULT 0, updatedAt INTEGER NOT NULL,
+              rawJson TEXT
+            )
+          ''');
+          // Read by the later upgrades.
+          await db.execute('''
+            CREATE TABLE sync_queue (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              operationId TEXT NOT NULL UNIQUE, profileId TEXT NOT NULL,
+              entityType TEXT NOT NULL, entityId TEXT, action TEXT NOT NULL,
+              payloadJson TEXT, createdAt INTEGER NOT NULL, appliedAt INTEGER,
+              collisionJson TEXT
+            )
+          ''');
+        },
       ),
     );
     for (final id in ['a', 'b']) {

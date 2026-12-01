@@ -115,7 +115,7 @@ export interface Show {
   // by the refresh, like the TMDB fields, so no edit or sync carries it.
   availableSince?: number | null;
   // The exceptions to the position (episodeMarks.ts). Not a column: only the
-  // list of shows carries them, and no edit of a show sends them.
+  // list of shows carries them, and an edit sends them apart from its fields.
   marks?: EpisodeMarkLike[];
   createdAt?: number;
   updatedAt?: number;
@@ -400,6 +400,8 @@ export interface TmdbShowDetails {
 // `/api/tmdb/show/:id/season/:season` response.
 export interface TmdbSeasonDetails {
   episodes: Array<{
+    // TMDB's own id; an answer saved before it was sent lacks it.
+    id?: number;
     episodeNumber: number;
     name: string;
     airDate: string | null;

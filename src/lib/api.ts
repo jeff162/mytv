@@ -43,6 +43,7 @@ import type {
   TmdbShowDetails,
 } from "./types";
 import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./recommenders";
+import type { EpisodeMarkEdit } from "./episodeMarks";
 import type { MediaType } from "./titleIdentity";
 
 // --- API Client Strategy ---
@@ -379,11 +380,13 @@ export const api = {
     id: string,
     updates: ShowUpdate,
     baseProgressVersion?: number,
-  ): Promise<ApiSuccess> {
-    const body =
-      baseProgressVersion == null
-        ? updates
-        : { ...updates, baseVersions: { progress: baseProgressVersion } };
+    marks: EpisodeMarkEdit[] = [],
+  ): Promise<ApiSuccess & { refusedMarks?: number }> {
+    const body = {
+      ...updates,
+      ...(baseProgressVersion == null ? {} : { baseVersions: { progress: baseProgressVersion } }),
+      ...(marks.length === 0 ? {} : { marks }),
+    };
     return fetchWithAuth(`/api/shows/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),

@@ -17,9 +17,9 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { readPictureFields } from "./profileCreation";
-import { hasMarkedShow, storeEpisodeMark } from "./episodeMarks";
+import { hasMarkedShow, recordEpisodeMarks, storeEpisodeMark } from "./episodeMarks";
 import { insertRecommender } from "./recommenders";
-import { episodeMarkId, readEpisodeMark } from "../../src/lib/episodeMarks";
+import { episodeMarkId, readEpisodeMark, specialsWatched } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
 import { clearSyncTombstone, isStaleAgainstTombstone, recordSyncTombstone } from "./syncTombstones";
 import {
@@ -123,6 +123,16 @@ function applyShowOperation(
   if (operation.action === "update") {
     if (!payload) return { status: "skipped", reason: "missing show update payload" };
     const updates = normalizeShowUpdatePayload(payload);
+    // Not a position, so it moves nothing (src/lib/episodeMarks.ts).
+    const specials = specialsWatched(
+      updates.currentSeason,
+      updates.currentEpisode,
+      incomingUpdatedAt,
+    );
+    if (specials) {
+      delete updates.currentSeason;
+      delete updates.currentEpisode;
+    }
     const changesProgress = hasAnyKey(updates, ["currentSeason", "currentEpisode"]);
     const baseVersions = readBaseVersions(payload);
 
@@ -132,12 +142,15 @@ function applyShowOperation(
     if (
       changesProgress &&
       existingShow &&
-      isStaleShowProgressEdit(payload, baseVersions.progress, existingShow)
+      isStaleShowProgressEdit(updates, baseVersions.progress, existingShow)
     ) {
       return { status: "skipped", reason: STALE_SHOW_PROGRESS };
     }
     if (existingShow && isStaleWatchLater(updates, baseVersions.progress ?? null, existingShow)) {
       return { status: "skipped", reason: STALE_WATCH_LATER };
+    }
+    if (specials && existingShow) {
+      recordEpisodeMarks(context.accountId, context.profileId, id, specials);
     }
     // A versioned progress edit was judged above, with the watch time it
     // brings; every other field goes to the newest edit of that field.
@@ -148,7 +161,9 @@ function applyShowOperation(
       changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
     );
     if (Object.keys(kept).length === 0) {
-      return { status: "skipped", reason: "stale show update" };
+      return specials && existingShow
+        ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
+        : { status: "skipped", reason: "stale show update" };
     }
     if (
       hasAnyKey(kept, ["currentSeason", "currentEpisode"]) &&
@@ -191,8 +206,11 @@ function applyShowOperation(
       return { status: "skipped", reason: "stale show create after delete" };
     }
     const show = normalizeShowPayload(payload);
-    db.prepare(
-      `
+    const specials = specialsWatched(show.currentSeason, show.currentEpisode, incomingUpdatedAt);
+    if (specials) Object.assign(show, { currentSeason: 1, currentEpisode: 0 });
+    const inserted = db
+      .prepare(
+        `
       INSERT OR IGNORE INTO shows (
         id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
         progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
@@ -201,34 +219,38 @@ function applyShowOperation(
       )
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
-    ).run(
-      id,
-      context.accountId,
-      context.profileId,
-      show.title,
-      nullableString(show.service),
-      mediaType,
-      nullableNumber(show.tmdbId),
-      nullableNumber(show.currentSeason) ?? 1,
-      nullableNumber(show.currentEpisode) ?? 0,
-      nullableNumber(show.progressVersion) ?? 1,
-      nullableString(show.status) ?? "watching",
-      nullableString(show.posterUrl),
-      nullableString(show.nextEpisodeReleaseDate),
-      nullableString(show.lastAiredDate),
-      nullableNumber(show.totalSeasons),
-      nullableNumber(show.totalEpisodes),
-      normalizeJsonText(show.tmdbData),
-      booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived) ?? 0,
-      nullableString(show.lastAcknowledgedEpisode),
-      nullableNumber(show.rating),
-      flagToSqliteInteger(show.suggestToOthers),
-      nullableString(show.comments),
-      nullableNumber(show.lastWatchedAt),
-      operation.createdAt,
-      incomingUpdatedAt,
-    );
+      )
+      .run(
+        id,
+        context.accountId,
+        context.profileId,
+        show.title,
+        nullableString(show.service),
+        mediaType,
+        nullableNumber(show.tmdbId),
+        nullableNumber(show.currentSeason) ?? 1,
+        nullableNumber(show.currentEpisode) ?? 0,
+        nullableNumber(show.progressVersion) ?? 1,
+        nullableString(show.status) ?? "watching",
+        nullableString(show.posterUrl),
+        nullableString(show.nextEpisodeReleaseDate),
+        nullableString(show.lastAiredDate),
+        nullableNumber(show.totalSeasons),
+        nullableNumber(show.totalEpisodes),
+        normalizeJsonText(show.tmdbData),
+        booleanToSqliteInteger(show.isArchived) ?? nullableNumber(show.isArchived) ?? 0,
+        nullableString(show.lastAcknowledgedEpisode),
+        nullableNumber(show.rating),
+        flagToSqliteInteger(show.suggestToOthers),
+        nullableString(show.comments),
+        nullableNumber(show.lastWatchedAt),
+        operation.createdAt,
+        incomingUpdatedAt,
+      );
     clearOperationTombstone(operation, context, id, context.profileId);
+    if (specials && inserted.changes > 0) {
+      recordEpisodeMarks(context.accountId, context.profileId, id, specials);
+    }
     return { status: "applied", canonicalPayload: showPayload(id, context.profileId) };
   }
 

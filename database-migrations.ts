@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 38;
+export const LATEST_SCHEMA_VERSION = 39;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -1741,6 +1741,39 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         CREATE INDEX IF NOT EXISTS idx_episode_marks_profile ON episode_marks (profileId, showId);
       `);
       createEpisodeMarkTriggers(db);
+    },
+    39: (db) => {
+      // A position in season 0 becomes marks on the specials up to it, and the
+      // show starts at S1 (src/lib/episodeMarks.ts). Flutter's local database
+      // version 15 converts the device's own copies the same way, so this
+      // leaves updatedAt and progressVersion alone and records no edit.
+      console.log("[DB] Migration v39: Season 0 positions");
+      const shows = db
+        .prepare(
+          "SELECT id, userId, profileId, currentEpisode, updatedAt FROM shows WHERE currentSeason < 1",
+        )
+        .all() as any[];
+      const insert = db.prepare(
+        `INSERT OR IGNORE INTO episode_marks
+           (id, userId, profileId, showId, seasonNumber, episodeNumber, state, updatedAt)
+         VALUES (?, ?, ?, ?, 0, ?, 'watched', ?)`,
+      );
+      for (const show of shows) {
+        const last = Math.min(show.currentEpisode ?? 0, 1000);
+        for (let episode = 1; episode <= last; episode++) {
+          insert.run(
+            `${show.id}:0:${episode}`,
+            show.userId,
+            show.profileId,
+            show.id,
+            episode,
+            show.updatedAt ?? 0,
+          );
+        }
+        db.prepare("UPDATE shows SET currentSeason = 1, currentEpisode = 0 WHERE id = ?").run(
+          show.id,
+        );
+      }
     },
   };
 

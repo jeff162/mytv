@@ -21,6 +21,7 @@ import {
   parseTmdbData,
   sortSeasonsByAirDate,
   storedSeasonEpisodes,
+  withoutSpecials,
 } from "../lib/utils";
 import type { SearchResult, TmdbSearchSuggestion, TmdbSeasonDetails } from "../lib/types";
 import { addedStatus } from "../lib/showStatus";
@@ -90,7 +91,7 @@ export default function AddShowModal({
   const started =
     customInfo.caughtUp ||
     customInfo.episode > 0 ||
-    customInfo.season > (firstRegularSeason(details?.seasons ?? []) ?? 1);
+    customInfo.season > (firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1);
   const mediaType: MediaType = picked ? picked.mediaType : customInfo.mediaType;
   // A movie has no position to set and no service to pick: its
   // availability comes from all its TMDB providers (architecture.md →
@@ -171,13 +172,14 @@ export default function AddShowModal({
 
   // Opens the confirm step on a search result, or manual entry with the
   // title filled in when there is none.
+  // Specials have no position (episodeMarks.ts), so they are not offered.
   const openResult = async (fetchResult: () => Promise<SearchResult>, fallbackTitle: string) => {
     setLoading(true);
     setShowSuggestions(false);
     try {
       const result = await fetchResult();
       setDetails(result);
-      const initialSeason = firstRegularSeason(result.seasons ?? []) ?? 1;
+      const initialSeason = firstRegularSeason(withoutSpecials(result.seasons)) ?? 1;
 
       // A service is picked for the user only when exactly one of their
       // sources carries the show; otherwise the picker offers the choices.
@@ -335,7 +337,7 @@ export default function AddShowModal({
           hasAired: !!getLatestEpisodeFromData(dataForLatest),
           season: finalSeason,
           episode: finalEpisode,
-          firstSeason: firstRegularSeason(details?.seasons ?? []) ?? 1,
+          firstSeason: firstRegularSeason(withoutSpecials(details?.seasons)) ?? 1,
         }),
         posterUrl: picked?.posterUrl || "",
         nextEpisodeReleaseDate: picked?.nextEpisodeReleaseDate || null,
@@ -618,7 +620,7 @@ export default function AddShowModal({
                         >
                           Season
                         </label>
-                        {picked?.tmdbId && picked.seasons && picked.seasons.length > 0 ? (
+                        {picked?.tmdbId && withoutSpecials(picked.seasons).length > 0 ? (
                           <select
                             id="add-show-season"
                             name="add-show-season"
@@ -633,7 +635,7 @@ export default function AddShowModal({
                               })
                             }
                           >
-                            {sortSeasonsByAirDate(picked.seasons).map((s: any) => (
+                            {sortSeasonsByAirDate(withoutSpecials(picked.seasons)).map((s: any) => (
                               <option key={s.seasonNumber} value={s.seasonNumber}>
                                 {s.name || `Season ${s.seasonNumber}`}
                                 {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}

@@ -61,6 +61,7 @@ router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res)
     res.json({
       episodes:
         data.episodes?.map((e: any) => ({
+          id: e.id,
           episodeNumber: e.episode_number,
           name: e.name || `Episode ${e.episode_number}`,
           airDate: e.air_date,

@@ -12,7 +12,7 @@ it was. That is right for nearly every show, and wrong for three things:
 
 The design is settled. The marks themselves are built (step 1 of the [order of work](#order-of-work)), and how
 they are stored and synced is under _Episode marks_ in
-[architecture.md](../architecture.md#episode-marks). Nothing writes one yet.
+[architecture.md](../architecture.md#episode-marks). The web writes them, and Flutter does not yet (step 2).
 
 Finding episodes TMDB does not list yet is separate: [tvmaze.md](tvmaze.md).
 
@@ -100,9 +100,20 @@ nothing out.
 
 The episode list shows each episode's state, and choosing one offers:
 
-- **Watched up to here**, the default: moves the position, as Save does today. Not offered on a special.
+- **Watched up to here**, the default: moves the position. Not offered on a special.
 - **Just this one:** marks it watched.
-- **Skip**, or on one skipped, **Not watched**.
+- **Skip**, and on one watched or skipped, **Not watched**.
+
+Choices are collected and written together on Save, with one Undo, and closing discards them. What each does is
+under _Choices_ in `src/lib/episodeMarks.ts`, and `test/fixtures/episode-choices.json` holds its cases. Where the
+design left a choice open:
+
+- **Watched up to here on a skipped episode** watches it. Skips it passes stay, and I'm Caught Up clears none.
+- **A watched mark starts the show** (status watching), as a new position does, except on an archived show.
+  Skip and Not watched leave the status alone. A Watch Later made elsewhere without seeing the mark, and
+  later than it, still wins the status, because marks leave `progressVersion` alone.
+- **Save sends only what changed**, so a change of service is not a watch, and opening at a newly aired season
+  is only a view.
 
 A skipped episode shows as Skipped here, where it can be undone, and nowhere else. "+1 special" opens Update
 Progress at the specials. The Watched button on a card works as it does now.
@@ -116,14 +127,15 @@ those again. `skipped` marks stay. Undo restores both.
 ### Season 0 positions
 
 - Flutter's Update Progress and Add Show save season 0 as season 1 (`_season < 1 ? 1 : _season` and the same
-  in `add_show_dialog.dart`), so picking Specials E3 records S1 E3. Choosing a special becomes a mark in
-  both clients, which removes the case.
-- The web saves it as the position. The migration makes such a position S1 E0 with `watched` marks on the
-  specials up to it.
+  in `add_show_dialog.dart`), so picking Specials E3 records S1 E3. In Update Progress choosing a special
+  becomes a mark, and Add Show leaves Specials out, because its Last Episode does not say whether the specials
+  before it were watched. The web does both.
+- Positions already in season 0 are converted, and so are any that still arrive: see _Episode marks_ in
+  [architecture.md](../architecture.md#episode-marks).
 
 ## Writing a mark
 
-The store and sync of marks is built. What writes them (step 2) also has to:
+The web does all of this, and Flutter has to as well:
 
 - **Date a new edit after the stored one** (`max(now, stored + 1)`), because the clock can step back and the
   newest edit wins.
@@ -132,7 +144,10 @@ The store and sync of marks is built. What writes them (step 2) also has to:
 - **Clear `unwatched` marks the position moves over.** Watched clears one on its episode, and "Watched up to
   here" all it covers, or the episodes would go on being unwatched. Moving the position back clears marks too,
   rather than setting them to `unwatched`.
-- **Give the web a route to write them.** The list of shows already carries them.
+- **Refuse marks with the position they came with.** Moving back clears marks, and if the server refuses the
+  move they must not be cleared without it. The web sends both in one request. Flutter queues marks as their
+  own operations, so its show update has to carry them instead, and a device refused has to take the server's
+  marks with its position.
 - **Make Watched on an earlier Up Next write a mark.** `getWatchedProgressUpdate` already leaves the position
   alone there, so until then it would change nothing.
 
@@ -155,5 +170,24 @@ it. Acting on a renumbering is in [tvmaze.md](tvmaze.md#renumbering).
 Each step can ship by itself.
 
 1. **Marks:** built. The rules leave specials' marks unread until step 3.
-2. **Update Progress:** the choices and states, Up Next and Watched, and season 0 positions.
+2. **Update Progress:** the choices and states, Up Next and Watched, their Undo, and season 0 positions. The
+   web, the server and the conversion of season 0 positions (2a) are built. Flutter (2b) follows once the
+   user has tried the web.
 3. **Specials:** `startedAt`, season 0's dates, "+1 special", and specials in what remains and what is new.
+
+## Not yet tried by the user
+
+The steps built so far have been tested with each side against a mock of the other, not with a real device
+and server. Remove a line once it has been tried.
+
+- The upgrade, with the server and every device updated together: step 1 raises both database versions and
+  the backup format, and an older MyTV refuses the new backups. Nothing looks different afterwards.
+- A kept show's recommenders: with a phone offline, delete a show that has a "Recommended by" on the web, and
+  change its rating on the phone. Reconnect and choose "Keep this". The show is back on the web with its
+  "Recommended by".
+- Update Progress on the web: Just this one, Skip and Not watched, a special, moving back over a watched mark,
+  and Undo of each. Then the same marks on a phone after a sync, in its Up Next and episodes remaining.
+- Watched on a card whose Up Next is an earlier episode set to Not watched, and its Undo.
+- Update Progress on the web with the server unreachable, then reconnecting.
+- A show whose position was in Specials before the upgrade: it is at S1 with nothing watched, and those specials
+  are watched, on the web and on a phone.

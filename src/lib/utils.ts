@@ -5,7 +5,7 @@
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { episodeState, isPastPosition, regularMarks } from "./episodeMarks";
+import { episodeState, isPastPosition, regularMarks, type EpisodeChoice } from "./episodeMarks";
 import type { Show, ShowStatus, TmdbSeason, TmdbSeasonDetails, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -95,6 +95,7 @@ export function storedSeasonEpisodes(
   return season.episodes
     .filter((e) => typeof e.episode_number === "number")
     .map((e) => ({
+      ...(e.id == null ? {} : { id: e.id }),
       episodeNumber: e.episode_number!,
       name: e.name || `Episode ${e.episode_number}`,
       airDate: e.air_date ?? null,
@@ -167,6 +168,11 @@ export function sortSeasonsByAirDate<T extends PickerSeason>(seasons: T[]): T[] 
     if (aExtra !== bExtra) return aExtra ? -1 : 1;
     return byAirDate(a, b);
   });
+}
+
+/** The seasons a position can be in. */
+export function withoutSpecials<T extends PickerSeason>(seasons: T[] | null | undefined): T[] {
+  return (seasons ?? []).filter((s) => s.seasonNumber !== 0);
 }
 
 // Where a new show starts: the first regular season, because the picker
@@ -462,6 +468,17 @@ function episodeAfter(show: Show): { season: number; episode: number } | null {
   }
 
   return { season: nextSeason, episode: nextEp };
+}
+
+// What Watched marks: an Up Next the position has passed, which is watched
+// without moving it. Null when Watched moves the position instead.
+export function getWatchedChoice(show: Show): EpisodeChoice | null {
+  const next = getNextWatchableEpisode(show);
+  if (!next || isPastPosition(show, next.season, next.episode)) return null;
+  const tmdbEpisodeId = storedSeasonEpisodes(show.tmdbData, next.season)?.find(
+    (episode) => episode.episodeNumber === next.episode,
+  )?.id;
+  return { kind: "watched", ...next, tmdbEpisodeId };
 }
 
 export function getWatchedProgressUpdate(

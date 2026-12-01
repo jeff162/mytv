@@ -3,11 +3,13 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
 import { useLibrary, type AnnotatedShow } from "../lib/LibraryContext";
+import { addChoice, applyChoices, changedMarks, type EpisodeChoice } from "../lib/episodeMarks";
 import { statusAfterProgress } from "../lib/showStatus";
-import type { ShowUpdate } from "../lib/types";
+import { useToast } from "../lib/ToastContext";
+import type { ShowUpdate, TmdbSeasonDetails } from "../lib/types";
 import { X, Loader2, Save } from "lucide-react";
 import { motion } from "motion/react";
 import {
@@ -18,9 +20,30 @@ import {
   getLatestEpisodeFromData,
   parseTmdbData,
   sortSeasonsByAirDate,
+  storedSeasonEpisodes,
 } from "../lib/utils";
 import { getDisplaySourceName, suggestServices } from "../lib/sourceGraph";
+import EpisodeList from "./EpisodeList";
 import ServicePicker from "./ServicePicker";
+
+// --- Update Progress ---
+// - What the user says about episodes is collected as choices and shown as it
+//   would leave the show (`draft`). Nothing is written until Save, in one
+//   request with one undo; closing discards it.
+// - Save sends only what changed, so changing the service, or looking at
+//   another season, is not watching something.
+// - The season only says which episodes are listed. A show with no seasons
+//   known has no episode list, so its position is typed.
+// - TMDB's seasons and episodes are used when they can be had, and otherwise
+//   the stored ones, which for some seasons are only a count.
+
+type Episodes = TmdbSeasonDetails["episodes"];
+type Season = {
+  seasonNumber: number;
+  episodeCount?: number;
+  name?: string;
+  airDate?: string | null;
+};
 
 interface UpdateProgressModalProps {
   show: AnnotatedShow;
@@ -38,74 +61,124 @@ export default function UpdateProgressModal({
   onClose,
   onSuccess,
 }: UpdateProgressModalProps) {
-  const { sources, updateShow, addSource } = useLibrary();
-  const initialHasNew = show ? hasNewContent(show) : null;
+  const { shows, sources, updateProgress, addSource } = useLibrary();
+  const toast = useToast();
+  // The page holds the show as it was when the dialog opened.
+  const current = shows.find((s) => s.id === show.id) ?? show;
+  const data = useMemo(() => parseTmdbData(show.tmdbData), [show.tmdbData]);
+  const storedSeasons = useMemo<Season[]>(
+    () =>
+      (data?.seasons ?? []).flatMap((s) =>
+        s.season_number === undefined
+          ? []
+          : [
+              {
+                seasonNumber: s.season_number,
+                episodeCount: s.episode_count,
+                name: s.name,
+                airDate: s.air_date,
+              },
+            ],
+      ),
+    [data],
+  );
 
-  let initialSeason = show.currentSeason ?? 1;
-  let initialEpisode = show.currentEpisode ?? 0;
-
-  if (!show.isArchived && initialHasNew) {
-    const data = parseTmdbData(show.tmdbData);
-    const currentSeasonData = data?.seasons?.find((s) => s.season_number === initialSeason);
-    if (currentSeasonData && initialEpisode >= (currentSeasonData.episode_count ?? 0)) {
-      // They finished this season, advance to next
-      const nextSeasonData = data?.seasons?.find((s) => s.season_number === initialSeason + 1);
-      if (nextSeasonData && (nextSeasonData.episode_count ?? 0) > 0) {
-        initialSeason = initialSeason + 1;
-        initialEpisode = 0;
-      }
-    }
-  }
-
-  const [season, setSeason] = useState(initialSeason);
-  const [episode, setEpisode] = useState(initialEpisode);
-  // Said by the user, until they pick another position.
-  const [caughtUp, setCaughtUp] = useState(false);
+  // A caught-up show with a newly aired season opens at that season.
+  const [season, setSeason] = useState(() => {
+    const at = show.currentSeason ?? 1;
+    if (show.isArchived || !hasNewContent(show)) return at;
+    const count = (n: number) => storedSeasons.find((s) => s.seasonNumber === n)?.episodeCount ?? 0;
+    const finished =
+      storedSeasons.some((s) => s.seasonNumber === at) && (show.currentEpisode ?? 0) >= count(at);
+    return finished && count(at + 1) > 0 ? at + 1 : at;
+  });
+  const [choices, setChoices] = useState<EpisodeChoice[]>([]);
   const [service, setService] = useState(show.service ?? "");
-  const [episodes, setEpisodes] = useState<any[]>([]);
-  const [seasons, setSeasons] = useState<any[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [fetchedSeasons, setFetchedSeasons] = useState<Season[]>([]);
+  const [fetchedEpisodes, setFetchedEpisodes] = useState<Episodes>([]);
   const [loadingEpisodes, setLoadingEpisodes] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  // Fetch full show details from TMDB to get season list if we don't have it
+  const seasons = fetchedSeasons.length > 0 ? fetchedSeasons : storedSeasons;
+  const draft = applyChoices(current, choices);
+  const caughtUp =
+    choices.some(({ kind }) => kind === "caught-up") && choices.at(-1)?.kind !== "not-watched";
+  const choose = (choice: EpisodeChoice) => setChoices((made) => addChoice(made, choice));
+
   useEffect(() => {
-    if (isOpen && show.tmdbId) {
-      const fetchShowDetails = async () => {
-        setLoading(true);
-        try {
-          const result = await api.getShowDetails(show.tmdbId!);
-          setSeasons(result.seasons || []);
-        } catch (error) {
-          console.error("Failed to fetch show details", error);
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchShowDetails();
-    }
+    if (!isOpen || !show.tmdbId) return;
+    let closed = false;
+    const fetchShowDetails = async () => {
+      try {
+        const result = await api.getShowDetails(show.tmdbId!);
+        if (!closed) setFetchedSeasons((result.seasons as Season[]) || []);
+      } catch (error) {
+        console.error("Failed to fetch show details", error);
+      }
+    };
+    fetchShowDetails();
+    return () => {
+      closed = true;
+    };
   }, [isOpen, show.tmdbId]);
 
-  // Fetch episodes when season changes
   useEffect(() => {
-    if (isOpen && show.tmdbId && season !== undefined && season !== null) {
-      const fetchEpisodes = async () => {
-        setLoadingEpisodes(true);
-        try {
-          const data = await api.getSeasonDetails(show.tmdbId!, season);
-          setEpisodes(data.episodes || []);
-        } catch (error) {
-          console.error("Failed to fetch episodes", error);
-          setEpisodes([]);
-        } finally {
-          setLoadingEpisodes(false);
-        }
-      };
-      fetchEpisodes();
-    }
+    if (!isOpen || !show.tmdbId) return;
+    let replaced = false;
+    const fetchEpisodes = async () => {
+      setLoadingEpisodes(true);
+      setFetchedEpisodes([]);
+      try {
+        const details = await api.getSeasonDetails(show.tmdbId!, season);
+        if (!replaced) setFetchedEpisodes(details.episodes || []);
+      } catch (error) {
+        console.error("Failed to fetch episodes", error);
+      } finally {
+        if (!replaced) setLoadingEpisodes(false);
+      }
+    };
+    fetchEpisodes();
+    return () => {
+      replaced = true;
+    };
   }, [isOpen, show.tmdbId, season]);
 
+  const episodes = useMemo<Episodes>(() => {
+    if (fetchedEpisodes.length > 0) return fetchedEpisodes;
+    if (loadingEpisodes) return [];
+    const count = seasons.find((s) => s.seasonNumber === season)?.episodeCount ?? 0;
+    return (
+      storedSeasonEpisodes(data, season) ??
+      Array.from({ length: count }, (_, index) => ({
+        episodeNumber: index + 1,
+        name: `Episode ${index + 1}`,
+        airDate: null,
+      }))
+    );
+  }, [fetchedEpisodes, loadingEpisodes, data, seasons, season]);
+
+  const markCaughtUp = () => {
+    const latest = getLatestEpisodeFromData(show.tmdbData);
+    const lastAired = seasons
+      .filter((s) => s.seasonNumber > 0 && (!s.airDate || hasAiredByDate(s.airDate)))
+      .at(-1);
+    let position = { season: draft.currentSeason, episode: draft.currentEpisode };
+    if (latest) {
+      // A position is never in the specials.
+      if (latest.season > 0) position = latest;
+    } else if (!show.tmdbData && lastAired) {
+      position = { season: lastAired.seasonNumber, episode: lastAired.episodeCount || 0 };
+    }
+    choose({ kind: "caught-up", ...position });
+    setSeason(position.season);
+  };
+
+  // One save at a time: a second press would find the first's result and
+  // offer an undo of nothing.
+  const savingRef = useRef(false);
   const handleSave = async () => {
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     try {
       // Auto-add new source if it doesn't exist. Reads from
@@ -115,34 +188,46 @@ export default function UpdateProgressModal({
         await addSource({ name: service, type: "streaming", isActive: 1 });
       }
 
-      const latest = getLatestEpisodeFromData(show.tmdbData);
-      const atOrPastLatest =
-        !!latest &&
-        (season > latest.season || (season === latest.season && episode >= latest.episode));
-
-      const updatePayload: ShowUpdate = {
-        currentSeason: season,
-        currentEpisode: episode,
-        status: statusAfterProgress({
-          status: show.status,
-          isArchived: !!show.isArchived,
-          moved: season !== (show.currentSeason ?? 1) || episode !== (show.currentEpisode ?? 0),
-          caughtUp,
-          hasAired: hasAiredSeasonData(show),
-        }),
-        service: service,
-      };
-
-      if (atOrPastLatest) {
-        updatePayload.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
+      const marks = changedMarks(current.marks, draft.marks);
+      const moved =
+        draft.currentSeason !== current.currentSeason ||
+        draft.currentEpisode !== current.currentEpisode;
+      const watched = moved || marks.some((mark) => mark.state === "watched");
+      const updates: ShowUpdate = {};
+      if (moved) {
+        updates.currentSeason = draft.currentSeason;
+        updates.currentEpisode = draft.currentEpisode;
       }
+      if (watched || caughtUp) {
+        updates.status = statusAfterProgress({
+          status: current.status,
+          isArchived: !!current.isArchived,
+          moved: watched,
+          caughtUp,
+          hasAired: hasAiredSeasonData(current),
+        });
+      }
+      const latest = getLatestEpisodeFromData(current.tmdbData);
+      if (
+        (moved || caughtUp) &&
+        latest &&
+        (draft.currentSeason > latest.season ||
+          (draft.currentSeason === latest.season && draft.currentEpisode >= latest.episode))
+      ) {
+        updates.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
+      }
+      if (service !== (current.service ?? "")) updates.service = service;
 
-      await updateShow(show.id, updatePayload);
+      if (Object.keys(updates).length > 0 || marks.length > 0) {
+        const { saved, undo } = updateProgress(show.id, updates, marks);
+        if (await saved) toast.undo(`Updated: ${show.title}`, undo);
+      }
       onSuccess?.();
       onClose();
     } catch (error) {
       console.error(error);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -155,10 +240,10 @@ export default function UpdateProgressModal({
         initial={{ y: "100%", opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
         exit={{ y: "100%", opacity: 0 }}
-        className="w-full max-w-md bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800"
+        className="w-full max-w-md max-h-[85vh] flex flex-col bg-white dark:bg-zinc-900 rounded-3xl shadow-2xl border border-zinc-200 dark:border-zinc-800"
       >
-        <div className="p-6">
-          <div className="flex justify-between items-center mb-6">
+        <div className="p-6 flex flex-col min-h-0">
+          <div className="flex justify-between items-center mb-4">
             <div>
               <h2 className="text-xl font-bold text-zinc-900 dark:text-zinc-100 uppercase tracking-tight">
                 Update Show
@@ -175,39 +260,13 @@ export default function UpdateProgressModal({
             </button>
           </div>
 
-          <div className="space-y-6">
+          <div className="flex-1 overflow-y-auto min-h-0 space-y-4">
             <div className="space-y-1.5">
               <label className="text-[10px] uppercase font-bold text-zinc-400 px-1">
                 Your Progress
               </label>
               <button
-                onClick={() => {
-                  let lastSeasonNum = season;
-                  let lastEpisodeNum = episode;
-
-                  if (show.tmdbData) {
-                    const latest = getLatestEpisodeFromData(show.tmdbData);
-                    if (latest) {
-                      lastSeasonNum = latest.season;
-                      lastEpisodeNum = latest.episode;
-                    }
-                  } else if (seasons.length > 0) {
-                    const airedSeasons = seasons.filter((s) => {
-                      if (s.seasonNumber === 0) return false;
-                      if (!s.airDate) return true;
-                      return hasAiredByDate(s.airDate);
-                    });
-                    if (airedSeasons.length > 0) {
-                      const lastSeason = airedSeasons[airedSeasons.length - 1];
-                      lastSeasonNum = lastSeason.seasonNumber;
-                      lastEpisodeNum = lastSeason.episodeCount || 0;
-                    }
-                  }
-
-                  setCaughtUp(true);
-                  setSeason(lastSeasonNum);
-                  setEpisode(lastEpisodeNum);
-                }}
+                onClick={markCaughtUp}
                 aria-pressed={caughtUp}
                 className={cn(
                   "w-full py-3 rounded-2xl text-sm font-extrabold transition-all",
@@ -220,13 +279,7 @@ export default function UpdateProgressModal({
               </button>
             </div>
 
-            <motion.div
-              key="watching-fields"
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: "auto" }}
-              exit={{ opacity: 0, height: 0 }}
-              className="grid grid-cols-2 gap-4 overflow-hidden"
-            >
+            {seasons.length > 0 ? (
               <div className="space-y-1.5">
                 <label
                   htmlFor="update-progress-season"
@@ -234,105 +287,85 @@ export default function UpdateProgressModal({
                 >
                   Season
                 </label>
-                {show.tmdbId && seasons.length > 0 ? (
-                  <select
-                    id="update-progress-season"
-                    name="update-progress-season"
-                    disabled={loading}
-                    className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
-                    value={season}
-                    onChange={(e) => {
-                      setCaughtUp(false);
-                      setSeason(parseInt(e.target.value));
-                      setEpisode(0);
-                    }}
+                <select
+                  id="update-progress-season"
+                  name="update-progress-season"
+                  className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer"
+                  value={season}
+                  onChange={(e) => setSeason(parseInt(e.target.value))}
+                >
+                  {sortSeasonsByAirDate(seasons).map((s) => (
+                    <option key={s.seasonNumber} value={s.seasonNumber}>
+                      {s.name || `Season ${s.seasonNumber}`}
+                      {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
+                    </option>
+                  ))}
+                </select>
+                <EpisodeList
+                  key={season}
+                  season={season}
+                  episodes={episodes}
+                  loading={loadingEpisodes && episodes.length === 0}
+                  progress={draft}
+                  onChoose={choose}
+                />
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="update-progress-season"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1"
                   >
-                    {sortSeasonsByAirDate(seasons).map((s: any) => (
-                      <option key={s.seasonNumber} value={s.seasonNumber}>
-                        {s.name || `Season ${s.seasonNumber}`}
-                        {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
+                    Season
+                  </label>
                   <input
                     id="update-progress-season"
                     name="update-progress-season"
                     type="number"
                     min="1"
                     className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                    value={season || ""}
+                    value={draft.currentSeason || ""}
                     placeholder="Season #"
-                    onChange={(e) => {
-                      setCaughtUp(false);
-                      setSeason(Math.max(1, parseInt(e.target.value) || 1));
-                    }}
+                    onChange={(e) =>
+                      choose({
+                        kind: "up-to",
+                        season: Math.max(1, parseInt(e.target.value) || 1),
+                        episode: draft.currentEpisode,
+                      })
+                    }
                   />
-                )}
-              </div>
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="update-progress-episode"
-                  className="text-[10px] uppercase font-bold text-zinc-400 px-1"
-                >
-                  Last Episode
-                </label>
-                {show.tmdbId ? (
-                  <div className="relative">
-                    <select
-                      id="update-progress-episode"
-                      name="update-progress-episode"
-                      disabled={loadingEpisodes}
-                      className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold appearance-none cursor-pointer disabled:opacity-50"
-                      value={episode}
-                      onChange={(e) => {
-                        setCaughtUp(false);
-                        setEpisode(parseInt(e.target.value));
-                      }}
-                    >
-                      <option value={0}>{loadingEpisodes ? "..." : "No episodes watched"}</option>
-                      {episodes.map((e: any) => {
-                        const isFuture = e.airDate && !hasAiredByDate(e.airDate);
-                        const isDefaultName = !e.name || /^Episode \d+$/i.test(e.name.trim());
-                        const suffix = isFuture
-                          ? ` — ${e.airDate}`
-                          : isDefaultName
-                            ? ""
-                            : `: ${e.name}`;
-                        return (
-                          <option key={e.episodeNumber} value={e.episodeNumber}>
-                            Ep {e.episodeNumber}
-                            {suffix}
-                          </option>
-                        );
-                      })}
-                    </select>
-                    <div className="absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none">
-                      {loadingEpisodes ? (
-                        <Loader2 size={14} className="animate-spin text-indigo-500" />
-                      ) : (
-                        <div className="border-l-4 border-l-transparent border-r-4 border-r-transparent border-t-4 border-t-zinc-400" />
-                      )}
-                    </div>
-                  </div>
-                ) : (
+                </div>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="update-progress-episode"
+                    className="text-[10px] uppercase font-bold text-zinc-400 px-1"
+                  >
+                    Last Episode
+                  </label>
                   <input
                     id="update-progress-episode"
                     name="update-progress-episode"
                     type="number"
                     min="0"
                     className="w-full bg-zinc-50 dark:bg-zinc-800 border-2 border-zinc-100 dark:border-zinc-700 rounded-xl px-4 py-3 focus:border-indigo-500 outline-none font-bold text-center text-base sm:text-sm"
-                    value={episode || ""}
+                    value={draft.currentEpisode || ""}
                     placeholder="No episodes watched"
-                    onChange={(e) => {
-                      setCaughtUp(false);
-                      setEpisode(Math.max(0, parseInt(e.target.value) || 0));
-                    }}
+                    onChange={(e) =>
+                      choose({
+                        kind: "up-to",
+                        season: draft.currentSeason,
+                        episode: Math.max(0, parseInt(e.target.value) || 0),
+                      })
+                    }
                   />
-                )}
+                </div>
               </div>
-            </motion.div>
+            )}
+          </div>
 
+          {/* Outside the scrolling part, which would cut off the open list. */}
+          <div className="mt-4 flex-shrink-0 space-y-4">
             <ServicePicker
               value={service}
               onChange={setService}
@@ -352,16 +385,15 @@ export default function UpdateProgressModal({
                 </p>
               );
             })()}
-
-            <button
-              onClick={handleSave}
-              disabled={saving}
-              className="w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
-            >
-              {saving ? <Loader2 className="animate-spin" /> : <Save size={20} />}
-              Save Changes
-            </button>
           </div>
+          <button
+            onClick={handleSave}
+            disabled={saving}
+            className="mt-4 flex-shrink-0 w-full bg-indigo-600 text-white py-4 rounded-2xl font-black shadow-xl hover:bg-indigo-700 active:scale-[0.98] transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+          >
+            {saving ? <Loader2 className="animate-spin" /> : <Save size={20} />}
+            Save Changes
+          </button>
         </div>
       </motion.div>
     </div>

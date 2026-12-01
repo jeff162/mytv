@@ -69,7 +69,7 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
-import { readEpisodeMark } from "../../src/lib/episodeMarks";
+import { readEpisodeMark, withoutSeasonZeroPositions } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
 import { hasMarkedShow, listEpisodeMarks, storeEpisodeMark } from "../services/episodeMarks";
 import { insertRecommender } from "../services/recommenders";
@@ -396,7 +396,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   if (!titles.ok) {
     return res.status(400).json({ error: titles.error });
   }
-  const backup: Record<string, any> = titles.backup;
+  const backup: Record<string, any> = withoutSeasonZeroPositions(titles.backup);
   if (
     Array.isArray(backup.shows) &&
     backup.shows.some((show: any) => show?.rating !== undefined && !isValidRating(show.rating))

@@ -336,6 +336,7 @@ Future<BackupMergeResult> mergeBackupIntoProfile({
   int? now,
 }) async {
   final mergeTime = now ?? DateTime.now().millisecondsSinceEpoch;
+  backup = withoutSeasonZeroPositions(backup);
   final writer = _MergeWriter(database, profileId, uuid, mergeTime);
   final (showsAdded, showsUpdated) = await writer.mergeShows(
     _list(backup['shows']),

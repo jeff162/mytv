@@ -58,3 +58,67 @@ class EpisodeMarks {
     );
   }
 }
+
+/// A position is never in season 0, whose episodes have marks. One from
+/// before that (an older device or a backup) says the specials up to it were
+/// watched. Returns those marks, or null for any other position, as the
+/// server's `specialsWatched` (`src/lib/episodeMarks.ts`).
+List<LocalEpisodeMark>? specialsWatched({
+  required String profileId,
+  required String showId,
+  required Object? season,
+  required Object? episode,
+  required int updatedAt,
+}) {
+  if (season is! num || season >= 1) return null;
+  // More specials than any show has.
+  final count = episode is num ? episode.toInt().clamp(0, 1000) : 0;
+  return [
+    for (var number = 1; number <= count; number++)
+      LocalEpisodeMark(
+        profileId: profileId,
+        showId: showId,
+        seasonNumber: 0,
+        episodeNumber: number,
+        state: EpisodeMarkState.watched,
+        updatedAt: updatedAt,
+      ),
+  ];
+}
+
+/// A backup with its season 0 positions converted. A mark it has wins.
+Map<String, Object?> withoutSeasonZeroPositions(Map<String, Object?> backup) {
+  final shows = backup['shows'];
+  if (shows is! List) return backup;
+  final marks = <Object?>[
+    if (backup['episodeMarks'] case final List<Object?> rows) ...rows,
+  ];
+  final known = {
+    for (final mark in marks.whereType<Map>())
+      '${mark['showId']}:${mark['seasonNumber']}:${mark['episodeNumber']}',
+  };
+  final converted = [
+    for (final show in shows)
+      () {
+        if (show is! Map) return show;
+        final updatedAt = show['updatedAt'];
+        final watched = specialsWatched(
+          profileId: '${show['profileId']}',
+          showId: '${show['id']}',
+          season: show['currentSeason'],
+          episode: show['currentEpisode'],
+          updatedAt: updatedAt is int ? updatedAt : 0,
+        );
+        if (watched == null) return show;
+        for (final mark in watched) {
+          if (!known.contains(mark.id)) marks.add(mark.toRow());
+        }
+        return {
+          ...show.cast<String, Object?>(),
+          'currentSeason': 1,
+          'currentEpisode': 0,
+        };
+      }(),
+  ];
+  return {...backup, 'shows': converted, 'episodeMarks': marks};
+}

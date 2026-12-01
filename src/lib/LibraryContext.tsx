@@ -37,7 +37,15 @@ import { useToast } from "./ToastContext";
 import { useAuth } from "./AuthContext";
 import { createDailyRefresh } from "./dailyRefresh";
 import { api, saveOfflineCopy } from "./api";
-import { getWatchedProgressUpdate, todayCalendarDate } from "./utils";
+import { getWatchedChoice, getWatchedProgressUpdate, todayCalendarDate } from "./utils";
+import {
+  applyChoices,
+  changedMarks,
+  datedMarks,
+  restoredMarks,
+  withMarks,
+  type EpisodeMarkLike,
+} from "./episodeMarks";
 import { getEffectiveActive } from "./sourceGraph";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./syncOperations";
@@ -63,7 +71,14 @@ interface LibraryContextType {
   // --- Show mutators ---
   addShow: (input: ShowInput) => Promise<Show | null>;
   // Resolves false if the change was not saved (and was rolled back).
-  updateShow: (id: string, updates: ShowUpdate) => Promise<boolean>;
+  // `marks` are episodes whose mark changes with it.
+  updateShow: (id: string, updates: ShowUpdate, marks?: EpisodeMarkLike[]) => Promise<boolean>;
+  // updateShow with its undo, for a change of what has been watched.
+  updateProgress: (
+    id: string,
+    updates: ShowUpdate,
+    marks?: EpisodeMarkLike[],
+  ) => { saved: Promise<boolean>; undo: () => void };
   deleteShow: (id: string) => Promise<void>;
   // Bumps episode/season; rolls into the next aired season when
   // the current one is exhausted, and marks the show watching. Mirrors the calculation
@@ -170,7 +185,11 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // --- Show mutators (optimistic) ---
 
   const updateShow = useCallback(
-    async (id: string, updates: ShowUpdate): Promise<boolean> => {
+    async (
+      id: string,
+      updates: ShowUpdate,
+      changedEpisodes: EpisodeMarkLike[] = [],
+    ): Promise<boolean> => {
       const previous = rawShowsRef.current;
       const current = previous.find((s) => s.id === id);
       // Mirror the server's PATCH rule (server/routes/shows.ts): when
@@ -187,7 +206,8 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         enriched.lastWatchedAt === undefined &&
         (enriched.currentEpisode !== undefined ||
           enriched.currentSeason !== undefined ||
-          enriched.isArchived === 1)
+          enriched.isArchived === 1 ||
+          changedEpisodes.some((mark) => mark.state === "watched"))
       ) {
         enriched.lastWatchedAt = Date.now();
       }
@@ -204,11 +224,19 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         baseProgressVersion == null || watchLater
           ? enriched
           : { ...enriched, progressVersion: baseProgressVersion + 1 };
-      changeShows((prev) => prev.map((s) => (s.id === id ? { ...s, ...optimistic } : s)));
+      const marks = datedMarks(current?.marks, changedEpisodes);
+      const withChange = (s: Show): Show => ({
+        ...s,
+        ...optimistic,
+        ...(marks.length > 0 ? { marks: withMarks(s.marks, marks) } : {}),
+      });
+      changeShows((prev) => prev.map((s) => (s.id === id ? withChange(s) : s)));
 
       const save = showSaves.current.then(async () => {
         try {
-          await api.updateShow(id, enriched, baseProgressVersion);
+          const result = await api.updateShow(id, enriched, baseProgressVersion, marks);
+          // Another device's newer edit of a mark stands, so show it.
+          if (result.refusedMarks) await refetch();
           return true;
         } catch (e) {
           const refused = (e as { error?: unknown })?.error;
@@ -229,6 +257,34 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       return save;
     },
     [refetch, changeShows, toast],
+  );
+
+  const updateProgress = useCallback(
+    (id: string, updates: ShowUpdate, marks: EpisodeMarkLike[] = []) => {
+      const current = rawShowsRef.current.find((s) => s.id === id);
+      const saved = updateShow(id, updates, marks);
+      // Only what the change wrote. Where it set lastWatchedAt without naming
+      // it, that goes back too, so the undo reverts the sort position.
+      const setsLastWatched =
+        updates.currentEpisode !== undefined ||
+        updates.isArchived === 1 ||
+        marks.some((mark) => mark.state === "watched");
+      const restored = restoredMarks(current?.marks, marks);
+      const restoresWatched = restored.some((mark) => mark.state === "watched");
+      const undo = () => {
+        if (!current) return;
+        const before: ShowUpdate = Object.fromEntries(
+          Object.keys(updates).map((key) => [key, current[key as keyof Show]]),
+        );
+        if (setsLastWatched || restoresWatched) before.lastWatchedAt = current.lastWatchedAt;
+        // Undo only a change that was saved. If the server refused it, the
+        // page already shows the other device's progress, and writing the
+        // earlier position would wind that back.
+        void saved.then((ok) => (ok ? updateShow(id, before, restored) : undefined));
+      };
+      return { saved, undo };
+    },
+    [updateShow],
   );
 
   const deleteShow = useCallback(
@@ -294,34 +350,24 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const markWatched = useCallback(
     (show: AnnotatedShow): (() => void) => {
       const current = rawShowsRef.current.find((s) => s.id === show.id) ?? show;
+      const choice = getWatchedChoice(current);
+      if (choice) {
+        const { marks } = applyChoices(current, [choice]);
+        return updateProgress(
+          show.id,
+          { status: "watching", isArchived: 0 },
+          changedMarks(current.marks, marks),
+        ).undo;
+      }
       const progress = getWatchedProgressUpdate(current);
-
-      const saved = updateShow(show.id, {
+      return updateProgress(show.id, {
         currentEpisode: progress.currentEpisode,
         currentSeason: progress.currentSeason,
         status: progress.status,
         isArchived: 0,
-      });
-
-      // Capture lastWatchedAt explicitly so undo reverts the sort
-      // position too. Without it, updateShow's optimistic rule bumps
-      // lastWatchedAt to now and the show stays at the top of
-      // Available after the undo.
-      const before: ShowUpdate = {
-        currentSeason: current.currentSeason,
-        currentEpisode: current.currentEpisode,
-        status: current.status,
-        isArchived: current.isArchived,
-        lastWatchedAt: current.lastWatchedAt,
-      };
-      // Undo only a click that was saved. If the server refused it, the
-      // page already shows the other device's progress, and writing the
-      // pre-click position would wind that back.
-      return () => {
-        void saved.then((ok) => (ok ? updateShow(show.id, before) : undefined));
-      };
+      }).undo;
     },
-    [updateShow],
+    [updateProgress],
   );
 
   const restore = useCallback(
@@ -415,6 +461,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       refreshIfDue,
       addShow,
       updateShow,
+      updateProgress,
       deleteShow,
       markWatched,
       restore,
@@ -433,6 +480,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       refreshIfDue,
       addShow,
       updateShow,
+      updateProgress,
       deleteShow,
       markWatched,
       restore,

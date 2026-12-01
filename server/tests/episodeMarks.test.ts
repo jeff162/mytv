@@ -215,3 +215,190 @@ test("migration 38 adds the table, and a show's delete takes its marks", () => {
   assert.deepEqual(old.prepare("SELECT id FROM episode_marks").all(), [{ id: "b:1:1" }]);
   old.close();
 });
+
+const edit = (changes: Record<string, unknown> = {}) => {
+  const { showId: _, ...rest } = mark(changes);
+  return rest;
+};
+async function send(method: string, url: string, body: Record<string, unknown>) {
+  const response = await fetch(`${baseUrl}${url}`, {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return { status: response.status, body: (await response.json()) as any };
+}
+const patch = (body: Record<string, unknown>) => send("PATCH", "/api/shows/s", body);
+const showRow = () => db.prepare("SELECT * FROM shows WHERE id = 's'").get() as any;
+const logged = () =>
+  db.prepare("SELECT entityType, entityId FROM sync_operations ORDER BY sequence").all();
+const pushShow = async (action: string, id: string, payload: Record<string, unknown>) => {
+  const { body } = await send("POST", "/api/sync/push", {
+    deviceId: "device",
+    cursor: 0,
+    operations: [
+      {
+        operationId: `op-${++sent}`,
+        deviceId: "device",
+        profileId: PROFILE,
+        entityType: "show",
+        entityId: id,
+        action,
+        payload: { id, updatedAt: Date.now(), ...payload },
+        createdAt: Date.now(),
+      },
+    ],
+  });
+  return body.errors;
+};
+
+test("a refused position takes its marks with it", async () => {
+  await push(mark({ state: "watched", episodeNumber: 8 }), "s:1:8");
+  db.exec("UPDATE shows SET currentEpisode = 6, progressVersion = 5; DELETE FROM sync_operations;");
+  const clear = edit({ episodeNumber: 8, state: "cleared", updatedAt: 2000 });
+  const back = { currentSeason: 1, currentEpisode: 3, marks: [clear] };
+  assert.equal((await patch({ ...back, baseVersions: { progress: 4 } })).status, 409);
+  assert.equal((stored()[0] as any).state, "watched");
+  assert.deepEqual(logged(), []);
+
+  assert.equal((await patch({ ...back, baseVersions: { progress: 5 } })).status, 200);
+  assert.equal((stored()[0] as any).state, "cleared");
+  assert.equal(showRow().currentEpisode, 3);
+  assert.deepEqual(logged(), [
+    { entityType: "show", entityId: "s" },
+    { entityType: "episode_mark", entityId: "s:1:8" },
+  ]);
+});
+
+test("marks alone are stored, and only a watched one is watching", async () => {
+  const before = showRow();
+  assert.equal((await patch({ marks: [edit()] })).status, 200);
+  assert.equal(showRow().lastWatchedAt, before.lastWatchedAt);
+  assert.deepEqual(logged(), [{ entityType: "episode_mark", entityId: "s:1:2" }]);
+  await patch({ marks: [edit({ state: "watched", updatedAt: 1001 })] });
+  assert.ok(showRow().lastWatchedAt > 0);
+  assert.equal(showRow().progressVersion, before.progressVersion);
+
+  // An undo of the first thing watched puts back that nothing was.
+  await patch({ lastWatchedAt: null, marks: [edit({ state: "cleared", updatedAt: 1002 })] });
+  assert.equal(showRow().lastWatchedAt, null);
+  await patch({ lastWatchedAt: null, currentSeason: 1, currentEpisode: 0 });
+  assert.equal(showRow().lastWatchedAt, null);
+});
+
+test("a replayed edit of a mark does not undo a newer one", async () => {
+  await patch({ marks: [edit({ updatedAt: 3000 })] });
+  const late = await patch({ marks: [edit({ state: "watched", updatedAt: 2000 })] });
+  assert.equal(late.body.refusedMarks, 1);
+  assert.equal((stored()[0] as any).state, "skipped");
+});
+
+test("an edit with a mark that cannot be used, or of no show, stores nothing", async () => {
+  const bad = { currentEpisode: 9, marks: [edit(), edit({ state: "maybe" })] };
+  assert.equal((await patch(bad)).status, 400);
+  assert.equal((await patch({ marks: "x" })).status, 400);
+  await send("PATCH", "/api/shows/gone", { marks: [edit()] });
+  db.exec("INSERT INTO shows (id, userId, profileId, title) VALUES ('o', 'local', 'other', 'O')");
+  await send("PATCH", "/api/shows/o", { marks: [edit()] });
+  assert.deepEqual(stored(), []);
+  assert.equal(showRow().currentEpisode, 0);
+});
+
+// --- Season 0 positions ---
+
+const specials = (id: string) =>
+  db
+    .prepare(
+      "SELECT episodeNumber FROM episode_marks WHERE showId = ? AND seasonNumber = 0 AND state = 'watched' ORDER BY episodeNumber",
+    )
+    .all(id)
+    .map((row: any) => row.episodeNumber);
+const positionOf = (id: string) => {
+  const row = db.prepare("SELECT * FROM shows WHERE id = ?").get(id) as any;
+  return [row.currentSeason, row.currentEpisode];
+};
+
+test("a season 0 position becomes marks, however it comes", async () => {
+  const zero = { currentSeason: 0, currentEpisode: 2 };
+  db.exec("UPDATE shows SET currentSeason = 3, currentEpisode = 5");
+  await patch({ ...zero, baseVersions: { progress: 1 } });
+  assert.deepEqual(
+    [positionOf("s"), specials("s")],
+    [
+      [3, 5],
+      [1, 2],
+    ],
+  );
+
+  db.exec("DELETE FROM episode_marks");
+  assert.deepEqual(await pushShow("update", "s", { ...zero, baseVersions: { progress: 1 } }), []);
+  assert.deepEqual(
+    [positionOf("s"), specials("s")],
+    [
+      [3, 5],
+      [1, 2],
+    ],
+  );
+
+  const show = { title: "New", mediaType: "tv", status: "watching", ...zero };
+  await send("POST", "/api/shows", { id: "posted", ...show });
+  assert.deepEqual(
+    [positionOf("posted"), specials("posted")],
+    [
+      [1, 0],
+      [1, 2],
+    ],
+  );
+  assert.deepEqual(await pushShow("create", "pushed", show), []);
+  assert.deepEqual(
+    [positionOf("pushed"), specials("pushed")],
+    [
+      [1, 0],
+      [1, 2],
+    ],
+  );
+});
+
+test("a backup's season 0 position becomes marks", async () => {
+  for (const type of ["full", "complete"]) {
+    db.exec("DELETE FROM episode_marks; UPDATE shows SET currentSeason = 0, currentEpisode = 2");
+    const { integrityHash: _, ...backup } = await get(`/api/export?type=${type}`);
+    const { status, body } = await send("POST", "/api/import", {
+      backup: { ...backup, integrityHash: computeIntegrityHash(backup) },
+      strategy: "replace",
+    });
+    assert.equal(status, 200, JSON.stringify(body));
+    const { id } = db.prepare("SELECT id FROM shows").get() as any;
+    assert.deepEqual(
+      [positionOf(id), specials(id)],
+      [
+        [1, 0],
+        [1, 2],
+      ],
+      type,
+    );
+  }
+});
+
+test("migration 39 converts season 0 positions and no other", () => {
+  const old = new Database(":memory:");
+  buildBaseSchema(old);
+  old.exec(`
+    INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode, updatedAt)
+    VALUES ('a', 'local', 'p', 'A', 0, 2, 7), ('b', 'local', 'p', 'B', 2, 3, 7);
+  `);
+  old.pragma("user_version = 38");
+  applyMigrations(old, 39);
+  assert.deepEqual(
+    old.prepare("SELECT id, currentSeason, currentEpisode FROM shows ORDER BY id").all(),
+    [
+      { id: "a", currentSeason: 1, currentEpisode: 0 },
+      { id: "b", currentSeason: 2, currentEpisode: 3 },
+    ],
+  );
+  assert.deepEqual(old.prepare("SELECT id, state, updatedAt FROM episode_marks").all(), [
+    { id: "a:0:1", state: "watched", updatedAt: 7 },
+    { id: "a:0:2", state: "watched", updatedAt: 7 },
+  ]);
+  old.close();
+});

@@ -170,7 +170,7 @@ test("a season's stored episodes are read in the season route's shape", () => {
         season_number: 2,
         episode_count: 2,
         episodes: [
-          { episode_number: 1, name: "Pilot", air_date: "2025-01-01" },
+          { id: 71, episode_number: 1, name: "Pilot", air_date: "2025-01-01" },
           { episode_number: 2, name: "", air_date: null },
         ],
       },
@@ -179,7 +179,7 @@ test("a season's stored episodes are read in the season route's shape", () => {
     ],
   };
   assert.deepEqual(storedSeasonEpisodes(tmdbData, 2), [
-    { episodeNumber: 1, name: "Pilot", airDate: "2025-01-01" },
+    { id: 71, episodeNumber: 1, name: "Pilot", airDate: "2025-01-01" },
     { episodeNumber: 2, name: "Episode 2", airDate: null },
   ]);
   assert.deepEqual(storedSeasonEpisodes(JSON.stringify(tmdbData), 3), [

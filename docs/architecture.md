@@ -453,6 +453,12 @@ and `src/lib/utils.ts`, and Flutter's `ShowPayloadHelper`, held together by the 
 - **A show created again takes its marks along:** adding a profile back to a server, and keeping a show deleted
   elsewhere, queue them after the show, as for recommenders. Until then the authoritative snapshot pass leaves
   the marks of a show the server lacks, which it lost with the show.
+- **The web** sends them in the `PATCH` of their show (`marks`), dated when the edit was made. A position the
+  server refuses as stale takes its marks with it, because moving back clears marks that would otherwise be
+  lost with the position where it was.
+- **A position is never in season 0.** One from an old page, device or backup becomes `watched` marks on the
+  specials up to it, where it is read (`specialsWatched`). A show added starts at S1 E0; an edit moves
+  nothing. Server migration 39 and Flutter's database 15 converted the stored ones.
 - **Backups** carry them, for a shows-only backup too. A restore points each at its show's id and drops one
   whose show it left out. In a Merge the newest edit of each mark wins, whichever copy of the show did.
 - **Flutter** adds them to a show's payload as it is read (`LocalDatabase.getShows`), so every rule sees them,

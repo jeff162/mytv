@@ -8,7 +8,13 @@
 // database-migrations.ts), so every path that deletes one does.
 
 import { db } from "../db";
-import { episodeMarkId, type EpisodeMark } from "../../src/lib/episodeMarks";
+import {
+  episodeMarkId,
+  readEpisodeMark,
+  type EpisodeMark,
+  type EpisodeMarkEdit,
+} from "../../src/lib/episodeMarks";
+import { recordServerSyncOperation } from "./syncLog";
 
 const COLUMNS =
   "id, profileId, showId, seasonNumber, episodeNumber, state, tmdbEpisodeId, updatedAt";
@@ -60,4 +66,52 @@ export function listEpisodeMarks(profileId: string | undefined): EpisodeMark[] {
       `SELECT ${COLUMNS} FROM episode_marks WHERE profileId = ? ORDER BY showId, seasonNumber, episodeNumber`,
     )
     .all(profileId) as EpisodeMark[];
+}
+
+/** A request's edits of a show's marks, or null when one cannot be used. */
+export function readEpisodeMarkEdits(showId: string, value: unknown): EpisodeMarkEdit[] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value)) return null;
+  const edits: EpisodeMarkEdit[] = [];
+  for (const row of value) {
+    const mark = readEpisodeMark(row && typeof row === "object" ? { ...row, showId } : row);
+    if (!mark) return null;
+    const { showId: _, ...edit } = mark;
+    edits.push(edit);
+  }
+  return edits;
+}
+
+/**
+ * Stores edits of a show's marks and logs each for devices. Call in the
+ * transaction of the edit they belong to; the caller checks the show exists.
+ * Returns how many a newer edit kept out.
+ */
+export function recordEpisodeMarks(
+  accountId: string,
+  profileId: string,
+  showId: string,
+  edits: EpisodeMarkEdit[],
+  request: { method?: string; originalUrl?: string } = {},
+): number {
+  let refused = 0;
+  for (const edit of edits) {
+    const row = storeEpisodeMark(accountId, profileId, { ...edit, showId });
+    if (!row) {
+      refused += 1;
+      continue;
+    }
+    recordServerSyncOperation({
+      accountId,
+      profileId,
+      entityType: "episode_mark",
+      entityId: row.id,
+      action: "create",
+      payload: { ...row },
+      createdAt: row.updatedAt,
+      requestMethod: request.method,
+      requestUrl: request.originalUrl,
+    });
+  }
+  return refused;
 }

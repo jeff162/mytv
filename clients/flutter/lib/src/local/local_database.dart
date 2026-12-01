@@ -2,12 +2,14 @@
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:sqflite/sqflite.dart';
 
 import '../config/client_config.dart';
 import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
+import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
 import 'database_location.dart';
@@ -17,7 +19,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 14;
+  static const int schemaVersion = 15;
   Database? _db;
   Future<void>? _initializing;
 
@@ -108,6 +110,9 @@ class LocalDatabase {
         }
         if (oldVersion < 14) {
           await _createEpisodeMarks(db);
+        }
+        if (oldVersion < 15) {
+          await _migrateToVersion15(db);
         }
       },
     );
@@ -294,6 +299,106 @@ class LocalDatabase {
         {'payloadJson': jsonEncode(payload)},
         where: 'id = ?',
         whereArgs: [item['id']],
+      );
+    }
+  }
+
+  /// A position in season 0 becomes marks on the specials up to it
+  /// (`specialsWatched`), as the server's migration 39 makes it. A queued
+  /// create is converted, and a queued edit loses its position, since the
+  /// server may have moved on from season 0. The marks of a show with a
+  /// change still queued are queued too, because the server may not have
+  /// that position; the rest it converts itself into the same marks.
+  Future<void> _migrateToVersion15(Database db) async {
+    Map<String, Object?>? decode(Object? json) {
+      if (json is! String) return null;
+      try {
+        final decoded = jsonDecode(json);
+        return decoded is Map ? decoded.cast<String, Object?>() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    bool inSpecials(Map<String, Object?> payload) {
+      final season = payload['currentSeason'];
+      return season is num && season < 1;
+    }
+
+    final lastQueuedAt = <String, int>{};
+    final droppedEdits = <String, int>{};
+    final queued = await db.query(
+      'sync_queue',
+      where: "lower(entityType) IN ('show', 'shows') AND appliedAt IS NULL",
+    );
+    for (final item in queued) {
+      final id = '${item['entityId']}';
+      lastQueuedAt[id] = max(
+        lastQueuedAt[id] ?? 0,
+        _asIntValue(item['createdAt']) ?? 0,
+      );
+      final payload = decode(item['payloadJson']);
+      if (payload == null || !inSpecials(payload)) continue;
+      if (item['action'] == 'create') {
+        payload['currentSeason'] = 1;
+        payload['currentEpisode'] = 0;
+      } else {
+        payload
+          ..remove('currentSeason')
+          ..remove('currentEpisode')
+          ..remove('baseVersions');
+        droppedEdits[id] = (droppedEdits[id] ?? 0) + 1;
+      }
+      await db.update(
+        'sync_queue',
+        {'payloadJson': jsonEncode(payload)},
+        where: 'id = ?',
+        whereArgs: [item['id']],
+      );
+    }
+
+    for (final row in await db.query('shows')) {
+      final payload = decode(row['rawJson']);
+      if (payload == null) continue;
+      final id = row['id'] as String;
+      final marks = specialsWatched(
+        profileId: row['profileId'] as String,
+        showId: id,
+        season: payload['currentSeason'],
+        episode: payload['currentEpisode'],
+        updatedAt: row['updatedAt'] as int,
+      );
+      if (marks == null) continue;
+      for (final mark in marks) {
+        await db.insert(
+          'episode_marks',
+          mark.toRow(),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+        final queuedAt = lastQueuedAt[id];
+        if (queuedAt == null) continue;
+        await db.insert('sync_queue', {
+          'operationId': 'v15-mark-${mark.id}',
+          'profileId': mark.profileId,
+          'entityType': 'episode_mark',
+          'entityId': mark.id,
+          'action': 'create',
+          'payloadJson': jsonEncode(mark.toRow()),
+          'createdAt': queuedAt + 1,
+        }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      }
+      payload['currentSeason'] = 1;
+      payload['currentEpisode'] = 0;
+      // Each edit counted its own version, which the server will not see.
+      final version = _asIntValue(payload['progressVersion']);
+      if (version != null) {
+        payload['progressVersion'] = max(1, version - (droppedEdits[id] ?? 0));
+      }
+      await db.update(
+        'shows',
+        {'rawJson': jsonEncode(payload)},
+        where: 'id = ?',
+        whereArgs: [id],
       );
     }
   }

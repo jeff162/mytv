@@ -1,0 +1,132 @@
+{
+  "cases": [
+    {
+      "id": "forward covers unwatched marks and keeps skips",
+      "position": [1, 2],
+      "marks": { "1:1": "unwatched", "1:3": "skipped", "1:4": "unwatched", "1:9": "unwatched" },
+      "choices": [["up-to", 1, 5]],
+      "after": [1, 5],
+      "changed": { "1:1": "cleared", "1:4": "cleared" }
+    },
+    {
+      "id": "back clears watched marks after it, not skips or specials",
+      "position": [2, 5],
+      "marks": {
+        "0:1": "watched",
+        "1:2": "skipped",
+        "2:4": "skipped",
+        "2:8": "watched",
+        "3:1": "watched"
+      },
+      "choices": [["up-to", 2, 3]],
+      "after": [2, 3],
+      "changed": { "2:8": "cleared", "3:1": "cleared" }
+    },
+    {
+      "id": "forward keeps watched marks after it",
+      "position": [1, 2],
+      "marks": { "1:8": "watched" },
+      "choices": [["up-to", 1, 3]],
+      "after": [1, 3],
+      "changed": {}
+    },
+    {
+      "id": "choosing a skipped episode watches it",
+      "position": [1, 2],
+      "marks": { "1:3": "skipped" },
+      "choices": [["up-to", 1, 3]],
+      "after": [1, 3],
+      "changed": { "1:3": "cleared" }
+    },
+    {
+      "id": "caught up keeps a skip on the latest",
+      "position": [1, 2],
+      "marks": { "1:1": "unwatched", "1:5": "skipped" },
+      "choices": [["caught-up", 1, 5]],
+      "after": [1, 5],
+      "changed": { "1:1": "cleared" }
+    },
+    {
+      "id": "none of a season",
+      "position": [2, 3],
+      "marks": {},
+      "choices": [["up-to", 2, 0]],
+      "after": [2, 0],
+      "changed": {}
+    },
+    {
+      "id": "just this one does not move the position",
+      "position": [1, 2],
+      "marks": {},
+      "choices": [["watched", 1, 8]],
+      "after": [1, 2],
+      "changed": { "1:8": "watched" }
+    },
+    {
+      "id": "watching an earlier unwatched episode marks it",
+      "position": [1, 5],
+      "marks": { "1:2": "unwatched" },
+      "choices": [["watched", 1, 2]],
+      "after": [1, 5],
+      "changed": { "1:2": "watched" }
+    },
+    {
+      "id": "undoing a skip before the position",
+      "position": [1, 5],
+      "marks": { "1:2": "skipped" },
+      "choices": [["not-watched", 1, 2]],
+      "after": [1, 5],
+      "changed": { "1:2": "unwatched" }
+    },
+    {
+      "id": "undoing a skip after the position",
+      "position": [1, 5],
+      "marks": { "1:8": "skipped" },
+      "choices": [["not-watched", 1, 8]],
+      "after": [1, 5],
+      "changed": { "1:8": "cleared" }
+    },
+    {
+      "id": "an episode the position covers is not watched",
+      "position": [1, 5],
+      "marks": {},
+      "choices": [["not-watched", 1, 3]],
+      "after": [1, 5],
+      "changed": { "1:3": "unwatched" }
+    },
+    {
+      "id": "specials",
+      "position": [1, 5],
+      "marks": { "0:2": "watched", "0:3": "skipped" },
+      "choices": [
+        ["watched", 0, 1],
+        ["not-watched", 0, 2],
+        ["skip", 0, 4]
+      ],
+      "after": [1, 5],
+      "changed": { "0:1": "watched", "0:2": "cleared", "0:4": "skipped" }
+    },
+    {
+      "id": "a position passed through has no effect",
+      "position": [1, 5],
+      "marks": { "1:8": "watched" },
+      "choices": [
+        ["up-to", 1, 2],
+        ["up-to", 1, 6]
+      ],
+      "after": [1, 6],
+      "changed": {}
+    },
+    {
+      "id": "a choice undone changes nothing",
+      "position": [1, 5],
+      "marks": {},
+      "choices": [
+        ["skip", 1, 8],
+        ["not-watched", 1, 8]
+      ],
+      "after": [1, 5],
+      "changed": {}
+    }
+  ]
+}
