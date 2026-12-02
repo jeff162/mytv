@@ -34,6 +34,7 @@ import {
 } from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
+import { startedAtAfter, startedAtOfEdit } from "../../src/lib/showStatus";
 
 const router = Router();
 
@@ -165,7 +166,12 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     rating,
     suggestToOthers,
     comments,
+    startedAt: requestedStartedAt,
   } = req.body;
+  const invalidTimestamp = findInvalidTimestampField(req.body ?? {});
+  if (invalidTimestamp) {
+    return res.status(400).json({ error: `${invalidTimestamp} must be epoch milliseconds` });
+  }
   if (rating !== undefined && !isValidRating(rating)) {
     return res.status(400).json({ error: RATING_FORMAT_ERROR });
   }
@@ -178,9 +184,13 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       : posterUrl || "";
 
   const specials = specialsWatched(currentSeason, currentEpisode, Date.now());
+  const startedAt = startedAtAfter(
+    { startedAt: requestedStartedAt, status, isArchived, mediaType },
+    Date.now(),
+  );
   const stmt = db.prepare(`
-    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, startedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
   stmt.run(
     id,
@@ -204,6 +214,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
     rating || null,
     suggestToOthers ? 1 : 0,
     comments || null,
+    startedAt,
   );
   const row = selectShowForSync(id, req.profileId);
   if (row) {
@@ -221,7 +232,7 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
   }
   if (row && specials)
     recordEpisodeMarks(req.accountId ?? "local", row.profileId, id, specials, req);
-  res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
+  res.json({ id, ...req.body, mediaType, posterUrl: posterProxy, startedAt });
 });
 
 // `marks` are edits of the show's episode marks that go with the change, so a
@@ -292,6 +303,14 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (changesProgress) {
     updates.progressVersion = sqlExpression("progressVersion + 1");
   }
+
+  // Merged earliest first, not by the newest edit (src/lib/showStatus.ts).
+  // Marks alone leave it, as they leave the rest of the show.
+  const editsShow = Object.keys(updates).some((key) => SHOW_UPDATABLE_COLUMNS.has(key));
+  const stored = editsShow ? selectShowForSync(id, req.profileId) : null;
+  const startedAt = stored ? startedAtOfEdit(stored, updates, Date.now()) : null;
+  if (stored && startedAt !== stored.startedAt) updates.startedAt = startedAt;
+  else delete updates.startedAt;
 
   const profileId = req.profileId ?? "";
   if (!hasMarkedShow(profileId, id)) return res.json({ success: true });

@@ -1156,13 +1156,14 @@
       }
     },
     {
-      "id": "special-marks-are-not-read-yet",
+      "id": "specials-without-episode-dates-do-not-count",
       "show": {
-        "title": "special-marks-are-not-read-yet",
+        "title": "specials-without-episode-dates-do-not-count",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 4,
+        "startedAt": 1609502400000,
         "marks": [{ "seasonNumber": 0, "episodeNumber": 1, "state": "unwatched" }],
         "tmdbData": {
           "status": "Returning Series",
@@ -1340,6 +1341,566 @@
         "upcoming": null,
         "afterWatched": { "currentSeason": 2, "currentEpisode": 2, "status": "watching" }
       }
+    },
+    {
+      "id": "special-that-counts-is-up-next-once-caught-up",
+      "show": {
+        "title": "special-that-counts-is-up-next-once-caught-up",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 3,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2022-06-01"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2099-01-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "Specials E2",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": true,
+        "upcoming": { "season": null, "date": "2099-01-01" },
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "special-before-started-does-not-count",
+      "show": {
+        "title": "special-before-started-does-not-count",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 2,
+            "state": "watched"
+          }
+        ],
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 2,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2022-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "special-without-air-date-does-not-count",
+      "show": {
+        "title": "special-without-air-date-does-not-count",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": null
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "specials-do-not-count-before-a-start",
+      "show": {
+        "title": "specials-do-not-count-before-a-start",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": null,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2022-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "skipped-special-is-not-remaining",
+      "show": {
+        "title": "skipped-special-is-not-remaining",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 1,
+            "state": "skipped"
+          }
+        ],
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2022-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "regular-episodes-come-before-specials",
+      "show": {
+        "title": "regular-episodes-come-before-specials",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 1,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2022-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "S1 E2",
+        "lastWatched": "S1 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "oldest-special-is-up-next",
+      "show": {
+        "title": "oldest-special-is-up-next",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 2,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2022-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2021-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "Specials E2",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "new-special-on-a-completed-show-is-a-new-release",
+      "show": {
+        "title": "new-special-on-a-completed-show-is-a-new-release",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2022-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": false,
+        "newRelease": true,
+        "libraryBucket": "archive",
+        "libraryBadge": "new",
+        "nextEpisode": "Specials E1",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "specials-alone-are-nothing-new",
+      "show": {
+        "title": "specials-alone-are-nothing-new",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "startedAt": 1609502400000,
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 8,
+              "air_date": "2099-01-01"
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": null,
+        "lastWatched": "S1 Not started",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": { "season": 1, "date": "2099-01-01" },
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 0,
+          "status": "watching"
+        }
+      }
     }
   ],
   "availableNowOrder": [
@@ -1355,7 +1916,11 @@
     "unwatched-before-the-position-waits",
     "unwatched-mark-past-the-position-changes-nothing",
     "skip-of-an-unaired-episode",
-    "cleared-mark-past-the-position-is-no-mark"
+    "cleared-mark-past-the-position-is-no-mark",
+    "special-that-counts-is-up-next-once-caught-up",
+    "regular-episodes-come-before-specials",
+    "oldest-special-is-up-next",
+    "specials-alone-are-nothing-new"
   ],
   "caughtUp": {
     "description": "Watch Now's Caught Up groups. `today` is far ahead so the dates after it stay future on the clock that decides what has aired.",
@@ -2851,6 +3416,58 @@
                 "season_number": 1,
                 "episode_count": 3,
                 "air_date": "2019-01-01"
+              }
+            ]
+          }
+        },
+        "expected": "completed"
+      },
+      {
+        "id": "unwatched-special-that-counts-does-not-hold-it-back",
+        "show": {
+          "title": "unwatched-special-that-counts-does-not-hold-it-back",
+          "status": "completed",
+          "isArchived": true,
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "startedAt": 1609502400000,
+          "tmdbData": {
+            "status": "Ended",
+            "seasons": [
+              {
+                "season_number": 0,
+                "name": "Specials",
+                "episode_count": 3,
+                "air_date": "2019-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2019-06-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2022-06-01"
+                  },
+                  {
+                    "episode_number": 3,
+                    "air_date": "2099-01-01"
+                  }
+                ]
+              },
+              {
+                "season_number": 1,
+                "episode_count": 2,
+                "air_date": "2020-01-01",
+                "episodes": [
+                  {
+                    "episode_number": 1,
+                    "air_date": "2020-01-01"
+                  },
+                  {
+                    "episode_number": 2,
+                    "air_date": "2020-01-08"
+                  }
+                ]
               }
             ]
           }

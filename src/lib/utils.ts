@@ -5,7 +5,13 @@
 
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { episodeState, isPastPosition, regularMarks, type EpisodeChoice } from "./episodeMarks";
+import {
+  episodeState,
+  isPastPosition,
+  regularMarks,
+  shownEpisodeState,
+  type EpisodeChoice,
+} from "./episodeMarks";
 import type { Show, ShowStatus, TmdbSeason, TmdbSeasonDetails, TmdbShowData } from "./types";
 
 export function cn(...inputs: ClassValue[]) {
@@ -182,19 +188,31 @@ export function firstRegularSeason(seasons: PickerSeason[]): number | undefined 
   return (sorted.find((s) => !isExtraSeason(s)) ?? sorted[0])?.seasonNumber;
 }
 
-// Aggregate watch progress against TMDB-aired episodes. Used for the
-// "X episodes remaining" UI string and for `hasNewContent`'s "more
-// than one unwatched? quietly drop the New Releases badge" rule.
-// Returns zeros when tmdbData is missing or malformed — callers that
-// depend on aired vs unwatched should check `aired === 0` or fall
-// back to other signals (e.g., totalSeasons).
+// Aggregate watch progress against TMDB-aired episodes: regular ones, and
+// specials that count (`countingSpecials`). Used for the "X episodes
+// remaining" UI string and for `hasNewContent`'s "more than one unwatched?
+// quietly drop the New Releases badge" rule. Returns zeros when tmdbData is
+// missing or malformed — callers that depend on aired vs unwatched should
+// check `aired === 0` or fall back to other signals (e.g., totalSeasons).
 export function getWatchProgress(show: Show): {
   aired: number;
   watched: number;
   unwatched: number;
 } {
+  const regular = regularProgress(show);
+  if (!regular) return { aired: 0, watched: 0, unwatched: 0 };
+  let { aired, watched, skipped } = regular;
+  for (const special of countingSpecials(show)) {
+    aired += 1;
+    if (special.state === "watched") watched += 1;
+    if (special.state === "skipped") skipped += 1;
+  }
+  return { aired, watched, unwatched: Math.max(0, aired - watched - skipped) };
+}
+
+function regularProgress(show: Show): { aired: number; watched: number; skipped: number } | null {
   const data = parseTmdbData(show.tmdbData);
-  if (!data || !data.seasons) return { aired: 0, watched: 0, unwatched: 0 };
+  if (!data || !data.seasons) return null;
 
   const now = new Date();
   let aired = 0;
@@ -203,9 +221,8 @@ export function getWatchProgress(show: Show): {
 
   for (const s of data.seasons) {
     const seasonNum = s.season_number;
-    if (seasonNum === undefined) continue;
+    if (seasonNum === undefined || seasonNum < 1) continue;
 
-    const epCount = s.episode_count ?? 0;
     const airedCount = airedEpisodeCount(s, now);
     aired += airedCount;
 
@@ -223,8 +240,71 @@ export function getWatchProgress(show: Show): {
       if (mark.state === "skipped") skipped += 1;
     }
   }
+  return { aired, watched, skipped };
+}
 
-  return { aired, watched, unwatched: Math.max(0, aired - watched - skipped) };
+// --- Specials ---
+// Season 0 has a timeline of its own (_Specials_ in
+// docs/backlog/watched-episodes.md). Flutter's `ShowPayloadHelper` is the
+// same, and the specials cases of test/fixtures/show-parity.json hold both
+// to it.
+// - No position covers a special: its mark says its state, and without one it
+//   is unwatched. Watching one never moves the position.
+// - One counts (is remaining, Up Next and new) if it aired on or after the
+//   local day the user started watching (`startedAt`). TMDB's season 0 also
+//   holds recaps, clips and extras, often dozens, and counting old ones would
+//   bring most caught-up shows back.
+// - One with no air date, or on a show never started, does not count. Nor
+//   does any while season 0's episodes are not stored, since their dates are
+//   not known.
+
+export interface AiredSpecial {
+  episode: number;
+  airDate: string;
+  state: "watched" | "skipped" | "unwatched";
+}
+
+// The specials that have aired, oldest first, with their state.
+export function airedSpecials(show: Show, now = new Date()): AiredSpecial[] {
+  const season = parseTmdbData(show.tmdbData)?.seasons?.find((s) => s.season_number === 0);
+  return (season?.episodes ?? [])
+    .flatMap((e) =>
+      typeof e.episode_number === "number" && e.air_date && hasAiredByDate(e.air_date, now)
+        ? [
+            {
+              episode: e.episode_number,
+              airDate: e.air_date,
+              state: shownEpisodeState(show, 0, e.episode_number),
+            },
+          ]
+        : [],
+    )
+    .sort((a, b) =>
+      a.airDate < b.airDate ? -1 : a.airDate > b.airDate ? 1 : a.episode - b.episode,
+    );
+}
+
+export function countingSpecials(show: Show, now = new Date()): AiredSpecial[] {
+  if (show.startedAt == null) return [];
+  const started = todayCalendarDate(new Date(show.startedAt));
+  return airedSpecials(show, now).filter((special) => special.airDate >= started);
+}
+
+// The newest episode to air that is the user's to watch: the latest regular
+// one, or a special that counts if it aired after that. Without a date for
+// the regular one, it stays the newest.
+function getNewestEpisode(show: Show): { season: number; episode: number } | null {
+  const aired = getLatestEpisode(show);
+  const latest = aired && aired.season >= 1 ? aired : null;
+  const special = countingSpecials(show).at(-1);
+  if (!special) return latest;
+  if (!latest) return { season: 0, episode: special.episode };
+  const latestDate = storedSeasonEpisodes(show.tmdbData, latest.season)?.find(
+    (e) => e.episodeNumber === latest.episode,
+  )?.airDate;
+  return latestDate && special.airDate > latestDate
+    ? { season: 0, episode: special.episode }
+    : latest;
 }
 
 export function getLatestEpisodeFromData(
@@ -256,7 +336,7 @@ export function getLatestEpisode(show: Show) {
 }
 
 export function hasNewContent(show: Show) {
-  const latest = getLatestEpisode(show);
+  const latest = getNewestEpisode(show);
   if (!latest) return false;
 
   // Nothing is new in a show its user has not started following.
@@ -268,7 +348,7 @@ export function hasNewContent(show: Show) {
     return false;
   }
 
-  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return false;
+  if (shownEpisodeState(show, latest.season, latest.episode) !== "unwatched") return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
 
@@ -281,10 +361,14 @@ export function hasNewContent(show: Show) {
 }
 
 export function getNewReleaseBadge(show: Show) {
-  const latest = getLatestEpisode(show);
+  const latest = getNewestEpisode(show);
   if (!latest) return null;
 
-  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return null;
+  if (shownEpisodeState(show, latest.season, latest.episode) !== "unwatched") return null;
+
+  if (latest.season === 0) {
+    return { type: "special" as const, label: `New Special`, episode: latest.episode };
+  }
 
   if (latest.season > show.currentSeason) {
     return {
@@ -311,7 +395,7 @@ export function getNewReleaseBadge(show: Show) {
 }
 
 export function hasNewContentSince(show: Show, since?: number | null) {
-  const latest = getLatestEpisode(show);
+  const latest = getNewestEpisode(show);
   if (!latest) return false;
 
   if (!show.isArchived && show.status === "want-to-watch") return false;
@@ -319,7 +403,7 @@ export function hasNewContentSince(show: Show, since?: number | null) {
     return false;
   }
 
-  if (episodeState(show, latest.season, latest.episode) !== "unwatched") return false;
+  if (shownEpisodeState(show, latest.season, latest.episode) !== "unwatched") return false;
 
   if (show.lastAcknowledgedEpisode === `S${latest.season}E${latest.episode}`) return false;
 
@@ -394,7 +478,7 @@ export function getNextEpisodeString(show: Show): string | null {
 
 // Up Next: the first unwatched episode after the position, passing over marked
 // ones, then the first up to it that was set back to unwatched, so a user
-// moving forward is not sent back.
+// moving forward is not sent back, then the oldest special that counts.
 export function getNextWatchableEpisode(show: Show): { season: number; episode: number } | null {
   let next = episodeAfter(show);
   while (next && episodeState(show, next.season, next.episode) !== "unwatched") {
@@ -428,7 +512,10 @@ export function getNextWatchableEpisode(show: Show): { season: number; episode: 
       );
     })
     .sort((a, b) => a.seasonNumber - b.seasonNumber || a.episodeNumber - b.episodeNumber)[0];
-  return earlier ? { season: earlier.seasonNumber, episode: earlier.episodeNumber } : null;
+  if (earlier) return { season: earlier.seasonNumber, episode: earlier.episodeNumber };
+
+  const special = countingSpecials(show).find((s) => s.state === "unwatched");
+  return special ? { season: 0, episode: special.episode } : null;
 }
 
 // The episode after the position, whatever its mark, or null when it has not
@@ -494,11 +581,13 @@ export function getWatchedProgressUpdate(
   };
 }
 
-// Whether every episode that has aired has been watched, which is what
-// archiving calls Completed. Archiving a show with unwatched episodes is
-// Finished Early, and those shows never surface new episodes (see
+// Whether every regular episode that has aired has been watched or skipped,
+// which is what archiving calls Completed. Archiving a show with unwatched
+// episodes is Finished Early, and those shows never surface new episodes (see
 // hasNewContent); a completed show does, even a returning series, because
-// its user watched everything there was. Announced seasons with no aired
+// its user watched everything there was. An unwatched special does not stop
+// it: one the user ignored would otherwise make the show Finished Early,
+// which silences its next season too. Announced seasons with no aired
 // episodes do not count. Without TMDB season data, reaching the last
 // season counts. A movie has no episodes, so watching it is finishing it.
 // Mirrored by `ShowPayloadHelper.isFullyWatched` in Flutter.
@@ -506,7 +595,12 @@ export function isFullyWatched(show: Show) {
   if (show.mediaType === "movie") return true;
   const data = parseTmdbData(show.tmdbData);
   if (data && data.seasons && data.seasons.length > 0) {
-    return getUnwatchedCount(show) === 0 && hasAiredSeasonData(show);
+    const regular = regularProgress(show);
+    return (
+      !!regular &&
+      regular.aired - regular.watched - regular.skipped <= 0 &&
+      hasAiredSeasonData(show)
+    );
   }
 
   if (!show.totalSeasons) return false;

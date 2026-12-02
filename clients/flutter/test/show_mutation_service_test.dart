@@ -116,6 +116,7 @@ void main() {
             'title': 'Rated Show',
             'status': 'watching',
             'isArchived': 0,
+            'startedAt': 800,
             'currentSeason': 1,
             'currentEpisode': 3,
             'progressVersion': 4,
@@ -430,6 +431,7 @@ void main() {
             'status': 'watching',
             'progressVersion': 4,
             'lastWatchedAt': 900,
+            'startedAt': 800,
             'tmdbData': {
               'seasons': [
                 {
@@ -530,6 +532,46 @@ void main() {
         expect(undone.$1, 'show');
         expect((undone.$2['marks'] as List).single['state'], 'watched');
       });
+
+      test(
+        'the first start sets startedAt, sent with it, and it stays',
+        () async {
+          final show = await storeShow({
+            'status': 'want-to-watch',
+            'startedAt': null,
+          });
+          await service.updateShow(
+            show,
+            title: 'Marked',
+            service: null,
+            status: 'want-to-watch',
+            isArchived: false,
+            payloadUpdates: const {'rating': 2},
+          );
+          expect((await stored())['startedAt'], isNull);
+
+          final before = DateTime.now().millisecondsSinceEpoch;
+          await service.markWatched(show, watchedAt: before);
+          final startedAt = (await stored())['startedAt'] as int;
+          expect(startedAt, greaterThanOrEqualTo(before));
+          expect((await queued()).last.$2['startedAt'], startedAt);
+
+          for (final (status, archived) in [
+            ('want-to-watch', false),
+            ('completed', true),
+            ('watching', false),
+          ]) {
+            await service.updateShow(
+              show,
+              title: 'Marked',
+              service: null,
+              status: status,
+              isArchived: archived,
+            );
+          }
+          expect((await stored())['startedAt'], startedAt);
+        },
+      );
 
       test('a skip alone is its own change, and is not a watch', () async {
         final show = await storeShow({'currentSeason': 1, 'currentEpisode': 2});

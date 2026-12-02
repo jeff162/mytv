@@ -304,7 +304,9 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                                   <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black uppercase">
                                     {badge.type === "season"
                                       ? `${getSeasonLabel(show.tmdbData, badge.season, "long")} available`
-                                      : `${badge.count ?? 1} new ${(badge.count ?? 1) === 1 ? "episode" : "episodes"}`}
+                                      : badge.type === "special"
+                                        ? "New special"
+                                        : `${badge.count} new ${badge.count === 1 ? "episode" : "episodes"}`}
                                   </p>
                                   {badge.type === "season" &&
                                     show.currentSeason < (badge.season ?? 0) && (

@@ -110,6 +110,9 @@ export interface Show {
   suggestToOthers: 0 | 1;
   comments: string | null;
   lastWatchedAt: number | null;
+  // When the user started watching, which decides the specials that count;
+  // set once and merged earliest first (showStatus.ts).
+  startedAt?: number | null;
   // A movie's: when a refresh found it newly available on one of the
   // profile's sources, for its NEW strip (movieAvailability.ts). Set only
   // by the refresh, like the TMDB fields, so no edit or sync carries it.
@@ -142,6 +145,7 @@ export interface ShowInput {
   rating?: number | null;
   suggestToOthers?: 0 | 1;
   comments?: string | null;
+  startedAt?: number | null;
 }
 
 // Subset of columns the server allow-lists for PATCH /api/shows/:id
@@ -167,6 +171,7 @@ export type ShowUpdate = Partial<
     | "suggestToOthers"
     | "comments"
     | "lastWatchedAt"
+    | "startedAt"
   >
 >;
 

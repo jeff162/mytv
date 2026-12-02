@@ -13,6 +13,8 @@ it was. That is right for nearly every show, and wrong for three things:
 The design is settled. The marks themselves are built (step 1 of the [order of work](#order-of-work)), and how
 they are stored and synced is under _Episode marks_ in
 [architecture.md](../architecture.md#episode-marks). Both clients write them from Update Progress and Watched (step 2).
+Specials that count are remaining, Up Next and new, from `startedAt` and season 0's dates (step 3a); what is
+left is showing the unwatched specials and Skip all (step 3b).
 
 Finding episodes TMDB does not list yet is separate: [tvmaze.md](tvmaze.md).
 
@@ -166,10 +168,10 @@ Both clients do all of this:
 
 ### Episode dates
 
-Season 0's dates are not fetched: `episodeDateSeasonTargets`, and Flutter's
-`_episodeDateSeasonTargets`, take only seasons above 0. A show that has a season 0 needs it fetched, one
-more request in each refresh of such a show, and without pushing out a regular season at the limit those
-functions apply. [tmdb-usage.md](tmdb-usage.md) is about bounding these.
+Season 0's dates are fetched with a show's details, as one more request in each refresh of a show that has
+a season 0, which takes no regular season's place at the limit `episodeDateSeasonTargets` and Flutter's
+`_episodeDateSeasonTargets` apply. A show whose details were stored before that has no specials that count
+until its next refresh. [tmdb-usage.md](tmdb-usage.md) is about bounding these requests.
 
 ### Renumbering
 
@@ -185,28 +187,21 @@ Each step can ship by itself.
 1. **Marks:** built. The rules leave specials' marks unread until step 3.
 2. **Update Progress:** the choices and states, Up Next and Watched, their Undo, and season 0 positions:
    built, on the web and the server (2a) and in Flutter (2b).
-3. **Specials:** `startedAt`, season 0's dates, the number of unwatched specials on the card and in Update
-   Progress, Skip all, and specials in what remains and what is new.
+3. **Specials:** `startedAt`, season 0's dates, and specials in what remains, Up Next and what is new:
+   built in both clients and the server (3a). The number of unwatched specials on the card and in Update
+   Progress, and Skip all, are left (3b).
 
 ## Not yet tried by the user
 
 The steps built so far have been tested with each side against a mock of the other, not with a real device
 and server. Remove a line once it has been tried.
 
-- The upgrade, with the server and every device updated together: step 1 raises both database versions and
-  the backup format, and an older MyTV refuses the new backups. Nothing looks different afterwards.
-- A kept show's recommenders: with a phone offline, delete a show that has a "Recommended by" on the web, and
-  change its rating on the phone. Reconnect and choose "Keep this". The show is back on the web with its
-  "Recommended by".
-- Update Progress on the web: Just this one, Skip and Not watched, a special, moving back over a watched mark,
-  and Undo of each. Then the same marks on a phone after a sync, in its Up Next and episodes remaining.
-- Watched on a card whose Up Next is an earlier episode set to Not watched, and its Undo, on the web and on a
-  phone.
-- Update Progress on the web with the server unreachable, then reconnecting.
-- Update Progress on a phone: the episode list starts at the last episode watched, a tap moves the position, the
-  dots offer Just this one, Skip and Not watched, a special opens its choices, and Save shows Updated with an
-  Undo. Then the same marks on the web after a sync.
-- On a phone offline, move a show back over an episode marked watched, while the web moves it forward.
-  Reconnect: the web's position stands on both, and the episode is still watched.
-- A show whose position was in Specials before the upgrade: it is at S1 with nothing watched, and those specials
-  are watched, on the web and on a phone.
+- The upgrade, with the server and every device updated together: step 3a raises both database versions and
+  the backup format, and an older MyTV refuses the new backups. A show already started is started at the
+  upgrade, so no special that aired before appears.
+- A special that airs after a show was started: on its air date the show leaves Caught Up for Available, its
+  Up Next is the special (Specials E_n_) once no regular episode is left, and Watched on the card marks it
+  watched without moving the position. On the web and on a phone.
+- A completed show whose new special airs: it is in New Releases with "New special", and Dismiss leaves it
+  out until something newer airs.
+- A show started on a phone offline, while the web starts it later: after a sync both have the phone's time.

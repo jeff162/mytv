@@ -40,6 +40,7 @@ export const SHOW_UPDATABLE_COLUMNS = new Set<string>([
   "suggestToOthers",
   "comments",
   "lastWatchedAt",
+  "startedAt",
 ]);
 
 export const SOURCE_UPDATABLE_COLUMNS = new Set<string>([

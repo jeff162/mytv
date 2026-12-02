@@ -431,6 +431,53 @@ void main() {
     expect(marks, hasLength(3));
   });
 
+  test(
+    'a merge keeps the earlier startedAt, whichever copy is newer',
+    () async {
+      final profileId = 'started-${DateTime.now().microsecondsSinceEpoch}';
+      await database.upsertShow(
+        LocalShow(
+          id: 'show',
+          profileId: profileId,
+          title: 'Show',
+          status: 'watching',
+          updatedAt: 1000,
+          rawJson: jsonEncode({
+            'id': 'show',
+            'title': 'Show',
+            'status': 'watching',
+            'tmdbId': 1,
+            'startedAt': 2000,
+          }),
+        ),
+      );
+      Future<Object?> merge(int startedAt, int updatedAt) async {
+        await mergeBackupIntoProfile(
+          database: database,
+          profileId: profileId,
+          backup: {
+            'shows': [
+              {
+                'title': 'Show',
+                'status': 'watching',
+                'tmdbId': 1,
+                'startedAt': startedAt,
+                'updatedAt': updatedAt,
+              },
+            ],
+          },
+        );
+        final show = await database.getShow(profileId: profileId, id: 'show');
+        return jsonDecode(show!.rawJson!)['startedAt'];
+      }
+
+      expect(await merge(500, 900), 500);
+      final queued = await database.getQueuedOperations(profileId: profileId);
+      expect(jsonDecode(queued.single.payloadJson!)['startedAt'], 500);
+      expect(await merge(700, 5000), 500);
+    },
+  );
+
   group('import as recommendations', () {
     final recsFixture = _loadFixture('backup-recommendations.json');
     final recsTarget = recsFixture['target'] as Map<String, dynamic>;
@@ -689,6 +736,27 @@ void main() {
       );
       final shows = (file as BackupImportFile).backup['shows'] as List;
       expect(shows.map((show) => (show as Map)['rating']), [3, 2, 1, null]);
+    });
+
+    test('starts the shows a format 9 backup has as started', () async {
+      final before = DateTime.now().millisecondsSinceEpoch;
+      final file = await readImportFile(
+        jsonEncode(
+          await signed({
+            'type': 'mytv-backup-shows',
+            'backupFormat': 9,
+            'shows': [
+              {'title': 'A', 'status': 'watching'},
+              {'title': 'B', 'status': 'want-to-watch'},
+              {'title': 'C', 'status': 'watching', 'mediaType': 'movie'},
+            ],
+          }),
+        ),
+      );
+      final shows = (file as BackupImportFile).backup['shows'] as List;
+      final started = [for (final show in shows) (show as Map)['startedAt']];
+      expect(started[0], greaterThanOrEqualTo(before));
+      expect(started.skip(1), [null, null]);
     });
 
     test('refuses a rating outside 0 to 3', () async {

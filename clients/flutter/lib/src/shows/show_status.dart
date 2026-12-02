@@ -68,4 +68,62 @@ class ShowStatus {
         (lastWatchedAt ?? 0) != 0;
     return started ? watching : wantToWatch;
   }
+
+  /// A show's startedAt once an edit made at [now] has left it as [show], a
+  /// whole show payload. The web's `showStatus.ts` has the rules: set the
+  /// first time a show is being watched, never changed afterwards, and the
+  /// earlier wins where copies disagree.
+  static int? startedAtAfter(Map<String, Object?> show, int now) {
+    final startedAt = _startedAt(show['startedAt']);
+    if (startedAt != null) return startedAt;
+    final archived = show['isArchived'] == true || show['isArchived'] == 1;
+    final watching =
+        show['mediaType'] != 'movie' &&
+        !archived &&
+        isWatching(show['status'] as String?);
+    return watching ? now : null;
+  }
+
+  /// The startedAt an edit made at [now] leaves on a [stored] show: the
+  /// earlier of the stored one and any the [edit] brings, or else [now] when
+  /// the edit leaves the show being watched.
+  static int? startedAtOfEdit(
+    Map<String, Object?> stored,
+    Map<String, Object?> edit,
+    int now,
+  ) => startedAtAfter({
+    ...stored,
+    for (final key in const ['status', 'isArchived', 'mediaType'])
+      if (edit[key] != null) key: edit[key],
+    'startedAt': earlierStartedAt(stored['startedAt'], edit['startedAt']),
+  }, now);
+
+  static int? earlierStartedAt(Object? a, Object? b) {
+    final first = _startedAt(a);
+    final second = _startedAt(b);
+    if (first == null) return second;
+    if (second == null) return first;
+    return first < second ? first : second;
+  }
+
+  static int? _startedAt(Object? value) =>
+      value is num && value >= 0 && value == value.roundToDouble()
+      ? value.toInt()
+      : null;
+
+  /// Whether a show from before startedAt had been started, which then gets
+  /// the time of the conversion (local database 16, backup format 10).
+  static bool startedBeforeStartedAt({
+    required String? status,
+    String? mediaType,
+    int? currentSeason,
+    int? currentEpisode,
+    int? lastWatchedAt,
+  }) {
+    if (mediaType == 'movie') return false;
+    return status != wantToWatch ||
+        (currentEpisode ?? 0) > 0 ||
+        (currentSeason ?? 1) > 1 ||
+        (lastWatchedAt ?? 0) != 0;
+  }
 }

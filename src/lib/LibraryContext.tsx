@@ -47,6 +47,7 @@ import {
   type EpisodeMarkLike,
 } from "./episodeMarks";
 import { getEffectiveActive } from "./sourceGraph";
+import { startedAtAfter, startedAtOfEdit } from "./showStatus";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./syncOperations";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
@@ -211,6 +212,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       ) {
         enriched.lastWatchedAt = Date.now();
       }
+      // Set by the first edit that has the show watched, as the server would
+      // (showStatus.ts), and sent so a queued edit keeps the time it was made.
+      if (current) {
+        const startedAt = startedAtOfEdit(current, enriched, Date.now());
+        if (startedAt !== (current.startedAt ?? null)) enriched.startedAt = startedAt;
+      }
       const changesProgress =
         enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
       // Watch Later is judged against the progress too (server/showProgress.ts),
@@ -309,7 +316,12 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // now, first progress version.
   const addShow = useCallback(
     async (input: ShowInput): Promise<Show | null> => {
-      const withId = { ...input, id: input.id || createLocalEntityId("show") };
+      const created = Date.now();
+      const withId = {
+        ...input,
+        id: input.id || createLocalEntityId("show"),
+        startedAt: startedAtAfter(input, created),
+      };
       const optimistic: Show = {
         service: null,
         tmdbId: null,
@@ -329,7 +341,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         comments: null,
         ...withId,
         lastWatchedAt: null,
-        createdAt: Date.now(),
+        createdAt: created,
         progressVersion: 1,
       };
       changeShows((prev) => [optimistic, ...prev]);

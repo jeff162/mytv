@@ -105,9 +105,7 @@ void main() {
         },
       };
 
-      final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
-
-      expect(ShowPayloadHelper.estimateEpisodesRemaining(tmdbData, 1, 1), 1);
+      expect(ShowPayloadHelper.estimateEpisodesRemaining(payload), 1);
       expect(ShowPayloadHelper.hasNewContent(payload), isTrue);
     });
 
@@ -313,9 +311,7 @@ void main() {
         },
       };
 
-      final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
-
-      expect(ShowPayloadHelper.estimateEpisodesRemaining(tmdbData, 1, 5), 0);
+      expect(ShowPayloadHelper.estimateEpisodesRemaining(payload), 0);
       expect(ShowPayloadHelper.nextEpisodeLabel(payload), isNull);
       expect(ShowPayloadHelper.hasNewContent(payload), isFalse);
 
@@ -350,9 +346,7 @@ void main() {
         },
       };
 
-      final tmdbData = ShowPayloadHelper.extractTmdbData(payload);
-
-      expect(ShowPayloadHelper.estimateEpisodesRemaining(tmdbData, 1, 5), 1);
+      expect(ShowPayloadHelper.estimateEpisodesRemaining(payload), 1);
       expect(ShowPayloadHelper.nextEpisodeLabel(payload), 'S1 E6');
       expect(ShowPayloadHelper.hasNewContent(payload), isTrue);
 

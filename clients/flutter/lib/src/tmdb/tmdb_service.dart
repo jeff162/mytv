@@ -432,7 +432,18 @@ class TmdbService {
       }
     }
 
-    return targets.take(4).toList();
+    // Specials have a timeline of their own, so which have aired since the
+    // user started watching needs all their dates. One more request, which
+    // takes no regular season's place, as on the server.
+    final hasSpecials =
+        seasonsValue is List<dynamic> &&
+        seasonsValue.whereType<Map>().any(
+          (season) =>
+              ((season['season_number'] ?? season['seasonNumber']) as num?)
+                  ?.toInt() ==
+              0,
+        );
+    return [...targets.take(4), if (hasSpecials) 0];
   }
 
   String? posterUrlForPath(String? posterPath, {String size = 'w500'}) {

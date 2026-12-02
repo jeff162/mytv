@@ -219,5 +219,178 @@
       },
       "expected": "archived"
     }
+  ],
+  "started": [
+    {
+      "id": "want to watch, never started",
+      "show": {
+        "status": "want-to-watch",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": false
+    },
+    {
+      "id": "want to watch with a position",
+      "show": {
+        "status": "want-to-watch",
+        "currentSeason": 1,
+        "currentEpisode": 3
+      },
+      "expected": true
+    },
+    {
+      "id": "want to watch at a later season",
+      "show": {
+        "status": "want-to-watch",
+        "currentSeason": 2,
+        "currentEpisode": 0
+      },
+      "expected": true
+    },
+    {
+      "id": "want to watch, watched before",
+      "show": {
+        "status": "want-to-watch",
+        "currentSeason": 1,
+        "currentEpisode": 0,
+        "lastWatchedAt": 5
+      },
+      "expected": true
+    },
+    {
+      "id": "watching from the start",
+      "show": {
+        "status": "watching",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": true
+    },
+    {
+      "id": "archived",
+      "show": {
+        "status": "archived",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": true
+    },
+    {
+      "id": "a movie",
+      "show": {
+        "status": "completed",
+        "mediaType": "movie",
+        "currentSeason": 1,
+        "currentEpisode": 0
+      },
+      "expected": false
+    }
+  ],
+  "startedAt": [
+    {
+      "id": "a first start",
+      "stored": {
+        "status": "want-to-watch"
+      },
+      "edit": {
+        "status": "watching"
+      },
+      "now": 100,
+      "expected": 100
+    },
+    {
+      "id": "a show already started keeps its time",
+      "stored": {
+        "status": "want-to-watch",
+        "startedAt": 50
+      },
+      "edit": {
+        "status": "watching"
+      },
+      "now": 100,
+      "expected": 50
+    },
+    {
+      "id": "an edit that leaves it watching starts it",
+      "stored": {
+        "status": "watching"
+      },
+      "edit": {
+        "rating": 2
+      },
+      "now": 100,
+      "expected": 100
+    },
+    {
+      "id": "watch later starts nothing",
+      "stored": {
+        "status": "want-to-watch"
+      },
+      "edit": {
+        "rating": 2
+      },
+      "now": 100,
+      "expected": null
+    },
+    {
+      "id": "archiving starts nothing",
+      "stored": {
+        "status": "watching",
+        "isArchived": true
+      },
+      "edit": {
+        "status": "completed"
+      },
+      "now": 100,
+      "expected": null
+    },
+    {
+      "id": "a movie is never started",
+      "stored": {
+        "status": "want-to-watch",
+        "mediaType": "movie"
+      },
+      "edit": {
+        "status": "watching"
+      },
+      "now": 100,
+      "expected": null
+    },
+    {
+      "id": "an earlier time from another copy wins",
+      "stored": {
+        "status": "watching",
+        "startedAt": 80
+      },
+      "edit": {
+        "startedAt": 60
+      },
+      "now": 100,
+      "expected": 60
+    },
+    {
+      "id": "a later time from another copy loses",
+      "stored": {
+        "status": "watching",
+        "startedAt": 80
+      },
+      "edit": {
+        "startedAt": 90
+      },
+      "now": 100,
+      "expected": 80
+    },
+    {
+      "id": "a time from another copy on a show never started",
+      "stored": {
+        "status": "want-to-watch"
+      },
+      "edit": {
+        "startedAt": 90
+      },
+      "now": 100,
+      "expected": 90
+    }
   ]
 }

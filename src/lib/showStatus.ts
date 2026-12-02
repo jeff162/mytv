@@ -73,3 +73,80 @@ export function convertedStatus(show: {
     (show.currentEpisode ?? 0) > 0 || (show.currentSeason ?? 1) > 1 || !!show.lastWatchedAt;
   return started ? "watching" : "want-to-watch";
 }
+
+// --- startedAt ---
+// When the user started watching a show, in epoch milliseconds, which decides
+// the specials that count (_startedAt_ in docs/backlog/watched-episodes.md).
+// Flutter's `ShowStatus.startedAtAfter` is the same.
+// - Set the first time a show is being watched, however that happened: each
+//   client sets it with the edit, and the server on any write that lacks it,
+//   so no path can miss it.
+// - It never changes afterwards. Watch Later, archiving and starting again all
+//   keep it.
+// - Where copies disagree, the earlier wins (`earlierStartedAt`), because both
+//   are claims about a first time. So it is merged apart from the newest-edit
+//   rule the other fields follow.
+
+interface StartedAtShow {
+  startedAt?: number | null;
+  status?: string | null;
+  isArchived?: boolean | number | null;
+  mediaType?: string | null;
+}
+
+// A show's startedAt once an edit made at `now` has left it as `show`.
+export function startedAtAfter(show: StartedAtShow, now: number): number | null {
+  if (isStartedAt(show.startedAt)) return show.startedAt;
+  const watching = show.mediaType !== "movie" && !show.isArchived && isWatchingStatus(show.status);
+  return watching ? now : null;
+}
+
+// The startedAt an edit made at `now` leaves on a stored show: the earlier of
+// the stored one and any the edit brings, or else `now` when the edit leaves
+// the show being watched.
+export function startedAtOfEdit(
+  stored: StartedAtShow,
+  edit: StartedAtShow,
+  now: number,
+): number | null {
+  const pick = <K extends keyof StartedAtShow>(key: K) =>
+    edit[key] !== undefined ? edit[key] : stored[key];
+  return startedAtAfter(
+    {
+      startedAt: earlierStartedAt(stored.startedAt, edit.startedAt),
+      status: pick("status"),
+      isArchived: pick("isArchived"),
+      mediaType: pick("mediaType"),
+    },
+    now,
+  );
+}
+
+export function earlierStartedAt(a: unknown, b: unknown): number | null {
+  if (!isStartedAt(a)) return isStartedAt(b) ? b : null;
+  return isStartedAt(b) ? Math.min(a, b) : a;
+}
+
+export function isStartedAt(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// Whether a show from before startedAt had been started, which then gets the
+// time of the conversion (server migration 40, Flutter database 16, backup
+// format 10): anything but Want to Watch, or one with a position or a watch
+// time. A movie has none.
+export function startedBeforeStartedAt(show: {
+  status: string | null | undefined;
+  mediaType: string | null | undefined;
+  currentSeason: number | null | undefined;
+  currentEpisode: number | null | undefined;
+  lastWatchedAt: number | null | undefined;
+}): boolean {
+  if (show.mediaType === "movie") return false;
+  return (
+    show.status !== "want-to-watch" ||
+    (show.currentEpisode ?? 0) > 0 ||
+    (show.currentSeason ?? 1) > 1 ||
+    !!show.lastWatchedAt
+  );
+}

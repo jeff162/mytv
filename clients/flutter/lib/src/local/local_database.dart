@@ -12,6 +12,7 @@ import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
+import '../shows/show_status.dart';
 import 'database_location.dart';
 import 'local_models.dart';
 
@@ -19,7 +20,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 15;
+  static const int schemaVersion = 16;
   Database? _db;
   Future<void>? _initializing;
 
@@ -113,6 +114,9 @@ class LocalDatabase {
         }
         if (oldVersion < 15) {
           await _migrateToVersion15(db);
+        }
+        if (oldVersion < 16) {
+          await _migrateToVersion16(db);
         }
       },
     );
@@ -299,6 +303,43 @@ class LocalDatabase {
         {'payloadJson': jsonEncode(payload)},
         where: 'id = ?',
         whereArgs: [item['id']],
+      );
+    }
+  }
+
+  /// A show already started gets the time of this upgrade as its startedAt
+  /// (`ShowStatus.startedAtAfter`), as the server's migration 40 gives its
+  /// own, so no special that aired before counts. It leaves updatedAt alone
+  /// and queues nothing: each copy is converted where it is.
+  Future<void> _migrateToVersion16(Database db) async {
+    final now = DateTime.now().millisecondsSinceEpoch;
+    for (final row in await db.query('shows')) {
+      final json = row['rawJson'];
+      if (json is! String) continue;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(json);
+      } on FormatException {
+        continue;
+      }
+      if (decoded is! Map) continue;
+      final payload = decoded.cast<String, Object?>();
+      if (payload['startedAt'] != null) continue;
+      final started = ShowStatus.startedBeforeStartedAt(
+        status: row['status'] as String?,
+        mediaType: payload['mediaType'] as String?,
+        currentSeason: _asIntValue(payload['currentSeason']),
+        currentEpisode: _asIntValue(payload['currentEpisode']),
+        lastWatchedAt: _asIntValue(payload['lastWatchedAt']),
+      );
+      if (!started) continue;
+      await db.update(
+        'shows',
+        {
+          'rawJson': jsonEncode({...payload, 'startedAt': now}),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
       );
     }
   }

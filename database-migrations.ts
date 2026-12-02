@@ -6,7 +6,7 @@
 import crypto from "crypto";
 import Database from "better-sqlite3";
 import { matchFriendByName, recommenderId } from "./src/lib/recommenders";
-import { convertedStatus } from "./src/lib/showStatus";
+import { convertedStatus, startedBeforeStartedAt } from "./src/lib/showStatus";
 import { hasAiredSeasonData } from "./src/lib/utils";
 import type { Show } from "./src/lib/types";
 import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommenderConversion";
@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 39;
+export const LATEST_SCHEMA_VERSION = 40;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -150,7 +150,8 @@ export function buildBaseSchema(db: Database.Database): void {
       lastWatchedAt INTEGER,
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      availableSince INTEGER
+      availableSince INTEGER,
+      startedAt INTEGER
     );
 
     CREATE TABLE IF NOT EXISTS sources (
@@ -1773,6 +1774,25 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         db.prepare("UPDATE shows SET currentSeason = 1, currentEpisode = 0 WHERE id = ?").run(
           show.id,
         );
+      }
+    },
+    40: (db) => {
+      // When the user started watching (src/lib/showStatus.ts). A show already
+      // started gets the time of this migration, so no special that aired
+      // before it counts. Flutter's local database version 16 does the same
+      // to the device's own copies, so this leaves updatedAt alone and records
+      // no edit.
+      console.log("[DB] Migration v40: Show startedAt");
+      addColumnIfMissing(db, "shows", "startedAt", "INTEGER");
+      const shows = db
+        .prepare(
+          "SELECT id, status, mediaType, currentSeason, currentEpisode, lastWatchedAt FROM shows WHERE startedAt IS NULL",
+        )
+        .all() as Show[];
+      const update = db.prepare("UPDATE shows SET startedAt = ? WHERE id = ?");
+      const now = Date.now();
+      for (const show of shows) {
+        if (startedBeforeStartedAt(show)) update.run(now, show.id);
       }
     },
   };

@@ -15,8 +15,8 @@
 //   Storing the state the position gave instead would go wrong once it moved.
 // - A mark's id is derived from its episode, so two devices marking one
 //   episode make one row.
-// - Season 0 (specials) has marks, which the rules here do not read yet: they
-//   count once specials do.
+// - No position covers season 0 (specials), so a special's mark alone says
+//   its state; which specials count is in utils.ts.
 
 export type EpisodeMarkState = "watched" | "skipped" | "unwatched" | "cleared";
 

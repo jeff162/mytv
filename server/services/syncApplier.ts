@@ -13,6 +13,7 @@ import {
 } from "../showProgress";
 import { isValidRating } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
+import { startedAtAfter, startedAtOfEdit } from "../../src/lib/showStatus";
 import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
@@ -169,6 +170,10 @@ function applyShowOperation(
     if (marks.length > 0 && existingShow) {
       recordEpisodeMarks(context.accountId, context.profileId, id, marks);
     }
+    // Merged earliest first, apart from the newest-edit rule below
+    // (src/lib/showStatus.ts).
+    const incomingStartedAt = updates.startedAt;
+    delete updates.startedAt;
     // A versioned progress edit was judged above, with the watch time it
     // brings; every other field goes to the newest edit of that field.
     const kept = newerFields(
@@ -177,16 +182,29 @@ function applyShowOperation(
       incomingUpdatedAt,
       changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
     );
-    if (Object.keys(kept).length === 0) {
-      return marks.length > 0 && existingShow
-        ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
-        : { status: "skipped", reason: "stale show update" };
-    }
     if (
       hasAnyKey(kept, ["currentSeason", "currentEpisode"]) &&
       watchedBeatsWatchLater(updates, existingShow)
     ) {
       kept.status = "watching";
+    }
+    // Marks alone leave it, as they leave the rest of the show.
+    if (existingShow && (Object.keys(kept).length > 0 || incomingStartedAt !== undefined)) {
+      const startedAt = startedAtOfEdit(
+        existingShow,
+        {
+          status: kept.status as string | null | undefined,
+          isArchived: kept.isArchived as number | undefined,
+          startedAt: incomingStartedAt as number | undefined,
+        },
+        operation.createdAt,
+      );
+      if (startedAt !== existingShow.startedAt) kept.startedAt = startedAt;
+    }
+    if (Object.keys(kept).length === 0) {
+      return marks.length > 0 && existingShow
+        ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
+        : { status: "skipped", reason: "stale show update" };
     }
     const lost = lostFields(updates, kept);
     const keptProgress = hasAnyKey(kept, ["currentSeason", "currentEpisode"]);
@@ -204,7 +222,7 @@ function applyShowOperation(
       context.profileId,
       "show",
       id,
-      Object.keys(kept).filter((field) => field !== "progressVersion"),
+      Object.keys(kept).filter((field) => field !== "progressVersion" && field !== "startedAt"),
       incomingUpdatedAt,
     );
     return {
@@ -226,6 +244,15 @@ function applyShowOperation(
     const show = normalizeShowPayload(payload);
     const specials = specialsWatched(show.currentSeason, show.currentEpisode, incomingUpdatedAt);
     if (specials) Object.assign(show, { currentSeason: 1, currentEpisode: 0 });
+    show.startedAt = startedAtAfter(
+      {
+        startedAt: nullableNumber(show.startedAt),
+        status: nullableString(show.status),
+        isArchived: nullableNumber(show.isArchived),
+        mediaType,
+      },
+      operation.createdAt,
+    );
     const inserted = db
       .prepare(
         `
@@ -233,9 +260,9 @@ function applyShowOperation(
         id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode,
         progressVersion, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons,
         totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating,
-        suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt
+        suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, startedAt
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       )
       .run(
@@ -264,6 +291,7 @@ function applyShowOperation(
         nullableNumber(show.lastWatchedAt),
         operation.createdAt,
         incomingUpdatedAt,
+        show.startedAt,
       );
     clearOperationTombstone(operation, context, id, context.profileId);
     if (specials && inserted.changes > 0) {
@@ -968,6 +996,7 @@ function normalizeShowUpdatePayload(payload: Record<string, unknown>): Record<st
   }
   copyNullableString(payload, updates, "comments");
   copyNumber(payload, updates, "lastWatchedAt");
+  copyNumber(payload, updates, "startedAt");
 
   return updates;
 }
@@ -1048,7 +1077,7 @@ function sourceHasUnversionedConcernChange({
 function getShowRow(id: string, profileId: string): ShowProgressRow | null {
   const row = db
     .prepare(
-      "SELECT id, profileId, status, currentSeason, currentEpisode, progressVersion FROM shows WHERE id = ? AND profileId = ?",
+      "SELECT id, profileId, status, isArchived, mediaType, currentSeason, currentEpisode, progressVersion, startedAt FROM shows WHERE id = ? AND profileId = ?",
     )
     .get(id, profileId) as ShowProgressRow | undefined;
   return row ?? null;
@@ -1071,6 +1100,9 @@ interface ShowProgressRow {
   id: string;
   profileId: string;
   status: string;
+  isArchived: 0 | 1;
+  mediaType: string;
+  startedAt: number | null;
   currentSeason: number;
   currentEpisode: number;
   progressVersion: number;

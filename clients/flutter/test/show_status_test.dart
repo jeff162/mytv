@@ -70,6 +70,37 @@ void main() {
     }
   });
 
+  test('show status fixture: started before startedAt', () {
+    for (final row in rows('started')) {
+      final show = row['show'] as Map<String, dynamic>;
+      expect(
+        ShowStatus.startedBeforeStartedAt(
+          status: show['status'] as String?,
+          mediaType: show['mediaType'] as String?,
+          currentSeason: show['currentSeason'] as int?,
+          currentEpisode: show['currentEpisode'] as int?,
+          lastWatchedAt: show['lastWatchedAt'] as int?,
+        ),
+        row['expected'],
+        reason: row['id'] as String,
+      );
+    }
+  });
+
+  test('show status fixture: the startedAt an edit leaves', () {
+    for (final row in rows('startedAt')) {
+      expect(
+        ShowStatus.startedAtOfEdit(
+          (row['stored'] as Map<String, dynamic>).cast<String, Object?>(),
+          (row['edit'] as Map<String, dynamic>).cast<String, Object?>(),
+          row['now'] as int,
+        ),
+        row['expected'],
+        reason: row['id'] as String,
+      );
+    }
+  });
+
   // What the server's Watched-beats-Watch-Later rule reads
   // (server/showProgress.ts).
   group('a show edit sent to the server', () {

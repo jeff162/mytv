@@ -3100,9 +3100,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
   Future<void> _dismissNewRelease(LocalShow show) async {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final latest = ShowPayloadHelper.latestAiredEpisode(
-      ShowPayloadHelper.extractTmdbData(raw),
-    );
+    final latest = ShowPayloadHelper.newestEpisode(raw);
     if (latest == null) return;
 
     await _updateLocalShow(

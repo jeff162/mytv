@@ -101,14 +101,7 @@ List<LocalShow> sortTitles(
     if (!ShowPayloadHelper.hasAiredSeasonData(tmdbData)) {
       return double.infinity;
     }
-    return ShowPayloadHelper.watchProgress(
-          tmdbData,
-          currentSeason:
-              ShowPayloadHelper.asIntValue(payload['currentSeason']) ?? 1,
-          currentEpisode:
-              ShowPayloadHelper.asIntValue(payload['currentEpisode']) ?? 0,
-          marks: ShowPayloadHelper.regularMarks(payload),
-        )?.unwatched.toDouble() ??
+    return ShowPayloadHelper.watchProgress(payload)?.unwatched.toDouble() ??
         double.infinity;
   }
 

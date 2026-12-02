@@ -430,6 +430,21 @@ again. Watch Later carries the progress version its device last saw and is refus
 moved on, and its user is told. A progress edit takes a Want to Watch show to watching, whichever clock is
 later, unless it says Want to Watch itself (an undo, a restored backup). Neither loses the position.
 
+**`startedAt`** is when the user started watching (epoch milliseconds), which decides the specials that
+count ([watched-episodes.md](backlog/watched-episodes.md#startedat)). The rule is `startedAtAfter` in
+`showStatus.ts` and Flutter's `ShowStatus`, held together by the `started` and `startedAt` cases of
+`show-status.json`.
+
+- **Set by the first edit that leaves a show being watched**, whatever the path: each client sets it with
+  the edit and sends it, so a queued edit keeps the time it was made, and the server sets it on any write of
+  the show that lacks it (`PATCH` and `POST /api/shows`, sync's show `create` and `update`). Marks alone
+  leave it, as they leave the rest of the show.
+- **It never changes afterwards**, through Watch Later, archiving or starting again.
+- **The earlier wins** wherever two copies meet (`earlierStartedAt`): in the `PATCH`, in sync, and in a
+  backup Merge whichever copy of the show is newer. So it is kept out of the newest-edit rule and its field
+  times. A show started before it existed got the time of server migration 40, Flutter's database 16 or the
+  restore of an older backup (format 10), so no old special appears.
+
 ### Episode marks
 
 A show's position says every regular episode up to it was watched and none after it was. A **mark** on one
@@ -441,7 +456,9 @@ and `src/lib/utils.ts`, and Flutter's `ShowPayloadHelper`, held together by the 
 
 - **What they change:** Up Next passes over a watched or skipped episode, and returns to an earlier
   `unwatched` one only when nothing after the position is left. Skipped is neither watched nor remaining.
-  Marking never moves the position. Marks on specials (season 0) are stored and not read.
+  Marking never moves the position. No position covers a special (season 0), so its mark alone says its
+  state, and a special counts only if it aired since the show was started (`countingSpecials` in
+  `utils.ts`, the specials cases of `show-parity.json`).
 - **A mark is only ever set.** Removing one sets it to `cleared`, so there is no delete to sync. The state the
   position gives would not do, because it would still stand once the position had moved. Its id is derived from the show, season and episode, so two devices marking one episode make one row.
 - **Sync:** the `episode_mark` entity, with `create` as its one action, which stores the mark or replaces its

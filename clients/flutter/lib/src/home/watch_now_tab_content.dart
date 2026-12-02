@@ -438,6 +438,7 @@ class WatchNowTabContent extends StatelessWidget {
       null => null,
       (type: 'season', :final season, count: _) =>
         '${ShowPayloadHelper.seasonLabel(ShowPayloadHelper.extractTmdbData(raw), season ?? 0, long: true)} available',
+      (type: 'special', season: _, count: _) => 'New special',
       (type: _, season: _, :final count) =>
         '${count ?? 1} new episode${(count ?? 1) == 1 ? '' : 's'}',
     };
@@ -878,17 +879,11 @@ class WatchNowTabContent extends StatelessWidget {
 
   _ShowPresentation _buildShowPresentation(LocalShow show) {
     final raw = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final tmdbData = ShowPayloadHelper.extractTmdbData(raw);
 
     // As the web card: the stored season count, and the unwatched aired
     // episodes counted from TMDB data (none without it).
     final totalSeasons = ShowPayloadHelper.asIntValue(raw['totalSeasons']);
-    final episodesRemaining = ShowPayloadHelper.estimateEpisodesRemaining(
-      tmdbData,
-      ShowPayloadHelper.asIntValue(raw['currentSeason']) ?? 1,
-      ShowPayloadHelper.asIntValue(raw['currentEpisode']) ?? 0,
-      ShowPayloadHelper.regularMarks(raw),
-    );
+    final episodesRemaining = ShowPayloadHelper.estimateEpisodesRemaining(raw);
 
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);
     final upNextLabel = nextEpisodeLabel != null

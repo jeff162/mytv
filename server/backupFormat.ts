@@ -5,7 +5,7 @@
 
 import { matchFriendByName, recommenderId } from "../src/lib/recommenders";
 import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommenderConversion";
-import { convertedStatus } from "../src/lib/showStatus";
+import { convertedStatus, startedBeforeStartedAt } from "../src/lib/showStatus";
 import type { Show } from "../src/lib/types";
 import { hasAiredSeasonData } from "../src/lib/utils";
 import { readMediaType } from "../src/lib/titleIdentity";
@@ -51,7 +51,10 @@ import { readMediaType } from "../src/lib/titleIdentity";
 // 9: marks on single episodes (`episodeMarks`, src/lib/episodeMarks.ts). An
 // older backup has none and reads as it is. The bump keeps an older MyTV from
 // restoring a show without them, which would call skipped episodes watched.
-export const BACKUP_FORMAT_VERSION = 9;
+// 10: when the user started watching a show (`startedAt`,
+// src/lib/showStatus.ts). A show an older backup has as started gets the time
+// of the restore, as migration 40 gives the database's the time it ran.
+export const BACKUP_FORMAT_VERSION = 10;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -224,6 +227,15 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
     return { ...backup, shows };
   },
   9: (backup) => backup,
+  10: (backup) => {
+    if (!Array.isArray(backup.shows)) return backup;
+    const now = Date.now();
+    const shows = (backup.shows as Backup[]).map((show) => ({
+      ...show,
+      startedAt: startedBeforeStartedAt(show as unknown as Show) ? now : null,
+    }));
+    return { ...backup, shows };
+  },
 };
 
 // The lists of a backup whose rows are titles, each with a media type.

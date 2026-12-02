@@ -75,6 +75,55 @@ void main() {
     expect(bundle.rawDetails.containsKey('watch/providers'), isFalse);
   });
 
+  test(
+    "season 0's dates are fetched too, without taking a regular season's place",
+    () async {
+      final database = await initializeTestDatabase();
+      final requests = <String>[];
+      final client = MockClient((request) async {
+        if (request.url.path.contains('/season/')) {
+          requests.add(request.url.path);
+          return http.Response(
+            jsonEncode({
+              'episodes': [
+                {'id': 1, 'episode_number': 1, 'air_date': '2024-01-01'},
+              ],
+            }),
+            200,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'id': 7,
+            'last_episode_to_air': {'season_number': 5},
+            'next_episode_to_air': {'season_number': 6},
+            'seasons': [
+              for (var number = 0; number <= 6; number++)
+                {'season_number': number},
+            ],
+          }),
+          200,
+        );
+      });
+      final service = TmdbService(
+        httpClient: client,
+        database: database,
+        secureSettings: _KeyedSettings(database),
+      );
+
+      final bundle = await service.fetchShowBundle(7, currentSeason: 1);
+
+      expect(requests..sort(), [
+        for (final number in [0, 1, 2, 5, 6]) '/3/tv/7/season/$number',
+      ]);
+      final specials = (bundle.rawDetails['seasons'] as List).first as Map;
+      expect(
+        ((specials['episodes'] as List).single as Map)['air_date'],
+        '2024-01-01',
+      );
+    },
+  );
+
   for (final fixtureCase in _cases('tmdb-search.json')) {
     test('tmdb search fixture: ${fixtureCase['id']}', () {
       final results = TmdbService.readSearchResults(

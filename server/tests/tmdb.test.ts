@@ -76,3 +76,35 @@ test("a show's details with providers take one request, plus each season once", 
     else process.env.TMDB_API_KEY = previousKey;
   }
 });
+
+test("season 0's dates are fetched too, without taking a regular season's place", async () => {
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  const seasonRequests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const { pathname } = new URL(String(input instanceof Request ? input.url : input));
+    if (pathname.includes("/season/")) {
+      seasonRequests.push(pathname);
+      return Response.json({ episodes: [{ id: 1, episode_number: 1, air_date: "2024-01-01" }] });
+    }
+    return Response.json({
+      id: 7,
+      last_episode_to_air: { season_number: 5 },
+      next_episode_to_air: { season_number: 6 },
+      seasons: [0, 1, 2, 3, 4, 5, 6].map((season_number) => ({ season_number })),
+    });
+  }) as typeof fetch;
+  try {
+    const details = await fetchShowDetailsWithProviders(7, "US", 1);
+    assert.deepEqual(
+      seasonRequests.sort(),
+      [0, 1, 2, 5, 6].map((n) => `/3/tv/7/season/${n}`),
+    );
+    assert.equal(details.seasons[0].episodes[0].air_date, "2024-01-01");
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});

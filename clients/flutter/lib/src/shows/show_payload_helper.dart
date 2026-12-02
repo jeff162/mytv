@@ -8,9 +8,12 @@ import '../tmdb/tmdb_models.dart';
 import 'show_status.dart';
 import 'title_identity.dart';
 
-/// A show's new-release badge: `season` with the new season's number, or
-/// `episode` with how many new episodes.
+/// A show's new-release badge: `season` with the new season's number,
+/// `episode` with how many new episodes, or `special`.
 typedef NewReleaseBadge = ({String type, int? season, int? count});
+
+/// A special that has aired, with its state.
+typedef AiredSpecial = ({int episode, String airDate, EpisodeMarkState state});
 
 /// A mark on one episode, as the rules read it.
 typedef EpisodeMark = ({int season, int episode, EpisodeMarkState state});
@@ -187,23 +190,16 @@ class ShowPayloadHelper {
     tmdbId: extractTmdbIdFromShow(show),
   );
 
-  static int? estimateEpisodesRemaining(
-    Map<String, Object?>? tmdbData,
-    int currentSeason,
-    int currentEpisode, [
-    List<EpisodeMark> marks = const [],
-  ]) {
-    return watchProgress(
-      tmdbData,
-      currentSeason: currentSeason,
-      currentEpisode: currentEpisode,
-      marks: marks,
-    )?.unwatched;
-  }
+  static int? estimateEpisodesRemaining(Map<String, Object?> payload) =>
+      watchProgress(payload)?.unwatched;
 
   /// The marks on regular episodes that say something, which the rules read. The web's
   /// `episodeMarks.ts` says what they are.
-  static List<EpisodeMark> regularMarks(Map<String, Object?> payload) {
+  static List<EpisodeMark> regularMarks(Map<String, Object?> payload) =>
+      _marks(payload).where((mark) => mark.season > 0).toList();
+
+  /// Every mark that says something, specials' too.
+  static List<EpisodeMark> _marks(Map<String, Object?> payload) {
     final rows = payload['marks'];
     if (rows is! List) return const [];
     return [
@@ -216,10 +212,26 @@ class ShowPayloadHelper {
                   .firstOrNull,
             )
             case (final season?, final episode?, final state?)
-            when season > 0 && state != EpisodeMarkState.cleared)
+            when season >= 0 && state != EpisodeMarkState.cleared)
           (season: season, episode: episode, state: state),
     ];
   }
+
+  /// An episode's state, a special's too: its mark, or else what the
+  /// position says, which is unwatched for a special. The web's
+  /// `shownEpisodeState`.
+  static EpisodeMarkState _shownState(
+    Map<String, Object?> payload,
+    int season,
+    int episode,
+  ) =>
+      _marks(payload)
+          .where((m) => m.season == season && m.episode == episode)
+          .firstOrNull
+          ?.state ??
+      (season > 0 && !_isPast(payload, season, episode)
+          ? EpisodeMarkState.watched
+          : EpisodeMarkState.unwatched);
 
   static bool isPastPosition(
     int season,
@@ -266,21 +278,32 @@ class ShowPayloadHelper {
     );
   }
 
+  /// Aired episodes against what has been watched: regular ones, and
+  /// specials that count ([countingSpecials]). The web's `getWatchProgress`.
   static ({int aired, int watched, int unwatched})? watchProgress(
-    Map<String, Object?>? tmdbData, {
-    required int currentSeason,
-    required int currentEpisode,
-    List<EpisodeMark> marks = const [],
-  }) {
-    if (tmdbData == null) {
-      return null;
+    Map<String, Object?> payload,
+  ) {
+    final regular = _regularProgress(payload);
+    if (regular == null) return null;
+    var (:aired, :watched, :skipped) = regular;
+    for (final special in countingSpecials(payload)) {
+      aired++;
+      if (special.state == EpisodeMarkState.watched) watched++;
+      if (special.state == EpisodeMarkState.skipped) skipped++;
     }
+    final unwatched = (aired - watched - skipped).clamp(0, aired);
+    return (aired: aired, watched: watched, unwatched: unwatched);
+  }
 
-    final seasonsValue = tmdbData['seasons'];
-    if (seasonsValue is! List<dynamic>) {
-      return null;
-    }
+  static ({int aired, int watched, int skipped})? _regularProgress(
+    Map<String, Object?> payload,
+  ) {
+    final seasonsValue = extractTmdbData(payload)?['seasons'];
+    if (seasonsValue is! List<dynamic>) return null;
 
+    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
+    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
+    final marks = regularMarks(payload);
     final now = DateTime.now();
     var aired = 0;
     var watched = 0;
@@ -291,9 +314,7 @@ class ShowPayloadHelper {
       final seasonNumber =
           asIntValue(seasonMap['season_number']) ??
           asIntValue(seasonMap['seasonNumber']);
-      if (seasonNumber == null) {
-        continue;
-      }
+      if (seasonNumber == null || seasonNumber < 1) continue;
 
       final airedCount = _airedEpisodeCount(seasonMap, now: now);
       if (airedCount == 0) continue;
@@ -323,9 +344,79 @@ class ShowPayloadHelper {
         if (mark.state == EpisodeMarkState.skipped) skipped++;
       }
     }
+    return (aired: aired, watched: watched, skipped: skipped);
+  }
 
-    final unwatched = (aired - watched - skipped).clamp(0, aired);
-    return (aired: aired, watched: watched, unwatched: unwatched);
+  // Specials: the web's `utils.ts` has the rules, and the show-parity fixture
+  // holds both clients to them. A special counts (is remaining, Up Next and
+  // new) if it aired on or after the local day the user started watching.
+
+  /// The specials that have aired, oldest first, with their state.
+  static List<AiredSpecial> airedSpecials(Map<String, Object?> payload) {
+    final seasons = extractTmdbData(payload)?['seasons'];
+    if (seasons is! List<dynamic>) return const [];
+    final episodes = _seasonByNumber(seasons, 0)?['episodes'];
+    if (episodes is! List<dynamic>) return const [];
+    final now = DateTime.now();
+    return [
+      for (final episode in episodes.whereType<Map>())
+        if ((
+              asIntValue(episode['episode_number']) ??
+                  asIntValue(episode['episodeNumber']),
+              asStringValue(episode['air_date']) ??
+                  asStringValue(episode['airDate']),
+            )
+            case (final number?, final airDate?)
+            when _hasAiredByDate(airDate, now: now))
+          (
+            episode: number,
+            airDate: airDate,
+            state: _shownState(payload, 0, number),
+          ),
+    ]..sort(
+      (a, b) => a.airDate != b.airDate
+          ? a.airDate.compareTo(b.airDate)
+          : a.episode.compareTo(b.episode),
+    );
+  }
+
+  static List<AiredSpecial> countingSpecials(Map<String, Object?> payload) {
+    final startedAt = asIntValue(payload['startedAt']);
+    if (startedAt == null) return const [];
+    final started = DateTime.fromMillisecondsSinceEpoch(startedAt);
+    String two(int value) => value.toString().padLeft(2, '0');
+    final day = '${started.year}-${two(started.month)}-${two(started.day)}';
+    return [
+      for (final special in airedSpecials(payload))
+        if (special.airDate.compareTo(day) >= 0) special,
+    ];
+  }
+
+  /// The newest episode to air that is the user's to watch: the latest
+  /// regular one, or a special that counts if it aired after that. What
+  /// New Releases says is new, and Dismiss acknowledges.
+  static ({int season, int episode})? newestEpisode(
+    Map<String, Object?> payload,
+  ) {
+    final tmdbData = extractTmdbData(payload);
+    final aired = latestAiredEpisode(tmdbData);
+    final latest = aired != null && aired.season >= 1 ? aired : null;
+    final special = countingSpecials(payload).lastOrNull;
+    if (special == null) return latest;
+    if (latest == null) return (season: 0, episode: special.episode);
+    final seasons = tmdbData?['seasons'];
+    final latestEpisode = seasons is List<dynamic>
+        ? _episodeByNumber(
+            _seasonByNumber(seasons, latest.season),
+            latest.episode,
+          )
+        : null;
+    final latestDate =
+        asStringValue(latestEpisode?['air_date']) ??
+        asStringValue(latestEpisode?['airDate']);
+    return latestDate != null && special.airDate.compareTo(latestDate) > 0
+        ? (season: 0, episode: special.episode)
+        : latest;
   }
 
   /// Whether TMDB data shows an aired episode. The web's
@@ -354,13 +445,7 @@ class ShowPayloadHelper {
     if (!hasAiredSeasonData(tmdbData)) {
       return asStringValue(payload['status']) == ShowStatus.caughtUp;
     }
-    final progress = watchProgress(
-      tmdbData,
-      currentSeason: asIntValue(payload['currentSeason']) ?? 1,
-      currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
-      marks: regularMarks(payload),
-    );
-    return (progress?.unwatched ?? 0) == 0;
+    return (watchProgress(payload)?.unwatched ?? 0) == 0;
   }
 
   /// [ShowStatus.converted] for a whole show row: a stored payload, a backup's
@@ -376,21 +461,19 @@ class ShowPayloadHelper {
         lastWatchedAt: asIntValue(row['lastWatchedAt']),
       );
 
-  /// Whether every episode that has aired has been watched, which is what
-  /// archiving calls completed. The web's `isFullyWatched` explains the
-  /// rule; the show-parity fixture holds both to it.
+  /// Whether every regular episode that has aired has been watched or
+  /// skipped, which is what archiving calls completed. The web's
+  /// `isFullyWatched` explains the rule, an unwatched special included; the
+  /// show-parity fixture holds both to it.
   static bool isFullyWatched(Map<String, Object?> payload) {
     if (mediaTypeOf(payload) == MediaType.movie) return true;
     final tmdbData = extractTmdbData(payload);
     final seasonsValue = tmdbData?['seasons'];
     if (seasonsValue is List<dynamic> && seasonsValue.isNotEmpty) {
-      final progress = watchProgress(
-        tmdbData,
-        currentSeason: asIntValue(payload['currentSeason']) ?? 1,
-        currentEpisode: asIntValue(payload['currentEpisode']) ?? 0,
-        marks: regularMarks(payload),
-      );
-      return (progress?.unwatched ?? 0) == 0 && hasAiredSeasonData(tmdbData);
+      final regular = _regularProgress(payload);
+      return regular != null &&
+          regular.aired - regular.watched - regular.skipped <= 0 &&
+          hasAiredSeasonData(tmdbData);
     }
 
     final totalSeasons = asIntValue(payload['totalSeasons']);
@@ -442,8 +525,7 @@ class ShowPayloadHelper {
   }
 
   static bool hasNewContent(Map<String, Object?> payload, {int? since}) {
-    final tmdbData = extractTmdbData(payload);
-    final latest = latestAiredEpisode(tmdbData);
+    final latest = newestEpisode(payload);
     if (latest == null) return false;
 
     final isArchived = asBoolValue(payload['isArchived']) == true;
@@ -452,9 +534,7 @@ class ShowPayloadHelper {
     // Nothing is new in a show its user has not started following.
     if (!isArchived && status == ShowStatus.wantToWatch) return false;
 
-    final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
-    final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
-    if (episodeState(payload, latest.season, latest.episode) !=
+    if (_shownState(payload, latest.season, latest.episode) !=
         EpisodeMarkState.unwatched) {
       return false;
     }
@@ -464,12 +544,7 @@ class ShowPayloadHelper {
       return false;
     }
 
-    final unwatched = estimateEpisodesRemaining(
-      tmdbData,
-      currentSeason,
-      currentEpisode,
-      regularMarks(payload),
-    );
+    final unwatched = estimateEpisodesRemaining(payload);
     if (unwatched != null && unwatched > 1) return false;
 
     if (since != null) {
@@ -485,17 +560,20 @@ class ShowPayloadHelper {
     return true;
   }
 
-  /// What is new past the show's position, as the web's
-  /// `getNewReleaseBadge`: a new season, or how many new episodes in the
-  /// current one. Null when nothing has aired past it.
+  /// What is new, as the web's `getNewReleaseBadge`: a new season, how many
+  /// new episodes in the current one, or a special. Null when nothing new is
+  /// unwatched.
   static NewReleaseBadge? newReleaseBadge(Map<String, Object?> payload) {
-    final latest = latestAiredEpisode(extractTmdbData(payload));
+    final latest = newestEpisode(payload);
     if (latest == null) return null;
     final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
     final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
-    if (episodeState(payload, latest.season, latest.episode) !=
+    if (_shownState(payload, latest.season, latest.episode) !=
         EpisodeMarkState.unwatched) {
       return null;
+    }
+    if (latest.season == 0) {
+      return (type: 'special', season: null, count: null);
     }
     if (latest.season > currentSeason) {
       return (type: 'season', season: latest.season, count: null);
@@ -615,9 +693,12 @@ class ShowPayloadHelper {
               : a.episode.compareTo(b.episode),
         );
     final first = earlier.firstOrNull;
-    return first == null
-        ? null
-        : (season: first.season, episode: first.episode);
+    if (first != null) return (season: first.season, episode: first.episode);
+
+    final special = countingSpecials(
+      payload,
+    ).where((s) => s.state == EpisodeMarkState.unwatched).firstOrNull;
+    return special == null ? null : (season: 0, episode: special.episode);
   }
 
   /// The episode after the position, whatever its mark, or null when it has
@@ -843,6 +924,7 @@ class ShowPayloadHelper {
     'suggestToOthers',
     'comments',
     'lastWatchedAt',
+    'startedAt',
   ];
 
   /// The sync update for a show edit from [before] to [after], both whole
@@ -939,7 +1021,6 @@ class ShowPayloadHelper {
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
   }) {
     final payload = <String, Object?>{...existingPayload};
-    final tmdbData = tmdbBundle?.rawDetails ?? extractTmdbData(payload);
     final currentSeason = asIntValue(payload['currentSeason']) ?? 1;
     final currentEpisode = asIntValue(payload['currentEpisode']) ?? 0;
 
@@ -972,13 +1053,11 @@ class ShowPayloadHelper {
     }
 
     payload.addAll(payloadUpdates);
+    // Set by the first edit that has the show watched, whatever the path
+    // (`ShowStatus.startedAtAfter`).
+    payload['startedAt'] = ShowStatus.startedAtAfter(payload, updatedAt);
 
-    final remaining = estimateEpisodesRemaining(
-      tmdbData,
-      asIntValue(payload['currentSeason']) ?? currentSeason,
-      asIntValue(payload['currentEpisode']) ?? currentEpisode,
-      regularMarks(payload),
-    );
+    final remaining = estimateEpisodesRemaining(payload);
     if (remaining != null) {
       payload['episodesRemaining'] = remaining;
     }
