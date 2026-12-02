@@ -71,14 +71,49 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _pickEpisode(WidgetTester tester, String label) async {
-  await _tap(tester, find.byType(DropdownButtonFormField<int>).last);
-  await tester.tap(find.text(label).last);
-  await tester.pumpAndSettle();
-}
-
 Future<void> _save(WidgetTester tester) =>
     _tap(tester, find.text('Save Changes'));
+
+/// A season of [count] aired episodes named "Episode title N", and [future]
+/// more not yet aired.
+Map<String, Object?> _season(
+  int number, {
+  required int count,
+  int future = 0,
+  String? name,
+}) => {
+  'season_number': number,
+  'name': ?name,
+  'episode_count': count + future,
+  'air_date': '2020-01-01',
+  'episodes': [
+    for (var n = 1; n <= count + future; n++)
+      {
+        'id': number * 100 + n,
+        'episode_number': n,
+        'name': 'Episode title $n',
+        'air_date': n <= count ? '2020-01-01' : '2099-01-01',
+      },
+  ],
+};
+
+/// Taps a row of the episode list, which starts scrolled to the position
+/// and builds only the rows in view.
+Future<void> _tapEpisode(WidgetTester tester, String title) async {
+  final list = find.descendant(
+    of: find.byType(ListView),
+    matching: find.byType(Scrollable),
+  );
+  if (find.text(title).evaluate().isEmpty) {
+    await tester.scrollUntilVisible(find.text(title), -40, scrollable: list);
+  }
+  await _tap(tester, find.text(title));
+}
+
+Future<void> _more(WidgetTester tester, int episode, String choice) async {
+  await _tap(tester, find.byTooltip('More for episode $episode'));
+  await _tap(tester, find.text(choice));
+}
 
 void main() {
   testWidgets('Caught Up saves the latest aired episode', (tester) async {
@@ -108,14 +143,16 @@ void main() {
 
     final request = harness.request!;
     expect(request.status, 'watching');
-    expect(request.payloadUpdates['currentSeason'], 1);
-    expect(request.payloadUpdates['currentEpisode'], 8);
-    expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E8');
+    expect(request.payloadUpdates, {
+      'currentSeason': 1,
+      'currentEpisode': 8,
+      'lastAcknowledgedEpisode': 'S1E8',
+    });
+    expect(request.marks, isEmpty);
   });
 
-  testWidgets('a caught-up show opens at its newly aired season', (
-    tester,
-  ) async {
+  testWidgets('a caught-up show opens at its newly aired season, which only '
+      'lists it', (tester) async {
     final harness = await _open(
       tester,
       _show(
@@ -126,35 +163,60 @@ void main() {
           'currentEpisode': 10,
           'tmdbData': {
             'status': 'Returning Series',
-            'seasons': [
-              {
-                'season_number': 3,
-                'episode_count': 10,
-                'air_date': '2025-01-01',
-              },
-              {
-                'season_number': 4,
-                'episode_count': 1,
-                'air_date': '2026-07-01',
-              },
-            ],
+            'seasons': [_season(3, count: 10), _season(4, count: 1)],
           },
         },
       ),
     );
+    expect(find.text('Episode title 1'), findsOneWidget);
+    expect(find.text('Episode title 10'), findsNothing);
     await _save(tester);
 
     final request = harness.request!;
     expect(request.status, 'watching');
-    expect(request.payloadUpdates['currentSeason'], 4);
-    expect(request.payloadUpdates['currentEpisode'], 0);
-    expect(
-      request.payloadUpdates.containsKey('lastAcknowledgedEpisode'),
-      isFalse,
-    );
+    expect(request.payloadUpdates, isEmpty);
+    expect(request.marks, isEmpty);
   });
 
-  testWidgets('a same-season new release can be marked caught up', (
+  testWidgets('a tap is watched up to here, and a future episode cannot be '
+      'chosen', (tester) async {
+    final harness = await _open(
+      tester,
+      _show(
+        status: 'want-to-watch',
+        service: null,
+        payload: {
+          'tmdbId': 7,
+          'currentSeason': 1,
+          'currentEpisode': 0,
+          'tmdbData': {
+            'watch_providers': {
+              'flatrate': [
+                {'provider_name': 'Netflix', 'display_priority': 1},
+              ],
+            },
+            'seasons': [_season(1, count: 3, future: 1)],
+          },
+        },
+      ),
+    );
+    expect(find.byType(ServicePicker), findsOneWidget);
+    expect(find.text('Suggested: Netflix'), findsOneWidget);
+    expect(harness.fetchedSeasons, isEmpty, reason: 'episodes are stored');
+
+    await _tap(tester, find.text('2099-01-01'));
+    await _tap(tester, find.text('Episode title 3'));
+    await _tap(tester, find.text('Episode title 2'));
+    await _save(tester);
+
+    final request = harness.request!;
+    expect(request.payloadUpdates, {'currentSeason': 1, 'currentEpisode': 2});
+    expect(request.status, 'watching');
+    // The TMDB suggestion is only a hint: no service was picked.
+    expect(request.service, isNull);
+  });
+
+  testWidgets('at the latest aired episode, it is acknowledged', (
     tester,
   ) async {
     final harness = await _open(
@@ -166,34 +228,91 @@ void main() {
           'currentEpisode': 5,
           'tmdbData': {
             'status': 'Returning Series',
-            'seasons': [
-              {
-                'season_number': 1,
-                'episode_count': 7,
-                'air_date': '2025-01-01',
-                'episodes': [
-                  for (var episode = 1; episode <= 6; episode++)
-                    {'episode_number': episode, 'air_date': '2026-01-01'},
-                  {'episode_number': 7, 'air_date': '2099-01-01'},
-                ],
-              },
-            ],
+            'seasons': [_season(1, count: 6, future: 1)],
           },
         },
       ),
     );
-    await _pickEpisode(tester, 'Ep 6');
+    await _tap(tester, find.text('Episode title 6'));
+    await _save(tester);
+    expect(harness.request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E6');
+  });
+
+  testWidgets('Skip and Not watched are marks, which move nothing and are not '
+      'a watch', (tester) async {
+    final harness = await _open(
+      tester,
+      _show(
+        status: 'want-to-watch',
+        payload: {
+          'currentSeason': 1,
+          'currentEpisode': 3,
+          'marks': [
+            {
+              'seasonNumber': 1,
+              'episodeNumber': 2,
+              'state': 'skipped',
+              'updatedAt': 1,
+            },
+          ],
+          'tmdbData': {
+            'seasons': [_season(1, count: 6)],
+          },
+        },
+      ),
+    );
+    expect(find.text('SKIPPED'), findsOneWidget);
+    await _more(tester, 5, 'Skip');
+    await _more(tester, 2, 'Not watched');
+    await _save(tester);
+
+    final request = harness.request!;
+    expect(request.status, 'want-to-watch');
+    expect(request.payloadUpdates, isEmpty);
+    expect(request.marks, [
+      (
+        season: 1,
+        episode: 5,
+        state: EpisodeMarkState.skipped,
+        tmdbEpisodeId: 105,
+      ),
+      (
+        season: 1,
+        episode: 2,
+        state: EpisodeMarkState.unwatched,
+        tmdbEpisodeId: 102,
+      ),
+    ]);
+  });
+
+  testWidgets('Just this one marks an episode watched and starts the show', (
+    tester,
+  ) async {
+    final harness = await _open(
+      tester,
+      _show(
+        status: 'want-to-watch',
+        payload: {
+          'currentSeason': 1,
+          'currentEpisode': 0,
+          'tmdbData': {
+            'seasons': [_season(1, count: 6)],
+          },
+        },
+      ),
+    );
+    await _more(tester, 4, 'Just this one');
     await _save(tester);
 
     final request = harness.request!;
     expect(request.status, 'watching');
-    expect(request.payloadUpdates['currentSeason'], 1);
-    expect(request.payloadUpdates['currentEpisode'], 6);
-    expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E6');
+    expect(request.payloadUpdates, isEmpty);
+    expect(request.marks.single.state, EpisodeMarkState.watched);
   });
 
-  testWidgets('a future-dated episode does not pull a caught-up show back '
-      'to watching', (tester) async {
+  testWidgets('moving back clears the watched marks after the new position', (
+    tester,
+  ) async {
     final harness = await _open(
       tester,
       _show(
@@ -201,30 +320,69 @@ void main() {
         payload: {
           'currentSeason': 1,
           'currentEpisode': 5,
+          'marks': [
+            {
+              'seasonNumber': 1,
+              'episodeNumber': 7,
+              'state': 'watched',
+              'updatedAt': 1,
+            },
+          ],
           'tmdbData': {
-            'status': 'Returning Series',
+            'seasons': [_season(1, count: 8)],
+          },
+        },
+      ),
+    );
+    await _tapEpisode(tester, 'Episode title 2');
+    await _save(tester);
+
+    final request = harness.request!;
+    expect(request.payloadUpdates, {'currentSeason': 1, 'currentEpisode': 2});
+    expect(
+      [for (final m in request.marks) (m.episode, m.state)],
+      [(7, EpisodeMarkState.cleared)],
+    );
+  });
+
+  testWidgets('a special is marked, never a position', (tester) async {
+    final harness = await _open(
+      tester,
+      _show(
+        status: 'watching',
+        payload: {
+          'currentSeason': 2,
+          'currentEpisode': 3,
+          'tmdbData': {
             'seasons': [
-              {
-                'season_number': 1,
-                'episode_count': 6,
-                'air_date': '2025-01-01',
-                'episodes': [
-                  for (var episode = 1; episode <= 5; episode++)
-                    {'episode_number': episode, 'air_date': '2026-01-01'},
-                  {'episode_number': 6, 'air_date': '2099-01-01'},
-                ],
-              },
+              _season(0, count: 2, name: 'Specials'),
+              _season(1, count: 4),
+              _season(2, count: 4),
             ],
           },
         },
       ),
     );
+    await _tap(tester, find.byType(DropdownButtonFormField<int>));
+    await tester.tap(find.text('Specials (2020)').last);
+    await tester.pumpAndSettle();
+    expect(find.text('None of this season'), findsNothing);
+
+    // The row opens the choices rather than moving the position.
+    await _tap(tester, find.text('Episode title 2'));
+    await _tap(tester, find.text('Watched'));
     await _save(tester);
 
     final request = harness.request!;
-    expect(request.status, 'watching');
-    expect(request.payloadUpdates['currentEpisode'], 5);
-    expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E5');
+    expect(request.payloadUpdates, isEmpty);
+    expect(request.marks, [
+      (
+        season: 0,
+        episode: 2,
+        state: EpisodeMarkState.watched,
+        tmdbEpisodeId: 2,
+      ),
+    ]);
   });
 
   testWidgets('without TMDB data the season and episode are typed in', (
@@ -244,87 +402,8 @@ void main() {
 
     final request = harness.request!;
     expect(request.status, 'watching');
-    expect(request.payloadUpdates['currentSeason'], 4);
-    expect(request.payloadUpdates['currentEpisode'], 2);
-    expect(
-      request.payloadUpdates.containsKey('lastAcknowledgedEpisode'),
-      isFalse,
-    );
+    expect(request.payloadUpdates, {'currentSeason': 4, 'currentEpisode': 2});
     expect(harness.fetchedSeasons, isEmpty);
-  });
-
-  testWidgets('stored episodes fill the pickers, and a future one cannot be '
-      'picked', (tester) async {
-    final harness = await _open(
-      tester,
-      _show(
-        status: 'watching',
-        service: null,
-        payload: {
-          'tmdbId': 7,
-          'currentSeason': 1,
-          'currentEpisode': 0,
-          'tmdbData': {
-            'watch_providers': {
-              'flatrate': [
-                {'provider_name': 'Netflix', 'display_priority': 1},
-              ],
-            },
-            'seasons': [
-              {
-                'season_number': 1,
-                'name': 'Season 1',
-                'episode_count': 2,
-                'air_date': '2025-01-01',
-                'episodes': [
-                  {
-                    'episode_number': 1,
-                    'name': 'Pilot',
-                    'air_date': '2025-01-01',
-                  },
-                  {
-                    'episode_number': 2,
-                    'name': 'Future Episode',
-                    'air_date': '2099-01-01',
-                  },
-                ],
-              },
-            ],
-          },
-        },
-      ),
-      sources: const [
-        LocalSource(
-          id: 'hulu',
-          profileId: 'profile-1',
-          name: 'Hulu',
-          type: 'streaming',
-          isActive: true,
-          updatedAt: 1782864000000,
-        ),
-      ],
-    );
-
-    expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
-    expect(find.byType(ServicePicker), findsOneWidget);
-    expect(find.text('Suggested: Netflix'), findsOneWidget);
-    expect(harness.fetchedSeasons, isEmpty, reason: 'episodes are stored');
-
-    await _tap(tester, find.byType(DropdownButtonFormField<int>).last);
-    expect(find.text('Ep 1: Pilot'), findsOneWidget);
-    // Tapping the future episode picks nothing: the menu stays open.
-    await tester.tap(find.text('Ep 2 — 2099-01-01').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Ep 1: Pilot').last);
-    await tester.pumpAndSettle();
-    await _save(tester);
-
-    final request = harness.request!;
-    expect(request.payloadUpdates['currentEpisode'], 1);
-    expect(request.status, 'watching');
-    expect(request.payloadUpdates['lastAcknowledgedEpisode'], 'S1E1');
-    // The TMDB suggestion is only a hint: no service was picked.
-    expect(request.service, isNull);
   });
 
   testWidgets('a season stored with only a count loads its episodes', (
@@ -351,16 +430,25 @@ void main() {
         },
       ),
       fetchedEpisodes: const [
-        {'episode_number': 1, 'name': 'Return', 'air_date': '2020-01-01'},
-        {'episode_number': 2, 'name': 'Finale', 'air_date': '2020-01-08'},
+        {
+          'id': 51,
+          'episode_number': 1,
+          'name': 'Return',
+          'air_date': '2020-01-01',
+        },
+        {
+          'id': 52,
+          'episode_number': 2,
+          'name': 'Finale',
+          'air_date': '2020-01-08',
+        },
       ],
     );
     expect(harness.fetchedSeasons, [2]);
 
-    await _pickEpisode(tester, 'Ep 1: Return');
+    await _tap(tester, find.text('Return'));
     await _save(tester);
     expect(harness.request!.payloadUpdates['currentEpisode'], 1);
-    expect(harness.request!.status, 'watching');
   });
 
   testWidgets('offline, a season stored with only a count still lists its '
@@ -389,7 +477,7 @@ void main() {
     );
     expect(harness.fetchedSeasons, [2]);
 
-    await _pickEpisode(tester, 'Ep 2');
+    await _tap(tester, find.text('Episode 2'));
     await _save(tester);
     expect(harness.request!.payloadUpdates['currentEpisode'], 2);
   });
@@ -403,6 +491,7 @@ void main() {
     final unmoved = await _open(tester, show);
     await _save(tester);
     expect(unmoved.request!.status, 'want-to-watch');
+    expect(unmoved.request!.payloadUpdates, isEmpty);
 
     final moved = await _open(tester, show);
     await tester.enterText(find.byType(TextField).at(1), '4');

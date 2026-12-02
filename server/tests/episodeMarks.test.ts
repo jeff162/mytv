@@ -270,6 +270,52 @@ test("a refused position takes its marks with it", async () => {
   ]);
 });
 
+test("a device's show update carries its marks, refused with its position", async () => {
+  await push(mark({ state: "watched", episodeNumber: 8 }), "s:1:8");
+  db.exec("UPDATE shows SET currentEpisode = 6, progressVersion = 5; DELETE FROM sync_operations;");
+  const clear = edit({ episodeNumber: 8, state: "cleared", updatedAt: 2000 });
+  const back = { currentSeason: 1, currentEpisode: 3, marks: [clear] };
+  assert.deepEqual(await pushShow("update", "s", { ...back, baseVersions: { progress: 4 } }), [
+    { operationId: `op-${sent}`, error: "stale show progress version" },
+  ]);
+  assert.equal((stored()[0] as any).state, "watched");
+  assert.deepEqual(logged(), []);
+
+  assert.deepEqual(await pushShow("update", "s", { ...back, baseVersions: { progress: 5 } }), []);
+  assert.equal((stored()[0] as any).state, "cleared");
+  assert.equal(showRow().currentEpisode, 3);
+  // Devices are sent the show as stored, and each mark as its own row.
+  const pulled = (await get("/api/sync/pull?since=0&deviceId=other")).operations;
+  assert.deepEqual(
+    pulled.map((op: any) => [op.entityType, op.entityId, "marks" in op.payload]),
+    [
+      ["show", "s", false],
+      ["episode_mark", "s:1:8", false],
+    ],
+  );
+});
+
+test("a device's watched mark is watching; a mark that cannot be used refuses the update", async () => {
+  const before = showRow();
+  assert.deepEqual(
+    await pushShow("update", "s", { marks: [edit({ state: "watched", updatedAt: 1001 })] }),
+    [],
+  );
+  assert.ok(showRow().lastWatchedAt > 0);
+  assert.equal(showRow().progressVersion, before.progressVersion);
+
+  const errors = await pushShow("update", "s", {
+    currentEpisode: 9,
+    marks: [edit({ updatedAt: 1002 }), edit({ state: "maybe" })],
+  });
+  assert.deepEqual(
+    errors.map((e: any) => e.error),
+    ["invalid show episode marks"],
+  );
+  assert.equal(showRow().currentEpisode, 0);
+  assert.equal((stored()[0] as any).updatedAt, 1001);
+});
+
 test("marks alone are stored, and only a watched one is watching", async () => {
   const before = showRow();
   assert.equal((await patch({ marks: [edit()] })).status, 200);

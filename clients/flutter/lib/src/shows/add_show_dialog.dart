@@ -323,7 +323,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
       _tmdbData = tmdbData;
       _suggestions = suggestions;
       _service = suggestions.single ?? '';
-      _season = firstRegularSeason(seasonOptions(tmdbData)) ?? 1;
+      _season = firstRegularSeason(_startingSeasons(tmdbData)) ?? 1;
       _episode = 0;
       _caughtUp = false;
       _step = _Step.confirm;
@@ -405,6 +405,12 @@ class _AddShowDialogState extends State<_AddShowDialog> {
     });
   }
 
+  /// Specials are not offered: Last Episode would say nothing about whether
+  /// the specials before it were watched, so they are marked in Update
+  /// Progress instead.
+  List<SeasonOption> _startingSeasons(Map<String, Object?>? tmdbData) =>
+      withoutSpecials(seasonOptions(tmdbData));
+
   bool get _canSave =>
       !_loading &&
       (_step == _Step.confirm ||
@@ -413,7 +419,7 @@ class _AddShowDialogState extends State<_AddShowDialog> {
 
   /// Where a show not started is: its first regular season, or 1.
   int get _firstSeason => _step == _Step.confirm
-      ? firstRegularSeason(seasonOptions(_tmdbData)) ?? 1
+      ? firstRegularSeason(_startingSeasons(_tmdbData)) ?? 1
       : 1;
 
   /// A position or being caught up starts the show without being told to.
@@ -633,7 +639,9 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   Widget _buildDetails() {
     final confirm = _step == _Step.confirm;
     final tmdbData = _tmdbData;
-    final seasons = confirm ? seasonOptions(tmdbData) : const <SeasonOption>[];
+    final seasons = confirm
+        ? _startingSeasons(tmdbData)
+        : const <SeasonOption>[];
     final episodes = confirm
         ? episodeOptionsForSeason(tmdbData, _season)
         : const <EpisodeOption>[];

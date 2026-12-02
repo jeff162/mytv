@@ -1238,24 +1238,65 @@ class LocalDatabase {
     bool force = false,
   }) async {
     final db = await _requireDb();
-    return db.transaction((txn) async {
-      final existing = await txn.query(
-        'episode_marks',
-        columns: ['updatedAt', 'tmdbEpisodeId'],
-        where: 'id = ?',
-        whereArgs: [mark.id],
-      );
-      final storedAt = _asIntValue(existing.firstOrNull?['updatedAt']);
-      if (!force && storedAt != null) {
-        if (storedAt > mark.updatedAt) return false;
-        if (storedAt == mark.updatedAt && !orEqual) return false;
+    return db.transaction(
+      (txn) => _storeEpisodeMarkIn(txn, mark, orEqual: orEqual, force: force),
+    );
+  }
+
+  Future<bool> _storeEpisodeMarkIn(
+    DatabaseExecutor txn,
+    LocalEpisodeMark mark, {
+    required bool orEqual,
+    bool force = false,
+  }) async {
+    final existing = await txn.query(
+      'episode_marks',
+      columns: ['updatedAt', 'tmdbEpisodeId'],
+      where: 'id = ?',
+      whereArgs: [mark.id],
+    );
+    final storedAt = _asIntValue(existing.firstOrNull?['updatedAt']);
+    if (!force && storedAt != null) {
+      if (storedAt > mark.updatedAt) return false;
+      if (storedAt == mark.updatedAt && !orEqual) return false;
+    }
+    await txn.insert('episode_marks', {
+      ...mark.toRow(),
+      'tmdbEpisodeId':
+          mark.tmdbEpisodeId ?? existing.firstOrNull?['tmdbEpisodeId'],
+    }, conflictAlgorithm: ConflictAlgorithm.replace);
+    return true;
+  }
+
+  /// Stores an edit made on this device in one transaction: [show] as edited
+  /// (when it changed), the [marks] that change with it, and the queued
+  /// [operations] that send them, so none is left without the others. A
+  /// mark is left out where an edit as new is stored, which the server
+  /// refuses too.
+  Future<void> storeLocalEdit({
+    LocalShow? show,
+    List<LocalEpisodeMark> marks = const [],
+    required List<LocalSyncQueueItem> operations,
+  }) async {
+    final db = await _requireDb();
+    await db.transaction((txn) async {
+      if (show != null) {
+        await txn.insert(
+          'shows',
+          _showRow(show),
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
       }
-      await txn.insert('episode_marks', {
-        ...mark.toRow(),
-        'tmdbEpisodeId':
-            mark.tmdbEpisodeId ?? existing.firstOrNull?['tmdbEpisodeId'],
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
-      return true;
+      for (final mark in marks) {
+        await _storeEpisodeMarkIn(txn, mark, orEqual: false);
+      }
+      for (final item in operations) {
+        await txn.insert(
+          'sync_queue',
+          _queueRow(item),
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
     });
   }
 
@@ -1325,17 +1366,23 @@ class LocalDatabase {
 
   Future<void> enqueueOperation(LocalSyncQueueItem item) async {
     final db = await _requireDb();
-    await db.insert('sync_queue', {
-      'operationId': item.operationId,
-      'profileId': item.profileId,
-      'entityType': item.entityType,
-      'entityId': item.entityId,
-      'action': item.action,
-      'payloadJson': item.payloadJson,
-      'createdAt': item.createdAt,
-      'appliedAt': item.appliedAt,
-    }, conflictAlgorithm: ConflictAlgorithm.ignore);
+    await db.insert(
+      'sync_queue',
+      _queueRow(item),
+      conflictAlgorithm: ConflictAlgorithm.ignore,
+    );
   }
+
+  Map<String, Object?> _queueRow(LocalSyncQueueItem item) => {
+    'operationId': item.operationId,
+    'profileId': item.profileId,
+    'entityType': item.entityType,
+    'entityId': item.entityId,
+    'action': item.action,
+    'payloadJson': item.payloadJson,
+    'createdAt': item.createdAt,
+    'appliedAt': item.appliedAt,
+  };
 
   /// The profile's queued changes, oldest first. [entityTypes] keeps only
   /// those types; [excludeEntityTypes] leaves those out; [excludeHeld]

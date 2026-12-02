@@ -25,11 +25,20 @@ class EpisodeOption {
     required this.number,
     required this.label,
     required this.isAired,
+    this.title,
+    this.tmdbId,
   });
 
   final int number;
   final String label;
   final bool isAired;
+
+  /// Its name, or its air date while it has not aired, for Update Progress's
+  /// list; null when TMDB names it only by number.
+  final String? title;
+
+  /// TMDB's id, which a mark keeps.
+  final int? tmdbId;
 }
 
 /// Seasons in the web's `sortSeasonsByAirDate` order: extras first, then by
@@ -79,6 +88,13 @@ List<SeasonOption> seasonOptions(Map<String, Object?>? tmdbData) {
   });
   return [for (final entry in entries) entry.option];
 }
+
+/// The seasons a position can be in: all but the specials, whose episodes
+/// have marks.
+List<SeasonOption> withoutSpecials(List<SeasonOption> seasons) => [
+  for (final season in seasons)
+    if (season.number != 0) season,
+];
 
 /// Where a new show starts: the first regular season, because the list puts
 /// specials and extras first.
@@ -144,10 +160,16 @@ List<EpisodeOption> episodeOptionsForSeason(
           final suffix = airDate != null && !_hasAiredByDate(airDate)
               ? ' — $airDate'
               : (!defaultName && name != null ? ': $name' : '');
+          final aired = _hasAiredByDate(airDate);
+          final id = ShowPayloadHelper.asIntValue(episode['id']);
           return EpisodeOption(
             number: number,
             label: 'Ep $number$suffix',
-            isAired: _hasAiredByDate(airDate),
+            isAired: aired,
+            title: !aired
+                ? airDate
+                : (defaultName || (name?.trim().isEmpty ?? true) ? null : name),
+            tmdbId: id != null && id > 0 ? id : null,
           );
         })
         .whereType<EpisodeOption>()

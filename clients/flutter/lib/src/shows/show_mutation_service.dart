@@ -9,9 +9,14 @@ import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../tmdb/tmdb_models.dart';
 import '../tmdb/tmdb_service.dart';
+import 'episode_marks.dart';
 import 'movie_availability.dart';
 import 'show_payload_helper.dart';
+import 'show_status.dart';
 import 'title_identity.dart';
+
+/// Puts back a change of what has been watched.
+typedef ProgressUndo = Future<void> Function();
 
 class ShowMutationService {
   ShowMutationService({
@@ -184,61 +189,113 @@ class ShowMutationService {
     return showId;
   }
 
-  /// Reverses a Watched click by writing the pre-click progress onto the
-  /// show's current row, like the web's `updateShow(id, snapshot)`.
-  ///
-  /// It must not write [previousShow] back wholesale: that copy carries the
-  /// progress version from before the click, and by the time the user taps
-  /// Undo the Watched change has usually synced. The server would then see a
-  /// backwards move with a stale base version and reject it, and the next
-  /// sync would quietly put the watched progress back. Building on the
-  /// current row bases the undo on the version the server now holds.
-  Future<void> undoWatchedProgress(LocalShow previousShow) {
+  /// Watched on a card, from the show's stored progress: the episode after
+  /// the position moves it there, and an Up Next the position has passed is
+  /// marked watched ([watchedChoice]). Returns its undo.
+  Future<ProgressUndo?> markWatched(LocalShow show, {required int watchedAt}) {
     return _serializeShowEdit(() async {
-      final current = await _storedShow(previousShow);
-      final previous = ShowPayloadHelper.decodeObjectMap(previousShow.rawJson);
-      await _writeShowUpdate(
+      final current = await _storedShow(show);
+      final payload = ShowPayloadHelper.decodeObjectMap(current.rawJson);
+      final choice = watchedChoice(payload);
+      if (choice != null) {
+        final progress = ProgressState.of(payload);
+        return _writeProgress(
+          current,
+          service: current.service,
+          status: ShowStatus.watching,
+          isArchived: false,
+          payloadUpdates: {'lastWatchedAt': watchedAt},
+          marks: changedMarks(
+            progress.marks,
+            applyChoices(progress, [choice]).marks,
+          ),
+        );
+      }
+      final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
+        payload,
+        watchedAt: watchedAt,
+      );
+      return _writeProgress(
         current,
-        title: current.title,
         service: current.service,
-        status: previousShow.status,
-        isArchived: previousShow.isArchived,
-        payloadUpdates: {
-          'currentSeason': ShowPayloadHelper.asIntValue(
-            previous['currentSeason'],
-          ),
-          'currentEpisode': ShowPayloadHelper.asIntValue(
-            previous['currentEpisode'],
-          ),
-          'lastWatchedAt': ShowPayloadHelper.asIntValue(
-            previous['lastWatchedAt'],
-          ),
-        },
+        status:
+            ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
+            ShowStatus.watching,
+        isArchived: false,
+        payloadUpdates: progressUpdates,
       );
     });
   }
 
-  /// Advances the show one episode from its stored progress and returns the
-  /// row as it was before, which is what an undo restores.
-  Future<LocalShow> markWatched(LocalShow show, {required int watchedAt}) {
-    return _serializeShowEdit(() async {
-      final current = await _storedShow(show);
-      final progressUpdates = ShowPayloadHelper.watchedProgressUpdates(
-        ShowPayloadHelper.decodeObjectMap(current.rawJson),
-        watchedAt: watchedAt,
-      );
-      await _writeShowUpdate(
-        current,
-        title: current.title,
-        service: current.service,
-        status:
-            ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
-            'watching',
-        isArchived: false,
-        payloadUpdates: progressUpdates,
-      );
-      return current;
-    });
+  /// Writes a change of what has been watched: the show's fields and the
+  /// episodes whose mark changes with it ([changedMarks]). Returns its undo,
+  /// or null when nothing changed.
+  Future<ProgressUndo?> updateProgress(
+    LocalShow show, {
+    required String? service,
+    required String status,
+    required bool isArchived,
+    Map<String, Object?> payloadUpdates = const <String, Object?>{},
+    List<MarkChange> marks = const [],
+  }) {
+    return _serializeShowEdit(
+      () async => _writeProgress(
+        await _storedShow(show),
+        service: service,
+        status: status,
+        isArchived: isArchived,
+        payloadUpdates: payloadUpdates,
+        marks: marks,
+      ),
+    );
+  }
+
+  /// - Watching something (a new position or a watched mark) sets
+  ///   `lastWatchedAt`, as the server does, unless the change says it.
+  /// - The undo writes back only what the change wrote, `lastWatchedAt`
+  ///   included, onto the row as it is when Undo is tapped. Writing the row
+  ///   from before wholesale would carry the progress version from before
+  ///   the change, which has usually synced by then: the server would refuse
+  ///   the move back as stale, and the next sync would put the change back.
+  Future<ProgressUndo?> _writeProgress(
+    LocalShow current, {
+    required String? service,
+    required String status,
+    required bool isArchived,
+    required Map<String, Object?> payloadUpdates,
+    List<MarkChange> marks = const [],
+  }) async {
+    final before = ShowPayloadHelper.decodeObjectMap(current.rawJson);
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final updates = {...payloadUpdates};
+    if (!updates.containsKey('lastWatchedAt') &&
+        (ShowPayloadHelper.changesProgress(
+              before: before,
+              after: {...before, ...updates},
+            ) ||
+            marks.any((mark) => mark.state == EpisodeMarkState.watched))) {
+      updates['lastWatchedAt'] = now;
+    }
+    final written = await _writeShowUpdate(
+      current,
+      title: current.title,
+      service: service,
+      status: status,
+      isArchived: isArchived,
+      payloadUpdates: updates,
+      marks: marks,
+      now: now,
+    );
+    if (!written) return null;
+    final restored = restoredMarks(ProgressState.of(before).marks, marks);
+    return () => updateProgress(
+      current,
+      service: current.service,
+      status: current.status,
+      isArchived: current.isArchived,
+      payloadUpdates: {for (final key in updates.keys) key: before[key]},
+      marks: restored,
+    );
   }
 
   /// Fields not in [payloadUpdates] come from the stored row, so a stale
@@ -263,15 +320,24 @@ class ShowMutationService {
     });
   }
 
-  Future<void> _writeShowUpdate(
+  /// Stores and queues an edit of [show], with edits of its [marks]. Marks go
+  /// in the show's update, so a position the server refuses as stale takes
+  /// them with it: moving back clears marks, which would otherwise be lost
+  /// with the position where it was. Marks alone (a skip) are queued as their
+  /// own `episode_mark` changes, so a delete of the show elsewhere simply
+  /// wins, where an edit of the show would be a collision for the user.
+  /// Returns whether anything changed.
+  Future<bool> _writeShowUpdate(
     LocalShow show, {
     required String title,
     required String? service,
     required String status,
     required bool isArchived,
     Map<String, Object?> payloadUpdates = const <String, Object?>{},
+    List<MarkChange> marks = const [],
+    int? now,
   }) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+    final at = now ?? DateTime.now().millisecondsSinceEpoch;
     final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
     final payload = ShowPayloadHelper.buildShowPayload(
       id: show.id,
@@ -280,7 +346,7 @@ class ShowMutationService {
       service: service,
       status: status,
       isArchived: isArchived,
-      updatedAt: now,
+      updatedAt: at,
       existingPayload: existingPayload,
       payloadUpdates: payloadUpdates,
     );
@@ -288,8 +354,38 @@ class ShowMutationService {
       before: existingPayload,
       after: payload,
     );
+    final dated = datedMarks(
+      marks.isEmpty
+          ? const []
+          : await database.getEpisodeMarks(
+              profileId: show.profileId,
+              showId: show.id,
+            ),
+      marks,
+      profileId: show.profileId,
+      showId: show.id,
+      now: at,
+    );
     // Nothing the server keeps changed, so there is nothing to save or send.
-    if (operation == null) return;
+    if (operation == null && dated.isEmpty) return false;
+    if (operation == null) {
+      await database.storeLocalEdit(
+        marks: dated,
+        operations: [
+          for (final mark in dated)
+            LocalSyncQueueItem(
+              operationId: _uuid.v4(),
+              profileId: show.profileId,
+              entityType: 'episode_mark',
+              entityId: mark.id,
+              action: 'create',
+              payloadJson: jsonEncode(mark.toRow()),
+              createdAt: at,
+            ),
+        ],
+      );
+      return true;
+    }
     // Watch Later carries a version too, but does not move the progress.
     if (operation.containsKey('currentEpisode')) {
       // The server assigns progress versions; this is the one it will give
@@ -299,31 +395,44 @@ class ShowMutationService {
               1) +
           1;
     }
+    if (dated.isNotEmpty) {
+      operation['marks'] = [
+        for (final mark in dated)
+          {
+            'seasonNumber': mark.seasonNumber,
+            'episodeNumber': mark.episodeNumber,
+            'state': mark.state.name,
+            'tmdbEpisodeId': mark.tmdbEpisodeId,
+            'updatedAt': mark.updatedAt,
+          },
+      ];
+    }
 
-    await database.upsertShow(
-      LocalShow(
+    await database.storeLocalEdit(
+      show: LocalShow(
         id: show.id,
         profileId: show.profileId,
         title: ShowPayloadHelper.asStringValue(payload['title']) ?? title,
         status: ShowPayloadHelper.asStringValue(payload['status']) ?? status,
-        updatedAt: now,
+        updatedAt: at,
         service: ShowPayloadHelper.asStringValue(payload['service']),
         isArchived: isArchived,
         rawJson: jsonEncode(payload),
       ),
+      marks: dated,
+      operations: [
+        LocalSyncQueueItem(
+          operationId: _uuid.v4(),
+          profileId: show.profileId,
+          entityType: 'show',
+          entityId: show.id,
+          action: 'update',
+          payloadJson: jsonEncode(operation),
+          createdAt: at,
+        ),
+      ],
     );
-
-    await database.enqueueOperation(
-      LocalSyncQueueItem(
-        operationId: _uuid.v4(),
-        profileId: show.profileId,
-        entityType: 'show',
-        entityId: show.id,
-        action: 'update',
-        payloadJson: jsonEncode(operation),
-        createdAt: now,
-      ),
-    );
+    return true;
   }
 
   Future<void> deleteShow(LocalShow show) async {

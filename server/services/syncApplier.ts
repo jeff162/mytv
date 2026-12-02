@@ -17,7 +17,12 @@ import type { SourceRow } from "../db/types";
 import { normalizeSourceLinks, validateSourceLinks } from "../sourceRelations";
 import { getSourceScopeId } from "../sourceScope";
 import { readPictureFields } from "./profileCreation";
-import { hasMarkedShow, recordEpisodeMarks, storeEpisodeMark } from "./episodeMarks";
+import {
+  hasMarkedShow,
+  readEpisodeMarkEdits,
+  recordEpisodeMarks,
+  storeEpisodeMark,
+} from "./episodeMarks";
 import { insertRecommender } from "./recommenders";
 import { episodeMarkId, readEpisodeMark, specialsWatched } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
@@ -123,6 +128,11 @@ function applyShowOperation(
   if (operation.action === "update") {
     if (!payload) return { status: "skipped", reason: "missing show update payload" };
     const updates = normalizeShowUpdatePayload(payload);
+    // `marks` are edits of the show's marks that go with the change, as in
+    // the web's PATCH (server/routes/shows.ts): a position refused as stale
+    // below takes them with it.
+    const marks = readEpisodeMarkEdits(id, payload.marks);
+    if (!marks) return { status: "skipped", reason: "invalid show episode marks" };
     // Not a position, so it moves nothing (src/lib/episodeMarks.ts).
     const specials = specialsWatched(
       updates.currentSeason,
@@ -132,6 +142,10 @@ function applyShowOperation(
     if (specials) {
       delete updates.currentSeason;
       delete updates.currentEpisode;
+      marks.push(...specials);
+    }
+    if (marks.some((mark) => mark.state === "watched") && updates.lastWatchedAt === undefined) {
+      updates.lastWatchedAt = operation.createdAt;
     }
     const changesProgress = hasAnyKey(updates, ["currentSeason", "currentEpisode"]);
     const baseVersions = readBaseVersions(payload);
@@ -149,8 +163,11 @@ function applyShowOperation(
     if (existingShow && isStaleWatchLater(updates, baseVersions.progress ?? null, existingShow)) {
       return { status: "skipped", reason: STALE_WATCH_LATER };
     }
-    if (specials && existingShow) {
-      recordEpisodeMarks(context.accountId, context.profileId, id, specials);
+    // Each mark is judged on its own, newest edit winning, so one losing to
+    // a newer edit made elsewhere leaves the rest, and the device takes the
+    // newer one when it pulls.
+    if (marks.length > 0 && existingShow) {
+      recordEpisodeMarks(context.accountId, context.profileId, id, marks);
     }
     // A versioned progress edit was judged above, with the watch time it
     // brings; every other field goes to the newest edit of that field.
@@ -161,7 +178,7 @@ function applyShowOperation(
       changesProgress && baseVersions.progress != null ? VERSIONED_PROGRESS_FIELDS : undefined,
     );
     if (Object.keys(kept).length === 0) {
-      return specials && existingShow
+      return marks.length > 0 && existingShow
         ? { status: "applied", canonicalPayload: showPayload(id, context.profileId) }
         : { status: "skipped", reason: "stale show update" };
     }
@@ -173,8 +190,9 @@ function applyShowOperation(
     }
     const lost = lostFields(updates, kept);
     const keptProgress = hasAnyKey(kept, ["currentSeason", "currentEpisode"]);
-    if (keptProgress || kept.isArchived === 1) {
-      kept.lastWatchedAt = kept.lastWatchedAt || operation.createdAt;
+    // An undo sends its own, which may be null, as in the web's PATCH.
+    if ((keptProgress || kept.isArchived === 1) && kept.lastWatchedAt === undefined) {
+      kept.lastWatchedAt = operation.createdAt;
     }
     if (keptProgress) {
       kept.progressVersion = (existingShow?.progressVersion ?? 0) + 1;

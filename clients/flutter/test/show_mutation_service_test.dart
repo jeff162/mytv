@@ -7,6 +7,7 @@ import 'package:http/testing.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/security/secure_settings_service.dart';
+import 'package:mytv_flutter/src/shows/episode_marks.dart';
 import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
@@ -205,10 +206,9 @@ void main() {
         Future<LocalShow> current() async =>
             (await database.getShow(profileId: profileId, id: showId))!;
 
-        Future<void> markWatched(LocalShow show, int episode) {
-          return service.updateShow(
+        Future<ProgressUndo?> markWatched(LocalShow show, int episode) {
+          return service.updateProgress(
             show,
-            title: show.title,
             service: null,
             status: 'watching',
             isArchived: false,
@@ -225,10 +225,9 @@ void main() {
         }
 
         await markWatched(await current(), 2);
-        final beforeSecondClick = await current();
-        await markWatched(beforeSecondClick, 3);
+        final undo = await markWatched(await current(), 3);
 
-        await service.undoWatchedProgress(beforeSecondClick);
+        await undo!();
 
         final queued = await database.getQueuedOperations(profileId: profileId);
         final undoPayload =
@@ -291,15 +290,12 @@ void main() {
           {'progress': 31},
           {'progress': 32},
         ]);
-        // Each tap's undo restores the row from just before that tap.
-        expect(
-          taps.map(
-            (show) => ShowPayloadHelper.decodeObjectMap(
-              show.rawJson,
-            )['currentEpisode'],
-          ),
-          [0, 1],
+        // The second tap's undo restores the row from just before it.
+        await taps[1]!();
+        final stored = ShowPayloadHelper.decodeObjectMap(
+          (await database.getShow(profileId: profileId, id: showId))!.rawJson,
         );
+        expect(stored['currentEpisode'], 1);
       },
     );
 
@@ -405,6 +401,191 @@ void main() {
         expect(queuedPayload['isArchived'], isFalse);
       },
     );
+
+    group('episode marks', () {
+      const profileId = 'marks-profile';
+      const showId = 'marks-show';
+      late ShowMutationService service;
+
+      setUp(() async {
+        await database.resetAllData();
+        service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(database: database),
+          profileIdProvider: () async => profileId,
+        );
+      });
+
+      Future<LocalShow> storeShow(Map<String, Object?> fields) async {
+        final show = LocalShow(
+          id: showId,
+          profileId: profileId,
+          title: 'Marked',
+          status: 'watching',
+          updatedAt: 1000,
+          rawJson: jsonEncode({
+            'id': showId,
+            'profileId': profileId,
+            'title': 'Marked',
+            'status': 'watching',
+            'progressVersion': 4,
+            'lastWatchedAt': 900,
+            'tmdbData': {
+              'seasons': [
+                {
+                  'season_number': 1,
+                  'episode_count': 8,
+                  'episodes': [
+                    for (var n = 1; n <= 8; n++)
+                      {
+                        'id': 100 + n,
+                        'episode_number': n,
+                        'air_date': '2020-01-01',
+                      },
+                  ],
+                },
+              ],
+            },
+            ...fields,
+          }),
+        );
+        await database.upsertShow(show);
+        return (await database.getShow(profileId: profileId, id: showId))!;
+      }
+
+      Future<Map<int, EpisodeMarkState>> marks() async => {
+        for (final mark in await database.getEpisodeMarks(profileId: profileId))
+          mark.episodeNumber: mark.state,
+      };
+      Future<List<(String, Map<String, dynamic>)>> queued() async => [
+        for (final item in await database.getQueuedOperations(
+          profileId: profileId,
+        ))
+          (
+            item.entityType,
+            jsonDecode(item.payloadJson!) as Map<String, dynamic>,
+          ),
+      ];
+      Future<Map<String, Object?>> stored() async =>
+          ShowPayloadHelper.decodeObjectMap(
+            (await database.getShow(profileId: profileId, id: showId))!.rawJson,
+          );
+      MarkChange change(int episode, EpisodeMarkState state) => (
+        season: 1,
+        episode: episode,
+        state: state,
+        tmdbEpisodeId: 100 + episode,
+      );
+
+      test('marks go in the show update that moves the position, and the '
+          'undo puts both back', () async {
+        await database.storeEpisodeMark(
+          const LocalEpisodeMark(
+            profileId: profileId,
+            showId: showId,
+            seasonNumber: 1,
+            episodeNumber: 7,
+            state: EpisodeMarkState.watched,
+            updatedAt: 5000,
+          ),
+        );
+        final show = await storeShow({'currentSeason': 1, 'currentEpisode': 5});
+        final progress = ProgressState.of(
+          ShowPayloadHelper.decodeObjectMap(show.rawJson),
+        );
+        final back = applyChoices(progress, [
+          const EpisodeChoice(EpisodeChoiceKind.upTo, season: 1, episode: 2),
+        ]);
+        final undo = await service.updateProgress(
+          show,
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          payloadUpdates: const {'currentSeason': 1, 'currentEpisode': 2},
+          marks: changedMarks(progress.marks, back.marks),
+        );
+
+        expect(await marks(), {7: EpisodeMarkState.cleared});
+        final [(type, payload)] = await queued();
+        expect(type, 'show');
+        expect(payload['currentEpisode'], 2);
+        expect(payload['baseVersions'], {'progress': 4});
+        expect(payload['marks'], [
+          {
+            'seasonNumber': 1,
+            'episodeNumber': 7,
+            'state': 'cleared',
+            'tmdbEpisodeId': null,
+            // After the stored edit, whatever the clock says.
+            'updatedAt': greaterThan(5000),
+          },
+        ]);
+        expect(payload['lastWatchedAt'], greaterThan(900));
+
+        await undo!();
+        expect(await marks(), {7: EpisodeMarkState.watched});
+        expect((await stored())['currentEpisode'], 5);
+        expect((await stored())['lastWatchedAt'], 900);
+        final undone = (await queued()).last;
+        expect(undone.$1, 'show');
+        expect((undone.$2['marks'] as List).single['state'], 'watched');
+      });
+
+      test('a skip alone is its own change, and is not a watch', () async {
+        final show = await storeShow({'currentSeason': 1, 'currentEpisode': 2});
+        final undo = await service.updateProgress(
+          show,
+          service: null,
+          status: 'watching',
+          isArchived: false,
+          marks: [change(4, EpisodeMarkState.skipped)],
+        );
+
+        expect(await marks(), {4: EpisodeMarkState.skipped});
+        final [(type, payload)] = await queued();
+        expect(type, 'episode_mark');
+        expect(payload['tmdbEpisodeId'], 104);
+        expect((await stored())['lastWatchedAt'], 900);
+
+        await undo!();
+        expect(await marks(), {4: EpisodeMarkState.cleared});
+      });
+
+      test('Watched on an Up Next before the position marks it', () async {
+        final show = await storeShow({
+          'currentSeason': 1,
+          'currentEpisode': 8,
+          'status': 'caught-up',
+        });
+        await database.storeEpisodeMark(
+          const LocalEpisodeMark(
+            profileId: profileId,
+            showId: showId,
+            seasonNumber: 1,
+            episodeNumber: 3,
+            state: EpisodeMarkState.unwatched,
+            updatedAt: 500,
+          ),
+        );
+
+        final undo = await service.markWatched(show, watchedAt: 7000);
+
+        expect(await marks(), {3: EpisodeMarkState.watched});
+        final [(type, payload)] = await queued();
+        expect(type, 'show');
+        expect(payload.containsKey('currentEpisode'), isFalse);
+        expect(payload['lastWatchedAt'], 7000);
+        expect(
+          (payload['marks'] as List).single,
+          containsPair('tmdbEpisodeId', 103),
+        );
+        expect(ShowPayloadHelper.nextWatchableEpisode(await stored()), isNull);
+
+        await undo!();
+        expect(await marks(), {3: EpisodeMarkState.unwatched});
+        expect((await stored())['lastWatchedAt'], 900);
+      });
+    });
 
     group('TMDB refresh', () {
       // Three shows, TMDB ids 1 to 3; [respond] answers TMDB by id.

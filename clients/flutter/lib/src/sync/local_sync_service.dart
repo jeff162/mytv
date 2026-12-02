@@ -1150,31 +1150,44 @@ class LocalSyncService {
   }
 
   /// The server's marks, as the snapshot pass does its other rows: one with a
-  /// change queued here keeps this device's version. An authoritative pass
-  /// also removes marks the server lacks, except those of a show it lacks, as
-  /// for recommenders. [showIds] are the server's shows.
+  /// change queued here keeps this device's version, and so do the marks of a
+  /// show with a change queued, which may carry them (`ShowMutationService`).
+  /// A show update the server refused is no longer queued, so its marks give
+  /// way to the server's with its position. An authoritative pass also
+  /// removes marks the server lacks, except those of a show it lacks, as for
+  /// recommenders. [showIds] are the server's shows.
   Future<void> _seedEpisodeMarks(
     List<Map<String, Object?>> rows, {
     required Set<String> showIds,
     required bool authoritative,
   }) async {
+    final pendingShows = <String, bool>{};
+    Future<bool> showPending(String showId) async =>
+        pendingShows[showId] ??= await database.hasPendingOperationForEntity(
+          profileId: profileId,
+          entityType: 'show',
+          entityId: showId,
+        );
     final retained = <String>{};
     for (final row in rows) {
       final mark = LocalEpisodeMark.read(row, profileId: profileId);
       if (mark == null) continue;
       retained.add(mark.id);
-      if (await database.hasPendingOperationForEntity(
-        profileId: profileId,
-        entityType: _markEntityType,
-        entityId: mark.id,
-      )) {
+      if (await showPending(mark.showId) ||
+          await database.hasPendingOperationForEntity(
+            profileId: profileId,
+            entityType: _markEntityType,
+            entityId: mark.id,
+          )) {
         continue;
       }
       await _applyEpisodeMark(mark, force: authoritative);
     }
     if (!authoritative) return;
     for (final mark in await database.getEpisodeMarks(profileId: profileId)) {
-      if (!showIds.contains(mark.showId)) retained.add(mark.id);
+      if (!showIds.contains(mark.showId) || await showPending(mark.showId)) {
+        retained.add(mark.id);
+      }
     }
     await database.deleteEntitiesNotIn(
       table: 'episode_marks',

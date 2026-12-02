@@ -231,6 +231,52 @@ void main() {
     });
   });
 
+  test('marks sent in a show update stay while it is queued, and give way to '
+      "the server's when it is refused", () async {
+    await storeShow();
+    // Moving back cleared the mark on episode 5 and skipped episode 6.
+    final edits = [
+      mark(5, state: EpisodeMarkState.cleared, updatedAt: 3000),
+      mark(6, updatedAt: 3000),
+    ];
+    await database.storeLocalEdit(
+      marks: edits,
+      operations: [
+        LocalSyncQueueItem(
+          operationId: 'back',
+          profileId: _profileId,
+          entityType: 'show',
+          entityId: 's',
+          action: 'update',
+          payloadJson: jsonEncode({
+            'id': 's',
+            'currentSeason': 1,
+            'currentEpisode': 1,
+            'baseVersions': {'progress': 1},
+            'marks': [for (final m in edits) m.toRow()],
+          }),
+          createdAt: 3000,
+        ),
+      ],
+    );
+    final serverMarks = [
+      mark(5, state: EpisodeMarkState.watched, updatedAt: 2000),
+    ];
+    final edited = {5: EpisodeMarkState.cleared, 6: EpisodeMarkState.skipped};
+
+    await service(
+      marks: serverMarks,
+    ).seedFromServerSnapshot(authoritative: true);
+    expect(await stored(), edited);
+
+    await service(
+      marks: serverMarks,
+      refuseWith: 'stale show progress version',
+    ).pushQueuedOperations();
+    expect(await queue(), isEmpty);
+    expect(await stored(), {5: EpisodeMarkState.watched});
+  });
+
   test('the new episode count leaves out marked episodes', () {
     int? count(List<LocalEpisodeMark> marks) =>
         ShowPayloadHelper.newReleaseBadge({

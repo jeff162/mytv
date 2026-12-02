@@ -1012,13 +1012,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _toasts.show(message);
   }
 
-  void _showWatchedUndoToast(LocalShow previousShow) {
-    _toasts.undo(
-      'Marked watched: ${previousShow.title}',
-      () => unawaited(_undoMarkShowWatched(previousShow)),
-    );
-  }
-
   bool _needsProfileSetup(HomeSnapshot data) {
     final activeProfileId = _activeProfileId ?? data.session.activeProfileId;
     if (activeProfileId == null || activeProfileId.isEmpty) {
@@ -1090,17 +1083,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     if (request == null) return;
     await _maybeCreateServiceSource(request.service, data.sources);
-    await _updateLocalShow(
+    final undo = await _showMutationService.updateProgress(
       show,
-      title: show.title,
       service: request.service,
       status: request.status,
       isArchived: show.isArchived,
       payloadUpdates: request.payloadUpdates,
+      marks: request.marks,
     );
+    _refreshSnapshot();
+    _requestOpportunisticSync();
 
-    if (mounted) {
-      _showMessage('Show progress updated locally and queued for sync.');
+    if (mounted && undo != null) {
+      _toasts.undo(
+        'Updated: ${show.title}',
+        () => unawaited(_undoProgress(undo)),
+      );
     }
   }
 
@@ -3120,19 +3118,22 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _markShowWatched(LocalShow show) async {
-    final previousShow = await _showMutationService.markWatched(
+    final undo = await _showMutationService.markWatched(
       show,
       watchedAt: DateTime.now().millisecondsSinceEpoch,
     );
     _refreshSnapshot();
     _requestOpportunisticSync(initialDebounceDelay: _watchedSyncDebounceDelay);
 
-    if (!mounted) return;
-    _showWatchedUndoToast(previousShow);
+    if (!mounted || undo == null) return;
+    _toasts.undo(
+      'Marked watched: ${show.title}',
+      () => unawaited(_undoProgress(undo)),
+    );
   }
 
-  Future<void> _undoMarkShowWatched(LocalShow previousShow) async {
-    await _showMutationService.undoWatchedProgress(previousShow);
+  Future<void> _undoProgress(ProgressUndo undo) async {
+    await undo();
     _refreshSnapshot();
     _requestOpportunisticSync();
   }

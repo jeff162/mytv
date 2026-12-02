@@ -749,6 +749,23 @@ class ShowPayloadHelper {
     return null;
   }
 
+  /// TMDB's id for an episode in the stored data, which a mark keeps.
+  static int? storedEpisodeId(
+    Map<String, Object?>? tmdbData,
+    int seasonNumber,
+    int episodeNumber,
+  ) {
+    final seasons = tmdbData?['seasons'];
+    if (seasons is! List<dynamic>) return null;
+    final id = asIntValue(
+      _episodeByNumber(
+        _seasonByNumber(seasons, seasonNumber),
+        episodeNumber,
+      )?['id'],
+    );
+    return id != null && id > 0 ? id : null;
+  }
+
   static Map<String, Object?>? _episodeByNumber(
     Map<String, Object?>? season,
     int episodeNumber,
