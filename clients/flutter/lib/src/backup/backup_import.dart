@@ -62,7 +62,10 @@ Future<ImportFile> readImportFile(String text) async {
       );
     case FriendInviteBundle(:final name, :final profileId):
       return FriendInviteImportFile(name: name, profileId: profileId);
-    case BackupBundle() || UnreadableBundle() || DamagedBundle():
+    case BackupBundle() ||
+        UnreadableBundle() ||
+        DamagedBundle() ||
+        OtherVersionBundle():
       break;
   }
 

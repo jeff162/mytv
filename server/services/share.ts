@@ -102,9 +102,11 @@ export function shareMessage(code: ShareCode): string {
 
 export type ReadShareCode =
   | { ok: true; code: ShareCode }
-  // `notACode`: no share code at all, or one this version doesn't read.
+  // `notACode`: no share code at all.
+  // `newer` / `older`: a share code of a later or earlier version than this
+  // one, which updating MyTV at the receiving or sending end fixes.
   // `damaged`: a share code changed on the way, which sending it again fixes.
-  | { ok: false; reason: "notACode" | "damaged" };
+  | { ok: false; reason: "notACode" | "newer" | "older" | "damaged" };
 
 // Reads a code from pasted text (the whole message, or only its block) or
 // from the code's JSON already parsed, as a recommendations file is.
@@ -124,8 +126,10 @@ export function readShareCode(payload: unknown): ReadShareCode {
     return { ok: false, reason: typeof payload === "string" ? "damaged" : "notACode" };
   }
   const { integrityHash, ...content } = candidate as Record<string, unknown>;
-  if (content.type !== SHARE_CODE_TYPE || content.v !== SHARE_CODE_VERSION) {
-    return { ok: false, reason: "notACode" };
+  if (content.type !== SHARE_CODE_TYPE) return { ok: false, reason: "notACode" };
+  if (content.v !== SHARE_CODE_VERSION) {
+    if (typeof content.v !== "number") return { ok: false, reason: "damaged" };
+    return { ok: false, reason: content.v > SHARE_CODE_VERSION ? "newer" : "older" };
   }
   if (
     typeof integrityHash !== "string" ||

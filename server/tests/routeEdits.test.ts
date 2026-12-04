@@ -1447,10 +1447,7 @@ test("a share code changed on the way is refused", async () => {
     for (const payload of [armor(edited), edited, truncated]) {
       const response = await send(payload);
       assert.equal(response.status, 400);
-      assert.match(
-        String(((await response.json()) as { error: string }).error),
-        /changed on the way/,
-      );
+      assert.match(String(((await response.json()) as { error: string }).error), /corrupted/);
     }
     assert.equal(
       (db.prepare("SELECT COUNT(*) AS count FROM recommendations").get() as { count: number })
@@ -1486,7 +1483,7 @@ test("a profile's own share code is refused", async () => {
     });
     assert.equal(response.status, 400);
     const body = (await response.json()) as { error: string; refusedCode: boolean };
-    assert.match(body.error, /from you/);
+    assert.match(body.error, /You generated this bundle/);
     assert.equal(body.refusedCode, true);
   } finally {
     await new Promise<void>((resolve, reject) =>

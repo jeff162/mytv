@@ -229,7 +229,9 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
 
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
-        setState(() => _importError = 'No valid MyTV bundle found.');
+        setState(() => _importError = invalidBundleMessage);
+      case final OtherVersionBundle bundle:
+        setState(() => _importError = otherVersionMessage(bundle));
       case DamagedBundle():
         setState(
           () =>

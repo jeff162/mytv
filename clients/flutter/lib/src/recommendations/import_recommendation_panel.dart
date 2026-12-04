@@ -93,7 +93,9 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
 
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
-        setState(() => _error = 'Invalid format. Paste a valid MyTV bundle.');
+        setState(() => _error = invalidBundleMessage);
+      case final OtherVersionBundle bundle:
+        setState(() => _error = otherVersionMessage(bundle));
       case DamagedBundle():
         setState(() => _error = damagedShareCodeMessage);
       case BackupBundle():

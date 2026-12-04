@@ -17,7 +17,7 @@ export interface FriendDraft {
 export function unknownSenderPrompt(name: string): string {
   return (
     `This recommendation is from ${name}, who isn't in your Friend Network yet. ` +
-    `Add them? After adding them, you can click Import again.`
+    `Add them? After adding them, click Import again.`
   );
 }
 

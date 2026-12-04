@@ -215,8 +215,14 @@ class BackupBundle extends ImportedBundle {
   const BackupBundle();
 }
 
-/// Not a MyTV bundle, or a bundle this screen has no use for, such as a share
-/// code of another version.
+/// A share code of a later or earlier version than this one.
+class OtherVersionBundle extends ImportedBundle {
+  const OtherVersionBundle({required this.newer});
+
+  final bool newer;
+}
+
+/// Not a MyTV bundle, or a bundle this screen has no use for.
 class UnreadableBundle extends ImportedBundle {
   const UnreadableBundle();
 }
@@ -244,9 +250,11 @@ ImportedBundle readImportedBundle(String text) {
   final json = decoded.cast<String, Object?>();
   final type = json['type'];
   if (type == shareCodeType) {
-    return json['v'] == shareCodeVersion
-        ? ShareCodeBundle(json)
-        : const UnreadableBundle();
+    return switch (json['v']) {
+      shareCodeVersion => ShareCodeBundle(json),
+      final int v => OtherVersionBundle(newer: v > shareCodeVersion),
+      _ => const DamagedBundle(),
+    };
   }
   if (type == 'mytv-friend-invite') {
     return FriendInviteBundle(

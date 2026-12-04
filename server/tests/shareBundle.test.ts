@@ -57,7 +57,11 @@ test("a code that is not this version's, or was changed, is refused", () => {
   assert.deepEqual(readShareCode("no code here"), { ok: false, reason: "notACode" });
   assert.deepEqual(readShareCode(armor({ ...fixture.code, v: 1 })), {
     ok: false,
-    reason: "notACode",
+    reason: "older",
+  });
+  assert.deepEqual(readShareCode(armor({ ...fixture.code, v: 3 })), {
+    ok: false,
+    reason: "newer",
   });
   assert.deepEqual(readShareCode({ type: "mytv-backup-all" }), { ok: false, reason: "notACode" });
   assert.deepEqual(readShareCode(armor({ ...fixture.code, senderName: "Mallory" })), {

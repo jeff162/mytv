@@ -389,9 +389,19 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
+// What each unreadable code is told. Flutter's import_ui.dart has the same
+// wording.
+const SHARE_CODE_REFUSALS = {
+  notACode: "Invalid format. Paste a valid MyTV bundle.",
+  newer: "This bundle is from a newer version of MyTV. Update MyTV to import it.",
+  older:
+    "This bundle is from an older version of MyTV that this version can't read. Ask the sender to update MyTV and send it again.",
+  damaged: "The bundle is corrupted and cannot be imported. Ask the sender to send it again.",
+} as const;
+
 // A code this profile sent itself: its shows are its own, and its sender
 // can't be added as a friend.
-const OWN_SHARE_CODE_MESSAGE = "This share code is from you, so there's nothing to import.";
+const OWN_SHARE_CODE_MESSAGE = "You generated this bundle, there is nothing to import.";
 
 router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
   try {
@@ -399,13 +409,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     // so the web client shows it as it is (src/lib/api.ts).
     const read = readShareCode(req.body.payload);
     if (!read.ok) {
-      return res.status(400).json({
-        error:
-          read.reason === "damaged"
-            ? "This share code was changed on the way, so it can't be imported. Ask the sender to copy the whole message and send it again."
-            : "This isn't a share code this version of MyTV can read.",
-        refusedCode: true,
-      });
+      return res.status(400).json({ error: SHARE_CODE_REFUSALS[read.reason], refusedCode: true });
     }
     const { code } = read;
     if (code.senderId === req.profileId) {
@@ -433,7 +437,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     if (!shows) {
       return res.status(400).json({
         error:
-          "This share code holds a title this version of MyTV can't read. Update MyTV and try again.",
+          "The bundle contains an unknown Media Type. It may be from a more recent version. Update MyTV and try again.",
         refusedCode: true,
       });
     }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../contacts/friend_network_sheet.dart';
 import '../theme/mytv_theme.dart';
+import 'share_bundle.dart';
 
 /// What a backup pasted into an import box is told. Flutter cannot restore
 /// backups yet, so it points at the web app.
@@ -15,20 +16,32 @@ const backupImportMessage =
     'This is a backup file. Restore it from Settings > Manage Data.';
 
 /// The server's wording for the same refusals (`POST /api/share/import`).
+const invalidBundleMessage = 'Invalid format. Paste a valid MyTV bundle.';
+
+const newerBundleMessage =
+    'This bundle is from a newer version of MyTV. Update MyTV to import it.';
+
+const olderBundleMessage =
+    "This bundle is from an older version of MyTV that this version can't "
+    'read. Ask the sender to update MyTV and send it again.';
+
+String otherVersionMessage(OtherVersionBundle bundle) =>
+    bundle.newer ? newerBundleMessage : olderBundleMessage;
+
 const unreadableShareCodeMessage =
-    "This share code holds a title this version of MyTV can't read. "
+    "The bundle contains an unknown Media Type. It may be from a more recent version. "
     'Update MyTV and try again.';
 
 const damagedShareCodeMessage =
-    "This share code was changed on the way, so it can't be imported. Ask "
-    'the sender to copy the whole message and send it again.';
+    "The bundle is corrupted and cannot be imported. Ask "
+    'the sender to send it again.';
 
 const ownShareCodeMessage =
-    "This share code is from you, so there's nothing to import.";
+    "You generated this bundle, there is nothing to import.";
 
 String unknownSenderPrompt(String name) =>
     "This recommendation is from $name, who isn't in your Friend Network "
-    'yet. Add them? After adding them, you can click Import again.';
+    'yet. Add them? After adding them, click Import again.';
 
 /// The web's `offerToAddSender` (`src/lib/unknownSender.ts`). A share code
 /// names its sender, so an import of one from someone who isn't a friend yet

@@ -241,7 +241,7 @@ export const ContactSheet = ({
       // which says whether it is a share code damaged on the way.
       const damagedBlock = !parsedData && /MYTV BUNDLE/.test(text);
       if (!damagedBlock && (!parsedData || !parsedData.type)) {
-        setError("No valid MyTV bundle found.");
+        setError("Invalid format. Paste a valid MyTV bundle.");
         return;
       }
       if (parsedData?.type === "mytv-friend-invite") {

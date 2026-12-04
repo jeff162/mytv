@@ -87,10 +87,16 @@ void main() {
       readImportedBundle('Watch these!\n$message'),
       isA<ShareCodeBundle>(),
     );
-    // A share code of another version is not one this version reads.
+    // A share code of another version says which way it differs.
     expect(
-      readImportedBundle(armor({...code, 'v': 1})),
-      isA<UnreadableBundle>(),
+      (readImportedBundle(armor({...code, 'v': 1})) as OtherVersionBundle)
+          .newer,
+      isFalse,
+    );
+    expect(
+      (readImportedBundle(armor({...code, 'v': 3})) as OtherVersionBundle)
+          .newer,
+      isTrue,
     );
 
     final invite = readImportedBundle(
