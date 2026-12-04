@@ -389,6 +389,10 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
+// A code this profile sent itself: its shows are its own, and its sender
+// can't be added as a friend.
+const OWN_SHARE_CODE_MESSAGE = "This share code is from you, so there's nothing to import.";
+
 router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
   try {
     // `refusedCode` marks a refusal whose `error` is written for the user,
@@ -404,6 +408,9 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       });
     }
     const { code } = read;
+    if (code.senderId === req.profileId) {
+      return res.status(400).json({ error: OWN_SHARE_CODE_MESSAGE, refusedCode: true });
+    }
 
     const isDryRun = req.body.dryRun === true;
 

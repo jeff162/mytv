@@ -137,6 +137,11 @@ class DamagedShareCode extends ShareImportCheck {
   const DamagedShareCode();
 }
 
+/// The code is from this profile itself.
+class OwnShareCode extends ShareImportCheck {
+  const OwnShareCode();
+}
+
 /// No friend has the sender's profile id. The import offers to add them from
 /// the code.
 class UnknownSender extends ShareImportCheck {
@@ -212,6 +217,7 @@ class ShareImportService {
       return const DamagedShareCode();
     }
     final profileId = await _profileId();
+    if (senderId == profileId) return const OwnShareCode();
     final contact = (await database.getContacts(
       profileId: profileId,
     )).where((contact) => contact.friendProfileId == senderId).firstOrNull;

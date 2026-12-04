@@ -261,6 +261,14 @@ void main() {
     expect(await service.check(shareCode), isA<UnreadableShareCode>());
   });
 
+  test('a code from this profile itself is refused', () async {
+    final (service, profileId) = await seed();
+    expect(
+      await service.check(await code(senderId: profileId)),
+      isA<OwnShareCode>(),
+    );
+  });
+
   test('a code from someone who is not a friend asks to add them', () async {
     final (service, _) = await seed();
     final check = await service.check(await code(senderId: 'stranger'));

@@ -23,6 +23,9 @@ const damagedShareCodeMessage =
     "This share code was changed on the way, so it can't be imported. Ask "
     'the sender to copy the whole message and send it again.';
 
+const ownShareCodeMessage =
+    "This share code is from you, so there's nothing to import.";
+
 String unknownSenderPrompt(String name) =>
     "This recommendation is from $name, who isn't in your Friend Network "
     'yet. Add them? After adding them, you can click Import again.';

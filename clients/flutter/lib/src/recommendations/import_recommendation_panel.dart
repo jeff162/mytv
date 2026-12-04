@@ -115,6 +115,8 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       switch (check) {
         case DamagedShareCode():
           setState(() => _error = damagedShareCodeMessage);
+        case OwnShareCode():
+          setState(() => _error = ownShareCodeMessage);
         case UnknownSender(:final name, :final profileId):
           final draft = await offerToAddSender(
             context,

@@ -252,6 +252,11 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
                 () => _importError =
                     'Failed to import file: $damagedShareCodeMessage',
               );
+            case OwnShareCode():
+              setState(
+                () => _importError =
+                    'Failed to import file: $ownShareCodeMessage',
+              );
             case UnknownSender(:final name, :final profileId):
               final draft = await offerToAddSender(
                 context,

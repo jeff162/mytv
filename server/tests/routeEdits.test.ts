@@ -1466,6 +1466,35 @@ test("a share code changed on the way is refused", async () => {
   }
 });
 
+// Importing your own code is refused, even when an old friend entry names
+// this profile itself.
+test("a profile's own share code is refused", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-me', 'local', 'primary-user', 'Colin', 'primary-user')",
+    ).run();
+    const code = buildShareCode("primary-user", {
+      senderName: "Jamie",
+      shows: [{ title: "Severance", mediaType: "tv", tmdbId: 95396 }],
+      timestamp: 0,
+    });
+    const response = await fetch(`${baseUrl}/api/share/import`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ payload: shareMessage(code), dryRun: true }),
+    });
+    assert.equal(response.status, 400);
+    const body = (await response.json()) as { error: string; refusedCode: boolean };
+    assert.match(body.error, /from you/);
+    assert.equal(body.refusedCode, true);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 // The preview and the import follow the same rules: shows already in the
 // recommendations or library are skipped, and a show this friend sent
 // before comes through again (a deliberate re-send), called out in the
