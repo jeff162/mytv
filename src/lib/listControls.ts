@@ -19,7 +19,7 @@ import { compareLibraryNames } from "./libraryGroups";
 import { getDisplaySourceName } from "./sourceGraph";
 import { isMovie } from "./titleIdentity";
 import type { Show, Source } from "./types";
-import { getUnwatchedCount, hasAiredSeasonData } from "./utils";
+import { getRemainingCount, hasAiredSeasonData } from "./utils";
 
 export type ListSort =
   | "standard"
@@ -88,8 +88,7 @@ export function matchesSearch(title: string, search: string): boolean {
 export function sortTitles<T extends Show>(shows: T[], sort: ListSort, sources: Source[]): T[] {
   const newest = (value: (show: T) => number | null | undefined) => (a: T, b: T) =>
     (value(b) ?? 0) - (value(a) ?? 0);
-  const left = (show: T) =>
-    hasAiredSeasonData(show) ? (getUnwatchedCount(show) ?? Infinity) : Infinity;
+  const left = (show: T) => (hasAiredSeasonData(show) ? getRemainingCount(show) : Infinity);
   // An unwatched movie's service is where it was watched before it was
   // unarchived, not where it can be watched.
   const service = (show: T) =>

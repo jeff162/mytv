@@ -448,3 +448,39 @@ test("migration 39 converts season 0 positions and no other", () => {
   ]);
   old.close();
 });
+
+// --- Going through the specials ---
+
+test("whether the user is going through the specials is a show field that syncs", async () => {
+  const watching = () => showRow().watchingSpecials;
+  assert.equal(watching(), 0);
+  await patch({ watchingSpecials: true });
+  assert.equal(watching(), 1);
+  assert.equal((await patch({ watchingSpecials: "yes" })).status, 400);
+
+  assert.deepEqual(await pushShow("update", "s", { watchingSpecials: false }), []);
+  assert.equal(watching(), 0);
+  await pushShow("create", "n", { title: "N", mediaType: "tv", watchingSpecials: true });
+  assert.equal(
+    (db.prepare("SELECT watchingSpecials FROM shows WHERE id = 'n'").get() as any).watchingSpecials,
+    1,
+  );
+
+  // Devices are sent it as a flag, as for the show's other flags.
+  const { operations } = await get("/api/sync/pull?since=0&deviceId=other");
+  const sent = operations.filter((op: any) => op.entityType === "show").at(-1);
+  assert.equal(sent.payload.watchingSpecials, true);
+});
+
+test("migration 43 adds whether the user is going through the specials, unset", () => {
+  const old = new Database(":memory:");
+  buildBaseSchema(old);
+  old.exec("ALTER TABLE shows DROP COLUMN watchingSpecials");
+  old.exec("INSERT INTO shows (id, userId, profileId, title) VALUES ('a', 'local', 'p', 'A')");
+  old.pragma("user_version = 42");
+  applyMigrations(old, 43);
+  assert.deepEqual(old.prepare("SELECT watchingSpecials FROM shows").all(), [
+    { watchingSpecials: 0 },
+  ]);
+  old.close();
+});

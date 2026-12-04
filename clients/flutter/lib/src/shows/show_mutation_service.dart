@@ -196,6 +196,9 @@ class ShowMutationService {
     return _serializeShowEdit(() async {
       final current = await _storedShow(show);
       final payload = ShowPayloadHelper.decodeObjectMap(current.rawJson);
+      // Becoming caught up, or watching a special, changes what is set aside
+      // ([ShowPayloadHelper.progressRecord]); the undo puts it back too.
+      final acknowledgement = watchedRecord(payload);
       final choice = watchedChoice(payload);
       if (choice != null) {
         final progress = ProgressState.of(payload);
@@ -204,7 +207,7 @@ class ShowMutationService {
           service: current.service,
           status: ShowStatus.watching,
           isArchived: false,
-          payloadUpdates: {'lastWatchedAt': watchedAt},
+          payloadUpdates: {'lastWatchedAt': watchedAt, ...acknowledgement},
           marks: changedMarks(
             progress.marks,
             applyChoices(progress, [choice]).marks,
@@ -222,7 +225,7 @@ class ShowMutationService {
             ShowPayloadHelper.asStringValue(progressUpdates['status']) ??
             ShowStatus.watching,
         isArchived: false,
-        payloadUpdates: progressUpdates,
+        payloadUpdates: {...progressUpdates, ...acknowledgement},
       );
     });
   }

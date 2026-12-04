@@ -154,9 +154,7 @@ later. Reconnect both.
 refuse each other. A skip made on a show deleted elsewhere is dropped without a message of its own; a watched
 mark is an edit of the show, so it is held for the user like any other. Keeping that show ("Keep this")
 brings its marks back with it. When one device moves the position back over a watched mark and the other moves
-it forward, the farther position wins, and the mark the move back cleared stays watched on both. A show
-started on both devices while apart is started at the earlier time on both (`startedAt`), whichever edit
-wins its status, so the specials that count agree.
+it forward, the farther position wins, and the mark the move back cleared stays watched on both.
 
 ### 8a. A collision no rule settles is held for the user
 

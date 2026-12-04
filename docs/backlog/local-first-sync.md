@@ -11,7 +11,6 @@ frontend, but it should not be required for the installed app to open or manage 
 
 - Step 5b: splitting `lib/main.dart` into smaller units.
 - Step 6: the Flutter client track (the Remaining Work list in `docs/flutter-parity.md`).
-- Writing episode marks, which sync already carries: [watched-episodes.md](watched-episodes.md).
 
 ## Intended product shape
 

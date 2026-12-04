@@ -32,6 +32,7 @@ Future<_Harness> _open(
   LocalShow show, {
   List<LocalSource> sources = const [],
   List<Map<String, Object?>>? fetchedEpisodes = const [],
+  bool atSpecials = false,
 }) async {
   final harness = _Harness();
   await tester.pumpWidget(
@@ -44,6 +45,7 @@ Future<_Harness> _open(
                 context: context,
                 show: show,
                 sources: sources,
+                atSpecials: atSpecials,
                 fetchSeasonEpisodes: (tmdbId, season) async {
                   harness.fetchedSeasons.add(season);
                   if (fetchedEpisodes == null) {
@@ -364,17 +366,33 @@ void main() {
       ),
     );
     await _tap(tester, find.byType(DropdownButtonFormField<int>));
-    await tester.tap(find.text('Specials (2020)').last);
+    await tester.tap(find.text('Specials (2020) · 2 unwatched').last);
     await tester.pumpAndSettle();
     expect(find.text('None of this season'), findsNothing);
 
-    // The row opens the choices rather than moving the position.
-    await _tap(tester, find.text('Episode title 2'));
-    await _tap(tester, find.text('Watched'));
+    // A tap moves the special to its next state rather than moving the
+    // position: watched, skipped, unwatched, then round again.
+    for (final label in ['Watched', 'Skipped', 'Not watched', 'Watched']) {
+      await _tap(tester, find.text('Episode title 2'));
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('Episode title 2'),
+            matching: find.byType(Row),
+          ),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is Icon && widget.semanticLabel == label,
+          ),
+        ),
+        findsOneWidget,
+        reason: label,
+      );
+    }
     await _save(tester);
 
     final request = harness.request!;
-    expect(request.payloadUpdates, isEmpty);
+    // Specials left unwatched, so the user is going through them.
+    expect(request.payloadUpdates, {'watchingSpecials': true});
     expect(request.marks, [
       (
         season: 0,
@@ -382,6 +400,175 @@ void main() {
         state: EpisodeMarkState.watched,
         tmdbEpisodeId: 2,
       ),
+    ]);
+  });
+
+  group('unwatched specials', () {
+    // Caught up, so the specials are set aside and none is Up Next.
+    LocalShow specialsShow() => _show(
+      status: 'want-to-watch',
+      payload: {
+        'currentSeason': 1,
+        'currentEpisode': 4,
+        'lastAcknowledgedEpisode': 'S1E4',
+        'marks': [
+          {
+            'seasonNumber': 0,
+            'episodeNumber': 1,
+            'state': 'watched',
+            'updatedAt': 1,
+          },
+        ],
+        'tmdbData': {
+          'seasons': [
+            _season(0, count: 3, future: 1, name: 'Specials'),
+            _season(1, count: 4),
+          ],
+        },
+      },
+    );
+
+    testWidgets('a line names them and lists Specials', (tester) async {
+      await _open(tester, specialsShow());
+      expect(find.text('Episode title 4'), findsOneWidget);
+      await _tap(tester, find.text('2 unwatched specials'));
+      expect(find.text('None of this season'), findsNothing);
+      expect(find.text('Skip all'), findsOneWidget);
+    });
+
+    testWidgets('Skip all skips those that have aired, on Save', (
+      tester,
+    ) async {
+      final harness = await _open(tester, specialsShow(), atSpecials: true);
+      await _tap(tester, find.text('Skip all'));
+      expect(find.text('Skip all'), findsNothing);
+      expect(find.textContaining('unwatched special'), findsNothing);
+      await _save(tester);
+
+      final request = harness.request!;
+      // Skipping watches nothing, so the status stays.
+      expect(request.status, 'want-to-watch');
+      expect(request.payloadUpdates, isEmpty);
+      expect(request.marks, [
+        for (final episode in [2, 3])
+          (
+            season: 0,
+            episode: episode,
+            state: EpisodeMarkState.skipped,
+            tmdbEpisodeId: episode,
+          ),
+      ]);
+    });
+  });
+
+  testWidgets('Update Progress opens at Up Next, in view: a special, or a '
+      'newly aired season', (tester) async {
+    Future<void> opensAt(Map<String, Object?> payload, String inView) async {
+      await _open(
+        tester,
+        _show(
+          status: 'watching',
+          payload: {
+            ...payload,
+            'tmdbData': {
+              'seasons': [
+                _season(0, count: 30, name: 'Specials'),
+                _season(1, count: 4),
+                _season(2, count: 2),
+              ],
+            },
+          },
+        ),
+      );
+      expect(find.text(inView), findsOneWidget, reason: inView);
+      await _tap(tester, find.byTooltip('Close'));
+    }
+
+    // Every special up to 25 watched: Up Next is the 26th, far down the list.
+    await opensAt({
+      'currentSeason': 2,
+      'currentEpisode': 2,
+      'marks': [
+        for (var n = 1; n <= 25; n++)
+          {
+            'seasonNumber': 0,
+            'episodeNumber': n,
+            'state': 'watched',
+            'updatedAt': 1,
+          },
+      ],
+    }, 'Episode title 26');
+    // At the end of season 1, with season 2 aired.
+    await opensAt({'currentSeason': 1, 'currentEpisode': 4}, 'Season 2 (2020)');
+  });
+
+  testWidgets('I\'m Caught Up sets the specials aside, and watching one goes '
+      'on through them', (tester) async {
+    LocalShow show() => _show(
+      status: 'watching',
+      payload: {
+        'currentSeason': 1,
+        'currentEpisode': 2,
+        'lastAcknowledgedEpisode': 'S1E2',
+        'tmdbData': {
+          'seasons': [
+            _season(0, count: 2, name: 'Specials'),
+            _season(1, count: 4),
+          ],
+        },
+      },
+    );
+    var harness = await _open(tester, show());
+    await _tap(tester, find.text("I'm Caught Up"));
+    await _save(tester);
+    expect(harness.request!.payloadUpdates['lastAcknowledgedEpisode'], 'S1E4');
+
+    harness = await _open(tester, show(), atSpecials: true);
+    await _tap(tester, find.text('Episode title 1'));
+    await _save(tester);
+    expect(harness.request!.payloadUpdates, {'watchingSpecials': true});
+  });
+
+  testWidgets('Unskip all puts every skipped special back, and leaves the '
+      'watched one', (tester) async {
+    Map<String, Object?> mark(int episode, String state) => {
+      'seasonNumber': 0,
+      'episodeNumber': episode,
+      'state': state,
+      'updatedAt': 1,
+    };
+    final harness = await _open(
+      tester,
+      _show(
+        status: 'watching',
+        payload: {
+          'currentSeason': 1,
+          'currentEpisode': 4,
+          'marks': [mark(1, 'watched'), mark(2, 'skipped'), mark(4, 'skipped')],
+          'tmdbData': {
+            'seasons': [
+              _season(0, count: 3, future: 1, name: 'Specials'),
+              _season(1, count: 4),
+            ],
+          },
+        },
+      ),
+      atSpecials: true,
+    );
+    // Episode 3 is unwatched and episodes 2 and 4 skipped, 4 before it aired.
+    expect(find.text('Skip all'), findsOneWidget);
+    await _tap(tester, find.text('Unskip all'));
+    expect(find.text('Unskip all'), findsNothing);
+    await _save(tester);
+
+    expect(harness.request!.marks, [
+      for (final episode in [2, 4])
+        (
+          season: 0,
+          episode: episode,
+          state: EpisodeMarkState.cleared,
+          tmdbEpisodeId: null,
+        ),
     ]);
   });
 

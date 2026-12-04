@@ -32,6 +32,16 @@ Two things make it more than sending the rows again, as keeping a show does
 its friend goes, so linking it back to that friend changes nothing: `relinkRecommenders` and `setRecommenders`
 both take a row with the wanted id as already right. Removing the person, saving, and adding them again works.
 
+### One operation that throws fails the whole push
+
+`POST /api/sync/push` applies a device's operations in one transaction (`server/routes/sync.ts`). An
+operation that the applier refuses is reported in the response's `errors` and the rest still apply, but one
+that throws (a database constraint, say) rolls back the whole push and answers 500. The device then retries
+every queued change on each sync and none of them reaches the server. Seen when a development database from
+an in-between build refused `cleared` episode marks. The fix is a savepoint per operation, catching an error
+into that operation's `errors` entry. Deferred because only a database out of step with its migrations has
+caused it so far.
+
 ### Flutter sync transport policy controls
 
 Flutter runs opportunistic debounced sync after local mutations, on tab switches while offline and on app
@@ -123,6 +133,12 @@ Found during the Flutter Add Title port and left out to keep that work to Flutte
 On the web, undoing an Accept deletes the new show with `api.deleteShow` and adds the recommendation
 back (`RecList.tsx`), but nothing refetches the library, so the restored card still says "Already in Library" and hides Accept until the page reloads. Deleting the show through the shows context, rather
 than the API directly, would drop it from the list the card checks.
+
+### Skip a special from its card
+
+Skipping is only in Update Progress, so dismissing a special that is Up Next takes a tap on the card's
+specials line first ([Episode marks](../architecture.md#episode-marks)). If that proves too much, a Skip on
+the card, shown only while a special is Up Next, is the place to add it.
 
 ### Web Notes dialog stores an empty string for no notes
 

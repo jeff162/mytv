@@ -116,6 +116,7 @@ class LibraryTabContent extends StatelessWidget {
     required this.posterUrlForPath,
     required this.onAddShow,
     required this.onUpdateProgress,
+    required this.onOpenSpecials,
     required this.onArchiveShow,
     required this.onEditNotes,
     required this.onRestoreShow,
@@ -167,6 +168,9 @@ class LibraryTabContent extends StatelessWidget {
   final String? Function(String? path) posterUrlForPath;
   final VoidCallback onAddShow;
   final ValueChanged<LocalShow> onUpdateProgress;
+
+  /// Update Progress at the specials, from a card's line naming them.
+  final ValueChanged<LocalShow> onOpenSpecials;
   final ValueChanged<LocalShow> onArchiveShow;
   final ValueChanged<LocalShow> onEditNotes;
   final ValueChanged<LocalShow> onRestoreShow;
@@ -437,6 +441,7 @@ class LibraryTabContent extends StatelessWidget {
           posterUrlForPath,
         ),
         onUpdateProgress: () => onUpdateProgress(show),
+        onOpenSpecials: () => onOpenSpecials(show),
         onNotes: () => onEditNotes(show),
         onArchive: () => onArchiveShow(show),
         onRestore: () => onRestoreShow(show),
@@ -589,6 +594,7 @@ class _LibraryShowCard extends StatefulWidget {
     required this.show,
     required this.presentation,
     required this.onUpdateProgress,
+    required this.onOpenSpecials,
     required this.onNotes,
     required this.onArchive,
     required this.onRestore,
@@ -606,6 +612,9 @@ class _LibraryShowCard extends StatefulWidget {
   final _LibraryShowPresentation presentation;
   final _CardShareState shareState;
   final VoidCallback onUpdateProgress;
+
+  /// Update Progress at the specials.
+  final VoidCallback onOpenSpecials;
   final VoidCallback onNotes;
   final VoidCallback onArchive;
   final VoidCallback onRestore;
@@ -980,6 +989,23 @@ class _LibraryShowCardState extends State<_LibraryShowCard> {
                           ),
                         ),
                       ),
+                      if (presentation.specialsLabel != null)
+                        InkWell(
+                          onTap: widget.onOpenSpecials,
+                          borderRadius: BorderRadius.circular(4),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: Text(
+                              presentation.specialsLabel!,
+                              style: TextStyle(
+                                fontSize: 10,
+                                height: 1.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.textTertiary,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                   ),
               ],
@@ -1331,6 +1357,7 @@ class _LibraryShowPresentation {
     this.upcomingLabel,
     this.lastWatchedLabel,
     this.commentsLabel,
+    this.specialsLabel,
   });
 
   final String statusLabel;
@@ -1348,6 +1375,9 @@ class _LibraryShowPresentation {
   final String? upcomingLabel;
   final String? lastWatchedLabel;
   final String? commentsLabel;
+
+  /// The unwatched specials the card names (`cardSpecialCount`), or null.
+  final String? specialsLabel;
 
   factory _LibraryShowPresentation.from(
     LocalShow show,
@@ -1425,6 +1455,7 @@ class _LibraryShowPresentation {
       upcomingLabel: upcomingLabel,
       lastWatchedLabel: lastWatchedLabel,
       commentsLabel: commentsLabel,
+      specialsLabel: ShowPayloadHelper.cardSpecialsLabel(payload),
     );
   }
 }

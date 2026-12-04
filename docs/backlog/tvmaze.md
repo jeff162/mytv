@@ -4,8 +4,8 @@ TMDB can be late to list an episode, most often a surprise special, and can renu
 in 2026 had both: TVmaze listed a special as S5E1 and IMDb as S4E11 before TMDB had it at all. TVmaze can say
 early that there is something to watch, and the numbers then need reconciling.
 
-Deferred until [watched-episodes.md](watched-episodes.md) is finished, because marks are what make an episode
-outside TMDB's numbering something the user can watch. Nothing there depends on this.
+Episode marks ([architecture.md](../architecture.md#episode-marks)) are what make an episode outside TMDB's
+numbering something the user can watch.
 
 ## Advance notice
 
@@ -38,3 +38,5 @@ The same question serves TMDB renumbering its own episodes, found by the TMDB ep
 - The job is written for the server, and Flutter has to work without one: whether it runs the job itself or
   goes without early notice.
 - A position moved by a renumbering records no episode id, so only marks can be matched by it.
+- Whether TMDB keeps an episode's id when it renumbers it has to be checked before relying on the id a mark
+  records.

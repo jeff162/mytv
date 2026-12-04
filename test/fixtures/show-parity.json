@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Shared web/Flutter behavioral contract for show presentation. Dates are deliberately far in the past or future so the cases do not depend on the test clock.",
+  "description": "Shared web/Flutter behavioral contract for show presentation. Dates are deliberately far in the past or future so the cases do not depend on the test clock. A case's `specials` is the number of unwatched specials its card names, 0 when left out, `watchedRecords` the fields Watched on its card writes to the specials' record (lastAcknowledgedEpisode, watchingSpecials), none when left out, and `remaining` what its card says remains. `opensAt` is where Update Progress opens: the season, and the episode it starts with in view (null for the position).",
   "cases": [
     {
       "id": "watching-available-older",
@@ -24,6 +24,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 2,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -62,6 +64,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 1 },
+        "remaining": 2,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -99,6 +103,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E2" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -137,6 +144,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E4" },
+        "opensAt": { "season": 1, "episode": 4 },
+        "remaining": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -188,6 +198,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E2" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -230,6 +243,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -275,6 +291,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -320,6 +339,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -358,6 +380,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 3,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "archive",
@@ -395,6 +419,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "archive",
@@ -434,6 +461,9 @@
       "sourceSuspended": true,
       "suspendedSince": 1579046400000,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
         "availableNow": false,
         "newRelease": true,
         "libraryBucket": "suspended",
@@ -473,6 +503,9 @@
       "sourceSuspended": true,
       "suspendedSince": 1579046400000,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "suspended",
@@ -501,6 +534,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 1 },
+        "remaining": 0,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -543,6 +578,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 2, "episode": 1 },
+        "remaining": 3,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "archive",
@@ -598,6 +635,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -636,6 +676,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 2,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "wantToWatch",
@@ -674,6 +716,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E4" },
+        "opensAt": { "season": 1, "episode": 4 },
+        "remaining": 1,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "wantToWatch",
@@ -712,6 +757,9 @@
       },
       "sourceSuspended": true,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E4" },
+        "opensAt": { "season": 1, "episode": 4 },
+        "remaining": 1,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "wantToWatch",
@@ -740,6 +788,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 1 },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -775,6 +825,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 4,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -809,6 +861,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 2, "episode": 1 },
+        "remaining": 2,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -840,6 +894,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 4,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -874,6 +930,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -905,6 +964,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -936,6 +998,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -970,6 +1035,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 2,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1001,6 +1068,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 2, "episode": 2 },
+        "remaining": 2,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1032,6 +1101,8 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 2, "episode": 2 },
+        "remaining": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1063,6 +1134,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1103,6 +1177,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1143,6 +1220,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1163,7 +1243,6 @@
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 4,
-        "startedAt": 1609502400000,
         "marks": [{ "seasonNumber": 0, "episodeNumber": 1, "state": "unwatched" }],
         "tmdbData": {
           "status": "Returning Series",
@@ -1175,6 +1254,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E4" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1206,6 +1288,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "archive",
@@ -1237,6 +1322,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": 2 },
+        "remaining": 1,
         "availableNow": false,
         "newRelease": true,
         "libraryBucket": "archive",
@@ -1268,6 +1356,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E4" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1299,6 +1390,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1330,6 +1424,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S2E2" },
+        "opensAt": { "season": 2, "episode": 2 },
+        "remaining": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1343,14 +1440,13 @@
       }
     },
     {
-      "id": "special-that-counts-is-up-next-once-caught-up",
+      "id": "specials-are-up-next-once-the-regular-episodes-are-done",
       "show": {
-        "title": "special-that-counts-is-up-next-once-caught-up",
+        "title": "specials-are-up-next-once-the-regular-episodes-are-done",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": 1609502400000,
         "tmdbData": {
           "status": "Ended",
           "seasons": [
@@ -1394,11 +1490,15 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S0E2", "watchingSpecials": 1 },
+        "opensAt": { "season": 0, "episode": 1 },
+        "remaining": 0,
+        "specials": 1,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
-        "libraryBadge": "new",
-        "nextEpisode": "Specials E2",
+        "libraryBadge": "watching",
+        "nextEpisode": "Specials E1",
         "lastWatched": "S1 E2",
         "caughtUp": false,
         "fullyWatched": true,
@@ -1411,21 +1511,14 @@
       }
     },
     {
-      "id": "special-before-started-does-not-count",
+      "id": "caught-up-sets-the-unwatched-specials-aside",
       "show": {
-        "title": "special-before-started-does-not-count",
+        "title": "caught-up-sets-the-unwatched-specials-aside",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": 1609502400000,
-        "marks": [
-          {
-            "seasonNumber": 0,
-            "episodeNumber": 2,
-            "state": "watched"
-          }
-        ],
+        "lastAcknowledgedEpisode": "S0E2",
         "tmdbData": {
           "status": "Ended",
           "seasons": [
@@ -1465,6 +1558,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
+        "specials": 2,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1482,26 +1578,30 @@
       }
     },
     {
-      "id": "special-without-air-date-does-not-count",
+      "id": "a-special-after-caught-up-brings-them-back-oldest-first",
       "show": {
-        "title": "special-without-air-date-does-not-count",
+        "title": "a-special-after-caught-up-brings-them-back-oldest-first",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": 1609502400000,
+        "lastAcknowledgedEpisode": "S1E2",
         "tmdbData": {
           "status": "Ended",
           "seasons": [
             {
               "season_number": 0,
               "name": "Specials",
-              "episode_count": 1,
+              "episode_count": 2,
               "air_date": "2019-01-01",
               "episodes": [
                 {
                   "episode_number": 1,
-                  "air_date": null
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2022-06-01"
                 }
               ]
             },
@@ -1525,13 +1625,17 @@
       },
       "sourceSuspended": false,
       "expected": {
-        "availableNow": false,
+        "watchedRecords": { "lastAcknowledgedEpisode": "S0E2", "watchingSpecials": 1 },
+        "opensAt": { "season": 0, "episode": 1 },
+        "remaining": 0,
+        "specials": 1,
+        "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
-        "libraryBadge": "caught-up",
-        "nextEpisode": null,
+        "libraryBadge": "new",
+        "nextEpisode": "Specials E1",
         "lastWatched": "S1 E2",
-        "caughtUp": true,
+        "caughtUp": false,
         "fullyWatched": true,
         "upcoming": null,
         "afterWatched": {
@@ -1542,14 +1646,81 @@
       }
     },
     {
-      "id": "specials-do-not-count-before-a-start",
+      "id": "a-new-episode-after-caught-up-comes-before-the-specials",
       "show": {
-        "title": "specials-do-not-count-before-a-start",
+        "title": "a-new-episode-after-caught-up-comes-before-the-specials",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": null,
+        "lastAcknowledgedEpisode": "S1E2",
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2021-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
+        "specials": 1,
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "regular-episodes-come-before-specials",
+      "show": {
+        "title": "regular-episodes-come-before-specials",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 1,
         "tmdbData": {
           "status": "Ended",
           "seasons": [
@@ -1585,14 +1756,18 @@
       },
       "sourceSuspended": false,
       "expected": {
-        "availableNow": false,
+        "watchedRecords": { "lastAcknowledgedEpisode": "S0E1" },
+        "opensAt": { "season": 1, "episode": 2 },
+        "remaining": 1,
+        "specials": 1,
+        "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
-        "libraryBadge": "caught-up",
-        "nextEpisode": null,
-        "lastWatched": "S1 E2",
-        "caughtUp": true,
-        "fullyWatched": true,
+        "libraryBadge": "watching",
+        "nextEpisode": "S1 E2",
+        "lastWatched": "S1 E1",
+        "caughtUp": false,
+        "fullyWatched": false,
         "upcoming": null,
         "afterWatched": {
           "currentSeason": 1,
@@ -1609,7 +1784,6 @@
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": 1609502400000,
         "marks": [
           {
             "seasonNumber": 0,
@@ -1652,6 +1826,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S0E1" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
@@ -1669,14 +1846,13 @@
       }
     },
     {
-      "id": "regular-episodes-come-before-specials",
+      "id": "special-without-air-date-does-not-count",
       "show": {
-        "title": "regular-episodes-come-before-specials",
+        "title": "special-without-air-date-does-not-count",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
-        "currentEpisode": 1,
-        "startedAt": 1609502400000,
+        "currentEpisode": 2,
         "tmdbData": {
           "status": "Ended",
           "seasons": [
@@ -1688,7 +1864,7 @@
               "episodes": [
                 {
                   "episode_number": 1,
-                  "air_date": "2022-06-01"
+                  "air_date": null
                 }
               ]
             },
@@ -1712,77 +1888,16 @@
       },
       "sourceSuspended": false,
       "expected": {
-        "availableNow": true,
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E2" },
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
+        "availableNow": false,
         "newRelease": false,
         "libraryBucket": "watching",
-        "libraryBadge": "watching",
-        "nextEpisode": "S1 E2",
-        "lastWatched": "S1 E1",
-        "caughtUp": false,
-        "fullyWatched": false,
-        "upcoming": null,
-        "afterWatched": {
-          "currentSeason": 1,
-          "currentEpisode": 2,
-          "status": "watching"
-        }
-      }
-    },
-    {
-      "id": "oldest-special-is-up-next",
-      "show": {
-        "title": "oldest-special-is-up-next",
-        "status": "watching",
-        "isArchived": false,
-        "currentSeason": 1,
-        "currentEpisode": 2,
-        "startedAt": 1609502400000,
-        "tmdbData": {
-          "status": "Ended",
-          "seasons": [
-            {
-              "season_number": 0,
-              "name": "Specials",
-              "episode_count": 2,
-              "air_date": "2019-01-01",
-              "episodes": [
-                {
-                  "episode_number": 1,
-                  "air_date": "2022-06-01"
-                },
-                {
-                  "episode_number": 2,
-                  "air_date": "2021-06-01"
-                }
-              ]
-            },
-            {
-              "season_number": 1,
-              "episode_count": 2,
-              "air_date": "2020-01-01",
-              "episodes": [
-                {
-                  "episode_number": 1,
-                  "air_date": "2020-01-01"
-                },
-                {
-                  "episode_number": 2,
-                  "air_date": "2020-01-08"
-                }
-              ]
-            }
-          ]
-        }
-      },
-      "sourceSuspended": false,
-      "expected": {
-        "availableNow": true,
-        "newRelease": false,
-        "libraryBucket": "watching",
-        "libraryBadge": "watching",
-        "nextEpisode": "Specials E2",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
         "lastWatched": "S1 E2",
-        "caughtUp": false,
+        "caughtUp": true,
         "fullyWatched": true,
         "upcoming": null,
         "afterWatched": {
@@ -1800,7 +1915,7 @@
         "isArchived": true,
         "currentSeason": 1,
         "currentEpisode": 2,
-        "startedAt": 1609502400000,
+        "lastAcknowledgedEpisode": "S1E2",
         "tmdbData": {
           "status": "Ended",
           "seasons": [
@@ -1836,6 +1951,9 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S0E1" },
+        "opensAt": { "season": 0, "episode": 1 },
+        "remaining": 0,
         "availableNow": false,
         "newRelease": true,
         "libraryBucket": "archive",
@@ -1853,14 +1971,80 @@
       }
     },
     {
-      "id": "specials-alone-are-nothing-new",
+      "id": "new-episode-on-a-completed-show-is-new-despite-older-specials",
       "show": {
-        "title": "specials-alone-are-nothing-new",
+        "title": "new-episode-on-a-completed-show-is-new-despite-older-specials",
+        "status": "completed",
+        "isArchived": true,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "lastAcknowledgedEpisode": "S1E2",
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 1,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2021-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "watchedRecords": { "lastAcknowledgedEpisode": "S1E3" },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
+        "availableNow": false,
+        "newRelease": true,
+        "libraryBucket": "archive",
+        "libraryBadge": "new",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "specials-alone-before-the-first-season",
+      "show": {
+        "title": "specials-alone-before-the-first-season",
         "status": "watching",
         "isArchived": false,
         "currentSeason": 1,
         "currentEpisode": 0,
-        "startedAt": 1609502400000,
         "tmdbData": {
           "status": "Returning Series",
           "seasons": [
@@ -1886,11 +2070,13 @@
       },
       "sourceSuspended": false,
       "expected": {
+        "opensAt": { "season": 0, "episode": 1 },
+        "remaining": 0,
         "availableNow": true,
         "newRelease": false,
         "libraryBucket": "watching",
-        "libraryBadge": "watching",
-        "nextEpisode": null,
+        "libraryBadge": "new",
+        "nextEpisode": "Specials E1",
         "lastWatched": "S1 Not started",
         "caughtUp": false,
         "fullyWatched": false,
@@ -1898,6 +2084,346 @@
         "afterWatched": {
           "currentSeason": 1,
           "currentEpisode": 0,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "card-names-every-unwatched-special-that-has-aired",
+      "show": {
+        "title": "card-names-every-unwatched-special-that-has-aired",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "lastAcknowledgedEpisode": "S1E2",
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 4,
+            "state": "skipped"
+          },
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 5,
+            "state": "watched"
+          }
+        ],
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 6,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-02-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2019-03-01"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2019-04-01"
+                },
+                {
+                  "episode_number": 4,
+                  "air_date": "2019-05-01"
+                },
+                {
+                  "episode_number": 5,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 6,
+                  "air_date": null
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 2,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "opensAt": { "season": 1, "episode": null },
+        "remaining": 0,
+        "specials": 3,
+        "availableNow": false,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "caught-up",
+        "nextEpisode": null,
+        "lastWatched": "S1 E2",
+        "caughtUp": true,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 2,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "watching-specials-goes-on-past-a-new-episode",
+      "show": {
+        "title": "watching-specials-goes-on-past-a-new-episode",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 2,
+        "watchingSpecials": true,
+        "lastAcknowledgedEpisode": "S1E2",
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 1,
+            "state": "watched"
+          }
+        ],
+        "tmdbData": {
+          "status": "Returning Series",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 2,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2019-07-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2021-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "specials": 1,
+        "watchedRecords": {
+          "lastAcknowledgedEpisode": "S1E3"
+        },
+        "opensAt": { "season": 1, "episode": 3 },
+        "remaining": 1,
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "new",
+        "nextEpisode": "S1 E3",
+        "lastWatched": "S1 E2",
+        "caughtUp": false,
+        "fullyWatched": false,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "watching-specials-with-no-regular-episode-left",
+      "show": {
+        "title": "watching-specials-with-no-regular-episode-left",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "watchingSpecials": true,
+        "lastAcknowledgedEpisode": "S1E3",
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 1,
+            "state": "watched"
+          }
+        ],
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 3,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2019-07-01"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2019-08-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2021-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "opensAt": { "season": 0, "episode": 2 },
+        "remaining": 2,
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "Specials E2",
+        "lastWatched": "S1 E3",
+        "caughtUp": false,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
+          "status": "watching"
+        }
+      }
+    },
+    {
+      "id": "watching-the-last-special-ends-going-through-them",
+      "show": {
+        "title": "watching-the-last-special-ends-going-through-them",
+        "status": "watching",
+        "isArchived": false,
+        "currentSeason": 1,
+        "currentEpisode": 3,
+        "watchingSpecials": true,
+        "lastAcknowledgedEpisode": "S1E3",
+        "marks": [
+          {
+            "seasonNumber": 0,
+            "episodeNumber": 1,
+            "state": "watched"
+          }
+        ],
+        "tmdbData": {
+          "status": "Ended",
+          "seasons": [
+            {
+              "season_number": 0,
+              "name": "Specials",
+              "episode_count": 2,
+              "air_date": "2019-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2019-06-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2019-07-01"
+                }
+              ]
+            },
+            {
+              "season_number": 1,
+              "episode_count": 3,
+              "air_date": "2020-01-01",
+              "episodes": [
+                {
+                  "episode_number": 1,
+                  "air_date": "2020-01-01"
+                },
+                {
+                  "episode_number": 2,
+                  "air_date": "2020-01-08"
+                },
+                {
+                  "episode_number": 3,
+                  "air_date": "2021-01-01"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "sourceSuspended": false,
+      "expected": {
+        "watchedRecords": {
+          "watchingSpecials": 0
+        },
+        "opensAt": { "season": 0, "episode": 2 },
+        "remaining": 1,
+        "availableNow": true,
+        "newRelease": false,
+        "libraryBucket": "watching",
+        "libraryBadge": "watching",
+        "nextEpisode": "Specials E2",
+        "lastWatched": "S1 E3",
+        "caughtUp": false,
+        "fullyWatched": true,
+        "upcoming": null,
+        "afterWatched": {
+          "currentSeason": 1,
+          "currentEpisode": 3,
           "status": "watching"
         }
       }
@@ -1917,10 +2443,14 @@
     "unwatched-mark-past-the-position-changes-nothing",
     "skip-of-an-unaired-episode",
     "cleared-mark-past-the-position-is-no-mark",
-    "special-that-counts-is-up-next-once-caught-up",
+    "specials-are-up-next-once-the-regular-episodes-are-done",
+    "a-special-after-caught-up-brings-them-back-oldest-first",
+    "a-new-episode-after-caught-up-comes-before-the-specials",
     "regular-episodes-come-before-specials",
-    "oldest-special-is-up-next",
-    "specials-alone-are-nothing-new"
+    "specials-alone-before-the-first-season",
+    "watching-specials-goes-on-past-a-new-episode",
+    "watching-specials-with-no-regular-episode-left",
+    "watching-the-last-special-ends-going-through-them"
   ],
   "caughtUp": {
     "description": "Watch Now's Caught Up groups. `today` is far ahead so the dates after it stay future on the clock that decides what has aired.",
@@ -3423,14 +3953,13 @@
         "expected": "completed"
       },
       {
-        "id": "unwatched-special-that-counts-does-not-hold-it-back",
+        "id": "unwatched-specials-with-dates-do-not-hold-it-back",
         "show": {
-          "title": "unwatched-special-that-counts-does-not-hold-it-back",
+          "title": "unwatched-specials-with-dates-do-not-hold-it-back",
           "status": "completed",
           "isArchived": true,
           "currentSeason": 1,
           "currentEpisode": 2,
-          "startedAt": 1609502400000,
           "tmdbData": {
             "status": "Ended",
             "seasons": [

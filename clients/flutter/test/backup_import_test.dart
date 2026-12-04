@@ -431,53 +431,6 @@ void main() {
     expect(marks, hasLength(3));
   });
 
-  test(
-    'a merge keeps the earlier startedAt, whichever copy is newer',
-    () async {
-      final profileId = 'started-${DateTime.now().microsecondsSinceEpoch}';
-      await database.upsertShow(
-        LocalShow(
-          id: 'show',
-          profileId: profileId,
-          title: 'Show',
-          status: 'watching',
-          updatedAt: 1000,
-          rawJson: jsonEncode({
-            'id': 'show',
-            'title': 'Show',
-            'status': 'watching',
-            'tmdbId': 1,
-            'startedAt': 2000,
-          }),
-        ),
-      );
-      Future<Object?> merge(int startedAt, int updatedAt) async {
-        await mergeBackupIntoProfile(
-          database: database,
-          profileId: profileId,
-          backup: {
-            'shows': [
-              {
-                'title': 'Show',
-                'status': 'watching',
-                'tmdbId': 1,
-                'startedAt': startedAt,
-                'updatedAt': updatedAt,
-              },
-            ],
-          },
-        );
-        final show = await database.getShow(profileId: profileId, id: 'show');
-        return jsonDecode(show!.rawJson!)['startedAt'];
-      }
-
-      expect(await merge(500, 900), 500);
-      final queued = await database.getQueuedOperations(profileId: profileId);
-      expect(jsonDecode(queued.single.payloadJson!)['startedAt'], 500);
-      expect(await merge(700, 5000), 500);
-    },
-  );
-
   group('import as recommendations', () {
     final recsFixture = _loadFixture('backup-recommendations.json');
     final recsTarget = recsFixture['target'] as Map<String, dynamic>;
@@ -738,26 +691,54 @@ void main() {
       expect(shows.map((show) => (show as Map)['rating']), [3, 2, 1, null]);
     });
 
-    test('starts the shows a format 9 backup has as started', () async {
-      final before = DateTime.now().millisecondsSinceEpoch;
-      final file = await readImportFile(
-        jsonEncode(
-          await signed({
-            'type': 'mytv-backup-shows',
-            'backupFormat': 9,
-            'shows': [
-              {'title': 'A', 'status': 'watching'},
-              {'title': 'B', 'status': 'want-to-watch'},
-              {'title': 'C', 'status': 'watching', 'mediaType': 'movie'},
-            ],
-          }),
-        ),
-      );
-      final shows = (file as BackupImportFile).backup['shows'] as List;
-      final started = [for (final show in shows) (show as Map)['startedAt']];
-      expect(started[0], greaterThanOrEqualTo(before));
-      expect(started.skip(1), [null, null]);
-    });
+    test(
+      "sets aside the specials of a format 10 backup's caught-up shows",
+      () async {
+        final tmdbData = jsonEncode({
+          'seasons': [
+            {
+              'season_number': 0,
+              'episode_count': 1,
+              'episodes': [
+                {'episode_number': 1, 'air_date': '2022-06-01'},
+              ],
+            },
+            {
+              'season_number': 1,
+              'episode_count': 2,
+              'episodes': [
+                {'episode_number': 1, 'air_date': '2020-01-01'},
+                {'episode_number': 2, 'air_date': '2020-01-08'},
+              ],
+            },
+          ],
+        });
+        final file = await readImportFile(
+          jsonEncode(
+            await signed({
+              'type': 'mytv-backup-shows',
+              'backupFormat': 10,
+              'shows': [
+                for (final (id, episode) in [('done', 2), ('partway', 1)])
+                  {
+                    'id': id,
+                    'title': id,
+                    'status': 'watching',
+                    'currentSeason': 1,
+                    'currentEpisode': episode,
+                    'tmdbData': tmdbData,
+                  },
+              ],
+            }),
+          ),
+        );
+        final shows = (file as BackupImportFile).backup['shows'] as List;
+        expect(
+          [for (final show in shows) (show as Map)['lastAcknowledgedEpisode']],
+          ['S0E1', null],
+        );
+      },
+    );
 
     test('refuses a rating outside 0 to 3', () async {
       final payload = {

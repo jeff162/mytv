@@ -101,8 +101,7 @@ List<LocalShow> sortTitles(
     if (!ShowPayloadHelper.hasAiredSeasonData(tmdbData)) {
       return double.infinity;
     }
-    return ShowPayloadHelper.watchProgress(payload)?.unwatched.toDouble() ??
-        double.infinity;
+    return ShowPayloadHelper.remainingCount(payload).toDouble();
   }
 
   // An unwatched movie's service is where it was watched before it was

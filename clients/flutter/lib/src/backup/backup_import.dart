@@ -12,7 +12,6 @@ import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
-import '../shows/show_status.dart';
 import '../shows/title_identity.dart';
 import '../shows/show_rating.dart';
 import 'backup_export.dart';
@@ -131,7 +130,7 @@ Future<ImportFile> readImportFile(String text) async {
   final rated = format < 4 ? _withThreePointRatings(backup) : backup;
   final upgraded = format < 6 ? _withRecommenderRows(rated) : rated;
   final converted = format < 8 ? _withConvertedStatuses(upgraded) : upgraded;
-  final current = format < 10 ? _withStartedAt(converted) : converted;
+  final current = format < 11 ? _withSpecialsSetAside(converted) : converted;
   if (_list(current['shows']).any((show) => !isValidRating(show['rating']))) {
     return const RefusedImportFile(
       "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
@@ -196,38 +195,37 @@ Map<String, Object?> _withConvertedStatuses(Map<String, Object?> backup) {
   };
 }
 
-/// Format 10 says when the user started watching a show (`startedAt`). One
-/// an older backup has as started gets the time of the restore, as the
-/// server's backup upgrade (`BACKUP_FORMAT_UPGRADES` in
-/// server/backupFormat.ts) and local database version 16 give it.
-Map<String, Object?> _withStartedAt(Map<String, Object?> backup) {
+/// Format 11 sets a caught-up show's unwatched specials aside by recording
+/// the newest thing that has aired ([ShowPayloadHelper.caughtUpRecord]). A
+/// show an older backup has with no regular episode left records it on the
+/// way in, as the server's backup upgrade (`BACKUP_FORMAT_UPGRADES` in
+/// server/backupFormat.ts) and local database version 17 record it.
+Map<String, Object?> _withSpecialsSetAside(Map<String, Object?> backup) {
   final shows = backup['shows'];
   if (shows is! List) return backup;
-  final now = DateTime.now().millisecondsSinceEpoch;
+  final marks = _list(backup['episodeMarks']);
   return {
     ...backup,
     'shows': [
       for (final show in shows)
-        if (show is Map)
-          {
-            ...show.cast<String, Object?>(),
-            'startedAt':
-                ShowStatus.startedBeforeStartedAt(
-                  status: ShowPayloadHelper.asStringValue(show['status']),
-                  mediaType: ShowPayloadHelper.asStringValue(show['mediaType']),
-                  currentSeason: ShowPayloadHelper.asIntValue(
-                    show['currentSeason'],
-                  ),
-                  currentEpisode: ShowPayloadHelper.asIntValue(
-                    show['currentEpisode'],
-                  ),
-                  lastWatchedAt: ShowPayloadHelper.asIntValue(
-                    show['lastWatchedAt'],
-                  ),
-                )
-                ? now
-                : null,
-          }
+        if (show is Map &&
+            show['mediaType'] != 'movie' &&
+            show['tmdbData'] != null)
+          () {
+            final row = show.cast<String, Object?>();
+            final acknowledged = ShowPayloadHelper.caughtUpRecord({
+              ...row,
+              // Backups hold TMDB data as JSON text.
+              'tmdbData': _decodedJson(row['tmdbData']),
+              'marks': [
+                for (final mark in marks)
+                  if (mark['showId'] == row['id']) mark,
+              ],
+            });
+            return acknowledged == null
+                ? row
+                : {...row, 'lastAcknowledgedEpisode': acknowledged};
+          }()
         else
           show,
     ],
@@ -600,8 +598,6 @@ class _MergeWriter {
         if (updatedAt > existing.updatedAt) {
           await _updateShow(existing, row, updatedAt);
           updated++;
-        } else {
-          await _keepEarlierStart(existing, row);
         }
         continue;
       }
@@ -712,11 +708,9 @@ class _MergeWriter {
       'totalSeasons': row['totalSeasons'],
       'totalEpisodes': row['totalEpisodes'],
       'lastAcknowledgedEpisode': row['lastAcknowledgedEpisode'],
+      'watchingSpecials':
+          ShowPayloadHelper.asBoolValue(row['watchingSpecials']) ?? false,
       'tmdbData': ?tmdbData,
-      'startedAt': ShowStatus.earlierStartedAt(
-        existingPayload['startedAt'],
-        row['startedAt'],
-      ),
     };
     final status =
         ShowPayloadHelper.asStringValue(row['status']) ?? show.status;
@@ -759,42 +753,6 @@ class _MergeWriter {
       ),
     );
     await _enqueue('show', show.id, 'update', operation);
-  }
-
-  /// When the profile's copy is the newer, the backup's startedAt still wins
-  /// if it is earlier (`ShowStatus.earlierStartedAt`), as on the server.
-  Future<void> _keepEarlierStart(
-    LocalShow show,
-    Map<String, Object?> row,
-  ) async {
-    final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
-    final startedAt = ShowStatus.earlierStartedAt(
-      existingPayload['startedAt'],
-      row['startedAt'],
-    );
-    if (startedAt ==
-        ShowPayloadHelper.asIntValue(existingPayload['startedAt'])) {
-      return;
-    }
-    final payload = {...existingPayload, 'startedAt': startedAt};
-    await database.upsertShow(
-      LocalShow(
-        id: show.id,
-        profileId: show.profileId,
-        title: show.title,
-        status: show.status,
-        updatedAt: show.updatedAt,
-        service: show.service,
-        isArchived: show.isArchived,
-        rawJson: jsonEncode(payload),
-      ),
-    );
-    await _enqueue('show', show.id, 'update', {
-      'id': show.id,
-      'profileId': show.profileId,
-      'updatedAt': show.updatedAt,
-      'startedAt': startedAt,
-    });
   }
 
   Future<int> mergeSources(List<Map<String, Object?>> rows) async {

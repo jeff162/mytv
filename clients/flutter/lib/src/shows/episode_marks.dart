@@ -336,6 +336,46 @@ EpisodeChoice? watchedChoice(Map<String, Object?> payload) {
   );
 }
 
+/// What Watched on a card writes to the specials' record, given what it
+/// watches ([watchedChoice], [ShowPayloadHelper.watchedProgressUpdates]), as
+/// the web's `getWatchedRecord`: only the fields that change.
+Map<String, Object?> watchedRecord(Map<String, Object?> payload) {
+  final choice = watchedChoice(payload);
+  if (choice == null) {
+    return ShowPayloadHelper.progressRecord(
+      {
+        ...payload,
+        ...ShowPayloadHelper.watchedProgressUpdates(payload, watchedAt: 0),
+      },
+      watched: true,
+      watchedSpecial: false,
+      caughtUp: false,
+    );
+  }
+  final rows = payload['marks'];
+  bool chosen(Map<dynamic, dynamic> row) =>
+      ShowPayloadHelper.asIntValue(row['seasonNumber']) == choice.season &&
+      ShowPayloadHelper.asIntValue(row['episodeNumber']) == choice.episode;
+  return ShowPayloadHelper.progressRecord(
+    {
+      ...payload,
+      'marks': [
+        if (rows is List)
+          for (final row in rows.whereType<Map>())
+            if (!chosen(row)) row,
+        {
+          'seasonNumber': choice.season,
+          'episodeNumber': choice.episode,
+          'state': EpisodeMarkState.watched.name,
+        },
+      ],
+    },
+    watched: true,
+    watchedSpecial: choice.season == 0,
+    caughtUp: false,
+  );
+}
+
 MarkChange? _findMark(List<MarkChange> marks, int season, int episode) => marks
     .where((mark) => mark.season == season && mark.episode == episode)
     .firstOrNull;

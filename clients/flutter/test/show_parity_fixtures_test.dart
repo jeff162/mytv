@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/shows/episode_marks.dart';
 import 'package:mytv_flutter/src/shows/library_ordering.dart';
 import 'package:mytv_flutter/src/shows/movie_availability.dart';
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
@@ -95,6 +96,22 @@ void main() {
         'currentEpisode': afterWatched['currentEpisode'],
         'status': afterWatched['status'],
       }, expected['afterWatched']);
+      expect(
+        ShowPayloadHelper.cardSpecialCount(show),
+        expected['specials'] ?? 0,
+      );
+      final opening = ShowPayloadHelper.progressOpening(show);
+      expect({
+        'season': opening.season,
+        'episode': opening.episode,
+      }, expected['opensAt']);
+      // The web writes the flag as 0 or 1, and this client as a bool.
+      final record = {
+        for (final MapEntry(:key, :value) in watchedRecord(show).entries)
+          key: value is bool ? (value ? 1 : 0) : value,
+      };
+      expect(record, expected['watchedRecords'] ?? const <String, Object?>{});
+      expect(ShowPayloadHelper.remainingCount(show), expected['remaining']);
     });
   }
 

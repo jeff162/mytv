@@ -77,6 +77,11 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
     useLibrary();
   const toast = useToast();
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
+  const [updateAtSpecials, setUpdateAtSpecials] = useState(false);
+  const openUpdateProgress = (show: AnnotatedShow, atSpecials = false) => {
+    setUpdateAtSpecials(atSpecials);
+    setShowUpdateModal(show);
+  };
   const [dialog, setDialog] = useState<{ show: AnnotatedShow; mode: "archive" | "review" } | null>(
     null,
   );
@@ -393,7 +398,8 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                       onCaughtUp={() => void updateShow(show.id, { status: "caught-up" })}
                       onWatchLater={() => toggleWatchLater(show)}
                       onNotes={() => setDialog({ show, mode: "review" })}
-                      onUpdateProgress={() => setShowUpdateModal(show)}
+                      onUpdateProgress={() => openUpdateProgress(show)}
+                      onSpecials={() => openUpdateProgress(show, true)}
                     />
                   ))}
                 </AnimatePresence>
@@ -423,6 +429,7 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
+              atSpecials={updateAtSpecials}
             />
           </Portal>
         )}

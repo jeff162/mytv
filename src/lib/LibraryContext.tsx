@@ -37,7 +37,12 @@ import { useToast } from "./ToastContext";
 import { useAuth } from "./AuthContext";
 import { createDailyRefresh } from "./dailyRefresh";
 import { api, saveOfflineCopy } from "./api";
-import { getWatchedChoice, getWatchedProgressUpdate, todayCalendarDate } from "./utils";
+import {
+  getWatchedChoice,
+  getWatchedProgressUpdate,
+  getWatchedRecord,
+  todayCalendarDate,
+} from "./utils";
 import {
   applyChoices,
   changedMarks,
@@ -47,7 +52,6 @@ import {
   type EpisodeMarkLike,
 } from "./episodeMarks";
 import { getEffectiveActive } from "./sourceGraph";
-import { startedAtAfter, startedAtOfEdit } from "./showStatus";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
 import { createLocalEntityId } from "./syncOperations";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
@@ -212,12 +216,6 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
       ) {
         enriched.lastWatchedAt = Date.now();
       }
-      // Set by the first edit that has the show watched, as the server would
-      // (showStatus.ts), and sent so a queued edit keeps the time it was made.
-      if (current) {
-        const startedAt = startedAtOfEdit(current, enriched, Date.now());
-        if (startedAt !== (current.startedAt ?? null)) enriched.startedAt = startedAt;
-      }
       const changesProgress =
         enriched.currentEpisode !== undefined || enriched.currentSeason !== undefined;
       // Watch Later is judged against the progress too (server/showProgress.ts),
@@ -316,12 +314,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   // now, first progress version.
   const addShow = useCallback(
     async (input: ShowInput): Promise<Show | null> => {
-      const created = Date.now();
-      const withId = {
-        ...input,
-        id: input.id || createLocalEntityId("show"),
-        startedAt: startedAtAfter(input, created),
-      };
+      const withId = { ...input, id: input.id || createLocalEntityId("show") };
       const optimistic: Show = {
         service: null,
         tmdbId: null,
@@ -341,7 +334,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         comments: null,
         ...withId,
         lastWatchedAt: null,
-        createdAt: created,
+        createdAt: Date.now(),
         progressVersion: 1,
       };
       changeShows((prev) => [optimistic, ...prev]);
@@ -362,12 +355,15 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
   const markWatched = useCallback(
     (show: AnnotatedShow): (() => void) => {
       const current = rawShowsRef.current.find((s) => s.id === show.id) ?? show;
+      // Becoming caught up, or watching a special, changes what is set aside
+      // (utils.ts, getProgressRecord); the undo puts it back too.
+      const acknowledgement: ShowUpdate = getWatchedRecord(current);
       const choice = getWatchedChoice(current);
       if (choice) {
         const { marks } = applyChoices(current, [choice]);
         return updateProgress(
           show.id,
-          { status: "watching", isArchived: 0 },
+          { status: "watching", isArchived: 0, ...acknowledgement },
           changedMarks(current.marks, marks),
         ).undo;
       }
@@ -377,6 +373,7 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
         currentSeason: progress.currentSeason,
         status: progress.status,
         isArchived: 0,
+        ...acknowledgement,
       }).undo;
     },
     [updateProgress],

@@ -3,7 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  getCardSpecialCount,
   getLastWatchedEpisodeString,
+  getProgressOpening,
+  getRemainingCount,
+  getWatchedRecord,
   getLibraryBadgeStatus,
   getNextEpisodeString,
   getWatchedProgressUpdate,
@@ -40,6 +44,10 @@ type Expected = {
   upcoming: Upcoming | null;
   libraryBadge: string;
   afterWatched: Pick<Show, "currentSeason" | "currentEpisode" | "status">;
+  specials?: number;
+  watchedRecords?: Record<string, unknown>;
+  remaining: number;
+  opensAt: { season: number; episode: number | null };
 };
 
 type FixtureCase = {
@@ -116,9 +124,9 @@ function asShow(input: Record<string, unknown>, id: string): Show {
     suggestToOthers: 0,
     comments: null,
     lastWatchedAt: (input.lastWatchedAt as number | undefined) ?? null,
-    startedAt: (input.startedAt as number | null | undefined) ?? null,
     createdAt: input.createdAt as number | undefined,
     marks: input.marks as Show["marks"],
+    watchingSpecials: input.watchingSpecials ? 1 : 0,
   };
 }
 
@@ -155,6 +163,10 @@ for (const fixtureCase of fixture.cases) {
     assert.equal(getLibraryBadgeStatus(show, hasNew), fixtureCase.expected.libraryBadge);
     assert.deepEqual(getUpcoming(show), fixtureCase.expected.upcoming);
     assert.deepEqual(getWatchedProgressUpdate(show), fixtureCase.expected.afterWatched);
+    assert.equal(getCardSpecialCount(show), fixtureCase.expected.specials ?? 0);
+    assert.deepEqual(getProgressOpening(show), fixtureCase.expected.opensAt);
+    assert.deepEqual(getWatchedRecord(show), fixtureCase.expected.watchedRecords ?? {});
+    assert.equal(getRemainingCount(show), fixtureCase.expected.remaining);
   });
 }
 

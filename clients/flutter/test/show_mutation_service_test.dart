@@ -116,7 +116,6 @@ void main() {
             'title': 'Rated Show',
             'status': 'watching',
             'isArchived': 0,
-            'startedAt': 800,
             'currentSeason': 1,
             'currentEpisode': 3,
             'progressVersion': 4,
@@ -431,7 +430,6 @@ void main() {
             'status': 'watching',
             'progressVersion': 4,
             'lastWatchedAt': 900,
-            'startedAt': 800,
             'tmdbData': {
               'seasons': [
                 {
@@ -533,45 +531,58 @@ void main() {
         expect((undone.$2['marks'] as List).single['state'], 'watched');
       });
 
-      test(
-        'the first start sets startedAt, sent with it, and it stays',
-        () async {
-          final show = await storeShow({
-            'status': 'want-to-watch',
-            'startedAt': null,
-          });
-          await service.updateShow(
-            show,
-            title: 'Marked',
-            service: null,
-            status: 'want-to-watch',
-            isArchived: false,
-            payloadUpdates: const {'rating': 2},
-          );
-          expect((await stored())['startedAt'], isNull);
+      test('Watched on the last episode sets the specials aside, and on a '
+          'special goes on through them, each with its undo', () async {
+        final show = await storeShow({
+          'currentSeason': 1,
+          'currentEpisode': 1,
+          'lastAcknowledgedEpisode': 'S1E1',
+          'tmdbData': {
+            'seasons': [
+              {
+                'season_number': 0,
+                'episode_count': 2,
+                'episodes': [
+                  {'id': 1, 'episode_number': 1, 'air_date': '2019-06-01'},
+                  {'id': 2, 'episode_number': 2, 'air_date': '2021-06-01'},
+                ],
+              },
+              {
+                'season_number': 1,
+                'episode_count': 2,
+                'episodes': [
+                  {'id': 11, 'episode_number': 1, 'air_date': '2020-01-01'},
+                  {'id': 12, 'episode_number': 2, 'air_date': '2020-01-08'},
+                ],
+              },
+            ],
+          },
+        });
+        final undo = await service.markWatched(show, watchedAt: 1000);
+        expect((await stored())['lastAcknowledgedEpisode'], 'S0E2');
+        expect(ShowPayloadHelper.isCaughtUp(await stored()), isTrue);
+        await undo!();
+        expect((await stored())['lastAcknowledgedEpisode'], 'S1E1');
 
-          final before = DateTime.now().millisecondsSinceEpoch;
-          await service.markWatched(show, watchedAt: before);
-          final startedAt = (await stored())['startedAt'] as int;
-          expect(startedAt, greaterThanOrEqualTo(before));
-          expect((await queued()).last.$2['startedAt'], startedAt);
-
-          for (final (status, archived) in [
-            ('want-to-watch', false),
-            ('completed', true),
-            ('watching', false),
-          ]) {
-            await service.updateShow(
-              show,
-              title: 'Marked',
-              service: null,
-              status: status,
-              isArchived: archived,
-            );
-          }
-          expect((await stored())['startedAt'], startedAt);
-        },
-      );
+        // A new special: Up Next is the oldest, and watching it goes on.
+        final caughtUp = await storeShow({
+          ...ShowPayloadHelper.decodeObjectMap(show.rawJson),
+          'currentEpisode': 2,
+          'lastAcknowledgedEpisode': 'S1E2',
+        });
+        expect(ShowPayloadHelper.nextWatchableEpisode(await stored()), (
+          season: 0,
+          episode: 1,
+        ));
+        await service.markWatched(caughtUp, watchedAt: 2000);
+        expect(await marks(), {1: EpisodeMarkState.watched});
+        expect((await stored())['watchingSpecials'], isTrue);
+        expect((await stored())['lastAcknowledgedEpisode'], 'S0E2');
+        expect(ShowPayloadHelper.nextWatchableEpisode(await stored()), (
+          season: 0,
+          episode: 2,
+        ));
+      });
 
       test('a skip alone is its own change, and is not a watch', () async {
         final show = await storeShow({'currentSeason': 1, 'currentEpisode': 2});

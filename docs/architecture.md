@@ -430,35 +430,158 @@ again. Watch Later carries the progress version its device last saw and is refus
 moved on, and its user is told. A progress edit takes a Want to Watch show to watching, whichever clock is
 later, unless it says Want to Watch itself (an undo, a restored backup). Neither loses the position.
 
-**`startedAt`** is when the user started watching (epoch milliseconds), which decides the specials that
-count ([watched-episodes.md](backlog/watched-episodes.md#startedat)). The rule is `startedAtAfter` in
-`showStatus.ts` and Flutter's `ShowStatus`, held together by the `started` and `startedAt` cases of
-`show-status.json`.
-
-- **Set by the first edit that leaves a show being watched**, whatever the path: each client sets it with
-  the edit and sends it, so a queued edit keeps the time it was made, and the server sets it on any write of
-  the show that lacks it (`PATCH` and `POST /api/shows`, sync's show `create` and `update`). Marks alone
-  leave it, as they leave the rest of the show.
-- **It never changes afterwards**, through Watch Later, archiving or starting again.
-- **The earlier wins** wherever two copies meet (`earlierStartedAt`): in the `PATCH`, in sync, and in a
-  backup Merge whichever copy of the show is newer. So it is kept out of the newest-edit rule and its field
-  times. A show started before it existed got the time of server migration 40, Flutter's database 16 or the
-  restore of an older backup (format 10), so no old special appears.
-
 ### Episode marks
 
-A show's position says every regular episode up to it was watched and none after it was. A **mark** on one
-episode is an exception: `watched`, `skipped` or `unwatched`, whatever the position says, or `cleared` for
-none. Why, and what will
-use them, is in [watched-episodes.md](backlog/watched-episodes.md). The rules are in `src/lib/episodeMarks.ts`
-and `src/lib/utils.ts`, and Flutter's `ShowPayloadHelper`, held together by the `marks` cases of
-`test/fixtures/show-parity.json`.
+A show's position (`currentSeason`/`currentEpisode`) says every regular episode up to it was watched and
+none after it was. That is right for nearly every show, and wrong for three things: episodes that stand
+alone and can be watched in any order (Black Mirror), an episode the user will never watch, which would
+otherwise have to be called watched for the show ever to be caught up, and specials, which TMDB lists as
+season 0, have a timeline of their own, and would all count as watched because every position is past
+season 0.
 
-- **What they change:** Up Next passes over a watched or skipped episode, and returns to an earlier
-  `unwatched` one only when nothing after the position is left. Skipped is neither watched nor remaining.
-  Marking never moves the position. No position covers a special (season 0), so its mark alone says its
-  state, and a special counts only if it aired since the show was started (`countingSpecials` in
-  `utils.ts`, the specials cases of `show-parity.json`).
+**The position stays, and only the exceptions are stored.** A **mark** on one episode is an exception:
+`watched`, `skipped` or `unwatched`, whatever the position says, or `cleared` for none. Since almost
+everything is watched in order, most shows have no marks, existing positions needed no conversion, and a
+Watched click stays the small edit it is. A row for every watched episode would make the common case pay
+for the rare one.
+
+Both clients work out what marks mean, because Flutter has to without a server; the server stores and
+merges them and works nothing out. The rules are in `src/lib/episodeMarks.ts` and `src/lib/utils.ts`, and
+Flutter's `episode_marks.dart` and `ShowPayloadHelper`, held together by the `marks` and specials cases of
+`test/fixtures/show-parity.json` and by `test/fixtures/episode-choices.json`.
+
+| Episode | With no mark | `watched` | `skipped` | `unwatched` |
+| --- | --- | --- | --- | --- |
+| Regular, up to the position | watched | watched | skipped | unwatched |
+| Regular, past the position | unwatched | watched | skipped | unwatched |
+| Special | unwatched | watched | skipped | unwatched |
+
+- **A regular episode** is one in a season numbered 1 or higher, including a season TMDB has named. A
+  special is in season 0.
+- **Skipped is neither watched nor remaining**, and never Up Next. It is only ever the user's explicit
+  choice: starting at season 3 does not say the first two were skipped.
+- **`unwatched` is a mark** because undoing a skip before the position would otherwise make the episode
+  watched, which is untrue. Past the position undoing a skip clears it instead, because an `unwatched` mark
+  would still stand once the position moved past it.
+- **Remaining** is every aired episode that is unwatched, specials included unless they are set aside (below).
+  Nothing remaining is caught up.
+- **Marking never moves the position**, and nothing tidies marks the position has passed. A position written
+  from worked-out state would be a progress edit nobody made, competing with real ones in sync.
+- **A show with no TMDB data** has no episode list, so it has no marks, and caught up stays what the user says
+  ([Show status](#show-status)).
+
+**Up Next** is the first unwatched episode that has aired, looking in this order:
+
+1. Regular episodes after the position.
+2. Regular episodes up to the position. Only an `unwatched` mark puts one here, and the user should not be
+   sent back to it while still moving forward.
+3. Unwatched specials, oldest first, unless they are set aside. The oldest comes first even when a newer one
+   is what brought the show back, and Skip all is the answer to old extras.
+
+Watched on an Up Next from step 1 moves the position to it, which is safe because every episode passed over
+has a mark. From step 2 or 3 it marks the episode watched (`getWatchedChoice`, Flutter's `watchedChoice`),
+since `getWatchedProgressUpdate` leaves the position alone there.
+
+**Specials** (`getProgressRecord` in `utils.ts`, held by the specials cases of `show-parity.json`):
+
+- **A special never moves the position.** Placing specials into the episode order by air date was considered,
+  and would make the user watch or skip each one before going on.
+- **Every unwatched special that has aired is remaining**, whenever it aired. One with no air date is left
+  out, since it may not have aired. An earlier rule counted only the specials that aired after the show was
+  started, and drew a line the user could not see.
+- **A show can be caught up with unwatched specials.** Becoming caught up records the newest thing that has
+  aired, special or regular, in `lastAcknowledgedEpisode`, and while it is still the newest the unwatched
+  specials are set aside: not remaining and not Up Next, and named only by the card's line. It is recorded by
+  watching the last regular episode (Watched, or in Update Progress), by I'm Caught Up, and by Dismiss on New
+  Releases. TMDB's season 0 often holds dozens of old extras, and this is what keeps them from holding a show
+  in Available.
+- **Anything that airs afterwards brings them back**: an episode, a season or a special. A new regular episode
+  is Up Next; otherwise the oldest unwatched special is.
+- **Watching a special means the user is going through them** (`watchingSpecials`, a synced show field), so
+  they are not set aside. A new episode that airs meanwhile comes first, and once it is watched Up Next goes
+  back to the next special rather than the show becoming caught up with them set aside. It ends when none is
+  left unwatched (the last watched or skipped, Skip all), or with I'm Caught Up; otherwise finishing a later
+  season would land in old specials. Skipping one changes nothing else. It is its own field because
+  `lastAcknowledgedEpisode` already means the newest thing recorded on becoming caught up, and neither can be
+  worked out from the other or from the marks.
+- When unwatched specials began to count this way, every show with no regular episode left recorded its newest
+  item (server migration 41, Flutter's database 17, backup format 11), so none came back for specials it
+  already had.
+
+**What the other show rules make of them:**
+
+- **`isFullyWatched`:** nothing regular remaining. Skipped episodes do not prevent Completed, for a returning
+  series too. Nor does an unwatched special: one the user ignored would otherwise make the show Finished
+  Early, which silences its next season as well.
+- **`hasNewContent`:** the newest episode to air, regular or special, is unwatched and is not the one recorded.
+  The rules against notification fatigue ([Notification System](#notification-system-new-content)) count the
+  regular episodes left and only the specials that aired after the one recorded, so old extras do not silence
+  a new episode. New Releases calls a new special "New special".
+- **`getProgressRecord`, `getWatchedRecord`:** what an edit, or Watched on a card, writes to the specials'
+  record (`lastAcknowledgedEpisode`, `watchingSpecials`), held to the fixture's `watchedRecords`.
+- **`getRemainingCount`:** what a card says remains, held to the fixture's `remaining`. It counts regular
+  episodes only, so old specials appear only in the card's specials line. While the user is going through the
+  specials with no regular episode left, it counts the unwatched specials instead, and the line is hidden so
+  they are not counted twice. Fewest Left sorts by it.
+- **`getUpcoming`** shows a dated special as Coming, and the special brings the show back to Available when it
+  airs.
+
+**Seeing unwatched specials.** Specials set aside are never Up Next and do not stop a show being caught up, so
+the card says they are there; otherwise "caught up" would hide them. An unwatched special here is one that has
+aired and is neither watched nor skipped, set aside or not (`getCardSpecialCount`).
+
+- **The card names them ("3 specials")** on Watch Now and Library, for a show that is being watched, caught up
+  or not. It is a quiet line and not a badge: the show's place, its group and New Releases ignore it. One that
+  is Up Next is not counted again. A tap opens Update Progress at Specials.
+- **Update Progress** shows the number on Specials in the season list and in a line under I'm Caught Up that
+  opens that list. A Want to Watch or archived show has it there only.
+- **Skip all** skips the unwatched specials that have aired, leaving out one still to air so it is seen when it
+  airs. **Unskip all** puts every skipped special back to unwatched, one skipped before it aired too, and
+  leaves the watched ones. Each shows only when it has something to do, and both can show at once (old extras
+  skipped, a new one aired), which is why Skip all does not turn into Unskip all.
+- **I'm Caught Up** leaves the specials' marks alone, and sets the unwatched ones aside.
+
+**Update Progress choices** (_Choices_ in `episodeMarks.ts`). Each episode shows its state, and choosing one
+offers Watched up to here (the default, which moves the position), Just this one (a watched mark), Skip, and
+on one watched or skipped, Not watched. A special has no position to set, so a tap on its row moves it to its
+next state instead: unwatched, watched, skipped, and round again. Choices are collected and written together
+on Save, with one Undo, and closing discards them.
+
+- **Watched up to here on a skipped episode** watches it. Skips it passes stay, and I'm Caught Up clears none.
+- **Moving the position back clears the `watched` marks after it**, since going back says the user is watching
+  those again. `skipped` marks stay. Undo restores both.
+- **A watched mark starts the show** (status watching), as a new position does, except on an archived show.
+  Skip and Not watched leave the status alone. A Watch Later made elsewhere without seeing the mark, and later
+  than it, still wins the status, because marks leave `progressVersion` alone.
+- **It opens at Up Next**, with that episode in view: a special, a newly aired season, or an episode set back
+  to Not watched; with nothing up next, at the position. The card's specials line opens it at Specials.
+- **Save sends only what changed**, so a change of service is not a watch, and opening at a newly aired season
+  is only a view.
+- **Skip is only here**, not on cards, so a skipped episode shows as Skipped only where it can be undone.
+  Dismissing a special from a card takes a tap on its specials line first.
+- **Add Show leaves Specials out**, because its Last Episode does not say whether the specials before it were
+  watched.
+
+**Writing a mark.** Both clients:
+
+- **Date a new edit after the stored one** (`max(now, stored + 1)`), because the clock can step back and the
+  newest edit wins.
+- **Set the show's `lastWatchedAt` with a watched mark**, and not with a skip. That edit of the show also makes
+  a delete of the show elsewhere a collision for the user. A skip alone does not: the delete wins.
+- **Clear `unwatched` marks the position moves over.** Watched clears one on its episode, and Watched up to
+  here all it covers, or the episodes would go on being unwatched. Moving the position back clears marks too,
+  rather than setting them to `unwatched`.
+- **Record TMDB's episode id** from the stored episodes when the mark has one, because TMDB can renumber
+  episodes and the id cannot be recovered afterwards. Acting on a renumbering is in
+  [tvmaze.md](backlog/tvmaze.md#renumbering).
+
+**Season 0's dates** are fetched with a show's details, as one more request in each refresh of a show that
+has a season 0, which takes no regular season's place at the limit `episodeDateSeasonTargets` and Flutter's
+`_episodeDateSeasonTargets` apply. A show whose details were stored before that has no specials that count
+until its next refresh.
+
+**Storage and sync:**
+
 - **A mark is only ever set.** Removing one sets it to `cleared`, so there is no delete to sync. The state the
   position gives would not do, because it would still stand once the position had moved. Its id is derived from the show, season and episode, so two devices marking one episode make one row.
 - **Sync:** the `episode_mark` entity, with `create` as its one action, which stores the mark or replaces its

@@ -41,6 +41,7 @@ import {
   hasAiredSeasonData,
   isFullyWatched,
   getLibraryBadgeStatus,
+  getCardSpecialCount,
   getLastWatchedEpisodeString,
   getNextEpisodeString,
   hasUnacknowledgedContent,
@@ -142,7 +143,7 @@ const ShowCard = memo(
     isFullyWatched,
     setShowArchiveModal,
     setArchiveMode,
-    setShowUpdateModal,
+    openUpdateProgress,
     onOpenProviders,
     restoreShow,
     startWatching,
@@ -228,7 +229,7 @@ const ShowCard = memo(
                   </span>
                   <span className="w-1 h-1 bg-zinc-200 dark:bg-zinc-700 rounded-full shrink-0" />
                   <button
-                    onClick={() => setShowUpdateModal(show)}
+                    onClick={() => openUpdateProgress(show)}
                     className="text-[10px] text-indigo-600 dark:text-indigo-400 font-black hover:bg-indigo-50 dark:hover:bg-indigo-900/30 px-1 rounded transition-colors"
                     title="Update Progress"
                   >
@@ -239,6 +240,18 @@ const ShowCard = memo(
                         : `Last watched: ${getLastWatchedEpisodeString(show)}`;
                     })()}
                   </button>
+                  {(() => {
+                    const specials = getCardSpecialCount(show);
+                    if (specials === 0) return null;
+                    return (
+                      <button
+                        onClick={() => openUpdateProgress(show, true)}
+                        className="text-[10px] text-zinc-400 font-bold hover:text-indigo-600 dark:hover:text-indigo-400 px-1 rounded transition-colors"
+                      >
+                        {specials} {specials === 1 ? "special" : "specials"}
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
             </div>
@@ -459,6 +472,11 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
   const [showArchiveModal, setShowArchiveModal] = useState<AnnotatedShow | null>(null);
   const [archiveMode, setArchiveMode] = useState<"archive" | "review">("archive");
   const [showUpdateModal, setShowUpdateModal] = useState<AnnotatedShow | null>(null);
+  const [updateAtSpecials, setUpdateAtSpecials] = useState(false);
+  const openUpdateProgress = useCallback((show: AnnotatedShow, atSpecials = false) => {
+    setUpdateAtSpecials(atSpecials);
+    setShowUpdateModal(show);
+  }, []);
   const [showShareModal, setShowShareModal] = useState(false);
   const [shareShowIds, setShareShowIds] = useState<string[]>([]);
   const [isShareMode, setIsShareMode] = useState(false);
@@ -697,7 +715,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
                     isFullyWatched={isFullyWatched}
                     setShowArchiveModal={setShowArchiveModal}
                     setArchiveMode={setArchiveMode}
-                    setShowUpdateModal={setShowUpdateModal}
+                    openUpdateProgress={openUpdateProgress}
                     onOpenProviders={setProvidersFor}
                     restoreShow={restore}
                     startWatching={startWatching}
@@ -750,6 +768,7 @@ export default function ShowList({ onAddClick }: { onAddClick: () => void }) {
               show={showUpdateModal}
               isOpen={!!showUpdateModal}
               onClose={() => setShowUpdateModal(null)}
+              atSpecials={updateAtSpecials}
             />
           </Portal>
         )}

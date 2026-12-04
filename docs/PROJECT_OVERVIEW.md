@@ -305,8 +305,9 @@ covers syncs normally.
 - **Episode representation:** The current season/episode position model has
   known limitations for specials, differing provider numbering, and reordered
   metadata. Marks on single episodes are its exceptions
-  ([architecture](architecture.md#episode-marks)). What uses them is planned in
-  [backlog/watched-episodes.md](backlog/watched-episodes.md), and TVmaze as an early source in
+  ([architecture](architecture.md#episode-marks)): episodes watched out of
+  order or skipped, and specials, which a caught-up show sets aside until
+  something newer airs. TVmaze as an early source is planned in
   [backlog/tvmaze.md](backlog/tvmaze.md).
 
 ## Design Rationale and Lessons

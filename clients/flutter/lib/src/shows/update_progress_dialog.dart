@@ -44,14 +44,22 @@ class UpdateProgressRequest {
 ///   another season, is not watching something. The status follows as the
 ///   web's: watching something, or I'm Caught Up, decides it
 ///   ([ShowStatus.afterProgress]).
-/// - The season only says which episodes are listed. It opens at the show's
-///   position, except that a caught-up show with a newly aired season opens
-///   at that season. A show with no seasons known has no episode list, so its
+/// - The season only says which episodes are listed. It opens at Up Next,
+///   which the list starts with in view: a special, a newly aired season or
+///   an episode set back to Not watched; with nothing up next, at the
+///   position. A show with no seasons known has no episode list, so its
 ///   position is typed.
 /// - Seasons come from the show's stored TMDB data, which the daily refresh
 ///   keeps current, so the dialog works offline; the web asks TMDB each time.
 ///   A season stored with only a count loads its episodes from TMDB, as the
 ///   web does, and keeps the count-only list if that fails.
+/// - The unwatched specials that have aired are counted from the stored data,
+///   whatever season is listed, so the count, the line that lists Specials and
+///   Skip all agree. Skip all is a choice like the others; one not yet aired
+///   is left out, so it is seen when it airs. Unskip all puts every skipped
+///   special back to unwatched and leaves watched ones; it is a separate
+///   button because both can apply at once. [atSpecials] opens at Specials,
+///   from a card's line naming them.
 /// - Intentional difference: an episode that has not aired cannot be chosen
 ///   as watched up to here.
 Future<UpdateProgressRequest?> showUpdateProgressDialog({
@@ -60,6 +68,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
   required List<LocalSource> sources,
   required Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes,
+  bool atSpecials = false,
 }) {
   return showDialog<UpdateProgressRequest>(
     context: context,
@@ -67,6 +76,7 @@ Future<UpdateProgressRequest?> showUpdateProgressDialog({
       show: show,
       sources: sources,
       fetchSeasonEpisodes: fetchSeasonEpisodes,
+      atSpecials: atSpecials,
     ),
   );
 }
@@ -76,9 +86,11 @@ class _UpdateProgressDialog extends StatefulWidget {
     required this.show,
     required this.sources,
     required this.fetchSeasonEpisodes,
+    required this.atSpecials,
   });
 
   final LocalShow show;
+  final bool atSpecials;
   final List<LocalSource> sources;
   final Future<List<Map<String, Object?>>> Function(int tmdbId, int season)
   fetchSeasonEpisodes;
@@ -142,39 +154,83 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
     super.dispose();
   }
 
-  /// A caught-up show whose season has finished opens at the next season
-  /// when it has episodes, as the web does.
-  int _openingSeason() {
-    final at = _current.currentSeason;
-    if (widget.show.isArchived || !ShowPayloadHelper.hasNewContent(_payload)) {
-      return at;
-    }
-    int episodeCount(int seasonNumber) {
-      final seasons = _tmdbData?['seasons'];
-      if (seasons is! List<dynamic>) return 0;
-      for (final season in seasons.whereType<Map>()) {
-        final number =
-            ShowPayloadHelper.asIntValue(season['season_number']) ??
-            ShowPayloadHelper.asIntValue(season['seasonNumber']);
-        if (number == seasonNumber) {
-          return ShowPayloadHelper.asIntValue(season['episode_count']) ??
-              ShowPayloadHelper.asIntValue(season['episodeCount']) ??
-              0;
-        }
-      }
-      return 0;
-    }
+  /// Up Next, which the list opens at and starts with in view
+  /// ([ShowPayloadHelper.progressOpening]).
+  late final ({int season, int? episode}) _opening =
+      ShowPayloadHelper.progressOpening(_payload);
 
-    final count = episodeCount(at);
-    return count > 0 &&
-            _current.currentEpisode >= count &&
-            episodeCount(at + 1) > 0
-        ? at + 1
-        : at;
+  /// Opens at Up Next, or at the specials from a card's line naming them.
+  int _openingSeason() {
+    final seasons = seasonOptions(_tmdbData);
+    if (widget.atSpecials && containsSeason(seasons, 0)) return 0;
+    return containsSeason(seasons, _opening.season)
+        ? _opening.season
+        : _current.currentSeason;
   }
 
   void _choose(EpisodeChoice choice) {
     setState(() => _choices = addChoice(_choices, choice));
+  }
+
+  /// The specials that have aired and are neither watched nor skipped, as the
+  /// choices leave them.
+  List<AiredSpecial> get _unwatchedSpecials => ShowPayloadHelper.airedSpecials({
+    ..._payload,
+    'marks': [
+      for (final mark in _draft.marks)
+        {
+          'seasonNumber': mark.season,
+          'episodeNumber': mark.episode,
+          'state': mark.state.name,
+        },
+    ],
+  }).where((s) => s.state == EpisodeMarkState.unwatched).toList();
+
+  void _skipAllSpecials() {
+    final stored = ShowPayloadHelper.extractTmdbData(_payload);
+    setState(() {
+      for (final special in _unwatchedSpecials) {
+        _choices = addChoice(
+          _choices,
+          EpisodeChoice(
+            EpisodeChoiceKind.skip,
+            season: 0,
+            episode: special.episode,
+            tmdbEpisodeId: ShowPayloadHelper.storedEpisodeId(
+              stored,
+              0,
+              special.episode,
+            ),
+          ),
+        );
+      }
+    });
+  }
+
+  List<MarkChange> get _skippedSpecials => [
+    for (final mark in _draft.marks)
+      if (mark.season == 0 && mark.state == EpisodeMarkState.skipped) mark,
+  ];
+
+  void _unskipAllSpecials() {
+    setState(() {
+      for (final mark in _skippedSpecials) {
+        _choices = addChoice(
+          _choices,
+          EpisodeChoice(
+            EpisodeChoiceKind.notWatched,
+            season: 0,
+            episode: mark.episode,
+          ),
+        );
+      }
+    });
+  }
+
+  void _listSeason(int season) {
+    if (season == _season) return;
+    setState(() => _season = season);
+    unawaited(_loadEpisodes());
   }
 
   Future<void> _loadEpisodes() async {
@@ -271,16 +327,28 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
             ),
           )
         : widget.show.status;
-    final latest = _latestAired;
-    final acknowledges =
-        (moved || caughtUp) &&
-        latest != null &&
-        !ShowPayloadHelper.isPastPosition(
-          latest.season,
-          latest.episode,
-          currentSeason: draft.currentSeason,
-          currentEpisode: draft.currentEpisode,
-        );
+    // Becoming caught up sets the unwatched specials aside, and watching one
+    // goes on through them ([ShowPayloadHelper.progressRecord]).
+    final record = ShowPayloadHelper.progressRecord(
+      {
+        ..._payload,
+        'currentSeason': draft.currentSeason,
+        'currentEpisode': draft.currentEpisode,
+        'marks': [
+          for (final mark in draft.marks)
+            {
+              'seasonNumber': mark.season,
+              'episodeNumber': mark.episode,
+              'state': mark.state.name,
+            },
+        ],
+      },
+      watched: watched,
+      watchedSpecial: marks.any(
+        (mark) => mark.season == 0 && mark.state == EpisodeMarkState.watched,
+      ),
+      caughtUp: caughtUp,
+    );
     final service = _service.trim();
     Navigator.of(context).pop(
       UpdateProgressRequest(
@@ -291,8 +359,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
             'currentSeason': draft.currentSeason,
             'currentEpisode': draft.currentEpisode,
           },
-          if (acknowledges)
-            'lastAcknowledgedEpisode': 'S${latest.season}E${latest.episode}',
+          ...record,
         },
         marks: marks,
       ),
@@ -314,6 +381,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         displayedService.isNotEmpty &&
         displayedService.toLowerCase() != _service.toLowerCase();
     final palette = MyTvPalette.of(context);
+    final unwatchedSpecials = _unwatchedSpecials;
 
     return Dialog(
       alignment: isPhone ? Alignment.bottomCenter : Alignment.center,
@@ -341,9 +409,29 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
               const SizedBox(height: 24),
               const _Label('Your Progress'),
               _CaughtUpButton(value: _caughtUp, onPressed: _markCaughtUp),
+              if (unwatchedSpecials.isNotEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(4),
+                    onTap: () => _listSeason(0),
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 6, 4, 0),
+                      child: Text(
+                        '${unwatchedSpecials.length} unwatched '
+                        'special${unwatchedSpecials.length == 1 ? '' : 's'}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textTertiary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               const SizedBox(height: 24),
               if (seasons.isNotEmpty)
-                _buildSeason(seasons)
+                _buildSeason(seasons, unwatchedSpecials.length)
               else
                 _buildTypedPosition(),
               const SizedBox(height: 24),
@@ -393,7 +481,7 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
         ),
       );
 
-  Widget _buildSeason(List<SeasonOption> seasons) {
+  Widget _buildSeason(List<SeasonOption> seasons, int unwatchedSpecials) {
     final episodes = episodeOptionsForSeason(_tmdbData, _season);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -408,22 +496,42 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
             for (final season in seasons)
               DropdownMenuItem(
                 value: season.number,
-                child: Text(season.label, overflow: TextOverflow.ellipsis),
+                child: Text(
+                  season.number == 0 && unwatchedSpecials > 0
+                      ? '${season.label} · $unwatchedSpecials unwatched'
+                      : season.label,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
           ],
           onChanged: (value) {
-            if (value == null || value == _season) return;
-            setState(() => _season = value);
-            unawaited(_loadEpisodes());
+            if (value != null) _listSeason(value);
           },
         ),
         const SizedBox(height: 6),
+        if (_season == 0 &&
+            (unwatchedSpecials > 0 || _skippedSpecials.isNotEmpty)) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Wrap(
+              spacing: 8,
+              children: [
+                if (unwatchedSpecials > 0)
+                  _ChoiceChip(text: 'Skip all', onTap: _skipAllSpecials),
+                if (_skippedSpecials.isNotEmpty)
+                  _ChoiceChip(text: 'Unskip all', onTap: _unskipAllSpecials),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+        ],
         _EpisodeList(
           key: ValueKey('episodes-$_season-${episodes.length}'),
           season: _season,
           episodes: episodes,
           loading: _loadingEpisodes && episodes.isEmpty,
           progress: _draft,
+          upNext: _opening.season == _season ? _opening.episode : null,
           onChoose: _choose,
         ),
       ],
@@ -477,7 +585,8 @@ class _UpdateProgressDialogState extends State<_UpdateProgressDialog> {
 
 /// A season's episodes, each with its state, as the web's `EpisodeList`. A
 /// row says watched up to here, and its other choices are behind the dots.
-/// A special cannot hold the position, so its row opens the choices instead.
+/// A special cannot hold the position, so a tap on its row moves it to the
+/// next state instead, unwatched to watched to skipped and back ([_nextState]).
 class _EpisodeList extends StatefulWidget {
   const _EpisodeList({
     super.key,
@@ -485,6 +594,7 @@ class _EpisodeList extends StatefulWidget {
     required this.episodes,
     required this.loading,
     required this.progress,
+    required this.upNext,
     required this.onChoose,
   });
 
@@ -492,6 +602,9 @@ class _EpisodeList extends StatefulWidget {
   final List<EpisodeOption> episodes;
   final bool loading;
   final ProgressState progress;
+
+  /// Up Next, when it is in this season.
+  final int? upNext;
   final ValueChanged<EpisodeChoice> onChoose;
 
   @override
@@ -516,11 +629,15 @@ class _EpisodeListState extends State<_EpisodeList> {
     super.dispose();
   }
 
-  /// Starts with the last episode in view, and stays put from then on.
+  /// Starts with the last episode in view, or Up Next where the position is
+  /// not in this season, and stays put from then on.
   ScrollController _controllerFor(double height) {
     return _scroll ??= () {
+      // Up Next where the position is not in this season (the specials, a
+      // newly aired season).
+      final start = _last ?? widget.upNext;
       final index = widget.episodes.indexWhere(
-        (episode) => episode.number == _last,
+        (episode) => episode.number == start,
       );
       // The row "None of this season" comes first.
       final row = index < 0 ? 0 : index + (_isSpecials ? 0 : 1);
@@ -529,6 +646,14 @@ class _EpisodeListState extends State<_EpisodeList> {
       );
     }();
   }
+
+  /// What a tap on a special's row chooses.
+  static EpisodeChoiceKind _nextState(EpisodeMarkState state) =>
+      switch (state) {
+        EpisodeMarkState.watched => EpisodeChoiceKind.skip,
+        EpisodeMarkState.skipped => EpisodeChoiceKind.notWatched,
+        _ => EpisodeChoiceKind.watched,
+      };
 
   void _toggle(int episode) {
     setState(() => _open = _open == episode ? null : episode);
@@ -720,7 +845,7 @@ class _EpisodeListState extends State<_EpisodeList> {
     return _row(
       highlighted: isLast,
       onTap: _isSpecials
-          ? () => _toggle(episode.number)
+          ? () => _choose(_nextState(state), episode)
           : episode.isAired
           ? () => _choose(EpisodeChoiceKind.upTo, episode)
           : null,
@@ -744,32 +869,46 @@ class _EpisodeListState extends State<_EpisodeList> {
                 runSpacing: 8,
                 children: [
                   for (final (kind, text) in choices)
-                    Material(
-                      color: palette.surfaceMuted,
-                      borderRadius: BorderRadius.circular(8),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(8),
-                        onTap: () => _choose(kind, episode),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          child: Text(
-                            text,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w700,
-                              color: palette.textMedium,
-                            ),
-                          ),
-                        ),
-                      ),
+                    _ChoiceChip(
+                      text: text,
+                      onTap: () => _choose(kind, episode),
                     ),
                 ],
               ),
             )
           : null,
+    );
+  }
+}
+
+/// One of an episode's choices, or Skip all or Unskip all above the specials.
+class _ChoiceChip extends StatelessWidget {
+  const _ChoiceChip({required this.text, required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MyTvPalette.of(context);
+    return Material(
+      color: palette.surfaceMuted,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: palette.textMedium,
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

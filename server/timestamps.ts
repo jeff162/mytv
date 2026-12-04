@@ -15,7 +15,6 @@ export const TIMESTAMP_FIELDS = [
   "createdAt",
   "updatedAt",
   "lastWatchedAt",
-  "startedAt",
   "suspendedAt",
   "receivedAt",
   "sentAt",

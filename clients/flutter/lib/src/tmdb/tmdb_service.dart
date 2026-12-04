@@ -432,9 +432,9 @@ class TmdbService {
       }
     }
 
-    // Specials have a timeline of their own, so which have aired since the
-    // user started watching needs all their dates. One more request, which
-    // takes no regular season's place, as on the server.
+    // Specials have a timeline of their own, so which have aired, and which
+    // is newest, needs all their dates. One more request, which takes no
+    // regular season's place, as on the server.
     final hasSpecials =
         seasonsValue is List<dynamic> &&
         seasonsValue.whereType<Map>().any(

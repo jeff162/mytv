@@ -13,10 +13,12 @@ import type { ShowUpdate, TmdbSeasonDetails } from "../lib/types";
 import { X, Loader2, Save } from "lucide-react";
 import { motion } from "motion/react";
 import {
+  airedSpecials,
   cn,
+  getProgressRecord,
   hasAiredByDate,
+  getProgressOpening,
   hasAiredSeasonData,
-  hasNewContent,
   getLatestEpisodeFromData,
   parseTmdbData,
   sortSeasonsByAirDate,
@@ -32,10 +34,21 @@ import ServicePicker from "./ServicePicker";
 //   request with one undo; closing discards it.
 // - Save sends only what changed, so changing the service, or looking at
 //   another season, is not watching something.
-// - The season only says which episodes are listed. A show with no seasons
-//   known has no episode list, so its position is typed.
+// - The season only says which episodes are listed. It opens at Up Next,
+//   which the list starts with in view (getProgressOpening): a special, a
+//   newly aired season or an episode set back to Not watched; with nothing up
+//   next, at the position. A show with no seasons known has no episode list,
+//   so its position is typed.
 // - TMDB's seasons and episodes are used when they can be had, and otherwise
 //   the stored ones, which for some seasons are only a count.
+// - The unwatched specials that have aired are counted from the stored ones,
+//   whatever season is open, so the count, the line that opens Specials and
+//   Skip all agree. Skip all is a choice like the others; one not yet aired
+//   is left out, so it is seen when it airs.
+// - Unskip all puts every skipped special back to unwatched, one skipped
+//   before it aired too, and leaves watched ones. It is a separate button
+//   rather than Skip all changing its label, because both can apply at once
+//   (old extras skipped, a new one aired).
 
 type Episodes = TmdbSeasonDetails["episodes"];
 type Season = {
@@ -53,6 +66,8 @@ interface UpdateProgressModalProps {
   // (e.g., to clear UI state). Library state propagation no longer
   // needs it — handled by LibraryContext's optimistic updateShow.
   onSuccess?: () => void;
+  // Opens at the specials, from a card's line naming them.
+  atSpecials?: boolean;
 }
 
 export default function UpdateProgressModal({
@@ -60,6 +75,7 @@ export default function UpdateProgressModal({
   isOpen,
   onClose,
   onSuccess,
+  atSpecials = false,
 }: UpdateProgressModalProps) {
   const { shows, sources, updateProgress, addSource } = useLibrary();
   const toast = useToast();
@@ -83,14 +99,13 @@ export default function UpdateProgressModal({
     [data],
   );
 
-  // A caught-up show with a newly aired season opens at that season.
+  // Opens at Up Next, in view (getProgressOpening), or at the specials from
+  // a card's line naming them.
+  const opening = useMemo(() => getProgressOpening(show), [show]);
   const [season, setSeason] = useState(() => {
-    const at = show.currentSeason ?? 1;
-    if (show.isArchived || !hasNewContent(show)) return at;
-    const count = (n: number) => storedSeasons.find((s) => s.seasonNumber === n)?.episodeCount ?? 0;
-    const finished =
-      storedSeasons.some((s) => s.seasonNumber === at) && (show.currentEpisode ?? 0) >= count(at);
-    return finished && count(at + 1) > 0 ? at + 1 : at;
+    const listed = (n: number) => storedSeasons.some((s) => s.seasonNumber === n);
+    if (atSpecials && listed(0)) return 0;
+    return listed(opening.season) ? opening.season : (show.currentSeason ?? 1);
   });
   const [choices, setChoices] = useState<EpisodeChoice[]>([]);
   const [service, setService] = useState(show.service ?? "");
@@ -104,6 +119,35 @@ export default function UpdateProgressModal({
   const caughtUp =
     choices.some(({ kind }) => kind === "caught-up") && choices.at(-1)?.kind !== "not-watched";
   const choose = (choice: EpisodeChoice) => setChoices((made) => addChoice(made, choice));
+  const unwatchedSpecials = airedSpecials({ ...current, marks: draft.marks }).filter(
+    (special) => special.state === "unwatched",
+  );
+  const skippedSpecials = draft.marks.filter(
+    (mark) => mark.seasonNumber === 0 && mark.state === "skipped",
+  );
+  const unskipAllSpecials = () =>
+    setChoices((made) =>
+      skippedSpecials.reduce(
+        (all, mark) =>
+          addChoice(all, { kind: "not-watched", season: 0, episode: mark.episodeNumber }),
+        made,
+      ),
+    );
+  const skipAllSpecials = () => {
+    const stored = storedSeasonEpisodes(data, 0) ?? [];
+    setChoices((made) =>
+      unwatchedSpecials.reduce(
+        (all, { episode }) =>
+          addChoice(all, {
+            kind: "skip",
+            season: 0,
+            episode,
+            tmdbEpisodeId: stored.find((e) => e.episodeNumber === episode)?.id,
+          }),
+        made,
+      ),
+    );
+  };
 
   useEffect(() => {
     if (!isOpen || !show.tmdbId) return;
@@ -207,15 +251,21 @@ export default function UpdateProgressModal({
           hasAired: hasAiredSeasonData(current),
         });
       }
-      const latest = getLatestEpisodeFromData(current.tmdbData);
-      if (
-        (moved || caughtUp) &&
-        latest &&
-        (draft.currentSeason > latest.season ||
-          (draft.currentSeason === latest.season && draft.currentEpisode >= latest.episode))
-      ) {
-        updates.lastAcknowledgedEpisode = `S${latest.season}E${latest.episode}`;
-      }
+      // Becoming caught up sets the unwatched specials aside, and watching one
+      // goes on through them (utils.ts, getProgressRecord).
+      Object.assign(
+        updates,
+        getProgressRecord(
+          { ...current, ...draft },
+          {
+            watched,
+            watchedSpecial: marks.some(
+              (mark) => mark.seasonNumber === 0 && mark.state === "watched",
+            ),
+            caughtUp,
+          },
+        ),
+      );
       if (service !== (current.service ?? "")) updates.service = service;
 
       if (Object.keys(updates).length > 0 || marks.length > 0) {
@@ -277,6 +327,15 @@ export default function UpdateProgressModal({
               >
                 {caughtUp ? "Caught up with what has aired" : "I'm Caught Up"}
               </button>
+              {unwatchedSpecials.length > 0 && (
+                <button
+                  onClick={() => setSeason(0)}
+                  className="w-full px-1 text-left text-xs font-bold text-zinc-500 dark:text-zinc-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                >
+                  {unwatchedSpecials.length} unwatched{" "}
+                  {unwatchedSpecials.length === 1 ? "special" : "specials"}
+                </button>
+              )}
             </div>
 
             {seasons.length > 0 ? (
@@ -298,15 +357,39 @@ export default function UpdateProgressModal({
                     <option key={s.seasonNumber} value={s.seasonNumber}>
                       {s.name || `Season ${s.seasonNumber}`}
                       {s.airDate ? ` (${s.airDate.split("-")[0]})` : ""}
+                      {s.seasonNumber === 0 && unwatchedSpecials.length > 0
+                        ? ` · ${unwatchedSpecials.length} unwatched`
+                        : ""}
                     </option>
                   ))}
                 </select>
+                {season === 0 && (unwatchedSpecials.length > 0 || skippedSpecials.length > 0) && (
+                  <div className="flex gap-2">
+                    {unwatchedSpecials.length > 0 && (
+                      <button
+                        onClick={skipAllSpecials}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                      >
+                        Skip all
+                      </button>
+                    )}
+                    {skippedSpecials.length > 0 && (
+                      <button
+                        onClick={unskipAllSpecials}
+                        className="px-3 py-1.5 rounded-lg text-xs font-bold bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                      >
+                        Unskip all
+                      </button>
+                    )}
+                  </div>
+                )}
                 <EpisodeList
                   key={season}
                   season={season}
                   episodes={episodes}
                   loading={loadingEpisodes && episodes.length === 0}
                   progress={draft}
+                  upNext={opening.season === season ? opening.episode : null}
                   onChoose={choose}
                 />
               </div>

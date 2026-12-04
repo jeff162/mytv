@@ -5,9 +5,9 @@
 
 import { matchFriendByName, recommenderId } from "../src/lib/recommenders";
 import { convertAcceptNotes, splitRecommenderNames } from "../src/lib/recommenderConversion";
-import { convertedStatus, startedBeforeStartedAt } from "../src/lib/showStatus";
+import { convertedStatus } from "../src/lib/showStatus";
 import type { Show } from "../src/lib/types";
-import { hasAiredSeasonData } from "../src/lib/utils";
+import { getCaughtUpRecord, hasAiredSeasonData } from "../src/lib/utils";
 import { readMediaType } from "../src/lib/titleIdentity";
 
 // Backups carry their own format version, separate from the database
@@ -51,10 +51,13 @@ import { readMediaType } from "../src/lib/titleIdentity";
 // 9: marks on single episodes (`episodeMarks`, src/lib/episodeMarks.ts). An
 // older backup has none and reads as it is. The bump keeps an older MyTV from
 // restoring a show without them, which would call skipped episodes watched.
-// 10: when the user started watching a show (`startedAt`,
-// src/lib/showStatus.ts). A show an older backup has as started gets the time
-// of the restore, as migration 40 gives the database's the time it ran.
-export const BACKUP_FORMAT_VERSION = 10;
+// 10: a show's startedAt, which decided the specials that counted. Nothing
+// reads it since format 11's rule, and a restore leaves it out.
+// 11: a caught-up show sets its unwatched specials aside by recording the
+// newest thing that has aired in `lastAcknowledgedEpisode`
+// (getCaughtUpRecord in src/lib/utils.ts). A show an older backup has with
+// no regular episode left records it on the way in, as migration 41 does.
+export const BACKUP_FORMAT_VERSION = 11;
 
 // Backups older than this are refused. Backups without `backupFormat`
 // predate format versioning and are treated as too old.
@@ -227,13 +230,18 @@ const BACKUP_FORMAT_UPGRADES: Record<number, (backup: Backup) => Backup> = {
     return { ...backup, shows };
   },
   9: (backup) => backup,
-  10: (backup) => {
+  10: (backup) => backup,
+  11: (backup) => {
     if (!Array.isArray(backup.shows)) return backup;
-    const now = Date.now();
-    const shows = (backup.shows as Backup[]).map((show) => ({
-      ...show,
-      startedAt: startedBeforeStartedAt(show as unknown as Show) ? now : null,
-    }));
+    const marks = Array.isArray(backup.episodeMarks) ? (backup.episodeMarks as Backup[]) : [];
+    const shows = (backup.shows as Backup[]).map((show) => {
+      if (show.mediaType === "movie" || !show.tmdbData) return show;
+      const acknowledged = getCaughtUpRecord({
+        ...show,
+        marks: marks.filter((mark) => mark.showId === show.id),
+      } as unknown as Show);
+      return acknowledged === undefined ? show : { ...show, lastAcknowledgedEpisode: acknowledged };
+    });
     return { ...backup, shows };
   },
 };

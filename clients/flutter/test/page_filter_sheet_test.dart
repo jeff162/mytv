@@ -164,6 +164,7 @@ void main() {
             sources: const [],
             posterUrlForPath: (_) => null,
             onAddShow: () {},
+            onOpenSpecials: (_) {},
             onUpdateProgress: (_) {},
             onArchiveShow: (_) {},
             onEditNotes: (_) {},

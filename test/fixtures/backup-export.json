@@ -57,7 +57,7 @@
           "comments": "Great",
           "lastWatchedAt": 1779990000000,
           "createdAt": 1770000000000,
-          "startedAt": 1771000000000,
+          "watchingSpecials": true,
           "episodesRemaining": 7
         }
       },
@@ -181,7 +181,7 @@
   "expected": {
     "profile": {
       "type": "mytv-backup-all",
-      "backupFormat": 10,
+      "backupFormat": 11,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -218,7 +218,7 @@
           "createdAt": 1770000000000,
           "updatedAt": 1780000000000,
           "availableSince": null,
-          "startedAt": 1771000000000
+          "watchingSpecials": 1
         },
         {
           "id": "show-2",
@@ -247,7 +247,7 @@
           "createdAt": 1780000000001,
           "updatedAt": 1780000000001,
           "availableSince": 1779000000000,
-          "startedAt": null
+          "watchingSpecials": 0
         }
       ],
       "sources": [
@@ -350,7 +350,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "26f00eb8e898e2fb992890ac8e66125232ab64e8165bb8e94c439b981d5ba182",
+      "integrityHash": "bd9a777567d3e62fe9c14dcebf59d21d5127fe7d4d949c9e5e32b1d08e42aa0f",
       "episodeMarks": [
         {
           "id": "show-1:2:5",
@@ -378,7 +378,7 @@
     },
     "showsOnly": {
       "type": "mytv-backup-shows",
-      "backupFormat": 10,
+      "backupFormat": 11,
       "schemaVersion": 6,
       "exportedAt": 1780000000000,
       "instanceId": "instance-1",
@@ -415,7 +415,7 @@
           "createdAt": 1770000000000,
           "updatedAt": 1780000000000,
           "availableSince": null,
-          "startedAt": 1771000000000
+          "watchingSpecials": 1
         },
         {
           "id": "show-2",
@@ -444,7 +444,7 @@
           "createdAt": 1780000000001,
           "updatedAt": 1780000000001,
           "availableSince": 1779000000000,
-          "startedAt": null
+          "watchingSpecials": 0
         }
       ],
       "sources": [],
@@ -468,7 +468,7 @@
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "9a1f4dba93a2f947fd539cb06943994ea882d59c081eb6d6b9b4b95528e8ff1c",
+      "integrityHash": "0d47c3533b4041c46e8ed5cf720ae590e5687503930dd55f2e414368af6018ac",
       "episodeMarks": [
         {
           "id": "show-1:2:5",

@@ -12,7 +12,6 @@ import '../recommendations/recommender_rows.dart';
 import '../shows/episode_marks.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/show_rating.dart';
-import '../shows/show_status.dart';
 import 'database_location.dart';
 import 'local_models.dart';
 
@@ -20,7 +19,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 16;
+  static const int schemaVersion = 18;
   Database? _db;
   Future<void>? _initializing;
 
@@ -115,8 +114,12 @@ class LocalDatabase {
         if (oldVersion < 15) {
           await _migrateToVersion15(db);
         }
-        if (oldVersion < 16) {
-          await _migrateToVersion16(db);
+        // Version 16 added a show's startedAt, which version 18 removes.
+        if (oldVersion < 17) {
+          await _migrateToVersion17(db);
+        }
+        if (oldVersion < 18) {
+          await _migrateToVersion18(db);
         }
       },
     );
@@ -307,12 +310,13 @@ class LocalDatabase {
     }
   }
 
-  /// A show already started gets the time of this upgrade as its startedAt
-  /// (`ShowStatus.startedAtAfter`), as the server's migration 40 gives its
-  /// own, so no special that aired before counts. It leaves updatedAt alone
-  /// and queues nothing: each copy is converted where it is.
-  Future<void> _migrateToVersion16(Database db) async {
-    final now = DateTime.now().millisecondsSinceEpoch;
+  /// Every unwatched special counts, whenever it aired, and a caught-up show
+  /// sets them aside by recording the newest thing that has aired
+  /// ([ShowPayloadHelper.caughtUpRecord]). A show with no regular episode
+  /// left records it now, as the server's migration 41 does to its own, so
+  /// none comes back for specials it already had. It leaves updatedAt alone
+  /// and queues nothing.
+  Future<void> _migrateToVersion17(Database db) async {
     for (final row in await db.query('shows')) {
       final json = row['rawJson'];
       if (json is! String) continue;
@@ -324,19 +328,55 @@ class LocalDatabase {
       }
       if (decoded is! Map) continue;
       final payload = decoded.cast<String, Object?>();
-      if (payload['startedAt'] != null) continue;
-      final started = ShowStatus.startedBeforeStartedAt(
-        status: row['status'] as String?,
-        mediaType: payload['mediaType'] as String?,
-        currentSeason: _asIntValue(payload['currentSeason']),
-        currentEpisode: _asIntValue(payload['currentEpisode']),
-        lastWatchedAt: _asIntValue(payload['lastWatchedAt']),
+      if (payload['mediaType'] == 'movie') continue;
+      final marks = await db.query(
+        'episode_marks',
+        columns: ['seasonNumber', 'episodeNumber', 'state'],
+        where: 'showId = ?',
+        whereArgs: [row['id']],
       );
-      if (!started) continue;
+      final acknowledged = ShowPayloadHelper.caughtUpRecord({
+        ...payload,
+        'marks': marks,
+      });
+      if (acknowledged == null ||
+          acknowledged == payload['lastAcknowledgedEpisode']) {
+        continue;
+      }
       await db.update(
         'shows',
         {
-          'rawJson': jsonEncode({...payload, 'startedAt': now}),
+          'rawJson': jsonEncode({
+            ...payload,
+            'lastAcknowledgedEpisode': acknowledged,
+          }),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
+  /// A show's startedAt, from version 16, which no rule reads since every
+  /// unwatched special counts, leaves the stored shows, as the server's
+  /// migration 42 drops its own. Version 16 itself gave it to the shows
+  /// already started; it now does nothing, so a database that never had it
+  /// gets none. It leaves updatedAt alone and queues nothing.
+  Future<void> _migrateToVersion18(Database db) async {
+    for (final row in await db.query('shows')) {
+      final json = row['rawJson'];
+      if (json is! String) continue;
+      final Object? decoded;
+      try {
+        decoded = jsonDecode(json);
+      } on FormatException {
+        continue;
+      }
+      if (decoded is! Map || !decoded.containsKey('startedAt')) continue;
+      await db.update(
+        'shows',
+        {
+          'rawJson': jsonEncode({...decoded}..remove('startedAt')),
         },
         where: 'id = ?',
         whereArgs: [row['id']],

@@ -20,9 +20,10 @@ import { getDisplaySourceName } from "../lib/sourceGraph";
 import type { Source } from "../lib/types";
 import {
   cn,
+  getCardSpecialCount,
   getLastWatchedEpisodeString,
   getNextEpisodeString,
-  getUnwatchedCount,
+  getRemainingCount,
   hasAiredSeasonData,
   isCaughtUp,
   parseCalendarDate,
@@ -42,6 +43,8 @@ interface WatchNowShowCardProps {
   onWatchLater: () => void;
   onNotes: () => void;
   onUpdateProgress: () => void;
+  // Update Progress at the specials.
+  onSpecials: () => void;
 }
 
 // The ref is for AnimatePresence, whose popLayout measures the card.
@@ -58,6 +61,7 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
       onWatchLater,
       onNotes,
       onUpdateProgress,
+      onSpecials,
     },
     ref,
   ) {
@@ -68,7 +72,8 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
     const lastAired = parseCalendarDate(show.lastAiredDate);
     const isNew =
       !caughtUp && !!lastAired && Date.now() - lastAired.getTime() < 7 * 24 * 60 * 60 * 1000;
-    const unwatchedCount = getUnwatchedCount(show);
+    const unwatchedCount = getRemainingCount(show);
+    const specials = getCardSpecialCount(show);
     const upcoming = waiting ? upcomingText(show) : null;
     // A next episode can be known before it airs, or only assumed with nothing
     // known to have aired, so a caught-up show names the last one watched.
@@ -166,6 +171,14 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
                   <span className="text-emerald-600 dark:text-emerald-500">
                     • {unwatchedCount} {unwatchedCount === 1 ? "episode" : "episodes"} remaining
                   </span>
+                )}
+                {specials > 0 && (
+                  <button
+                    onClick={onSpecials}
+                    className="uppercase hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                  >
+                    {specials} {specials === 1 ? "special" : "specials"}
+                  </button>
                 )}
               </div>
             </div>

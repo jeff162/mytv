@@ -6,8 +6,8 @@
 import crypto from "crypto";
 import Database from "better-sqlite3";
 import { matchFriendByName, recommenderId } from "./src/lib/recommenders";
-import { convertedStatus, startedBeforeStartedAt } from "./src/lib/showStatus";
-import { hasAiredSeasonData } from "./src/lib/utils";
+import { convertedStatus } from "./src/lib/showStatus";
+import { getCaughtUpRecord, hasAiredSeasonData } from "./src/lib/utils";
 import type { Show } from "./src/lib/types";
 import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommenderConversion";
 
@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 40;
+export const LATEST_SCHEMA_VERSION = 43;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -151,7 +151,7 @@ export function buildBaseSchema(db: Database.Database): void {
       createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       availableSince INTEGER,
-      startedAt INTEGER
+      watchingSpecials INTEGER NOT NULL DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS sources (
@@ -1776,24 +1776,52 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
         );
       }
     },
-    40: (db) => {
-      // When the user started watching (src/lib/showStatus.ts). A show already
-      // started gets the time of this migration, so no special that aired
-      // before it counts. Flutter's local database version 16 does the same
-      // to the device's own copies, so this leaves updatedAt alone and records
-      // no edit.
-      console.log("[DB] Migration v40: Show startedAt");
-      addColumnIfMissing(db, "shows", "startedAt", "INTEGER");
+    40: () => {
+      // Added a show's startedAt, which decided the specials that counted.
+      // Specials stopped depending on it, and migration 42 drops it, so a
+      // database that never had it gets nothing here.
+      console.log("[DB] Migration v40: (show startedAt, since removed)");
+    },
+    41: (db) => {
+      // Every unwatched special counts, whenever it aired, and a caught-up
+      // show sets them aside by recording the newest thing that has aired
+      // (getCaughtUpRecord in src/lib/utils.ts). A show with no regular
+      // episode left records it now, so none comes back for specials it
+      // already had. Flutter's local database version 17 does the same to the
+      // device's own copies, so this leaves updatedAt alone and records no
+      // edit.
+      console.log("[DB] Migration v41: Specials set aside");
       const shows = db
-        .prepare(
-          "SELECT id, status, mediaType, currentSeason, currentEpisode, lastWatchedAt FROM shows WHERE startedAt IS NULL",
-        )
+        .prepare("SELECT * FROM shows WHERE mediaType = 'tv' AND tmdbData IS NOT NULL")
         .all() as Show[];
-      const update = db.prepare("UPDATE shows SET startedAt = ? WHERE id = ?");
-      const now = Date.now();
+      const marksOf = db.prepare(
+        "SELECT seasonNumber, episodeNumber, state FROM episode_marks WHERE showId = ?",
+      );
+      const update = db.prepare("UPDATE shows SET lastAcknowledgedEpisode = ? WHERE id = ?");
       for (const show of shows) {
-        if (startedBeforeStartedAt(show)) update.run(now, show.id);
+        const marks = marksOf.all(show.id) as Show["marks"];
+        const acknowledged = getCaughtUpRecord({ ...show, marks });
+        if (acknowledged !== undefined && acknowledged !== show.lastAcknowledgedEpisode) {
+          update.run(acknowledged, show.id);
+        }
       }
+    },
+    42: (db) => {
+      // A show's startedAt, from migration 40, which no rule reads since
+      // every unwatched special counts. Flutter's local database version 18
+      // drops its copies.
+      console.log("[DB] Migration v42: Drop show startedAt");
+      const columns = db.prepare("PRAGMA table_info(shows)").all() as Array<{ name: string }>;
+      if (columns.some((column) => column.name === "startedAt")) {
+        db.exec("ALTER TABLE shows DROP COLUMN startedAt");
+      }
+    },
+    43: (db) => {
+      // Whether the user is going through a show's specials, so they are not
+      // set aside (src/lib/utils.ts). No show is yet. Flutter keeps it in the
+      // show's rawJson, so needs no upgrade.
+      console.log("[DB] Migration v43: Show watchingSpecials");
+      addColumnIfMissing(db, "shows", "watchingSpecials", "INTEGER NOT NULL DEFAULT 0");
     },
   };
 

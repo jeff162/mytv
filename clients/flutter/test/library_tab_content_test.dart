@@ -28,6 +28,7 @@ void main() {
     ListControls? controls,
     ValueChanged<LocalShow>? onStartWatching,
     ValueChanged<LocalShow>? onWatchLater,
+    ValueChanged<LocalShow>? onOpenSpecials,
     List<HeldSection> searchable = const [],
     String viewKey = '',
     String listKey = '',
@@ -58,6 +59,7 @@ void main() {
           sources: sources,
           posterUrlForPath: (path) => path == null ? null : 'https://img$path',
           onAddShow: () {},
+          onOpenSpecials: onOpenSpecials ?? (_) {},
           onUpdateProgress: (_) {},
           onArchiveShow: onArchiveShow ?? (_) {},
           onAddMovieSource: (_) async {},
@@ -343,6 +345,56 @@ void main() {
     await pump(show('completed', archived: true));
     expect(find.text('Watch Later'), findsNothing);
     expect(find.text('Start Watching'), findsNothing);
+  });
+
+  testWidgets('a card names the unwatched specials, but not on Want to Watch', (
+    tester,
+  ) async {
+    LocalShow show(String id, String status) => LocalShow(
+      id: id,
+      profileId: 'profile-1',
+      title: id,
+      status: status,
+      updatedAt: 1,
+      rawJson: jsonEncode({
+        'status': status,
+        'currentSeason': 1,
+        'currentEpisode': 2,
+        // Caught up, so the specials are set aside and none is Up Next.
+        'lastAcknowledgedEpisode': 'S1E2',
+        'tmdbData': {
+          'seasons': [
+            {
+              'season_number': 0,
+              'episode_count': 2,
+              'episodes': [
+                {'episode_number': 1, 'air_date': '2019-06-01'},
+                {'episode_number': 2, 'air_date': '2019-07-01'},
+              ],
+            },
+            {'season_number': 1, 'episode_count': 2, 'air_date': '2020-01-01'},
+          ],
+        },
+      }),
+    );
+    LocalShow? opened;
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [show('watching', 'watching')],
+        onOpenSpecials: (show) => opened = show,
+      ),
+    );
+    await tester.tap(find.text('2 specials'));
+    expect(opened?.id, 'watching');
+
+    await tester.pumpWidget(
+      buildLibrary(
+        shows: [show('later', 'want-to-watch')],
+        state: LibraryState.wantToWatch,
+      ),
+    );
+    expect(find.text('later'), findsOneWidget);
+    expect(find.text('2 specials'), findsNothing);
   });
 
   testWidgets('a search covers every state', (tester) async {

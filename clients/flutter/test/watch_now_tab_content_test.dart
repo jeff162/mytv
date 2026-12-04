@@ -33,6 +33,7 @@ void main() {
             onWatchLater: (_) {},
             onCaughtUp: (_) {},
             onMarkShowWatched: (_) {},
+            onOpenSpecials: (_) {},
             onUpdateProgress: (_) {},
             onEditNotes: (_) {},
             onArchive: (_) {},
@@ -51,6 +52,78 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(refreshes, 1);
+  });
+
+  testWidgets('a card names its unwatched specials, which open Update '
+      'Progress at them', (tester) async {
+    // No regular episode is left, so the oldest special is Up Next, and the
+    // card names the other.
+    final show = LocalShow(
+      id: 'specials',
+      profileId: 'profile-1',
+      title: 'Specials Show',
+      status: 'watching',
+      updatedAt: 1,
+      rawJson: jsonEncode({
+        'status': 'watching',
+        'currentSeason': 1,
+        'currentEpisode': 2,
+        'tmdbData': {
+          'seasons': [
+            {
+              'season_number': 0,
+              'name': 'Specials',
+              'episode_count': 2,
+              'episodes': [
+                {'episode_number': 1, 'air_date': '2019-06-01'},
+                {'episode_number': 2, 'air_date': '2022-06-01'},
+              ],
+            },
+            {'season_number': 1, 'episode_count': 2, 'air_date': '2020-01-01'},
+          ],
+        },
+      }),
+    );
+    LocalShow? opened;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: WatchNowTabContent(
+            shows: [show],
+            libraryShows: [show],
+            viewKey: '',
+            listKey: '',
+            onRefresh: () async {},
+            controls: ListControls(
+              search: '',
+              onSearch: (_) {},
+              sort: ListSort.lastWatched,
+              onSort: (_) {},
+            ),
+            sources: const [],
+            posterUrlForPath: (path) => null,
+            onAddShow: () {},
+            onStartWatchingNewRelease: (_) {},
+            onDismissNewRelease: (_) {},
+            onWatchLater: (_) {},
+            onCaughtUp: (_) {},
+            onMarkShowWatched: (_) {},
+            onOpenSpecials: (show) => opened = show,
+            onUpdateProgress: (_) {},
+            onEditNotes: (_) {},
+            onArchive: (_) {},
+            onThereIsMore: (_) {},
+            onAddMovieSource: (_) async {},
+            view: WatchNowView.available,
+            onViewChanged: (_) {},
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Up Next: Specials E1'), findsOneWidget);
+    await tester.tap(find.text('1 SPECIAL'));
+    expect(opened?.id, 'specials');
   });
 
   testWidgets('a card stays in place as its show changes, until a new visit', (
@@ -109,6 +182,7 @@ void main() {
                 onWatchLater: (_) {},
                 onCaughtUp: (_) {},
                 onMarkShowWatched: (show) => watched.add(show.id),
+                onOpenSpecials: (_) {},
                 onUpdateProgress: (_) {},
                 onEditNotes: (_) {},
                 onArchive: (_) {},
@@ -350,6 +424,7 @@ void main() {
             onMarkShowWatched: (show) {
               watchedShow = show;
             },
+            onOpenSpecials: (_) {},
             onUpdateProgress: (show) {
               progressShow = show;
             },
@@ -473,6 +548,7 @@ void main() {
               onWatchLater: (_) {},
               onCaughtUp: (_) {},
               onMarkShowWatched: (show) {},
+              onOpenSpecials: (_) {},
               onUpdateProgress: (show) {},
               onEditNotes: (show) {},
               onArchive: (show) {},
@@ -578,6 +654,7 @@ void main() {
                 onWatchLater: (_) {},
                 onCaughtUp: (_) {},
                 onMarkShowWatched: (show) {},
+                onOpenSpecials: (_) {},
                 onUpdateProgress: (show) {},
                 onEditNotes: (show) {},
                 onArchive: (show) => watched = show,
@@ -725,6 +802,7 @@ void main() {
                 onMarkShowWatched: (show) => watched.add(show.id),
                 onWatchLater: (_) {},
                 onCaughtUp: (_) {},
+                onOpenSpecials: (_) {},
                 onUpdateProgress: (_) {},
                 onEditNotes: (_) {},
                 onArchive: (show) => archived.add(show.id),

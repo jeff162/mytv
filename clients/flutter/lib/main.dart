@@ -1070,13 +1070,17 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _showUpdateProgressDialog(LocalShow show) async {
+  Future<void> _showUpdateProgressDialog(
+    LocalShow show, {
+    bool atSpecials = false,
+  }) async {
     final data = await _snapshotFuture;
     if (!mounted) return;
 
     final request = await showUpdateProgressDialog(
       context: context,
       show: show,
+      atSpecials: atSpecials,
       sources: data.sources,
       fetchSeasonEpisodes: _tmdbService.fetchSeasonEpisodes,
     );
@@ -2901,6 +2905,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onCaughtUp: (show) =>
           unawaited(_setShowStatus(show, ShowStatus.caughtUp)),
       onUpdateProgress: _showUpdateProgressDialog,
+      onOpenSpecials: (show) =>
+          _showUpdateProgressDialog(show, atSpecials: true),
       onEditNotes: _showNotesDialog,
       onArchive: _showArchiveShowDialog,
       onThereIsMore: _startWatchingNewRelease,
@@ -3184,6 +3190,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       posterUrlForPath: _tmdbService.posterUrlForPath,
       onAddShow: _showCreateShowDialog,
       onUpdateProgress: _showUpdateProgressDialog,
+      onOpenSpecials: (show) =>
+          _showUpdateProgressDialog(show, atSpecials: true),
       onArchiveShow: _showArchiveShowDialog,
       onEditNotes: _showNotesDialog,
       onRestoreShow: _restoreShow,

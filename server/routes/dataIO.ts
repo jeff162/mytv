@@ -69,7 +69,6 @@ import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } fr
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
-import { earlierStartedAt } from "../../src/lib/showStatus";
 import { readEpisodeMark, withoutSeasonZeroPositions } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
 import { hasMarkedShow, listEpisodeMarks, storeEpisodeMark } from "../services/episodeMarks";
@@ -93,6 +92,7 @@ const MERGED_SHOW_FIELDS = [
   "tmdbData",
   "isArchived",
   "lastAcknowledgedEpisode",
+  "watchingSpecials",
 ];
 
 const router = Router();
@@ -559,12 +559,9 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               shows,
               db
                 .prepare(
-                  "SELECT id, title, mediaType, updatedAt, startedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
+                  "SELECT id, title, mediaType, updatedAt FROM shows WHERE profileId = ? AND tmdbId IS NULL",
                 )
-                .all(req.profileId) as Pick<
-                ShowRow,
-                "id" | "title" | "mediaType" | "updatedAt" | "startedAt"
-              >[],
+                .all(req.profileId) as Pick<ShowRow, "id" | "title" | "mediaType" | "updatedAt">[],
             )
           : new Map();
       for (const show of shows) {
@@ -574,13 +571,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               ? handEnteredMatches.get(show)
               : (db
                   .prepare(
-                    "SELECT id, updatedAt, startedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+                    "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
                   )
                   .get(req.profileId, show.mediaType, show.tmdbId) as
-                  Pick<ShowRow, "id" | "updatedAt" | "startedAt"> | undefined);
+                  Pick<ShowRow, "id" | "updatedAt"> | undefined);
           if (existing) {
             if (show.id) idsHere.show.set(show.id, existing.id);
-            mergeStartedAt(existing, show.startedAt);
             // Ensure we use timestamps for comparison. If backup is older, skip.
             const existingTime = existing.updatedAt ?? 0;
             const newTime = show.updatedAt ?? Date.now();
@@ -589,7 +585,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
               const updateStmt = db.prepare(`
                 UPDATE shows
                 SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
-                    totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
+                    totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
                 WHERE id = ?
               `);
               updateStmt.run(
@@ -607,6 +603,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
                 show.tmdbData,
                 show.isArchived,
                 show.lastAcknowledgedEpisode,
+                backupFlag(show.watchingSpecials),
                 existing.id,
               );
               recordFieldEdits(
@@ -624,7 +621,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         // If replace, or additive and it's missing:
         const insertStmt = db.prepare(`
           INSERT OR REPLACE INTO shows
-          (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, startedAt)
+          (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `);
         const newShowId = crypto.randomUUID();
@@ -655,7 +652,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
           show.createdAt,
           show.updatedAt ?? Date.now(),
           show.availableSince ?? null,
-          show.startedAt ?? null,
+          backupFlag(show.watchingSpecials),
         );
       }
 
@@ -1087,13 +1084,12 @@ function importFullBackup(
     for (const show of shows) {
       const existing = db
         .prepare(
-          "SELECT id, updatedAt, startedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
+          "SELECT id, updatedAt FROM shows WHERE profileId = ? AND mediaType = ? AND tmdbId = ?",
         )
         .get(show.profileId, show.mediaType, show.tmdbId) as
-        Pick<ShowRow, "id" | "updatedAt" | "startedAt"> | undefined;
+        Pick<ShowRow, "id" | "updatedAt"> | undefined;
       idsHere.show.set(show.id, existing?.id ?? show.id);
       if (existing) {
-        mergeStartedAt(existing, show.startedAt);
         const existingTime = existing.updatedAt ?? 0;
         const newTime = show.updatedAt ?? Date.now();
         if (newTime > existingTime) {
@@ -1101,7 +1097,7 @@ function importFullBackup(
             `
             UPDATE shows
                SET currentSeason = ?, currentEpisode = ?, status = ?, posterUrl = ?, rating = ?, suggestToOthers = ?, comments = ?, lastWatchedAt = ?, updatedAt = ?,
-                   totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?
+                   totalSeasons = ?, totalEpisodes = ?, tmdbData = ?, isArchived = ?, lastAcknowledgedEpisode = ?, watchingSpecials = ?
              WHERE id = ?
           `,
           ).run(
@@ -1119,6 +1115,7 @@ function importFullBackup(
             show.tmdbData,
             show.isArchived,
             show.lastAcknowledgedEpisode,
+            backupFlag(show.watchingSpecials),
             existing.id,
           );
           recordFieldEdits(show.profileId, "show", existing.id, MERGED_SHOW_FIELDS, newTime);
@@ -1226,15 +1223,6 @@ function importFullBackup(
   return { profilesProcessed: profiles.length };
 }
 
-// A show's startedAt where a backup's copy meets this server's: the earlier
-// wins, whichever copy is newer (src/lib/showStatus.ts).
-function mergeStartedAt(existing: Pick<ShowRow, "id" | "startedAt">, restored: unknown): void {
-  const startedAt = earlierStartedAt(existing.startedAt, restored);
-  if (startedAt !== existing.startedAt) {
-    db.prepare("UPDATE shows SET startedAt = ? WHERE id = ?").run(startedAt, existing.id);
-  }
-}
-
 // --- Verbatim insert helpers used by the full importer ---
 // These differ from the per-profile importer above in that they
 // preserve the backup's id columns (so FK references between rows
@@ -1246,7 +1234,7 @@ function insertShowRaw(s: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO shows
-    (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, startedAt)
+    (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments, lastWatchedAt, createdAt, updatedAt, availableSince, watchingSpecials)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
@@ -1275,7 +1263,7 @@ function insertShowRaw(s: any): void {
     s.createdAt ?? Date.now(),
     s.updatedAt ?? Date.now(),
     s.availableSince ?? null,
-    s.startedAt ?? null,
+    backupFlag(s.watchingSpecials),
   );
 }
 

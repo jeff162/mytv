@@ -134,9 +134,9 @@ function episodeDateSeasonTargets(details: any, currentSeason?: number | null): 
     .sort((a: any, b: any) => a.seasonNumber - b.seasonNumber);
   add(upcomingSeasons[0]?.seasonNumber);
 
-  // Specials have a timeline of their own, so which have aired since the user
-  // started watching needs all their dates (src/lib/utils.ts). One more
-  // request, which takes no regular season's place.
+  // Specials have a timeline of their own, so which have aired, and which is
+  // newest, needs all their dates (src/lib/utils.ts). One more request, which
+  // takes no regular season's place.
   const hasSpecials = seasons.some(
     (season: any) => (season.season_number ?? season.seasonNumber) === 0,
   );

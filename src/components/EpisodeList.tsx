@@ -11,7 +11,8 @@ import { cn, hasAiredByDate } from "../lib/utils";
 
 // A season's episodes in Update Progress, each with its state. A row says
 // watched up to here, and its other choices are behind the dots. A special
-// cannot hold the position, so its row opens the choices instead.
+// cannot hold the position, so a tap on its row moves it to the next state
+// instead, unwatched to watched to skipped and back (`NEXT_STATE`).
 
 const STATES = {
   watched: { label: "Watched", Icon: Check, className: "text-green-600 dark:text-green-400" },
@@ -19,11 +20,20 @@ const STATES = {
   unwatched: { label: "Not watched", Icon: Circle, className: "text-zinc-300 dark:text-zinc-600" },
 };
 
+// What a tap on a special's row chooses.
+const NEXT_STATE = {
+  unwatched: "watched",
+  watched: "skip",
+  skipped: "not-watched",
+} as const;
+
 interface EpisodeListProps {
   season: number;
   episodes: TmdbSeasonDetails["episodes"];
   loading: boolean;
   progress: ProgressState;
+  // Up Next, when it is in this season.
+  upNext?: number | null;
   onChoose: (choice: EpisodeChoice) => void;
 }
 
@@ -32,6 +42,7 @@ export default function EpisodeList({
   episodes,
   loading,
   progress,
+  upNext = null,
   onChoose,
 }: EpisodeListProps) {
   const [open, setOpen] = useState<number | null>(null);
@@ -39,15 +50,18 @@ export default function EpisodeList({
   const isSpecials = season === 0;
   const last = progress.currentSeason === season ? progress.currentEpisode : null;
 
-  // Starts with the last episode in view, and stays put from then on.
+  // Starts with the last episode in view, or Up Next where the position is
+  // not in this season (the specials, a newly aired season), and stays put
+  // from then on.
   const placed = useRef(false);
+  const start = last ?? upNext;
   useEffect(() => {
     const list = listRef.current;
     if (placed.current || !list || episodes.length === 0) return;
     placed.current = true;
-    const row = list.querySelector<HTMLElement>(`[data-episode="${last}"]`);
+    const row = list.querySelector<HTMLElement>(`[data-episode="${start}"]`);
     if (row) list.scrollTop = row.offsetTop - list.clientHeight / 3;
-  }, [episodes, last]);
+  }, [episodes, start]);
 
   return (
     <div
@@ -97,8 +111,7 @@ export default function EpisodeList({
           >
             <div className="flex items-center">
               <button
-                onClick={isSpecials ? toggle : () => choose("up-to")}
-                aria-expanded={isSpecials ? isOpen : undefined}
+                onClick={() => choose(isSpecials ? NEXT_STATE[state] : "up-to")}
                 title={isSpecials ? undefined : "Watched up to here"}
                 className="flex-1 min-w-0 flex items-center gap-2 py-2 pl-3 text-left"
               >

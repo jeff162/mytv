@@ -26,7 +26,9 @@ for an ended show, There's More for one with nothing known to have aired, and ot
 Up. Available keeps the disabled Caught Up for all of them, because a card held there changes under a
 finger still tapping Watched. A caught-up card always names the last episode watched.
 
-- **The progress line opens Update Progress on both cards**, because it is the larger target.
+- **The progress line opens Update Progress on both cards**, because it is the larger target. A quiet
+  line naming the unwatched specials ("2 specials") opens it at Specials, since that is where they are
+  marked or skipped.
 - **The Watch Now pencil opens the Notes dialog**, because the Watched button leaves no room for an action row on that card.
 - **An unwatched movie's Library card** has the same availability line, and Watched in place of Start
   Watching. It has no Archive link, which would open the same dialog.

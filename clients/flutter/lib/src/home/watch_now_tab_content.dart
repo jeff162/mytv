@@ -65,6 +65,7 @@ class WatchNowTabContent extends StatelessWidget {
     required this.onWatchLater,
     required this.onCaughtUp,
     required this.onUpdateProgress,
+    required this.onOpenSpecials,
     required this.onEditNotes,
     required this.onArchive,
     required this.onThereIsMore,
@@ -108,6 +109,9 @@ class WatchNowTabContent extends StatelessWidget {
   /// have aired of.
   final ValueChanged<LocalShow> onCaughtUp;
   final ValueChanged<LocalShow> onUpdateProgress;
+
+  /// Update Progress at the specials, from a card's line naming them.
+  final ValueChanged<LocalShow> onOpenSpecials;
   final ValueChanged<LocalShow> onEditNotes;
 
   /// Opens the archive dialog: a movie card's Watched, or an ended show's
@@ -777,7 +781,8 @@ class WatchNowTabContent extends StatelessWidget {
                           if (asksCaughtUp ||
                               upcoming != null ||
                               presentation.seasonsLabel != null ||
-                              presentation.remainingLabel != null)
+                              presentation.remainingLabel != null ||
+                              presentation.specialsLabel != null)
                             Wrap(
                               spacing: 8,
                               children: [
@@ -808,6 +813,14 @@ class WatchNowTabContent extends StatelessWidget {
                                     '• ${presentation.remainingLabel!.toUpperCase()}',
                                     style: statStyle.copyWith(
                                       color: palette.positive,
+                                    ),
+                                  ),
+                                if (presentation.specialsLabel != null)
+                                  InkWell(
+                                    onTap: () => onOpenSpecials(show),
+                                    child: Text(
+                                      presentation.specialsLabel!.toUpperCase(),
+                                      style: statStyle,
                                     ),
                                   ),
                               ],
@@ -883,7 +896,7 @@ class WatchNowTabContent extends StatelessWidget {
     // As the web card: the stored season count, and the unwatched aired
     // episodes counted from TMDB data (none without it).
     final totalSeasons = ShowPayloadHelper.asIntValue(raw['totalSeasons']);
-    final episodesRemaining = ShowPayloadHelper.estimateEpisodesRemaining(raw);
+    final episodesRemaining = ShowPayloadHelper.remainingCount(raw);
 
     final nextEpisodeLabel = ShowPayloadHelper.nextEpisodeLabel(raw);
     final upNextLabel = nextEpisodeLabel != null
@@ -892,7 +905,7 @@ class WatchNowTabContent extends StatelessWidget {
     final seasonsLabel = totalSeasons != null && totalSeasons > 0
         ? '$totalSeasons season${totalSeasons == 1 ? '' : 's'}'
         : null;
-    final remainingLabel = episodesRemaining != null && episodesRemaining > 0
+    final remainingLabel = episodesRemaining > 0
         ? '$episodesRemaining episode${episodesRemaining == 1 ? '' : 's'} remaining'
         : null;
 
@@ -903,6 +916,7 @@ class WatchNowTabContent extends StatelessWidget {
     );
 
     return _ShowPresentation(
+      specialsLabel: ShowPayloadHelper.cardSpecialsLabel(raw),
       upNextLabel: upNextLabel,
       seasonsLabel: seasonsLabel,
       remainingLabel: remainingLabel,
@@ -1171,6 +1185,7 @@ class _ShowPresentation {
     required this.remainingLabel,
     required this.posterUrl,
     required this.episodesRemaining,
+    required this.specialsLabel,
   });
 
   final String? upNextLabel;
@@ -1178,4 +1193,7 @@ class _ShowPresentation {
   final String? remainingLabel;
   final String? posterUrl;
   final int? episodesRemaining;
+
+  /// The unwatched specials the card names (`cardSpecialCount`), or null.
+  final String? specialsLabel;
 }
