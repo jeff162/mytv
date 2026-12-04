@@ -85,12 +85,9 @@ export function buildShareCode(senderId: string, bundle: ShareBundleData): Share
 
 // The message to send: the shows readably, then the block MyTV imports.
 export function shareMessage(code: ShareCode): string {
-  const lines = code.shows.map((show) => {
-    const details = [show.mediaType === "movie" ? "movie" : "TV", show.service]
-      .filter(Boolean)
-      .join(", ");
-    return `• ${show.title} (${details})`;
-  });
+  const lines = code.shows.map((show) =>
+    show.service ? `• ${show.title} (${show.service})` : `• ${show.title}`,
+  );
   const block = Buffer.from(JSON.stringify(code)).toString("base64");
   return [
     `${code.senderName} recommends:`,

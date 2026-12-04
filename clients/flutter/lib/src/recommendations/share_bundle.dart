@@ -139,7 +139,11 @@ String shareMessage(Map<String, Object?> code) {
   final block = base64Encode(utf8.encode(jsonEncode(code)));
   return [
     '${code['senderName']} recommends:',
-    for (final show in shows) '• ${show['title']} (${_showDetails(show)})',
+    for (final show in shows)
+      switch (_nonEmptyString(show['service'])) {
+        final service? => '• ${show['title']} ($service)',
+        null => '• ${show['title']}',
+      },
     '',
     'In MyTV, copy this whole message and choose Import:',
     _beginMarker,
@@ -169,12 +173,6 @@ String buildFriendInvite({required String name, required String profileId}) {
   final armored = base64Encode(utf8.encode(jsonEncode(invite)));
   return '$_beginMarker\n$armored\n$_endMarker';
 }
-
-/// "TV, Netflix" or "movie": the kind of title, and its service when known.
-String _showDetails(Map<String, Object?> show) => [
-  show['mediaType'] == 'movie' ? 'movie' : 'TV',
-  ?_nonEmptyString(show['service']),
-].join(', ');
 
 String? _nonEmptyString(Object? value) =>
     value is String && value.isNotEmpty ? value : null;

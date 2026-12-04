@@ -1377,7 +1377,7 @@ test("share codes are readable and import only from friends", async () => {
 
     // The message names the shows for a reader without MyTV, and the bundle
     // the client previews is exactly what the code holds.
-    assert.match(payload, /^Alice recommends:\n• Severance \(TV, Apple TV\+\)\n/);
+    assert.match(payload, /^Alice recommends:\n• Severance \(Apple TV\+\)\n/);
     const read = readShareCode(payload);
     assert.ok(read.ok);
     assert.equal(read.code.senderId, aliceId);
