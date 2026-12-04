@@ -795,7 +795,7 @@ function applyContactOperation(
       context.accountId,
       context.profileId,
       payload.name.trim(),
-      nullableString(payload.friendProfileId) ?? nullableString(payload.profileId),
+      nullableString(payload.friendProfileId),
       incomingUpdatedAt,
     );
     clearOperationTombstone(operation, context, id, context.profileId);

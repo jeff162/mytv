@@ -42,15 +42,15 @@ router.get("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
 router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   const accountId = req.accountId || "local";
   const activeProfileId = req.profileId || "default";
-  // `friendProfileId` is the friend's profile id (the sender when a
-  // share bundle arrives). Backward-compatible with offline-queued
-  // requests that still use the old `profileId` field name.
-  const { id: requestedId, name: rawName, friendProfileId, profileId } = req.body;
+  // `friendProfileId` is the friend's profile id, absent for a friend
+  // known only by name.
+  const { id: requestedId, name: rawName, friendProfileId } = req.body;
   if (typeof rawName !== "string" || !rawName.trim()) {
     return res.status(400).json({ error: "Contact name is required." });
   }
   const name = rawName.trim();
-  const friendId = friendProfileId ?? profileId ?? null;
+  const friendId =
+    typeof friendProfileId === "string" && friendProfileId.trim() ? friendProfileId.trim() : null;
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   db.prepare(
     "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES (?, ?, ?, ?, ?)",

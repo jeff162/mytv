@@ -1367,3 +1367,34 @@ test("undoing the Watched that started a show puts it back in Want to Watch", ()
   });
   assert.equal(storedShow("undone").status, "want-to-watch");
 });
+
+// A phone's create carries its owner's profileId beside the friend's
+// friendProfileId, which is null for a friend known only by name. Neither
+// makes the owner their own friend.
+test("a name-only friend created on a device stays name-only", () => {
+  const result = applySyncOperation(
+    {
+      operationId: "op-contact-create",
+      profileId: "profile-1",
+      deviceId: "device-1",
+      entityType: "contact",
+      entityId: "contact-colin",
+      action: "create",
+      payload: {
+        id: "contact-colin",
+        profileId: "profile-1",
+        name: "Colin",
+        friendProfileId: null,
+        updatedAt: 1782036000000,
+      },
+      createdAt: 1782036000000,
+    },
+    { accountId: "local", profileId: "profile-1" },
+  );
+
+  assert.equal(result.status, "applied");
+  assert.deepEqual(
+    db.prepare("SELECT name, friendProfileId FROM contacts WHERE id = 'contact-colin'").get(),
+    { name: "Colin", friendProfileId: null },
+  );
+});

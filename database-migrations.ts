@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 44;
+export const LATEST_SCHEMA_VERSION = 45;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -1835,6 +1835,15 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       };
       drop("profiles", "shareSecret");
       drop("contacts", "secret");
+    },
+    45: (db) => {
+      // A friend added by name alone on a phone was saved as a friend with
+      // the owner's own profile id: the sync applier read the operation's
+      // profileId, which is the owner, as an old name for friendProfileId.
+      // No profile is its own friend, so those become name-only friends
+      // again. Flutter's local database version 20 clears its copies.
+      console.log("[DB] Migration v45: Name-only friends saved as yourself");
+      db.exec("UPDATE contacts SET friendProfileId = NULL WHERE friendProfileId = profileId");
     },
   };
 

@@ -19,7 +19,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 19;
+  static const int schemaVersion = 20;
   Database? _db;
   Future<void>? _initializing;
 
@@ -123,6 +123,9 @@ class LocalDatabase {
         }
         if (oldVersion < 19) {
           await _migrateToVersion19(db);
+        }
+        if (oldVersion < 20) {
+          await _migrateToVersion20(db);
         }
       },
     );
@@ -428,6 +431,43 @@ class LocalDatabase {
           'secret': null,
           if (decoded is Map && decoded.containsKey('secret'))
             'rawJson': jsonEncode({...decoded}..remove('secret')),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
+  /// A friend saved with the owner's own profile id becomes a name-only
+  /// friend again, as the server's migration 45 makes it: a friend added by
+  /// name alone here was saved there as the owner, and pulled back.
+  Future<void> _migrateToVersion20(Database db) async {
+    // The upgrade tests build only the tables and columns their own version
+    // touches.
+    final columns = {
+      for (final row in await db.rawQuery('PRAGMA table_info(contacts)'))
+        row['name'],
+    };
+    if (!columns.contains('friendProfileId')) return;
+    for (final row in await db.query(
+      'contacts',
+      where: 'friendProfileId = profileId',
+    )) {
+      final json = row['rawJson'];
+      Object? decoded;
+      if (json is String) {
+        try {
+          decoded = jsonDecode(json);
+        } on FormatException {
+          decoded = null;
+        }
+      }
+      await db.update(
+        'contacts',
+        {
+          'friendProfileId': null,
+          if (decoded is Map && decoded.containsKey('friendProfileId'))
+            'rawJson': jsonEncode({...decoded, 'friendProfileId': null}),
         },
         where: 'id = ?',
         whereArgs: [row['id']],
