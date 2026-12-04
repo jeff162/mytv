@@ -22,9 +22,7 @@ const routes = [
 
 // Requests without x-profile-id act as `primary-user`.
 const PROFILE = "primary-user";
-db.prepare("INSERT INTO profiles (id, name, shareSecret) VALUES (?, 'Primary', 'PRIMARY1')").run(
-  PROFILE,
-);
+db.prepare("INSERT INTO profiles (id, name) VALUES (?, 'Primary')").run(PROFILE);
 
 const app = express();
 app.use(express.json({ limit: "50mb" }));

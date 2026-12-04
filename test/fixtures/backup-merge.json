@@ -209,7 +209,6 @@
         "profileId": "backup-profile",
         "name": "Sid",
         "friendProfileId": "sid-profile",
-        "secret": "SIDSECRT",
         "updatedAt": 1000
       }
     ],
@@ -575,7 +574,6 @@
         "profileId": "backup-profile",
         "name": "sid",
         "friendProfileId": "other-sid",
-        "secret": "OTHERSAM",
         "updatedAt": 1000
       },
       {
@@ -584,7 +582,6 @@
         "profileId": "backup-profile",
         "name": "Alex",
         "friendProfileId": "alex-profile",
-        "secret": "ALEXSECR",
         "updatedAt": 1000
       }
     ],
@@ -656,7 +653,7 @@
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "c12c934cb235702993f4eb7d3135f663b0e72a4cc1ccba803ca2c321bb4c20e7",
+    "integrityHash": "3fc944bf9f423e4c53d0de7dd8e5a4187dba16335988332cbd17bae46d2959e5",
     "episodeMarks": [
       {
         "showId": "b-severance",
@@ -880,13 +877,11 @@
     "contacts": [
       {
         "name": "Alex",
-        "friendProfileId": "alex-profile",
-        "secret": "ALEXSECR"
+        "friendProfileId": "alex-profile"
       },
       {
         "name": "Sid",
-        "friendProfileId": "sid-profile",
-        "secret": "SIDSECRT"
+        "friendProfileId": "sid-profile"
       }
     ],
     "recommenders": [
@@ -1102,13 +1097,11 @@
     "contacts": [
       {
         "name": "Alex",
-        "friendProfileId": "alex-profile",
-        "secret": "ALEXSECR"
+        "friendProfileId": "alex-profile"
       },
       {
         "name": "sid",
-        "friendProfileId": "other-sid",
-        "secret": "OTHERSAM"
+        "friendProfileId": "other-sid"
       }
     ],
     "recommenders": [

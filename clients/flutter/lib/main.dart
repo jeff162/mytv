@@ -76,7 +76,6 @@ import 'src/session/local_profile_dialogs.dart';
 import 'src/session/profile_avatar.dart';
 import 'src/session/profile_editor_dialog.dart';
 import 'src/session/profile_setup_content.dart';
-import 'src/session/profile_share_secret_store.dart';
 import 'src/session/session_bootstrap.dart';
 import 'src/session/session_models.dart';
 import 'src/session/session_profile_service.dart';
@@ -1427,9 +1426,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     try {
       final now = DateTime.now();
       final mdnsName = session.instanceId.isEmpty ? null : session.mdnsName;
-      final secret = await ProfileShareSecretStore(
-        LocalDatabase.instance,
-      ).read(profileId);
       const pretty = JsonEncoder.withIndent('  ');
       final (String fileName, String contents) = switch (choice) {
         ExportChoice.profile || ExportChoice.showsOnly => (
@@ -1447,7 +1443,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
               DeviceBackupInput(
                 session: session,
                 profile: profile,
-                shareSecret: secret,
                 shows: await LocalDatabase.instance.getShows(
                   profileId: profileId,
                 ),
@@ -1483,12 +1478,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         ExportChoice.recommendations => (
           recommendationsFileName(now),
           pretty.convert(
-            (await _recommendationsEnvelope(
+            await _recommendationsCode(
               profileId: profileId,
               senderName: profile.name,
-              secret: secret,
               shows: data.shows,
-            )).toJson(),
+            ),
           ),
         ),
       };
@@ -1534,14 +1528,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     switch (file) {
       case RefusedImportFile(:final message):
         _showMessage(message);
-      case FriendInviteImportFile(
-        :final name,
-        profileId: final friendId,
-        :final secret,
-      ):
+      case FriendInviteImportFile(:final name, profileId: final friendId):
         await _showFriendNetworkSheet(
           data.session,
-          FriendDraft(name: name, friendProfileId: friendId, secret: secret),
+          FriendDraft(name: name, friendProfileId: friendId),
         );
       case BackupImportFile(:final backup, :final showCount):
         if (!anchor.mounted) return;
@@ -1681,29 +1671,21 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         : 'Import complete: ${parts.join(', ')}.';
   }
 
-  /// Every show as one share code for friends, as the web's Export as
-  /// Recommendations.
-  Future<ShareEnvelope> _recommendationsEnvelope({
+  /// Every show as one share code's JSON for friends, as the web's Export
+  /// as Recommendations saves it.
+  Future<Map<String, Object?>> _recommendationsCode({
     required String profileId,
     required String senderName,
-    required String? secret,
     required List<LocalShow> shows,
   }) {
-    if (secret == null) {
-      throw const ShareSheetError(
-        'This profile has no share secret yet, so it cannot create share '
-        'codes. Sync with your household server and try again.',
-      );
-    }
     final name = senderName.trim();
-    return encryptShareEnvelope(
-      ShareBundle(
+    return buildShareCode(
+      senderId: profileId,
+      bundle: ShareBundle(
         senderName: name.isEmpty ? 'A Friend' : name,
         shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
         timestamp: DateTime.now().millisecondsSinceEpoch,
       ),
-      secret: secret,
-      senderId: profileId,
     );
   }
 
@@ -1977,11 +1959,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       profileName: profileName == null || profileName.isEmpty
           ? 'A Friend'
           : profileName,
-      loadShareSecret: () async => profileId == null
-          ? null
-          : await ProfileShareSecretStore(
-              LocalDatabase.instance,
-            ).read(profileId),
       loadData: () async {
         if (profileId == null) {
           return (
@@ -2004,7 +1981,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         final contact = await _contactMutationService.createContact(
           name: draft.name,
           friendProfileId: draft.friendProfileId,
-          secret: draft.secret,
         );
         _refreshSnapshot();
         _requestOpportunisticSync();
@@ -2017,14 +1993,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           contact,
           name: name,
           friendProfileId: contact.friendProfileId,
-          secret: contact.secret,
         ),
       ),
       onDeleteFriend: (contact) =>
           _afterLocalChange(_contactMutationService.deleteContact(contact)),
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
-      loadHouseholdSecret: _loadHouseholdSecret,
       initialDraft: draft,
     );
   }
@@ -2052,7 +2026,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           final contact = await _contactMutationService.createContact(
             name: name,
             friendProfileId: null,
-            secret: null,
           );
           _requestOpportunisticSync();
           return contact;
@@ -3435,21 +3408,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     for (final show in shows) show.id: ShareBundleShow.fromLocalShow(show),
   };
 
-  /// Builds the share code on this device with the profile's share secret,
-  /// so sharing with friends works without a server.
+  /// Builds the share code on this device, so sharing with friends works
+  /// without a server.
   Future<ShareCode> _createShareCode({
     required SessionBootstrapResult session,
     required List<LocalShow> shows,
   }) async {
     final profileId = session.activeProfileId;
-    final secret = profileId == null
-        ? null
-        : await ProfileShareSecretStore(LocalDatabase.instance).read(profileId);
-    if (profileId == null || secret == null) {
-      throw const ShareSheetError(
-        'This profile has no share secret yet, so it cannot create share '
-        'codes. Sync with your household server and try again.',
-      );
+    if (profileId == null) {
+      throw const ShareSheetError('Choose a profile before sharing.');
     }
     final senderName = session.profiles
         .where((profile) => profile.id == profileId)
@@ -3462,12 +3429,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       shows: [for (final show in shows) ShareBundleShow.fromLocalShow(show)],
       timestamp: DateTime.now().millisecondsSinceEpoch,
     );
-    final code = await encryptShareBundle(
-      bundle,
-      secret: secret,
-      senderId: profileId,
-    );
-    return (code: code, bundle: bundle);
+    final code = await buildShareCode(senderId: profileId, bundle: bundle);
+    return (message: shareMessage(code), bundle: bundle);
   }
 
   /// Sends [shows] to household profiles. [labels] names each recipient
@@ -3719,14 +3682,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     suspendedAt: null,
   );
 
-  /// Another household profile's share secret, for an import to offer;
-  /// null without a server.
-  Future<String?> _loadHouseholdSecret(String profileId) async {
-    final serverUrl = _lastSnapshot?.config.serverBaseUrl.trim() ?? '';
-    if (serverUrl.isEmpty) return null;
-    return _withSyncClient((client) => client.fetchHouseholdSecret(profileId));
-  }
-
   /// Runs [action] with a client for the household server.
   Future<T> _withSyncClient<T>(
     Future<T> Function(SyncClient client) action,
@@ -3777,7 +3732,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _showFriendNetworkSheet(data.session, draft),
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
-      loadHouseholdSecret: _loadHouseholdSecret,
       onAddSource: _addStreamingSource,
       householdInbox: _householdInbox.items,
       householdInboxOffline: _householdInbox.offline,

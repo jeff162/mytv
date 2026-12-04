@@ -264,8 +264,15 @@ async function fetchWithAuth(
       throw err;
     } catch (e: any) {
       // 409 is a conflict the caller resolves, such as a stale show
-      // progress edit, so it keeps the server's error fields.
-      if (e.unrecognizedProfileId || e.senderName || (response.status === 409 && e.error)) throw e;
+      // progress edit, so it keeps the server's error fields. A refused
+      // share code's error is written for the user.
+      if (
+        e.unrecognizedProfileId ||
+        e.senderName ||
+        e.refusedCode ||
+        (response.status === 409 && e.error)
+      )
+        throw e;
       console.error(`API Error (${response.status}) at ${url}:`, text.slice(0, 500));
       throw new Error(
         `Server returned ${response.status}: ${text.slice(0, 50) || "Check console"}`,
@@ -645,7 +652,8 @@ export const api = {
     );
   },
 
-  async exportRecommendations(): Promise<ShareBundleResponse> {
+  // A share code's JSON (server/services/share.ts), saved as a file.
+  async exportRecommendations(): Promise<Record<string, unknown>> {
     return fetchWithAuth(
       "/api/export/recommendations",
       { method: "POST" },
@@ -696,25 +704,6 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(updates),
     });
-  },
-  // Another household profile's share secret, for the import to offer to
-  // fill in on that friend. Null when the profile isn't in this household
-  // or the server can't be reached.
-  async getHouseholdSecret(profileId: string): Promise<string | null> {
-    try {
-      const result = (await fetchWithAuth(
-        `/api/share/household-secret/${encodeURIComponent(profileId)}`,
-        {},
-        { onlineOnly: true },
-      )) as { shareSecret?: string };
-      return result.shareSecret || null;
-    } catch {
-      return null;
-    }
-  },
-  // The active profile's share secret; the server refuses any other.
-  async getShareSecret(profileId: string): Promise<{ shareSecret: string }> {
-    return fetchWithAuth(`/api/profiles/${profileId}/share-secret`);
   },
   async deleteProfile(id: string): Promise<ApiSuccess> {
     return fetchWithAuth(`/api/profiles/${id}`, {

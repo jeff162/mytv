@@ -787,8 +787,8 @@ function applyContactOperation(
     }
     db.prepare(
       `
-      INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT OR IGNORE INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
+      VALUES (?, ?, ?, ?, ?, ?)
     `,
     ).run(
       id,
@@ -796,7 +796,6 @@ function applyContactOperation(
       context.profileId,
       payload.name.trim(),
       nullableString(payload.friendProfileId) ?? nullableString(payload.profileId),
-      nullableString(payload.secret),
       incomingUpdatedAt,
     );
     clearOperationTombstone(operation, context, id, context.profileId);

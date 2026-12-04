@@ -10,7 +10,6 @@ import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
-import 'package:mytv_flutter/src/session/profile_share_secret_store.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/sync/local_sync_service.dart';
 import 'package:mytv_flutter/src/sync/sync_client.dart';
@@ -41,10 +40,9 @@ class _FakeServer {
   /// while this device was syncing.
   bool resetDuringNextPush = false;
 
-  /// What `POST /api/import` was sent, and the share secret it leaves.
+  /// What `POST /api/import` was sent.
   final imports = <Map<String, Object?>>[];
   int dataDeletes = 0;
-  String shareSecret = 'JOSECRET';
 
   final shows = <Map<String, Object?>>[];
   final sources = <Map<String, Object?>>[];
@@ -115,14 +113,11 @@ class _FakeServer {
               show.cast<String, Object?>(),
           ],
         );
-        shareSecret = 'RESTORED';
         return json({'success': true});
       case '/api/data' when request.method == 'DELETE':
         dataDeletes++;
         replaceProfile();
         return json({'success': true});
-      case final path when path.endsWith('/share-secret'):
-        return json({'success': true, 'shareSecret': shareSecret});
       default:
         return json({'success': true});
     }
@@ -484,10 +479,6 @@ void main() {
       expect(server.imports.single['strategy'], 'replace');
       expect(await localShowIds(), ['from-backup']);
       expect(await queued(), 0);
-      expect(
-        await ProfileShareSecretStore(database).read(_profileId),
-        'RESTORED',
-      );
       await orchestrator().synchronizeNow();
       expect(prompts, isEmpty);
     });

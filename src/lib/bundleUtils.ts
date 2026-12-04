@@ -19,18 +19,6 @@ export const parseImportBundle = (text: string) => {
       parsed = JSON.parse(text);
     }
 
-    // Infer type for old recommendation bundles that lack the type field
-    if (
-      !parsed.type &&
-      parsed.v === 1 &&
-      parsed.senderId &&
-      parsed.iv &&
-      parsed.data &&
-      parsed.tag
-    ) {
-      parsed.type = "mytv-recommendations-file";
-    }
-
     return parsed;
   } catch (e) {
     return null;

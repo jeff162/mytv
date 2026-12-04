@@ -106,11 +106,7 @@ Map<String, Object?> recommendationCreatePayload(LocalRecommendation rec) =>
 
 Map<String, Object?> contactCreatePayload(LocalContact contact) => _rowPayload(
   contact.rawJson,
-  {
-    'name': contact.name,
-    'friendProfileId': contact.friendProfileId,
-    'secret': contact.secret,
-  },
+  {'name': contact.name, 'friendProfileId': contact.friendProfileId},
   id: contact.id,
   profileId: contact.profileId,
   updatedAt: contact.updatedAt,

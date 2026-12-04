@@ -45,7 +45,6 @@ class DeviceBackupInput {
   const DeviceBackupInput({
     required this.session,
     required this.profile,
-    required this.shareSecret,
     required this.shows,
     required this.sources,
     required this.recommendations,
@@ -58,7 +57,6 @@ class DeviceBackupInput {
 
   final SessionBootstrapResult session;
   final AppProfile profile;
-  final String? shareSecret;
   final List<LocalShow> shows;
   final List<LocalSource> sources;
   final List<LocalRecommendation> recommendations;
@@ -142,7 +140,6 @@ Future<Map<String, Object?>> buildDeviceBackup(
             'originDeviceId': input.profile.originDeviceId,
             'originDeviceName': input.profile.originDeviceName,
             'createdAt': null,
-            'shareSecret': input.shareSecret,
           }
         : null,
     'settings': {
@@ -275,7 +272,6 @@ Map<String, Object?> serverContactRow(LocalContact contact, String accountId) {
     'profileId': contact.profileId,
     'name': contact.name,
     'friendProfileId': contact.friendProfileId,
-    'secret': contact.secret,
     'updatedAt': contact.updatedAt,
   };
 }

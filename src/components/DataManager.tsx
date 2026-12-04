@@ -59,7 +59,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [showContacts, setShowContacts] = useState(false);
   const [contactAddContext, setContactAddContext] = useState<
-    { name: string; profileId: string; secret?: string } | undefined
+    { name: string; profileId: string } | undefined
   >(undefined);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
 
@@ -157,12 +157,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       setContactAddContext({
         name: data.name || "",
         profileId: data.profileId || "",
-        secret: data.secret || "",
       });
       setShowContacts(true);
       return;
     }
-    if (data.type === "mytv-recommendations-file" || data.v === 1) {
+    if (data.type === "mytv-recommendations-file") {
       toast.error("Recommendation files are now handled on the Recommendations page.");
       return;
     }
@@ -740,8 +739,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                       Export as Recommendations
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
-                      Export an encrypted bundle of your shows, which you can share directly with
-                      friends in your Friend Network!
+                      Export a bundle of your shows, which you can share directly with friends in
+                      your Friend Network!
                     </div>
                   </div>
                 </label>

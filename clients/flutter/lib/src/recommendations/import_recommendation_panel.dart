@@ -22,20 +22,15 @@ class ImportRecommendationPanel extends StatefulWidget {
     super.key,
     required this.checkShareCode,
     required this.importShareCode,
-    this.loadHouseholdSecret,
     required this.onAddFriend,
     required this.onClose,
   });
 
-  final Future<ShareImportCheck> Function(ShareEnvelope envelope)
+  final Future<ShareImportCheck> Function(Map<String, Object?> code)
   checkShareCode;
 
   /// Returns how many recommendations were added.
   final Future<int> Function(ShareImportPreview preview) importShareCode;
-
-  /// Another household profile's share secret, offered when that profile
-  /// sends a code this one can't open yet. Null without a server.
-  final Future<String?> Function(String profileId)? loadHouseholdSecret;
 
   /// Opens Friend Network's Add Friend form filled in from an invite, or
   /// with an unknown sender's name and profile id.
@@ -99,35 +94,34 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
         setState(() => _error = 'Invalid format. Paste a valid MyTV bundle.');
+      case DamagedBundle():
+        setState(() => _error = damagedShareCodeMessage);
       case BackupBundle():
         setState(() => _error = backupImportMessage);
-      case FriendInviteBundle(:final name, :final profileId, :final secret):
+      case FriendInviteBundle(:final name, :final profileId):
         _payloadController.clear();
-        widget.onAddFriend(
-          FriendDraft(name: name, friendProfileId: profileId, secret: secret),
-        );
+        widget.onAddFriend(FriendDraft(name: name, friendProfileId: profileId));
         widget.onClose();
-      case ShareCodeBundle(:final envelope):
-        await _importShareCode(envelope);
+      case ShareCodeBundle(:final code):
+        await _importShareCode(code);
     }
   }
 
-  Future<void> _importShareCode(ShareEnvelope envelope) async {
+  Future<void> _importShareCode(Map<String, Object?> code) async {
     setState(() => _busy = true);
     try {
-      final check = await widget.checkShareCode(envelope);
+      final check = await widget.checkShareCode(code);
       if (!mounted) return;
       switch (check) {
+        case DamagedShareCode():
+          setState(() => _error = damagedShareCodeMessage);
         case UnknownSender(:final name, :final profileId):
-          await _askForSecret(name, profileId, alreadyFriend: false);
-        case MissingSecret(:final contact):
-          await _askForSecret(
-            contact.name,
-            contact.friendProfileId ?? envelope.senderId,
-            alreadyFriend: true,
+          final draft = await offerToAddSender(
+            context,
+            name: name,
+            profileId: profileId,
           );
-        case SecretMismatch():
-          setState(() => _error = secretMismatchMessage);
+          if (draft != null && mounted) widget.onAddFriend(draft);
         case UnreadableShareCode():
           setState(() => _error = unreadableShareCodeMessage);
         case ShareImportPreview():
@@ -146,31 +140,6 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       if (mounted) setState(() => _error = 'Import failed');
     } finally {
       if (mounted) setState(() => _busy = false);
-    }
-  }
-
-  /// Opens Add Friend for a sender whose secret this profile lacks, or says
-  /// what to do (`unreadableCodeStep`).
-  Future<void> _askForSecret(
-    String name,
-    String profileId, {
-    required bool alreadyFriend,
-  }) async {
-    final step = await unreadableCodeStep(
-      context,
-      name: name,
-      profileId: profileId,
-      alreadyFriend: alreadyFriend,
-      loadHouseholdSecret: widget.loadHouseholdSecret ?? (_) async => null,
-    );
-    if (!mounted) return;
-    switch (step) {
-      case AddFriendStep(:final draft):
-        widget.onAddFriend(draft);
-      case UnreadableCodeError(:final message):
-        setState(() => _error = message);
-      case UnreadableCodeCancelled():
-        break;
     }
   }
 

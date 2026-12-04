@@ -64,8 +64,8 @@ frontend, but it should not be required for the installed app to open or manage 
 - TMDB metadata and posters: cache/refresh data, not user-owned data. It can be replaced by the newest
   successful metadata refresh.
 - Recommendations and local sharing: preserve IDs and received/sent state through operations; local
-  household profiles can be discoverable contacts, while external sharing can continue using encrypted
-  bundles.
+  household profiles can be discoverable contacts, while external sharing can continue using share
+  codes.
 
 ## Implementation sequence
 

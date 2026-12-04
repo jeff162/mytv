@@ -88,34 +88,6 @@ class SyncClient {
         .toList();
   }
 
-  /// The profile's share secret. The server serves it only to a request
-  /// acting as that profile.
-  Future<String> getShareSecret({required String profileId}) async {
-    final response = await _httpClient.get(
-      _uri('/api/profiles/${Uri.encodeComponent(profileId)}/share-secret'),
-      headers: await _headers(),
-    );
-    final payload = _expectSuccess(response);
-    final secret = payload['shareSecret'];
-    if (secret is! String || secret.isEmpty) {
-      throw SyncClientException('Missing share secret', response.statusCode);
-    }
-    return secret;
-  }
-
-  /// Another household profile's share secret, for an import to offer to
-  /// fill in on that friend. Null when [profileId] isn't a profile in this
-  /// household (a private profile's secret stays on its device).
-  Future<String?> fetchHouseholdSecret(String profileId) async {
-    final response = await _httpClient.get(
-      _uri('/api/share/household-secret/${Uri.encodeComponent(profileId)}'),
-      headers: await _headers(),
-    );
-    if (response.statusCode == 404) return null;
-    final secret = _expectSuccess(response)['shareSecret'];
-    return secret is String && secret.isNotEmpty ? secret : null;
-  }
-
   /// The server's backup of every profile (`mytv-backup-full`), as the
   /// file's text. It is passed on untouched, so its integrity hash holds.
   Future<String> getFullBackup() async {
@@ -185,7 +157,7 @@ class SyncClient {
 
   /// Adds the profile this client acts as to the server, with [operations]
   /// (everything queued for it) and this device's record, in one step.
-  /// [profile] is the profile's id, name, origin and share secret.
+  /// [profile] is the profile's id, name, picture and origin.
   /// [householdSourcesGeneration] is the household list's generation this
   /// device last synced against, checked as for a push.
   Future<AddProfileResponse> addProfile({

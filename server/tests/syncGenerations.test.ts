@@ -108,7 +108,6 @@ function backup(type: "mytv-backup-all" | "mytv-backup-shows", profileId: string
           {
             name: "Restored Friend",
             friendProfileId: "friend-1",
-            secret: "FRIEND01",
             updatedAt: 2000,
           },
         ]

@@ -9,7 +9,6 @@ import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/server/server_connection_service.dart';
-import 'package:mytv_flutter/src/session/profile_share_secret_store.dart';
 import 'package:mytv_flutter/src/session/session_bootstrap.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
@@ -116,8 +115,6 @@ class _FakeServer {
           ((jsonDecode(request.body) as Map)['cursor'] as num).toInt(),
         );
         return json({'success': true});
-      case final path when path.endsWith('/share-secret'):
-        return json({'success': true, 'shareSecret': 'SIDSECRT'});
     }
     return json({'error': 'not found'}, 404);
   });
@@ -223,7 +220,6 @@ void main() {
       expect(server.requests.first.headers['x-profile-id'], 'sid');
       // Acknowledging the cursor registers this device.
       expect(server.acknowledged, [42]);
-      expect(await ProfileShareSecretStore(database).read('sid'), 'SIDSECRT');
       expect(await orchestrator().needsJoin('sid'), isFalse);
     });
 
@@ -287,7 +283,6 @@ void main() {
 
     setUp(() async {
       await saveProfiles(local: [jo.toJson()]);
-      await ProfileShareSecretStore(database).save('jo', 'JOSECRET');
       for (final id in ['a', 'b', 'c']) {
         await database.enqueueOperation(
           LocalSyncQueueItem(
@@ -309,7 +304,7 @@ void main() {
       expect(server.addBodies, hasLength(1));
       final body = server.addBodies.single;
       expect(body['deviceId'], 'device-1');
-      // Same id and the secret friends already hold, so nothing breaks.
+      // The same id, so friends who added the profile by id still have it.
       expect(body['profile'], {
         'id': 'jo',
         'name': 'Jo',
@@ -318,7 +313,6 @@ void main() {
         'originKind': 'device',
         'originDeviceId': 'device-1',
         'originDeviceName': "Jo's phone",
-        'shareSecret': 'JOSECRET',
       });
       expect(
         [

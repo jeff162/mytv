@@ -102,7 +102,7 @@ void main() {
             onMissingDetails: onMissingDetails ?? (_) {},
             onShare: () {},
             onOpenFriendNetwork: ([_]) {},
-            checkShareCode: (_) async => const SecretMismatch(),
+            checkShareCode: (_) async => const DamagedShareCode(),
             onAddSource: (name) async => addedSources.add(name),
             importShareCode: (_) async => 0,
             householdInbox: householdInbox,

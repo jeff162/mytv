@@ -24,9 +24,7 @@ test.after(() => {
 
 // Requests without x-profile-id act as `primary-user`.
 const PROFILE = "primary-user";
-db.prepare(
-  "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
-).run();
+db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
 
 type Row = Record<string, unknown>;
 const rows = (sql: string, ...params: unknown[]) => db.prepare(sql).all(...params) as Row[];

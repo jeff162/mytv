@@ -446,7 +446,6 @@ export function RecsProvider({ children }: { children: React.ReactNode }) {
     async (input: ContactInput): Promise<Contact | null> => {
       const optimistic: Contact = {
         friendProfileId: null,
-        secret: null,
         ...input,
         id: input.id || createLocalEntityId("contact"),
         updatedAt: Date.now(),

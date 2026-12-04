@@ -23,7 +23,6 @@ class ContactMutationService {
   Future<LocalContact> createContact({
     required String name,
     required String? friendProfileId,
-    required String? secret,
   }) async {
     final profileId = await profileIdProvider() ?? 'flutter-demo-profile';
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -34,7 +33,6 @@ class ContactMutationService {
       'profileId': profileId,
       'name': name,
       'friendProfileId': friendProfileId,
-      'secret': secret,
       'updatedAt': now,
     };
 
@@ -44,7 +42,6 @@ class ContactMutationService {
       name: name,
       updatedAt: now,
       friendProfileId: friendProfileId,
-      secret: secret,
       rawJson: jsonEncode(payload),
     );
     await database.upsertContact(contact);
@@ -67,13 +64,11 @@ class ContactMutationService {
     LocalContact contact, {
     required String name,
     required String? friendProfileId,
-    required String? secret,
   }) async {
     final changes = <String, Object?>{
       if (name != contact.name) 'name': name,
       if (friendProfileId != contact.friendProfileId)
         'friendProfileId': friendProfileId,
-      if (secret != contact.secret) 'secret': secret,
     };
     // Nothing changed, so there is nothing to save or send.
     if (changes.isEmpty) return;
@@ -84,7 +79,6 @@ class ContactMutationService {
       'profileId': contact.profileId,
       'name': name,
       'friendProfileId': friendProfileId,
-      'secret': secret,
       'updatedAt': now,
     };
     // Only what changed is sent, as for every update.
@@ -102,7 +96,6 @@ class ContactMutationService {
         name: name,
         updatedAt: now,
         friendProfileId: friendProfileId,
-        secret: secret,
         rawJson: jsonEncode(payload),
       ),
     );

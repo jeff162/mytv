@@ -22,7 +22,6 @@
       "originDeviceId": null,
       "originDeviceName": null
     },
-    "shareSecret": "ABCD1234",
     "schemaVersion": 6,
     "shows": [
       {
@@ -131,8 +130,7 @@
         "profileId": "profile-1",
         "name": "Sid",
         "updatedAt": 1780000000005,
-        "friendProfileId": "profile-sid",
-        "secret": "SIDSECRT"
+        "friendProfileId": "profile-sid"
       }
     ],
     "recommenders": [
@@ -307,7 +305,6 @@
           "profileId": "profile-1",
           "name": "Sid",
           "friendProfileId": "profile-sid",
-          "secret": "SIDSECRT",
           "updatedAt": 1780000000005
         }
       ],
@@ -342,15 +339,14 @@
         "originKind": "server",
         "originDeviceId": null,
         "originDeviceName": null,
-        "createdAt": null,
-        "shareSecret": "ABCD1234"
+        "createdAt": null
       },
       "settings": {
         "householdSources": false,
         "enableAI": true,
         "showRecommendations": true
       },
-      "integrityHash": "bd9a777567d3e62fe9c14dcebf59d21d5127fe7d4d949c9e5e32b1d08e42aa0f",
+      "integrityHash": "62a9be1551b0c8e6a1768d1faa6a007a7ba20e14f4a83ce3f6c6ca9298841b96",
       "episodeMarks": [
         {
           "id": "show-1:2:5",

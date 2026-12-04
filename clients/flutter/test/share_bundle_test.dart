@@ -5,11 +5,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 
-// The same vector is checked by server/tests/shareBundle.test.ts, so a code
-// built by either client opens in the other.
+// The same fixture is checked by server/tests/shareBundle.test.ts, so a code
+// built by either client reads in the other.
 void main() {
-  final vector = _loadVector();
-  final bundleJson = vector['bundle'] as Map<String, dynamic>;
+  final fixture = _loadFixture();
+  final bundleJson = fixture['bundle'] as Map<String, dynamic>;
   final bundle = ShareBundle(
     senderName: bundleJson['senderName'] as String,
     timestamp: bundleJson['timestamp'] as int,
@@ -24,132 +24,95 @@ void main() {
         ),
     ],
   );
-  final armored = vector['armored'] as String;
+  final code = fixture['code'] as Map<String, dynamic>;
+  final message = fixture['message'] as String;
 
-  test('bundle serializes to the server plaintext', () {
-    expect(jsonEncode(bundle.toJson()), vector['plaintext']);
-  });
+  String armor(Object json) =>
+      '-----BEGIN MYTV BUNDLE-----\n'
+      '${base64Encode(utf8.encode(jsonEncode(json)))}\n'
+      '-----END MYTV BUNDLE-----';
 
-  test('encrypting with the vector IV produces the server code', () async {
-    final code = await encryptShareBundle(
-      bundle,
-      secret: vector['secret'] as String,
-      senderId: vector['senderId'] as String,
-      iv: base64Decode(vector['iv'] as String),
+  test('a code builds to the server code and message', () async {
+    final built = await buildShareCode(
+      senderId: fixture['senderId'] as String,
+      bundle: bundle,
     );
-    expect(code, armored);
+    expect(jsonEncode(built), jsonEncode(code));
+    expect(shareMessage(built), message);
   });
 
-  test('encrypting without an IV uses a fresh nonce each time', () async {
-    Future<ShareEnvelope> encrypt() async => parseShareEnvelope(
-      await encryptShareBundle(
-        bundle,
-        secret: vector['secret'] as String,
-        senderId: vector['senderId'] as String,
-      ),
-    )!;
-    final first = await encrypt();
-    final second = await encrypt();
-    expect(base64Decode(first.iv), hasLength(12));
-    expect(first.iv, isNot(second.iv));
+  test('the server message reads back to its code, intact', () async {
+    final read = readImportedBundle(message);
+    expect(read, isA<ShareCodeBundle>());
+    final readCode = (read as ShareCodeBundle).code;
+    expect(readCode, code);
+    expect(await hasIntactHash(readCode), isTrue);
+    // A recommendations file holds the code's JSON bare.
+    expect(
+      (readImportedBundle(jsonEncode(code)) as ShareCodeBundle).code,
+      code,
+    );
   });
 
-  test('parses the server code', () {
-    final envelope = parseShareEnvelope(armored)!;
-    expect(envelope.senderId, vector['senderId']);
-    expect(envelope.senderName, bundleJson['senderName']);
-    expect(envelope.toJson(), _innerEnvelope(armored));
-  });
-
-  test('parses a code pasted from a chat app', () {
-    final body = armored.split('\n')[1];
+  test('a message rewrapped by a chat app still reads', () {
+    final lines = message.split('\n');
+    final body = lines[lines.length - 2];
     final wrapped = [
       for (var i = 0; i < body.length; i += 76)
         body.substring(i, i + 76 > body.length ? body.length : i + 76),
     ].join('\r\n');
-    final pasted =
-        'Hey! Here are some TV recommendations for you in MyTV:\n\n'
-        '—————BEGIN MYTV BUNDLE–––––\n$wrapped\n-----END MYTV BUNDLE—————\n\n'
-        "(Copy this code and click 'Import' in your MyTV app)";
+    final pasted = [
+      ...lines.sublist(0, lines.length - 3),
+      '—————BEGIN MYTV BUNDLE–––––',
+      wrapped,
+      '-----END MYTV BUNDLE—————',
+    ].join('\n').replaceAll("'", '’');
 
-    expect(parseShareEnvelope(pasted)?.toJson(), _innerEnvelope(armored));
+    expect((readImportedBundle(pasted) as ShareCodeBundle).code, code);
   });
 
-  test('rejects text without a well-formed code', () {
-    String armor(Object envelope) =>
-        '-----BEGIN MYTV BUNDLE-----\n'
-        '${base64Encode(utf8.encode(jsonEncode(envelope)))}\n'
-        '-----END MYTV BUNDLE-----';
-    final valid = _innerEnvelope(armored);
-
-    expect(parseShareEnvelope('no code here'), isNull);
+  test('a code changed on the way fails its hash', () async {
+    expect(await hasIntactHash({...code, 'senderName': 'Mallory'}), isFalse);
+    expect(await hasIntactHash({...code}..remove('integrityHash')), isFalse);
     expect(
-      parseShareEnvelope(
+      readImportedBundle(
         '-----BEGIN MYTV BUNDLE-----\nAAAA\n-----END MYTV BUNDLE-----',
       ),
-      isNull,
+      isA<DamagedBundle>(),
     );
-    expect(parseShareEnvelope(armor({...valid, 'v': 2})), isNull);
-    expect(parseShareEnvelope(armor({...valid, 'tag': ''})), isNull);
-    expect(parseShareEnvelope(armor([valid])), isNull);
   });
 
-  test(
-    'the server code decrypts to its bundle with the right secret',
-    () async {
-      final envelope = parseShareEnvelope(armored)!;
-      final opened = await decryptShareBundle(
-        envelope,
-        secrets: ['WRONGKEY', ' ${vector['secret']} '],
-      );
-      expect(jsonEncode(opened.toJson()), vector['plaintext']);
-      expect(
-        () => decryptShareBundle(envelope, secrets: ['WRONGKEY']),
-        throwsA(isA<ShareDecryptException>()),
-      );
-    },
-  );
-
   test('pasted text is read as a share code, invite or backup', () {
-    String armorJson(Object value) =>
-        '-----BEGIN MYTV BUNDLE-----\n'
-        '${base64Encode(utf8.encode(jsonEncode(value)))}\n'
-        '-----END MYTV BUNDLE-----';
-
     expect(
-      readImportedBundle('Watch these!\n$armored'),
+      readImportedBundle('Watch these!\n$message'),
       isA<ShareCodeBundle>(),
     );
-    // A bare JSON code, as the web accepts.
+    // A share code of another version is not one this version reads.
     expect(
-      readImportedBundle(jsonEncode(_innerEnvelope(armored))),
-      isA<ShareCodeBundle>(),
+      readImportedBundle(armor({...code, 'v': 1})),
+      isA<UnreadableBundle>(),
     );
 
     final invite = readImportedBundle(
-      buildFriendInvite(name: 'Alice', profileId: 'alice', secret: 'KEY12345'),
+      buildFriendInvite(name: 'Alice', profileId: 'alice'),
     );
     expect(invite, isA<FriendInviteBundle>());
     expect((invite as FriendInviteBundle).profileId, 'alice');
-    expect(invite.secret, 'KEY12345');
+    expect(invite.name, 'Alice');
 
     expect(
-      readImportedBundle(armorJson({'type': 'mytv-backup-all'})),
+      readImportedBundle(armor({'type': 'mytv-backup-all'})),
       isA<BackupBundle>(),
     );
     expect(readImportedBundle('hello'), isA<UnreadableBundle>());
     expect(
-      readImportedBundle(armorJson({'type': 'something-else'})),
+      readImportedBundle(armor({'type': 'something-else'})),
       isA<UnreadableBundle>(),
     );
   });
 }
 
-Map<String, dynamic> _innerEnvelope(String armored) =>
-    jsonDecode(utf8.decode(base64Decode(armored.split('\n')[1])))
-        as Map<String, dynamic>;
-
-Map<String, dynamic> _loadVector() {
+Map<String, dynamic> _loadFixture() {
   var directory = Directory.current;
   while (true) {
     final file = File('${directory.path}/test/fixtures/share-bundle.json');

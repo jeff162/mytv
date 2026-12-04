@@ -726,20 +726,12 @@ test("applies newer recommendation updates with editable fields", () => {
 test("skips stale contact updates and preserves newer local data", () => {
   db.prepare(
     `
-    INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?)
   `,
-  ).run(
-    "contact-1",
-    "local",
-    "profile-1",
-    "Local name",
-    "friend-local",
-    "secret-local",
-    1782043200000,
-  );
+  ).run("contact-1", "local", "profile-1", "Local name", "friend-local", 1782043200000);
   // The newer local data was an edit, and edits record their fields' times.
-  for (const field of ["name", "friendProfileId", "secret"]) {
+  for (const field of ["name", "friendProfileId"]) {
     db.prepare(
       "INSERT INTO sync_field_edits (profileId, entityType, entityId, field, editedAt) VALUES ('profile-1', 'contact', 'contact-1', ?, 1782043200000)",
     ).run(field);
@@ -758,7 +750,6 @@ test("skips stale contact updates and preserves newer local data", () => {
         profileId: "profile-1",
         name: "Remote name",
         friendProfileId: "friend-remote",
-        secret: "secret-remote",
         updatedAt: 1782036000000,
       },
       createdAt: 1782036000000,
@@ -777,7 +768,6 @@ test("skips stale contact updates and preserves newer local data", () => {
   assert.ok(row);
   assert.equal(row?.name, "Local name");
   assert.equal(row?.friendProfileId, "friend-local");
-  assert.equal(row?.secret, "secret-local");
   assert.equal(row?.updatedAt, 1782043200000);
 });
 
@@ -1096,8 +1086,8 @@ test("partial updates apply only the fields they carry", () => {
      VALUES ('rec-p', 'local', 'profile-1', 'Dark', 'old note', 1000, 1000)`,
   ).run();
   db.prepare(
-    `INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt)
-     VALUES ('contact-p', 'local', 'profile-1', 'Alex', 'alex', 'ALEXSECR', 1000)`,
+    `INSERT INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt)
+     VALUES ('contact-p', 'local', 'profile-1', 'Alex', 'alex', 1000)`,
   ).run();
   const context = { accountId: "local", profileId: "profile-1" };
   const update = (entityType: string, entityId: string, fields: Record<string, unknown>) =>
@@ -1137,8 +1127,8 @@ test("partial updates apply only the fields they carry", () => {
 
   assert.equal(update("contact", "contact-p", { friendProfileId: "alex-2" }).status, "applied");
   assert.deepEqual(
-    db.prepare("SELECT name, friendProfileId, secret FROM contacts WHERE id = 'contact-p'").get(),
-    { name: "Alex", friendProfileId: "alex-2", secret: "ALEXSECR" },
+    db.prepare("SELECT name, friendProfileId FROM contacts WHERE id = 'contact-p'").get(),
+    { name: "Alex", friendProfileId: "alex-2" },
   );
 
   // A name or title that is sent still may not be blank.

@@ -45,13 +45,6 @@ test("an exported backup imports when sent as the web app sends it", async () =>
 test("a full server backup round-trips through replace", async () => {
   await withApp(async (baseUrl) => {
     const profileId = await createProfileWithShow(baseUrl);
-    const shareSecret = () =>
-      (
-        db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(profileId) as {
-          shareSecret: string;
-        }
-      ).shareSecret;
-    const secretBefore = shareSecret();
     const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
       headers: { "x-profile-id": profileId },
     });
@@ -65,8 +58,6 @@ test("a full server backup round-trips through replace", async () => {
     const show = db.prepare("SELECT title FROM shows WHERE profileId = ?").get(profileId) as
       { title: string } | undefined;
     assert.equal(show?.title, "Severance");
-    // Friends hold this secret, so a restore must keep it.
-    assert.equal(shareSecret(), secretBefore);
   });
 });
 
@@ -393,13 +384,10 @@ test("a device backup imports into a profile", async () => {
       .get(profileId) as { title: string; tmdbData: string | null };
     assert.equal(recommendation.title, "The Bear");
     assert.equal(JSON.parse(recommendation.tmdbData!).name, "The Bear");
-    const contact = db
-      .prepare("SELECT name, secret FROM contacts WHERE profileId = ?")
-      .get(profileId) as {
+    const contact = db.prepare("SELECT name FROM contacts WHERE profileId = ?").get(profileId) as {
       name: string;
-      secret: string;
     };
-    assert.deepEqual(contact, { name: "Sid", secret: "SIDSECRT" });
+    assert.deepEqual(contact, { name: "Sid" });
   });
 });
 
@@ -646,7 +634,7 @@ async function importMergeFixture(baseUrl: string, strategy: "additive" | "repla
     .prepare("SELECT title, mediaType, tmdbId, notes FROM recommendations WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
   const contacts = db
-    .prepare("SELECT name, friendProfileId, secret FROM contacts WHERE profileId = ?")
+    .prepare("SELECT name, friendProfileId FROM contacts WHERE profileId = ?")
     .all(profileId) as Array<Record<string, unknown>>;
   return {
     shows: shows.sort(byTitle),

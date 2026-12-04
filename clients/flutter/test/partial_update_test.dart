@@ -103,7 +103,6 @@ void main() {
       profileId: 'jo',
       name: 'Alex',
       friendProfileId: 'alex-profile',
-      secret: 'ALEXSECR',
       updatedAt: 1000,
     );
     await database.upsertContact(contact);
@@ -116,7 +115,6 @@ void main() {
       contact,
       name: 'Alexandra',
       friendProfileId: contact.friendProfileId,
-      secret: contact.secret,
     );
 
     final payload = await onlyQueued('jo');
@@ -127,6 +125,6 @@ void main() {
       id: 'contact-1',
     );
     expect(stored?['name'], 'Alexandra');
-    expect(stored?['secret'], 'ALEXSECR');
+    expect(stored?['friendProfileId'], 'alex-profile');
   });
 }

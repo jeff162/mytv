@@ -8,12 +8,11 @@ import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import {
-  encryptBundle,
-  parseEnvelope,
-  decryptBundle,
+  buildShareCode,
+  readShareCode,
+  shareMessage,
   type ShareBundleData,
 } from "../services/share";
-import { getProfileShareSecret } from "../shareSecret";
 import { listReceived, listSent } from "../services/profileSnapshot";
 import {
   findHouseholdMember,
@@ -114,23 +113,6 @@ function householdRecipients(req: AuthedRequest, recipientProfileIds: unknown[])
       findHouseholdMember(req.accountId!, id) != null,
   );
 }
-
-/**
- * The share secret of another profile in this household, for a friend
- * added from that profile's share code. The client offers to fill it in
- * and saves it only if the user says yes. A private profile's secret stays
- * on its device, so only household profiles have one here.
- */
-router.get("/api/share/household-secret/:profileId", authMiddleware, (req: AuthedRequest, res) => {
-  const profileId = req.params.profileId;
-  const member = findHouseholdMember(req.accountId!, profileId);
-  const secret =
-    member && !member.private && profileId !== req.profileId
-      ? getProfileShareSecret(profileId)
-      : null;
-  if (!secret) return res.status(404).json({ error: "Not a profile in this household" });
-  res.json({ shareSecret: secret });
-});
 
 /**
  * Everyone the active profile can send to: the household's profiles and
@@ -377,16 +359,15 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
   const { showIds } = req.body;
 
   try {
-    const mySecret = getProfileShareSecret(req.profileId);
-    if (!mySecret) {
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
+      Pick<ProfileRow, "id" | "name"> | undefined;
+    if (!user) {
       return res.status(404).json({ error: "Profile not found." });
     }
 
     const shows = ownShows(req.profileId!, showIds);
 
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
-      Pick<ProfileRow, "id" | "name"> | undefined;
-    const senderName = req.body.senderName || (user ? user.name : "A Friend");
+    const senderName = req.body.senderName || user.name;
 
     const bundle: ShareBundleData = {
       senderName,
@@ -400,11 +381,9 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
       timestamp: Date.now(),
     };
 
-    const payload = encryptBundle(bundle, mySecret, req.profileId!);
-
-    // `bundle` is the readable contents of `payload`, so the client can show
-    // what the friend will receive without the client building its own copy.
-    res.json({ payload, bundle });
+    // `payload` is the message to send, and `bundle` its contents, so the
+    // client can show what the friend will receive without reading it back.
+    res.json({ payload: shareMessage(buildShareCode(req.profileId!, bundle)), bundle });
   } catch (e) {
     res.status(500).json({ error: String(e) });
   }
@@ -412,74 +391,46 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const envelope = parseEnvelope(req.body.payload);
-    if (!envelope) {
-      return res.status(400).json({ error: "Invalid share bundle format." });
+    // `refusedCode` marks a refusal whose `error` is written for the user,
+    // so the web client shows it as it is (src/lib/api.ts).
+    const read = readShareCode(req.body.payload);
+    if (!read.ok) {
+      return res.status(400).json({
+        error:
+          read.reason === "damaged"
+            ? "This share code was changed on the way, so it can't be imported. Ask the sender to copy the whole message and send it again."
+            : "This isn't a share code this version of MyTV can read.",
+        refusedCode: true,
+      });
     }
+    const { code } = read;
 
     const isDryRun = req.body.dryRun === true;
 
-    // Lookup contact by senderId in the plaintext envelope. Scoped
-    // to the active profile because contacts are now profile-scoped
-    // (v12) — Alice's friend list is independent from Bob's.
+    // The sender is named by profile id, matched against this profile's
+    // friends. A code from someone who isn't one yet is refused with what
+    // the client needs to offer adding them from the code itself.
     const contact = db
       .prepare("SELECT * FROM contacts WHERE profileId = ? AND friendProfileId = ?")
-      .get(req.profileId, envelope.senderId) as ContactRow | undefined;
+      .get(req.profileId, code.senderId) as ContactRow | undefined;
 
     if (!contact) {
       return res.status(401).json({
         error: "Friend ID not recognized",
-        unrecognizedProfileId: envelope.senderId,
-        senderName: envelope.senderName || "A Friend",
+        unrecognizedProfileId: code.senderId,
+        senderName: code.senderName || "A Friend",
       });
     }
 
-    // Gather candidate keys: every secret stored against a contact in
-    // this profile. Contacts are profile-scoped (v12), so Bob's
-    // friends' secrets won't decrypt a bundle that landed on Alice's
-    // profile.
-    const candidateSecrets = new Set<string>();
-    const contacts = db
-      .prepare(
-        "SELECT secret FROM contacts WHERE profileId = ? AND secret IS NOT NULL AND secret != ''",
-      )
-      .all(req.profileId) as Pick<ContactRow, "secret">[];
-    for (const c of contacts) {
-      if (!c.secret) continue;
-      candidateSecrets.add(c.secret);
-      candidateSecrets.add(c.secret.trim());
-    }
-    if (contact.secret) {
-      candidateSecrets.add(contact.secret);
-      candidateSecrets.add(contact.secret.trim());
-    }
-
-    const result = decryptBundle(envelope, candidateSecrets);
-    if ("error" in result && !contact.secret?.trim()) {
-      // The friend was saved without a secret, so nothing could open it.
-      // `senderName` lets the client keep these fields (src/lib/api.ts).
-      return res.status(401).json({
-        error: `You added ${contact.name} without their shared secret, so this code can't be opened. Paste ${contact.name}'s friend invite here to finish adding them.`,
-        missingSecret: true,
-        friendProfileId: envelope.senderId,
-        senderName: contact.name,
-      });
-    }
-    if ("error" in result) {
-      return res.status(401).json({
-        error: `Unauthorized recommendation: Unable to decrypt bundle. Secret mismatch. (${result.error})`,
-      });
-    }
-    const shows = readIncomingShows(Array.isArray(result.bundle.shows) ? result.bundle.shows : []);
+    const shows = readIncomingShows(code.shows);
     if (!shows) {
       return res.status(400).json({
         error:
           "This share code holds a title this version of MyTV can't read. Update MyTV and try again.",
+        refusedCode: true,
       });
     }
-    const kinds = shows.map((show) =>
-      classifyIncomingShow(req.profileId!, envelope.senderId, show),
-    );
+    const kinds = shows.map((show) => classifyIncomingShow(req.profileId!, code.senderId, show));
 
     if (isDryRun) {
       return res.json({
@@ -508,7 +459,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
       importIncomingShows({
         accountId: req.accountId || "local",
         profileId: req.profileId!,
-        senderProfileId: envelope.senderId,
+        senderProfileId: code.senderId,
         contactId: contact.id,
         recommender: contact.name,
         shows,

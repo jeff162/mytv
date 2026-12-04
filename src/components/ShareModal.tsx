@@ -275,7 +275,8 @@ export const ShareModal = ({
     setter((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
   const copyToClipboard = async () => {
-    const text = `Hey! Here are some TV recommendations for you in MyTV:\n\n${payload}\n\n(Copy this code and click 'Import' in your MyTV app)`;
+    // The server's message already lists the shows and says how to import it.
+    const text = payload;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(text);
@@ -584,8 +585,7 @@ export const ShareModal = ({
                     it with Import in MyTV.
                   </p>
 
-                  {/* The readable contents of the code, from the bundle the server encrypted,
-                    because the code itself means nothing to the person sending it. */}
+                  {/* What the code holds, with posters, from the bundle the server built. */}
                   <div className="w-full bg-zinc-50 dark:bg-zinc-800 p-4 rounded-2xl border border-zinc-200 dark:border-zinc-700 mb-6 text-left">
                     {bundle && (
                       <>

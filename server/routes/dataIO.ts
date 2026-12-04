@@ -46,10 +46,8 @@
 //     source to the id it has after the import; a link to a source
 //     the backup lacks is dropped.
 //
-// `/api/export/recommendations` re-uses the share-bundle envelope
-// (encrypted with the user's shared secret) — same wire format as
-// `/api/share/bundle`, but the shows are *the user's whole library*
-// rather than a hand-picked selection.
+// `/api/export/recommendations` is a share code (server/services/share.ts)
+// of the user's whole library rather than a hand-picked selection.
 
 import { Router } from "express";
 import crypto from "crypto";
@@ -58,8 +56,8 @@ import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
 import { BACKUP_FORMAT_VERSION, readBackupMediaTypes, upgradeBackupFormat } from "../backupFormat";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
-import { encryptBundle, type ShareBundleData } from "../services/share";
-import { getProfileShareSecret, newShareSecret } from "../shareSecret";
+import { buildShareCode } from "../services/share";
+import { computeIntegrityHash } from "../integrityHash";
 import { raiseSyncGeneration } from "../services/syncGenerations";
 import { deleteProfileRows } from "../services/profileDeletion";
 import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
@@ -111,31 +109,8 @@ function readAccountSettings(accountId: string): Required<BackupSettings> {
   };
 }
 
-// SHA-256 of the backup's canonical JSON: object keys sorted at every
-// level, array order kept, and a JSON round trip first so the producer's
-// in-memory values (undefined fields, Dates) hash the same as the parsed
-// file. Canonical form means any reader that parses and re-serializes the
-// file, in any language, computes the same hash; nothing depends on key
-// order surviving. Backups aren't encrypted, so this detects tampering and
-// corruption rather than preventing it.
-function canonicalJson(value: unknown): string {
-  const sortKeys = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(sortKeys);
-    if (v && typeof v === "object") {
-      const out: Record<string, unknown> = {};
-      for (const key of Object.keys(v as Record<string, unknown>).sort()) {
-        out[key] = sortKeys((v as Record<string, unknown>)[key]);
-      }
-      return out;
-    }
-    return v;
-  };
-  return JSON.stringify(sortKeys(JSON.parse(JSON.stringify(value))));
-}
-
-export function computeIntegrityHash(payloadWithoutHash: object): string {
-  return crypto.createHash("sha256").update(canonicalJson(payloadWithoutHash)).digest("hex");
-}
+// Backups aren't encrypted, so the hash detects corruption, not tampering.
+export { computeIntegrityHash };
 
 interface IntegrityCheckResult {
   ok: boolean;
@@ -292,8 +267,9 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
 
 router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   try {
-    const mySecret = getProfileShareSecret(req.profileId);
-    if (!mySecret) return res.status(404).json({ error: "Profile not found." });
+    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
+      Pick<ProfileRow, "id" | "name"> | undefined;
+    if (!user) return res.status(404).json({ error: "Profile not found." });
 
     const shows = db
       .prepare("SELECT title, service, mediaType, tmdbId, posterUrl FROM shows WHERE profileId = ?")
@@ -301,31 +277,22 @@ router.post("/api/export/recommendations", authMiddleware, (req: AuthedRequest, 
       ShowRow,
       "title" | "service" | "mediaType" | "tmdbId" | "posterUrl"
     >[];
-    const user = db.prepare("SELECT id, name FROM profiles WHERE id = ?").get(req.profileId) as
-      Pick<ProfileRow, "id" | "name"> | undefined;
-    const senderName = req.body.senderName || (user ? user.name : "A Friend");
 
-    const bundle: ShareBundleData = {
-      senderName,
-      shows: shows.map((s) => ({
-        title: s.title,
-        service: s.service,
-        mediaType: s.mediaType,
-        tmdbId: s.tmdbId,
-        posterUrl: s.posterUrl,
-      })),
-      timestamp: Date.now(),
-    };
-
-    // Note: this returns the raw envelope object (not the ASCII-
-    // armored payload) for historical reasons — the client wraps
-    // it differently than the `/api/share/bundle` payload. Going
-    // through the same encryption helper so the format stays in
-    // lockstep with share/bundle.
-    const armored = encryptBundle(bundle, mySecret, req.profileId!);
-    // Re-extract the inner JSON envelope for the legacy response shape.
-    const envelope = JSON.parse(Buffer.from(armored.split("\n")[1], "base64").toString("utf-8"));
-    res.json(envelope);
+    // The share code's JSON, without the message around it, because it is
+    // saved as a file rather than pasted.
+    res.json(
+      buildShareCode(req.profileId!, {
+        senderName: req.body.senderName || user.name,
+        shows: shows.map((s) => ({
+          title: s.title,
+          service: s.service,
+          mediaType: s.mediaType,
+          tmdbId: s.tmdbId,
+          posterUrl: s.posterUrl,
+        })),
+        timestamp: Date.now(),
+      }),
+    );
   } catch (e: any) {
     res.status(500).json({ error: e.message });
   }
@@ -777,14 +744,13 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
         const newContactId = crypto.randomUUID();
         if (contact.id) idsHere.contact.set(contact.id, newContactId);
         db.prepare(
-          "INSERT OR REPLACE INTO contacts (id, userId, profileId, name, friendProfileId, secret, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          "INSERT OR REPLACE INTO contacts (id, userId, profileId, name, friendProfileId, updatedAt) VALUES (?, ?, ?, ?, ?, ?)",
         ).run(
           newContactId,
           accountId,
           req.profileId,
           contact.name,
           friendId,
-          contact.secret,
           contact.updatedAt ?? Date.now(),
         );
       }
@@ -799,17 +765,10 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       }));
 
       if (profile && profile.id === req.profileId) {
-        // A backup without a secret leaves the profile's own in place.
         const picture = backupPicture(profile);
         db.prepare(
-          "UPDATE profiles SET name = ?, initials = ?, color = COALESCE(?, color), shareSecret = ? WHERE id = ?",
-        ).run(
-          profile.name,
-          picture.initials,
-          picture.color,
-          backupShareSecret(profile) ?? getProfileShareSecret(req.profileId),
-          req.profileId,
-        );
+          "UPDATE profiles SET name = ?, initials = ?, color = COALESCE(?, color) WHERE id = ?",
+        ).run(profile.name, picture.initials, picture.color, req.profileId);
       }
     })();
 
@@ -980,8 +939,8 @@ function importFullBackup(
       for (const p of profiles) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
@@ -993,7 +952,6 @@ function importFullBackup(
           p.originDeviceId || null,
           p.originDeviceName || null,
           p.createdAt ?? Date.now(),
-          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       for (const s of shows) insertShowRaw(s);
@@ -1054,8 +1012,8 @@ function importFullBackup(
       if (!existingProfileIds.has(p.id)) {
         db.prepare(
           `
-          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt, shareSecret)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
         `,
         ).run(
           p.id,
@@ -1067,7 +1025,6 @@ function importFullBackup(
           p.originDeviceId || null,
           p.originDeviceName || null,
           p.createdAt ?? Date.now(),
-          backupShareSecret(p) ?? newShareSecret(),
         );
       }
       // existing profile rows are not modified — target wins on
@@ -1331,24 +1288,14 @@ function insertContactRaw(c: any): void {
   db.prepare(
     `
     INSERT OR REPLACE INTO contacts
-    (id, userId, profileId, name, friendProfileId, secret, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    (id, userId, profileId, name, friendProfileId, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?)
   `,
-  ).run(
-    c.id,
-    c.userId || "local",
-    owningProfileId,
-    c.name,
-    friendId,
-    c.secret,
-    c.updatedAt ?? Date.now(),
-  );
+  ).run(c.id, c.userId || "local", owningProfileId, c.name, friendId, c.updatedAt ?? Date.now());
 }
 
 export default router;
 
-// A profile's share secret from a backup, or null for backups from
-// before schema 21, which carry none.
 // A backup's picture fields, by the server's rules; one that breaks them
 // (an edited file) is dropped, leaving the default, rather than refusing
 // the whole restore over a picture.
@@ -1366,12 +1313,6 @@ function backupPicture(profile: { initials?: unknown; color?: unknown }): {
       typeof profile.initials === "string" ? (normalizeInitials(profile.initials) ?? null) : null,
     color: typeof profile.color === "string" ? (normalizeColor(profile.color) ?? null) : null,
   };
-}
-
-function backupShareSecret(profile: { shareSecret?: unknown }): string | null {
-  return typeof profile.shareSecret === "string" && profile.shareSecret.trim()
-    ? profile.shareSecret.trim()
-    : null;
 }
 
 // Backups written before schema 22 carry received rows without the

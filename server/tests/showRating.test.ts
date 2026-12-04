@@ -17,9 +17,7 @@ const syncRoutes = (await import("../routes/sync")).default;
 
 // Requests without x-profile-id act as `primary-user` when there is no
 // profile, and sync refuses an unknown profile, so it has to exist.
-db.prepare(
-  "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
-).run();
+db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
 
 // A schema-31 database: ratings out of 5 and no "Suggest to others".

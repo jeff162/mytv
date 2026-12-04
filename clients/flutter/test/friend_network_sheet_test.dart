@@ -5,18 +5,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/contacts/friend_network_sheet.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
-import 'package:mytv_flutter/src/recommendations/import_ui.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
 
 void main() {
-  LocalContact contact(String name, {String? friendProfileId, String? secret}) {
+  LocalContact contact(String name, {String? friendProfileId}) {
     return LocalContact(
       id: 'contact-$name',
       profileId: 'me',
       name: name,
       updatedAt: 1782864000000,
       friendProfileId: friendProfileId,
-      secret: secret,
     );
   }
 
@@ -58,12 +56,8 @@ void main() {
   });
 
   // The web invite, which the web's import reads back field for field.
-  test('a friend invite carries the name, profile id and secret', () {
-    final invite = buildFriendInvite(
-      name: 'Jamie',
-      profileId: 'profile-1',
-      secret: 'ABCD1234',
-    );
+  test('a friend invite carries the name and profile id', () {
+    final invite = buildFriendInvite(name: 'Jamie', profileId: 'profile-1');
     final lines = invite.split('\n');
     expect(lines.first, '-----BEGIN MYTV BUNDLE-----');
     expect(lines.last, '-----END MYTV BUNDLE-----');
@@ -71,7 +65,6 @@ void main() {
       'type': 'mytv-friend-invite',
       'name': 'Jamie',
       'profileId': 'profile-1',
-      'secret': 'ABCD1234',
     });
   });
 
@@ -94,7 +87,6 @@ void main() {
             body: FriendNetworkSheet(
               profileId: 'me',
               profileName: 'Jamie',
-              loadShareSecret: () async => 'MYSECRET',
               loadData: () async => (
                 contacts: contacts,
                 recommenders: recommenders,
@@ -108,7 +100,7 @@ void main() {
               onLinkRecommenders: (rows, contactId) async =>
                   linked.add(([for (final r in rows) r.parentId], contactId)),
               onDeleteFriend: (contact) async => deleted.add(contact),
-              checkShareCode: (_) async => const SecretMismatch(),
+              checkShareCode: (_) async => const DamagedShareCode(),
               importShareCode: (_) async => 0,
             ),
           ),
@@ -125,12 +117,10 @@ void main() {
       WidgetTester tester, {
       required String name,
       String profileId = '',
-      String secret = '',
     }) async {
       final fields = find.byType(TextField);
       await tester.enterText(fields.at(0), name);
       await tester.enterText(fields.at(1), profileId);
-      await tester.enterText(fields.at(2), secret);
       await tester.pump();
       await tester.ensureVisible(find.text('Save Friend'));
       await tester.pumpAndSettle();
@@ -144,47 +134,21 @@ void main() {
       expect(added, isEmpty);
     });
 
-    testWidgets('refuses a friend already added with the same secret', (
-      tester,
-    ) async {
+    testWidgets('refuses a friend already added', (tester) async {
       await openForm(
         tester,
-        contacts: [contact('Sally', friendProfileId: 'sally', secret: 'S1')],
+        contacts: [contact('Sally', friendProfileId: 'sally')],
       );
-      await fillAndSave(tester, name: 'Sal', profileId: 'sally', secret: 'S1');
+      await fillAndSave(tester, name: 'Sal', profileId: ' sally ');
       expect(added, isEmpty);
       expect(deleted, isEmpty);
     });
 
-    testWidgets('a profile ID needs a secret', (tester) async {
+    testWidgets('adds a friend by name and profile ID', (tester) async {
       await openForm(tester);
-      final secretOptional = find.text(
-        'SHARED SECRET (OPTIONAL)',
-        findRichText: true,
-      );
-      expect(secretOptional, findsOneWidget);
-      await fillAndSave(tester, name: 'Dana', profileId: 'dana');
-      expect(added, isEmpty);
-      expect(find.text(friendSecretRequiredMessage), findsOneWidget);
-      // With an ID entered, the secret is no longer marked optional.
-      expect(secretOptional, findsNothing);
-    });
-
-    testWidgets('a known friend with a new secret replaces the old entry', (
-      tester,
-    ) async {
-      final old = contact('Sally', friendProfileId: 'sally', secret: 'S1');
-      await openForm(tester, contacts: [old]);
-      await fillAndSave(
-        tester,
-        name: ' Sally ',
-        profileId: ' sally ',
-        secret: 'S2',
-      );
-      expect(deleted, [old]);
-      expect(added.single.name, 'Sally');
-      expect(added.single.friendProfileId, 'sally');
-      expect(added.single.secret, 'S2');
+      await fillAndSave(tester, name: ' Dana ', profileId: ' dana ');
+      expect(added.single.name, 'Dana');
+      expect(added.single.friendProfileId, 'dana');
     });
 
     // Friends can share a name, so the shows naming the new friend as text

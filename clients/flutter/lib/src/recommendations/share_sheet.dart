@@ -67,8 +67,9 @@ typedef HouseholdShareState = ({
   bool canRetry,
 });
 
-/// A built share code and the readable contents it carries.
-typedef ShareCode = ({String code, ShareBundle bundle});
+/// A built share code: the message to send (`shareMessage`), which already
+/// lists the shows and says how to import it, and what the code holds.
+typedef ShareCode = ({String message, ShareBundle bundle});
 
 /// A failure the share sheet shows to the user as written.
 class ShareSheetError implements Exception {
@@ -80,15 +81,10 @@ class ShareSheetError implements Exception {
   String toString() => message;
 }
 
-/// The web's message around a share code, telling the friend what to do.
-String shareCodeMessage(String code) =>
-    'Hey! Here are some TV recommendations for you in MyTV:\n\n$code\n\n'
-    "(Copy this code and click 'Import' in your MyTV app)";
-
 /// Opens the Share sheet, ported from the web `ShareModal`:
-/// - Friends (the default) builds an encrypted code on this device and ends
-///   on Bundle Ready, which lists the code's readable contents, because the
-///   code itself means nothing to the sender. Works offline. With [friends],
+/// - Friends (the default) builds a share code on this device and ends on
+///   Bundle Ready, which lists what the code holds, with posters. Works
+///   offline. With [friends],
 ///   an optional Tag Friends step comes before the code: each tagged friend
 ///   who already got some of the picked shows (by [sent], the profile's
 ///   sent record) gets a summary line, and a warning when every show is a
@@ -443,7 +439,7 @@ class _ShareSheetState extends State<_ShareSheet> {
     final result = _result;
     if (result == null) return;
     final opened = await shareTextNatively(
-      shareCodeMessage(result.code),
+      result.message,
       anchor: anchor,
       subject: 'TV recommendations from ${result.bundle.senderName}',
     );
@@ -457,7 +453,7 @@ class _ShareSheetState extends State<_ShareSheet> {
   Future<void> _copy() async {
     final result = _result;
     if (result == null) return;
-    await Clipboard.setData(ClipboardData(text: shareCodeMessage(result.code)));
+    await Clipboard.setData(ClipboardData(text: result.message));
     await _recordSend();
     if (!mounted) return;
     _copiedTimer?.cancel();

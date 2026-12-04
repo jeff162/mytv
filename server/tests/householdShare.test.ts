@@ -23,8 +23,7 @@ test.beforeEach(() => {
     "DELETE FROM sync_operations; DELETE FROM shows; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM profiles; DELETE FROM received_recommendations; DELETE FROM sent_recommendations; DELETE FROM pending_recommendations; DELETE FROM private_profiles; DELETE FROM sync_devices;",
   );
   db.exec(`
-    INSERT INTO profiles (id, name, shareSecret) VALUES
-      ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY12'), ('carol', 'Carol', 'CAROLKEY');
+    INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol');
     INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES
       ('severance', 'local', 'alice', 'Severance', 95396),
       ('silo', 'local', 'alice', 'Silo', 125988),
@@ -162,10 +161,10 @@ test("copying a code records each show to each tagged friend and logs it for dev
   const { server, baseUrl } = await startApp([shareRoutes, syncRoutes]);
   try {
     db.exec(`
-      INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES
-        ('contact-bob', 'local', 'alice', 'Bob', 'bob', 'BOBKEY12'),
-        ('contact-carol', 'local', 'alice', 'Carol', 'carol', 'CAROLKEY'),
-        ('contact-unknown', 'local', 'alice', 'Nobody', NULL, NULL);
+      INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES
+        ('contact-bob', 'local', 'alice', 'Bob', 'bob'),
+        ('contact-carol', 'local', 'alice', 'Carol', 'carol'),
+        ('contact-unknown', 'local', 'alice', 'Nobody', NULL);
     `);
 
     const record = await post(baseUrl, "/api/share/sent", "alice", {

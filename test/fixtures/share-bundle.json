@@ -1,14 +1,12 @@
 {
-  "version": 1,
-  "description": "Shared web/Flutter test vector for encrypted share codes (server/services/share.ts). The IV is fixed here so both encoders must produce exactly this armored text; real codes use a random IV. The title and sender name carry non-ASCII characters to hold the UTF-8 handling to the same bytes. Each show's keys are in the order both encoders write them, its media type included.",
-  "secret": "K7Q2M9XA",
+  "version": 2,
+  "description": "Shared web/Flutter fixture for share codes (server/services/share.ts, Flutter's share_bundle.dart). Both must build exactly this code and message from senderId and bundle, and read the message back to the code. The title and sender name carry non-ASCII characters and an apostrophe to hold the UTF-8 handling to the same bytes and to show that a chat app rewriting the readable lines changes nothing. Each show's keys are in the order both write them.",
   "senderId": "3f2b8c1e-6d4a-4e7b-9a10-5c8d2e4f7a61",
-  "iv": "AAECAwQFBgcICQoL",
   "bundle": {
     "senderName": "Zoë",
     "shows": [
       {
-        "title": "Amélie & the Café",
+        "title": "Amélie's Café",
         "service": "Netflix",
         "mediaType": "tv",
         "tmdbId": 1399,
@@ -24,6 +22,29 @@
     ],
     "timestamp": 1793577600000
   },
-  "plaintext": "{\"senderName\":\"Zoë\",\"shows\":[{\"title\":\"Amélie & the Café\",\"service\":\"Netflix\",\"mediaType\":\"tv\",\"tmdbId\":1399,\"posterUrl\":\"https://image.tmdb.org/t/p/w342/abc.jpg\"},{\"title\":\"Home Video\",\"service\":null,\"mediaType\":\"movie\",\"tmdbId\":null,\"posterUrl\":null}],\"timestamp\":1793577600000}",
-  "armored": "-----BEGIN MYTV BUNDLE-----\neyJ0eXBlIjoibXl0di1yZWNvbW1lbmRhdGlvbnMtZmlsZSIsInYiOjEsInNlbmRlcklkIjoiM2YyYjhjMWUtNmQ0YS00ZTdiLTlhMTAtNWM4ZDJlNGY3YTYxIiwic2VuZGVyTmFtZSI6Ilpvw6siLCJpdiI6IkFBRUNBd1FGQmdjSUNRb0wiLCJkYXRhIjoiUHpBbmdjYWllc3J0Y3FzOWtVNU5ZUFNkbVgxNEtWbExNRDIybTU2cS9ORG1PN1NTSTlDNFpSbFkxWjhvMUVWMGFsd01WWmNFdUw3WWF1eVI4QlZFU29JZDlyUkVlaHRYN2oxbzRnZG5CNTBiMjY1eUptYUsyUjFwOHh0K2RuSkhCTUwyS1l3cWxzTHM3eGE5eThYN0dMUk1McVJJbGRWWU8zL3NGRUdnNFV0OW5mQ2IxVjZwaHJJbFdsMnJXUnpKUGwrUUlLQ3RKeUZVdGpnK1VFc05ydmd4UWJoM0dtVlZkbWNhOEVHRXN6Y0VRSitKVTU3dEFNU2ZTdFp1ZUlyczFzNVUraFhqUERJbUNFQ05ZUXVVTUhKcWY4NnhaQXh5dndMMzF0bE1vWk5JTndqYVFQeFZmZWRESmxxT3hiZENaY29yVGl5aSsrdDNNMEZnRHN5dWl2aGc2TGE3M2RYME8wT0lTRXJaOUc4L0FLMmI1ODJOZHAwT25nPT0iLCJ0YWciOiJqQmdpLzRRRzlGajdCYU0zQmhDREhBPT0ifQ==\n-----END MYTV BUNDLE-----"
+  "code": {
+    "type": "mytv-recommendations-file",
+    "v": 2,
+    "senderId": "3f2b8c1e-6d4a-4e7b-9a10-5c8d2e4f7a61",
+    "senderName": "Zoë",
+    "shows": [
+      {
+        "title": "Amélie's Café",
+        "service": "Netflix",
+        "mediaType": "tv",
+        "tmdbId": 1399,
+        "posterUrl": "https://image.tmdb.org/t/p/w342/abc.jpg"
+      },
+      {
+        "title": "Home Video",
+        "service": null,
+        "mediaType": "movie",
+        "tmdbId": null,
+        "posterUrl": null
+      }
+    ],
+    "timestamp": 1793577600000,
+    "integrityHash": "abb7d3bc3dd4d3e046eef1d9301dec31e77a6afe852828f31be1090c9db02a3d"
+  },
+  "message": "Zoë recommends:\n• Amélie's Café (TV, Netflix)\n• Home Video (movie)\n\nIn MyTV, copy this whole message and choose Import:\n-----BEGIN MYTV BUNDLE-----\neyJ0eXBlIjoibXl0di1yZWNvbW1lbmRhdGlvbnMtZmlsZSIsInYiOjIsInNlbmRlcklkIjoiM2YyYjhjMWUtNmQ0YS00ZTdiLTlhMTAtNWM4ZDJlNGY3YTYxIiwic2VuZGVyTmFtZSI6Ilpvw6siLCJzaG93cyI6W3sidGl0bGUiOiJBbcOpbGllJ3MgQ2Fmw6kiLCJzZXJ2aWNlIjoiTmV0ZmxpeCIsIm1lZGlhVHlwZSI6InR2IiwidG1kYklkIjoxMzk5LCJwb3N0ZXJVcmwiOiJodHRwczovL2ltYWdlLnRtZGIub3JnL3QvcC93MzQyL2FiYy5qcGcifSx7InRpdGxlIjoiSG9tZSBWaWRlbyIsInNlcnZpY2UiOm51bGwsIm1lZGlhVHlwZSI6Im1vdmllIiwidG1kYklkIjpudWxsLCJwb3N0ZXJVcmwiOm51bGx9XSwidGltZXN0YW1wIjoxNzkzNTc3NjAwMDAwLCJpbnRlZ3JpdHlIYXNoIjoiYWJiN2QzYmMzZGQ0ZDNlMDQ2ZWVmMWQ5MzAxZGVjMzFlNzdhNmFmZTg1MjgyOGYzMWJlMTA5MGM5ZGIwMmEzZCJ9\n-----END MYTV BUNDLE-----"
 }

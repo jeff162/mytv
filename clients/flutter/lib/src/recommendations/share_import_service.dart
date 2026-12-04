@@ -127,12 +127,18 @@ class IncomingShowContext {
   }
 }
 
-/// The result of opening a pasted share code.
+/// The result of reading a pasted share code.
 sealed class ShareImportCheck {
   const ShareImportCheck();
 }
 
-/// No friend has the sender's profile id. The web offers to add them.
+/// The code's integrity hash does not match it: it was changed on the way.
+class DamagedShareCode extends ShareImportCheck {
+  const DamagedShareCode();
+}
+
+/// No friend has the sender's profile id. The import offers to add them from
+/// the code.
 class UnknownSender extends ShareImportCheck {
   const UnknownSender({required this.profileId, required this.name});
 
@@ -140,36 +146,23 @@ class UnknownSender extends ShareImportCheck {
   final String name;
 }
 
-/// The sender is a friend saved without a shared secret, so nothing could
-/// open the code.
-class MissingSecret extends ShareImportCheck {
-  const MissingSecret({required this.contact});
-
-  final LocalContact contact;
-}
-
-/// The sender is a friend, but none of the stored secrets opens the code.
-class SecretMismatch extends ShareImportCheck {
-  const SecretMismatch();
-}
-
-/// The code opened, but holds a title this version cannot read
+/// The code holds a title this version cannot read
 /// ([UnreadableShareException]).
 class UnreadableShareCode extends ShareImportCheck {
   const UnreadableShareCode();
 }
 
-/// The code opened; this is what importing it would do.
+/// The code is from a friend; this is what importing it would do.
 class ShareImportPreview extends ShareImportCheck {
   const ShareImportPreview({
     required this.contact,
-    required this.envelope,
+    required this.senderId,
     required this.bundle,
     required this.kinds,
   });
 
   final LocalContact contact;
-  final ShareEnvelope envelope;
+  final String senderId;
   final ShareBundle bundle;
 
   /// One per show in [bundle], in order.
@@ -186,8 +179,8 @@ class ShareImportPreview extends ShareImportCheck {
 }
 
 /// Imports friends' share codes on the device, the local-first port of the
-/// server's `POST /api/share/import`: it opens the code with the friends'
-/// secrets, records each show as received from that friend, adds the shows
+/// server's `POST /api/share/import`: it checks the code arrived intact and
+/// is from a friend, records each show as received from that friend, adds the shows
 /// that are not duplicates as recommendations, and records the friend as a
 /// recommender of each new recommendation and of whatever a duplicate
 /// matched. Everything is queued for sync, so an import works offline.
@@ -208,38 +201,41 @@ class ShareImportService {
     uuid: _uuid,
   );
 
-  Future<ShareImportCheck> check(ShareEnvelope envelope) async {
+  /// Reads [code] (a [ShareCodeBundle]'s JSON) in the server's order: a
+  /// damaged code first, then the sender, then the titles.
+  Future<ShareImportCheck> check(Map<String, Object?> code) async {
+    final senderId = code['senderId'];
+    if (!await hasIntactHash(code) ||
+        senderId is! String ||
+        senderId.isEmpty ||
+        code['shows'] is! List) {
+      return const DamagedShareCode();
+    }
     final profileId = await _profileId();
-    final contacts = await database.getContacts(profileId: profileId);
-    final contact = contacts
-        .where((contact) => contact.friendProfileId == envelope.senderId)
-        .firstOrNull;
+    final contact = (await database.getContacts(
+      profileId: profileId,
+    )).where((contact) => contact.friendProfileId == senderId).firstOrNull;
+    final senderName = code['senderName'];
     if (contact == null) {
       return UnknownSender(
-        profileId: envelope.senderId,
-        name: envelope.senderName.isEmpty ? 'A Friend' : envelope.senderName,
+        profileId: senderId,
+        name: senderName is String && senderName.isNotEmpty
+            ? senderName
+            : 'A Friend',
       );
     }
 
     final ShareBundle bundle;
     try {
-      bundle = await decryptShareBundle(
-        envelope,
-        secrets: [for (final contact in contacts) ?contact.secret],
-      );
-    } on ShareDecryptException {
-      if ((contact.secret ?? '').trim().isEmpty) {
-        return MissingSecret(contact: contact);
-      }
-      return const SecretMismatch();
+      bundle = ShareBundle.fromJson(code);
     } on UnreadableShareException {
       return const UnreadableShareCode();
     }
 
-    final context = await _context(profileId, envelope.senderId);
+    final context = await _context(profileId, senderId);
     return ShareImportPreview(
       contact: contact,
-      envelope: envelope,
+      senderId: senderId,
       bundle: bundle,
       kinds: [for (final show in bundle.shows) context.classify(show)],
     );
@@ -250,7 +246,7 @@ class ShareImportService {
   Future<int> import(ShareImportPreview preview) async {
     return _importShows(
       profileId: await _profileId(),
-      senderId: preview.envelope.senderId,
+      senderId: preview.senderId,
       contactId: preview.contact.id,
       recommender: preview.contact.name,
       shows: preview.bundle.shows,

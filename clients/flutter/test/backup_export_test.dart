@@ -38,7 +38,6 @@ void main() {
         color: profile['color'] as String?,
         originKind: profile['originKind'] as String,
       ),
-      shareSecret: device['shareSecret'] as String?,
       schemaVersion: device['schemaVersion'] as int,
       exportedAt: fixture['exportedAt'] as int,
       shows: [
@@ -92,7 +91,6 @@ void main() {
             name: contact['name'] as String,
             updatedAt: contact['updatedAt'] as int,
             friendProfileId: contact['friendProfileId'] as String?,
-            secret: contact['secret'] as String?,
           ),
       ],
       recommenders: [
@@ -155,7 +153,6 @@ void main() {
           activeProfileId: base.profile.id,
         ),
         profile: base.profile,
-        shareSecret: base.shareSecret,
         shows: base.shows,
         sources: base.sources,
         recommendations: base.recommendations,

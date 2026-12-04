@@ -45,7 +45,7 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   // `friendProfileId` is the friend's profile id (the sender when a
   // share bundle arrives). Backward-compatible with offline-queued
   // requests that still use the old `profileId` field name.
-  const { id: requestedId, name: rawName, friendProfileId, profileId, secret } = req.body;
+  const { id: requestedId, name: rawName, friendProfileId, profileId } = req.body;
   if (typeof rawName !== "string" || !rawName.trim()) {
     return res.status(400).json({ error: "Contact name is required." });
   }
@@ -53,8 +53,8 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   const friendId = friendProfileId ?? profileId ?? null;
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   db.prepare(
-    "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES (?, ?, ?, ?, ?, ?)",
-  ).run(id, accountId, activeProfileId, name, friendId, secret);
+    "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES (?, ?, ?, ?, ?)",
+  ).run(id, accountId, activeProfileId, name, friendId);
   const row = selectContactForSync(id, activeProfileId);
   if (row) {
     recordServerSyncOperation({
@@ -69,7 +69,7 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
       requestUrl: req.originalUrl,
     });
   }
-  res.json({ id, name, friendProfileId: friendId, secret });
+  res.json({ id, name, friendProfileId: friendId });
 });
 
 router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
@@ -89,10 +89,6 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
       typeof payload.friendProfileId === "string" && payload.friendProfileId.trim()
         ? payload.friendProfileId.trim()
         : null;
-  }
-  if (payload.secret !== undefined) {
-    updates.secret =
-      typeof payload.secret === "string" && payload.secret.trim() ? payload.secret.trim() : null;
   }
 
   const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);

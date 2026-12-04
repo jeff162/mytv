@@ -9,8 +9,8 @@ worth writing down, move it to its own file and list it in [README.md](README.md
 
 A device-local profile and a server profile for the same person (a phone's "Jamie" and the server's
 "Jamie") stay separate today; `architecture.md` leaves linking/merging as future work on ids. A merge has
-to keep one of the two share secrets, and friends invited with the other one need a new invite, so the
-merge UI should make that choice visible rather than pick silently.
+to keep one of the two profile ids, and friends who added the other one need to add the profile again, so
+the merge UI should make that choice visible rather than pick silently.
 
 ### Devices learn of a deleted profile only through a refused sync
 

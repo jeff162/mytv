@@ -26,7 +26,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 
 - **No authentication** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
 - **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
-- **Friend-share bundles are encrypted** end-to-end with the per-friend shared secret negotiated when you exchange profile IDs, so paste-and-send via any channel (email, Signal, etc.) remains private as long as the secret stays private.
+- **Friend-share messages are not encrypted.** A share message lists its shows in plain text and ends in a block MyTV imports, with a SHA-256 integrity hash that catches damage on the way. Anyone who sees the message can read what was recommended, and anyone who knows a profile ID could send recommendations in that profile's name.
 
 ## Quick Start
 
@@ -286,4 +286,4 @@ MYTV_SERVER_NAME=MyTV
 
 ## Sharing Recommendations
 
-People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id and secret after which messages from that friend can be decoded and added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. The message contents are encrypted not so much for secrecy as to identify the author and to provide an integrity guarantee.
+People on the same server can share recommendations directly and friends on different servers can share recommendations via text. Friends are registered by sharing their user id after which messages from that friend can be added to the list of recommended shows. Air date details and community review information from TMDB is added to the listed recommendations. You can also share your entire library of shows with friends by using the "Export Data" button in Settings and selecting "Export as Recommendations". This generates a file containing all your shows that can be sent to friends in your network. Messages list the shows in plain text, so a friend without MyTV can read them too, and carry an integrity hash so a message damaged on the way is refused rather than imported wrong.

@@ -81,7 +81,6 @@ void main() {
           name: row['name'] as String,
           updatedAt: row['updatedAt'] as int,
           friendProfileId: row['friendProfileId'] as String?,
-          secret: row['secret'] as String?,
         ),
       );
     }
@@ -230,11 +229,7 @@ void main() {
       ],
       'contacts': [
         for (final contact in contacts)
-          {
-            'name': contact.name,
-            'friendProfileId': contact.friendProfileId,
-            'secret': contact.secret,
-          },
+          {'name': contact.name, 'friendProfileId': contact.friendProfileId},
       ],
       'recommenders': recommenders,
       'episodeMarks': [
@@ -770,22 +765,20 @@ void main() {
           'type': 'mytv-friend-invite',
           'name': 'Sid',
           'profileId': 'sid-profile',
-          'secret': 'SIDSECRT',
         }),
       );
       expect(invite, isA<FriendInviteImportFile>());
-      expect((invite as FriendInviteImportFile).secret, 'SIDSECRT');
+      expect((invite as FriendInviteImportFile).profileId, 'sid-profile');
 
-      final code = await encryptShareBundle(
-        const ShareBundle(
+      final code = await buildShareCode(
+        senderId: 'alice-profile',
+        bundle: const ShareBundle(
           senderName: 'Alice',
           shows: [ShareBundleShow(title: 'Severance', mediaType: MediaType.tv)],
           timestamp: 1,
         ),
-        senderId: 'alice-profile',
-        secret: 'ALICEKEY',
       );
-      final recs = await readImportFile(code);
+      final recs = await readImportFile(jsonEncode(code));
       expect((recs as RefusedImportFile).message, contains('Recs page'));
     });
 

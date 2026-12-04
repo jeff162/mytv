@@ -28,7 +28,7 @@ import { cn } from "../lib/utils";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import type { Contact } from "../lib/types";
 import { MediaTypeBadge } from "./MediaType";
-import { FRIEND_SECRET_REQUIRED, unreadableCodeStep } from "../lib/friendSecret";
+import { offerToAddSender } from "../lib/unknownSender";
 
 export const ContactSheet = ({
   isOpen,
@@ -37,7 +37,7 @@ export const ContactSheet = ({
 }: {
   isOpen: boolean;
   onClose: () => void;
-  initialAddContext?: { name: string; profileId: string; secret?: string };
+  initialAddContext?: { name: string; profileId: string };
 }) => {
   const { activeProfile } = useAuth();
   const {
@@ -66,14 +66,12 @@ export const ContactSheet = ({
   const [previewData, setPreviewData] = useState<any>(null);
   const [newName, setNewName] = useState(initialAddContext?.name || "");
   const [newProfileId, setNewProfileId] = useState(initialAddContext?.profileId || "");
-  const [newSecret, setNewSecret] = useState(initialAddContext?.secret || "");
 
   useEffect(() => {
     if (initialAddContext) {
       setIsAdding(true);
       setNewName(initialAddContext.name);
       setNewProfileId(initialAddContext.profileId);
-      setNewSecret(initialAddContext.secret || "");
     }
   }, [initialAddContext]);
 
@@ -105,24 +103,6 @@ export const ContactSheet = ({
     }
   }, [isAdding, isImporting]);
 
-  // The profile's share secret, kept on the server with the profile.
-  // Empty until loaded, which keeps the invite buttons disabled.
-  const [mySecret, setMySecret] = useState("");
-  useEffect(() => {
-    setMySecret("");
-    if (!isOpen || !activeProfile?.id) return;
-    let cancelled = false;
-    api
-      .getShareSecret(activeProfile.id)
-      .then(({ shareSecret }) => {
-        if (!cancelled) setMySecret(shareSecret);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen, activeProfile?.id]);
-
   useEffect(() => {
     if (isOpen) {
       // Contacts come from RecsContext; we only fetch the
@@ -137,7 +117,6 @@ export const ContactSheet = ({
       setPreviewData(null);
       setNewName("");
       setNewProfileId("");
-      setNewSecret("");
       setError(null);
     }
   }, [isOpen]);
@@ -159,41 +138,25 @@ export const ContactSheet = ({
       return;
     }
 
-    // A share code from this friend opens only with their secret.
-    if (newProfileId.trim() && !newSecret.trim()) {
-      setError(FRIEND_SECRET_REQUIRED);
-      return;
-    }
-
     const existingByProfile = newProfileId
       ? contacts.find((c) => c.friendProfileId === newProfileId)
       : undefined;
-    const normalizedNewSecret = (newSecret || "").trim();
-    const normalizedExistingSecret = existingByProfile
-      ? (existingByProfile.secret || "").trim()
-      : "";
-
-    if (existingByProfile && normalizedExistingSecret === normalizedNewSecret) {
+    if (existingByProfile) {
       setError(`${existingByProfile.name} is already in your Friend Network!`);
       return;
     }
 
     setLoading(true);
     try {
-      if (existingByProfile && existingByProfile.secret !== newSecret) {
-        await ctxDeleteContact(existingByProfile.id);
-      }
       const created = await ctxAddContact({
         name: newName,
         friendProfileId: newProfileId || null,
-        secret: newSecret || null,
       });
       if (!created) throw new Error("Failed to add friend");
       if (textRecommendersNamed(recommenders, created.name).length > 0) setLinkOffer(created);
       setError(null);
       setNewName("");
       setNewProfileId("");
-      setNewSecret("");
       setIsAdding(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to add friend");
@@ -272,27 +235,30 @@ export const ContactSheet = ({
     setError(null);
 
     try {
-      const parsedData = parseImportBundle(importPayload.trim());
-      if (!parsedData || !parsedData.type) {
+      const text = importPayload.trim();
+      const parsedData = parseImportBundle(text);
+      // An armored block that doesn't decode goes to the server as pasted,
+      // which says whether it is a share code damaged on the way.
+      const damagedBlock = !parsedData && /MYTV BUNDLE/.test(text);
+      if (!damagedBlock && (!parsedData || !parsedData.type)) {
         setError("No valid MyTV bundle found.");
         return;
       }
-      if (parsedData.type === "mytv-friend-invite") {
+      if (parsedData?.type === "mytv-friend-invite") {
         setIsImporting(false);
         setImportPayload("");
         setIsAdding(true);
         setNewName(parsedData.name || "");
         setNewProfileId(parsedData.profileId || "");
-        setNewSecret(parsedData.secret || "");
-      } else if (parsedData.type === "mytv-recommendations-file") {
-        const friendName = parsedData.senderName || "Anonymous";
+      } else if (damagedBlock || parsedData.type === "mytv-recommendations-file") {
+        const code = parsedData ?? text;
         setLoading(true);
         try {
           // Dry run first to show preview
-          const res = await api.importShareBundle(parsedData, true);
+          const res = await api.importShareBundle(code, true);
           if (res.preview) {
             setPreviewData({
-              parsedData,
+              parsedData: code,
               count: res.showsCount,
               newCount: res.newCount,
               receivedBeforeCount: res.receivedBeforeCount,
@@ -304,22 +270,18 @@ export const ContactSheet = ({
             setError("Failed to analyze bundle.");
           }
         } catch (err: any) {
-          if (err.unrecognizedProfileId || err.missingSecret) {
-            const step = await unreadableCodeStep({
-              name: err.senderName || friendName,
-              profileId: err.unrecognizedProfileId || err.friendProfileId || parsedData.senderId,
-              alreadyFriend: !!err.missingSecret,
+          if (err.unrecognizedProfileId) {
+            const draft = offerToAddSender({
+              name: err.senderName || "A Friend",
+              profileId: err.unrecognizedProfileId,
             });
-            if (step.kind === "addFriend") {
+            if (draft) {
               setIsImporting(false);
               // The pasted code stays, so it can be imported once the
               // friend is saved.
               setIsAdding(true);
-              setNewName(step.draft.name);
-              setNewProfileId(step.draft.profileId);
-              setNewSecret(step.draft.secret);
-            } else if (step.kind === "error") {
-              setError(step.message);
+              setNewName(draft.name);
+              setNewProfileId(draft.profileId);
             }
           } else if (err instanceof ServerUnreachableError) {
             setError(IMPORT_NEEDS_SERVER);
@@ -370,7 +332,6 @@ export const ContactSheet = ({
       type: "mytv-friend-invite",
       name: activeProfile?.name || "A Friend",
       profileId: activeProfile?.id,
-      secret: mySecret,
     };
 
     // Encode the invite object, treating characters as utf-8 safely in browser
@@ -420,13 +381,13 @@ export const ContactSheet = ({
                 Your Connection Info
               </h3>
               <p className="text-xs text-zinc-600 dark:text-zinc-400 mb-4 leading-relaxed">
-                Give these to a friend so they can add you as a trusted source.
+                Give your invite or profile ID to a friend so they can add you.
               </p>
 
               <div className="space-y-4">
                 <button
                   onClick={copyInvite}
-                  disabled={!mySecret}
+                  disabled={!activeProfile?.id}
                   className="w-full py-3 px-4 bg-white dark:bg-zinc-800 border-2 border-indigo-200 dark:border-indigo-900/50 rounded-xl flex items-center justify-between group hover:border-indigo-500 transition-all shadow-sm disabled:opacity-50 disabled:pointer-events-none"
                 >
                   <div className="flex items-center gap-3">
@@ -438,7 +399,7 @@ export const ContactSheet = ({
                         Generate invite msg
                       </p>
                       <p className="text-xs font-bold text-zinc-900 dark:text-zinc-100">
-                        Copy ID & Secret
+                        Copy Invite
                       </p>
                     </div>
                   </div>
@@ -468,24 +429,6 @@ export const ContactSheet = ({
                         className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors"
                       >
                         {copied === "id" ? <Check size={14} /> : <Copy size={14} />}
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-col gap-1">
-                    <span className="text-[9px] font-black text-zinc-400 uppercase tracking-tighter">
-                      Your Shared Secret
-                    </span>
-                    <div className="flex gap-2">
-                      <code className="flex-1 bg-white dark:bg-zinc-800 p-2 rounded-lg text-xs font-mono border border-zinc-200 dark:border-zinc-700 truncate tracking-widest">
-                        {mySecret}
-                      </code>
-                      <button
-                        onClick={() => copyToClipboard(mySecret, "secret")}
-                        disabled={!mySecret}
-                        className="p-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50"
-                      >
-                        {copied === "secret" ? <Check size={14} /> : <Copy size={14} />}
                       </button>
                     </div>
                   </div>
@@ -699,24 +642,6 @@ export const ContactSheet = ({
                       className="w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none font-mono"
                     />
                   </div>
-                  <div className="flex flex-col gap-1">
-                    <label
-                      htmlFor="contact-friend-secret"
-                      className="text-[9px] font-black text-zinc-500 uppercase"
-                    >
-                      Shared Secret{" "}
-                      {!newProfileId.trim() && <span className="opacity-60">(Optional)</span>}
-                    </label>
-                    <input
-                      id="contact-friend-secret"
-                      name="contact-friend-secret"
-                      value={newSecret}
-                      onChange={(e) => setNewSecret(e.target.value)}
-                      placeholder="Paste Secret here if they use MyTV"
-                      className="w-full bg-white dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-lg p-2 text-base focus:ring-2 focus:ring-indigo-500 outline-none font-mono uppercase tracking-widest"
-                    />
-                  </div>
-
                   <div className="flex gap-2 pt-2">
                     <button
                       type="button"

@@ -33,15 +33,10 @@ class BackupImportFile extends ImportFile {
 
 /// A friend invite, which belongs in the Friend Network.
 class FriendInviteImportFile extends ImportFile {
-  const FriendInviteImportFile({
-    required this.name,
-    required this.profileId,
-    required this.secret,
-  });
+  const FriendInviteImportFile({required this.name, required this.profileId});
 
   final String name;
   final String profileId;
-  final String secret;
 }
 
 /// A file that cannot be restored here, with the reason to show.
@@ -65,13 +60,9 @@ Future<ImportFile> readImportFile(String text) async {
       return const RefusedImportFile(
         'Recommendation files are handled on the Recs page.',
       );
-    case FriendInviteBundle(:final name, :final profileId, :final secret):
-      return FriendInviteImportFile(
-        name: name,
-        profileId: profileId,
-        secret: secret,
-      );
-    case BackupBundle() || UnreadableBundle():
+    case FriendInviteBundle(:final name, :final profileId):
+      return FriendInviteImportFile(name: name, profileId: profileId);
+    case BackupBundle() || UnreadableBundle() || DamagedBundle():
       break;
   }
 
@@ -449,7 +440,7 @@ Future<RecommendationImportResult> importBackupAsRecommendations({
 /// same result by `expectedReplace` in `test/fixtures/backup-merge.json`:
 /// a shows-only backup replaces the shows, a complete one also the
 /// sources, recommendations and friends. Received records and the
-/// profile's name, picture and share secret are left alone.
+/// profile's name and picture are left alone.
 ///
 /// The profile has never synced, or has stopped, so nothing needs
 /// deleting elsewhere: the removed rows' queued changes are dropped, and
@@ -482,7 +473,7 @@ Future<BackupMergeResult> replaceProfileOnDevice({
 /// Delete All My Data for a device-only profile, as the server's
 /// `DELETE /api/data`: the profile's shows, sources, recommendations and
 /// friends go, and their queued changes with them. Received records and
-/// the profile's name, picture and share secret are left alone. A profile
+/// the profile's name and picture are left alone. A profile
 /// on a server deletes through the server instead
 /// (`SyncOrchestrator.deleteProfileDataOnServer`).
 Future<void> deleteProfileDataOnDevice({
@@ -1047,14 +1038,12 @@ class _MergeWriter {
             ? row['friendProfileId']
             : row['profileId'],
       );
-      final secret = ShowPayloadHelper.asStringValue(row['secret']);
       final updatedAt = ShowPayloadHelper.asIntValue(row['updatedAt']) ?? now;
       final payload = <String, Object?>{
         'id': id,
         'profileId': profileId,
         'name': name,
         'friendProfileId': friendProfileId,
-        'secret': secret,
         'updatedAt': updatedAt,
       };
       await database.upsertContact(
@@ -1064,7 +1053,6 @@ class _MergeWriter {
           name: name,
           updatedAt: updatedAt,
           friendProfileId: friendProfileId,
-          secret: secret,
           rawJson: jsonEncode(payload),
         ),
       );

@@ -65,7 +65,7 @@ test("deleting a profile removes every row keyed by it and nothing else", async 
   ).map((t) => t.name);
 
   db.exec(`
-    INSERT INTO profiles (id, name, shareSecret) VALUES ('gone', 'Gone', 'GONEKEY1'), ('kept', 'Kept', 'KEPTKEY1');
+    INSERT INTO profiles (id, name) VALUES ('gone', 'Gone'), ('kept', 'Kept');
     INSERT INTO shows (id, userId, profileId, title) VALUES ('gone-show', 'local', 'gone', 'A'), ('kept-show', 'local', 'kept', 'A');
     INSERT INTO recommendations (id, userId, profileId, title) VALUES ('gone-rec', 'local', 'gone', 'B'), ('kept-rec', 'local', 'kept', 'B');
     INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('gone-contact', 'local', 'gone', 'Kept', 'kept'), ('kept-contact', 'local', 'kept', 'Gone', 'gone');

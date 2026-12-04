@@ -10,7 +10,6 @@ import '../recommendations/household_inbox.dart';
 import '../recommendations/household_inbox_panel.dart';
 import '../recommendations/import_recommendation_panel.dart';
 import '../recommendations/recommended_by_field.dart';
-import '../recommendations/share_bundle.dart';
 import '../recommendations/share_import_service.dart';
 import '../shows/just_watch_credit.dart';
 import '../shows/media_type_widgets.dart';
@@ -47,7 +46,6 @@ class RecsTabContent extends StatefulWidget {
     required this.onOpenFriendNetwork,
     required this.checkShareCode,
     required this.importShareCode,
-    this.loadHouseholdSecret,
     required this.onAddSource,
     required this.householdInbox,
     this.householdInboxOffline = false,
@@ -88,13 +86,9 @@ class RecsTabContent extends StatefulWidget {
   /// Opens Friend Network, with the Add Friend form filled in when given a
   /// draft (from a pasted invite or an unknown sender).
   final void Function([FriendDraft? draft]) onOpenFriendNetwork;
-  final Future<ShareImportCheck> Function(ShareEnvelope envelope)
+  final Future<ShareImportCheck> Function(Map<String, Object?> code)
   checkShareCode;
   final Future<int> Function(ShareImportPreview preview) importShareCode;
-
-  /// Another household profile's share secret, offered when that profile
-  /// sends a code this one can't open yet. Null without a server.
-  final Future<String?> Function(String profileId)? loadHouseholdSecret;
 
   /// Makes a service a source, from a card's Where to watch dialog.
   final Future<void> Function(String name) onAddSource;
@@ -200,7 +194,6 @@ class _RecsTabContentState extends State<RecsTabContent> {
           ImportRecommendationPanel(
             checkShareCode: widget.checkShareCode,
             importShareCode: widget.importShareCode,
-            loadHouseholdSecret: widget.loadHouseholdSecret,
             onAddFriend: widget.onOpenFriendNetwork,
             onClose: () {
               if (mounted) setState(() => _panel = _RecsPanel.none);

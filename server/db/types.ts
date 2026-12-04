@@ -32,7 +32,6 @@ export interface ProfileRow {
   originDeviceId: string | null;
   originDeviceName: string | null;
   createdAt: number;
-  shareSecret: string | null;
 }
 
 export interface ShowRow {
@@ -108,7 +107,6 @@ export interface ContactRow {
   profileId: string | null;
   name: string;
   friendProfileId: string | null;
-  secret: string | null;
   updatedAt: number;
 }
 

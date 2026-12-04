@@ -9,7 +9,6 @@ import 'package:http/http.dart' as http;
 import '../auth/auth_service.dart';
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
-import '../session/profile_share_secret_store.dart';
 import '../session/session_bootstrap.dart';
 import '../session/session_models.dart';
 import '../home/home_snapshot_service.dart';
@@ -276,7 +275,6 @@ class SyncOrchestrator {
         shared ? server.householdSources : null,
       );
     }
-    await _fetchShareSecretIfMissing(profileId);
     if (sourcesReset) {
       throw const SyncResetPending(SyncResetKind.householdSourcesRestored);
     }
@@ -340,16 +338,12 @@ class SyncOrchestrator {
   /// to what the backup does not replace are not lost, then has the server
   /// replace the profile's data with [backup] and reloads this device's
   /// copy from it without asking, because this device chose the reset.
-  /// The server's Replace can also restore the profile's share secret, so
-  /// it is fetched again. Returns false, having changed nothing, when a
+  /// Returns false, having changed nothing, when a
   /// reset was already waiting; the user is asked about that one first.
   Future<bool> replaceProfileOnServer(Map<String, Object?> backup) {
     return _resetProfileOnServer((syncClient, profileId) async {
       await syncClient.importBackup(backup: backup, strategy: 'replace');
       await reloadProfileFromServer();
-      await ProfileShareSecretStore(
-        database,
-      ).save(profileId, await syncClient.getShareSecret(profileId: profileId));
     });
   }
 
@@ -497,7 +491,6 @@ class SyncOrchestrator {
     } on Exception {
       // Left for the next sync.
     }
-    await _fetchShareSecretIfMissing(profileId, syncClient);
   }
 
   /// Adds a profile made on this device to the server in one step: the
@@ -598,27 +591,6 @@ class SyncOrchestrator {
       cursor: await _storedCursor(activeProfileId),
       syncSources: syncSources ?? await _shouldSyncSources(),
     );
-  }
-
-  /// Fetches the profile's share secret once and keeps it, so share
-  /// codes can be built offline. A failure leaves it missing for the
-  /// next sync to retry, rather than failing a sync that has already
-  /// succeeded.
-  Future<void> _fetchShareSecretIfMissing(
-    String profileId, [
-    SyncClient? client,
-  ]) async {
-    final store = ProfileShareSecretStore(database);
-    if (await store.read(profileId) != null) return;
-    try {
-      final syncClient = client ?? await _buildSyncClient();
-      await store.save(
-        profileId,
-        await syncClient.getShareSecret(profileId: profileId),
-      );
-    } on Exception {
-      return;
-    }
   }
 
   Future<String> _activeProfileId() async {

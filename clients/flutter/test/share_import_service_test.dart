@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mytv_flutter/src/backup/backup_export.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/household_inbox.dart';
@@ -30,7 +31,6 @@ void main() {
         name: 'Alice',
         updatedAt: 1,
         friendProfileId: 'alice-profile',
-        secret: 'ALICEKEY',
       ),
     );
     final service = ShareImportService(
@@ -61,39 +61,33 @@ void main() {
     ]..sort((a, b) => a.$2.compareTo(b.$2));
   }
 
-  Future<ShareEnvelope> code({
-    String secret = 'ALICEKEY',
-    String senderId = 'alice-profile',
-  }) async {
-    return parseShareEnvelope(
-      await encryptShareBundle(
-        const ShareBundle(
-          senderName: 'Alice',
-          shows: [
-            ShareBundleShow(
-              title: 'Severance',
-              mediaType: MediaType.tv,
-              service: 'Apple TV+',
-              tmdbId: 95396,
-            ),
-            ShareBundleShow(
-              title: 'the bear',
-              mediaType: MediaType.tv,
-              service: 'Hulu',
-            ),
-            ShareBundleShow(
-              title: 'Shogun',
-              mediaType: MediaType.tv,
-              service: 'Hulu',
-              tmdbId: 126308,
-            ),
-          ],
-          timestamp: 1782864000000,
-        ),
-        secret: secret,
-        senderId: senderId,
+  Future<Map<String, Object?>> code({String senderId = 'alice-profile'}) {
+    return buildShareCode(
+      senderId: senderId,
+      bundle: const ShareBundle(
+        senderName: 'Alice',
+        shows: [
+          ShareBundleShow(
+            title: 'Severance',
+            mediaType: MediaType.tv,
+            service: 'Apple TV+',
+            tmdbId: 95396,
+          ),
+          ShareBundleShow(
+            title: 'the bear',
+            mediaType: MediaType.tv,
+            service: 'Hulu',
+          ),
+          ShareBundleShow(
+            title: 'Shogun',
+            mediaType: MediaType.tv,
+            service: 'Hulu',
+            tmdbId: 126308,
+          ),
+        ],
+        timestamp: 1782864000000,
       ),
-    )!;
+    );
   }
 
   // The same case as the server's "share import preview and import agree on
@@ -194,35 +188,32 @@ void main() {
         rawJson: jsonEncode({'tmdbId': 60622}),
       ),
     );
-    final envelope = parseShareEnvelope(
-      await encryptShareBundle(
-        const ShareBundle(
-          senderName: 'Alice',
-          shows: [
-            ShareBundleShow(
-              title: 'Heat',
-              mediaType: MediaType.movie,
-              tmdbId: 95396,
-            ),
-            ShareBundleShow(
-              title: 'Fargo',
-              mediaType: MediaType.movie,
-              tmdbId: 275,
-            ),
-            ShareBundleShow(
-              title: 'Severance',
-              mediaType: MediaType.tv,
-              tmdbId: 95396,
-            ),
-          ],
-          timestamp: 0,
-        ),
-        secret: 'ALICEKEY',
-        senderId: 'alice-profile',
+    final shareCode = await buildShareCode(
+      senderId: 'alice-profile',
+      bundle: const ShareBundle(
+        senderName: 'Alice',
+        shows: [
+          ShareBundleShow(
+            title: 'Heat',
+            mediaType: MediaType.movie,
+            tmdbId: 95396,
+          ),
+          ShareBundleShow(
+            title: 'Fargo',
+            mediaType: MediaType.movie,
+            tmdbId: 275,
+          ),
+          ShareBundleShow(
+            title: 'Severance',
+            mediaType: MediaType.tv,
+            tmdbId: 95396,
+          ),
+        ],
+        timestamp: 0,
       ),
-    )!;
+    );
 
-    final preview = await service.check(envelope) as ShareImportPreview;
+    final preview = await service.check(shareCode) as ShareImportPreview;
     expect(preview.kinds, [
       IncomingShowKind.fresh,
       IncomingShowKind.fresh,
@@ -251,17 +242,23 @@ void main() {
 
   test('a code holding a title of no known media type is refused', () async {
     final (service, _) = await seed();
-    final envelope = parseShareEnvelope(
-      await encryptShareBundle(
-        const _RawBundle([
-          {'title': 'Dune', 'mediaType': 'movie', 'tmdbId': 438631},
-          {'title': 'Someone', 'mediaType': 'person', 'tmdbId': 1},
-        ]),
-        secret: 'ALICEKEY',
-        senderId: 'alice-profile',
-      ),
-    )!;
-    expect(await service.check(envelope), isA<UnreadableShareCode>());
+    // Shows written as given, as another version of MyTV might send them.
+    final content = <String, Object?>{
+      'type': shareCodeType,
+      'v': shareCodeVersion,
+      'senderId': 'alice-profile',
+      'senderName': 'Alice',
+      'shows': [
+        {'title': 'Dune', 'mediaType': 'movie', 'tmdbId': 438631},
+        {'title': 'Someone', 'mediaType': 'person', 'tmdbId': 1},
+      ],
+      'timestamp': 0,
+    };
+    final shareCode = {
+      ...content,
+      'integrityHash': await backupIntegrityHash(content),
+    };
+    expect(await service.check(shareCode), isA<UnreadableShareCode>());
   });
 
   test('a code from someone who is not a friend asks to add them', () async {
@@ -272,28 +269,27 @@ void main() {
     expect(check.name, 'Alice');
   });
 
-  test('a code no friend secret opens is refused', () async {
-    final (service, _) = await seed();
-    expect(
-      await service.check(await code(secret: 'OTHERKEY')),
-      isA<SecretMismatch>(),
-    );
-  });
-
-  test('a code from a friend saved without a secret says so', () async {
+  // A code changed on the way is refused before anything else is read, as
+  // the server's "a share code changed on the way is refused" route test.
+  test('a code changed on the way is refused', () async {
     final (service, profileId) = await seed();
-    await database.upsertContact(
-      LocalContact(
-        id: 'contact-alice-$profileId',
-        profileId: profileId,
-        name: 'Al',
-        updatedAt: 2,
-        friendProfileId: 'alice-profile',
-      ),
-    );
-    final check = await service.check(await code());
-    expect(check, isA<MissingSecret>());
-    expect((check as MissingSecret).contact.name, 'Al');
+    final intact = await code();
+    final shows = (intact['shows'] as List).cast<Map<String, Object?>>();
+    for (final damaged in [
+      {
+        ...intact,
+        'shows': [
+          {...shows.first, 'title': 'Severence'},
+          ...shows.skip(1),
+        ],
+      },
+      {...intact, 'senderId': 'stranger'},
+      {...intact}..remove('integrityHash'),
+    ]) {
+      expect(await service.check(damaged), isA<DamagedShareCode>());
+    }
+    expect(await database.getRecommendations(profileId: profileId), isEmpty);
+    expect(await service.check(intact), isA<ShareImportPreview>());
   });
 
   // A private profile accepts a household send on the device, by the rules
@@ -429,20 +425,4 @@ void main() {
       );
     });
   });
-}
-
-/// A bundle whose shows are written as given, for a code another version
-/// of MyTV might send.
-class _RawBundle extends ShareBundle {
-  const _RawBundle(this.rawShows)
-    : super(senderName: 'Alice', shows: const [], timestamp: 0);
-
-  final List<Map<String, Object?>> rawShows;
-
-  @override
-  Map<String, Object?> toJson() => {
-    'senderName': senderName,
-    'shows': rawShows,
-    'timestamp': timestamp,
-  };
 }

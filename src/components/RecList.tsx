@@ -52,7 +52,7 @@ import RecommendedByField from "./RecommendedByField";
 import type { Recommendation, Source, TmdbSearchSuggestion } from "../lib/types";
 import { isSameTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
-import { unreadableCodeStep } from "../lib/friendSecret";
+import { offerToAddSender } from "../lib/unknownSender";
 
 // A source's name as a card shows it, marked when it is paused.
 function sourceLabel(name: string, sources: Source[]): string {
@@ -611,7 +611,7 @@ export default function RecList() {
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [showContacts, setShowContacts] = useState(false);
   const [contactAddContext, setContactAddContext] = useState<
-    { name: string; profileId: string; secret?: string } | undefined
+    { name: string; profileId: string } | undefined
   >(undefined);
   const [newRec, setNewRec] = useState<NewRec>(EMPTY_NEW_REC);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -683,30 +683,30 @@ export default function RecList() {
     setImportSuccess(null);
     try {
       const parsedData = parseImportBundle(payload);
-      if (!parsedData) {
-        setImportError("Invalid format. Paste a valid MyTV bundle.");
-        return;
-      }
 
-      if (parsedData.type === "mytv-friend-invite") {
+      if (parsedData?.type === "mytv-friend-invite") {
         setContactAddContext({
           name: parsedData.name || "",
           profileId: parsedData.profileId || "",
-          secret: parsedData.secret || "",
         });
         setImportPayload("");
         setIsImporting(false);
         setShowContacts(true);
         return;
-      } else if (parsedData.type === "mytv-backup-shows" || parsedData.type === "mytv-backup-all") {
+      } else if (
+        parsedData?.type === "mytv-backup-shows" ||
+        parsedData?.type === "mytv-backup-all"
+      ) {
         setImportError(
           "This is a backup file. To import backups, please go to Settings > Manage Data.",
         );
         return;
       }
 
-      // Assume recommendation bundle
-      const payloadToImport = parsedData.v === 1 ? parsedData : payload;
+      // Anything else is taken for a share code. Text that doesn't parse goes
+      // as pasted, so the server can say whether it is a code damaged on the
+      // way or no code at all.
+      const payloadToImport = parsedData ?? payload;
 
       try {
         const res = await api.importShareBundle(payloadToImport, true);
@@ -734,17 +734,14 @@ export default function RecList() {
           setImportError("Failed to analyze bundle.");
         }
       } catch (e: any) {
-        if (e.unrecognizedProfileId || e.missingSecret) {
-          const step = await unreadableCodeStep({
-            name: e.senderName || parsedData.senderName || "Anonymous",
-            profileId: e.unrecognizedProfileId || e.friendProfileId || parsedData.senderId || "",
-            alreadyFriend: !!e.missingSecret,
+        if (e.unrecognizedProfileId) {
+          const draft = offerToAddSender({
+            name: e.senderName || "A Friend",
+            profileId: e.unrecognizedProfileId,
           });
-          if (step.kind === "addFriend") {
-            setContactAddContext(step.draft);
+          if (draft) {
+            setContactAddContext(draft);
             setShowContacts(true);
-          } else if (step.kind === "error") {
-            setImportError(step.message);
           }
         } else if (e instanceof ServerUnreachableError) {
           setImportError(IMPORT_NEEDS_SERVER);

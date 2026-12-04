@@ -15,8 +15,8 @@ function buildVersion21Database() {
   `);
   db.pragma("user_version = 21");
   db.exec(`
-    INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret)
-      VALUES ('contact-alice', 'local', 'bob', 'Alice', 'alice-profile', 'ALICEKEY');
+    INSERT INTO contacts (id, userId, profileId, name, friendProfileId)
+      VALUES ('contact-alice', 'local', 'bob', 'Alice', 'alice-profile');
     INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId) VALUES
       ('from-alice', 'local', 'bob', 95396, 'contact-alice'),
       ('from-deleted-contact', 'local', 'bob', 126308, 'gone');

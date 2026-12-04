@@ -273,7 +273,6 @@ export interface Contact {
   profileId?: ProfileId;
   name: string;
   friendProfileId: ProfileId | null;
-  secret: string | null;
   updatedAt?: number;
 }
 
@@ -281,7 +280,6 @@ export interface ContactInput {
   id?: string;
   name: string;
   friendProfileId?: ProfileId | null;
-  secret?: string | null;
 }
 
 // --- TMDB ---
@@ -438,8 +436,10 @@ export interface SearchResult {
 // --- Share / import ---
 
 export interface ShareBundleResponse {
+  // The message to send: the shows readably, then the code MyTV imports
+  // (server/services/share.ts).
   payload: string;
-  // The readable contents of `payload`, as encrypted.
+  // What the code holds.
   bundle: ShareBundle;
 }
 
@@ -481,7 +481,7 @@ export interface ShareBundle {
   shows: Array<{
     title: string;
     service?: string | null;
-    // TV when left out, as in a code from before movies.
+    // TV when left out.
     mediaType?: MediaType;
     tmdbId?: number | null;
     posterUrl?: string | null;
@@ -519,15 +519,6 @@ export interface ShareImportResponse {
 export interface UnrecognizedSenderError {
   error: string;
   unrecognizedProfileId: ProfileId;
-  senderName: string;
-}
-
-// Thrown the same way when the sender is a friend saved without a shared
-// secret, so nothing could open the code. `error` says what to do.
-export interface MissingSecretError {
-  error: string;
-  missingSecret: true;
-  friendProfileId: ProfileId;
   senderName: string;
 }
 

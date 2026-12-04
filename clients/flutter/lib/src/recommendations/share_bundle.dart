@@ -3,25 +3,26 @@
 
 import 'dart:convert';
 
-import 'package:cryptography/cryptography.dart';
-import 'package:flutter/foundation.dart';
-
+import '../backup/backup_export.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
 import '../shows/title_identity.dart';
 
-// Encrypted share codes, ported from server/services/share.ts so Flutter can
-// build and open codes offline with the profiles' share secrets.
-// - The wire format is the server's, byte for byte: a code from either client
-//   opens in the other. test/fixtures/share-bundle.json holds both to the same
-//   vector, so change the format there first.
+// Share codes, ported from server/services/share.ts so Flutter can build and
+// read codes offline.
+// - The message is the server's, byte for byte: a code from either client
+//   reads in the other. test/fixtures/share-bundle.json holds both to the same
+//   text, so change the format there first.
 // - Field order in the JSON maps matches the server's `JSON.stringify` output.
-//   Decryption does not depend on it, but the shared vector does.
-// - Why the secret is short and stored plainly: docs/architecture.md,
-//   "Share secrets".
+//   The integrity hash does not depend on it, but the shared text does.
+// - The readable lines are for a friend without MyTV; the armored block is
+//   what is imported. Why nothing is signed or encrypted is in
+//   server/services/share.ts.
 
 const String _beginMarker = '-----BEGIN MYTV BUNDLE-----';
 const String _endMarker = '-----END MYTV BUNDLE-----';
+const String shareCodeType = 'mytv-recommendations-file';
+const int shareCodeVersion = 2;
 
 // Chat apps often turn the markers' dashes into em or en dashes, so accept
 // any of the three, as the server does.
@@ -53,10 +54,9 @@ class ShareBundleShow {
     );
   }
 
-  /// A show without a media type is TV, as in a code from before movies.
-  /// One that is not a media type throws [UnreadableShareException], so the
-  /// code is refused rather than a title imported as the wrong kind, as the
-  /// server refuses it.
+  /// A show without a media type is TV. One that is not a media type throws
+  /// [UnreadableShareException], so the code is refused rather than a title
+  /// imported as the wrong kind, as the server refuses it.
   factory ShareBundleShow.fromJson(Map<String, Object?> json) {
     final mediaType = readMediaType(json['mediaType']);
     if (mediaType == null) throw const UnreadableShareException();
@@ -86,7 +86,7 @@ class ShareBundleShow {
   };
 }
 
-/// The readable contents of a share code, before encryption.
+/// What a share code holds besides its sender's profile id.
 class ShareBundle {
   const ShareBundle({
     required this.senderName,
@@ -113,194 +113,76 @@ class ShareBundle {
 
   /// Epoch milliseconds.
   final int timestamp;
-
-  Map<String, Object?> toJson() => {
-    'senderName': senderName,
-    'shows': [for (final show in shows) show.toJson()],
-    'timestamp': timestamp,
-  };
 }
 
-/// The outer, unencrypted layer of a share code. The sender travels in the
-/// clear so the receiver can pick the friend's secret before decrypting.
-class ShareEnvelope {
-  const ShareEnvelope({
-    required this.senderId,
-    required this.senderName,
-    required this.iv,
-    required this.data,
-    required this.tag,
-  });
-
-  final String senderId;
-  final String senderName;
-
-  /// Base64 of the 12-byte AES-GCM nonce.
-  final String iv;
-
-  /// Base64 of the ciphertext.
-  final String data;
-
-  /// Base64 of the GCM authentication tag.
-  final String tag;
-
-  Map<String, Object?> toJson() => {
-    'type': 'mytv-recommendations-file',
-    'v': 1,
+/// A share code's JSON, as the server's `buildShareCode` writes it, with its
+/// integrity hash.
+Future<Map<String, Object?>> buildShareCode({
+  required String senderId,
+  required ShareBundle bundle,
+}) async {
+  final content = <String, Object?>{
+    'type': shareCodeType,
+    'v': shareCodeVersion,
     'senderId': senderId,
-    'senderName': senderName,
-    'iv': iv,
-    'data': data,
-    'tag': tag,
+    'senderName': bundle.senderName,
+    'shows': [for (final show in bundle.shows) show.toJson()],
+    'timestamp': bundle.timestamp,
   };
+  return {...content, 'integrityHash': await backupIntegrityHash(content)};
 }
 
-/// A friend invite: the profile's id and share secret, so the friend can add
-/// this profile to their Friend Network and open its share codes. Matches the
-/// web's `ContactSheet` invite field for field; it is armored like a share
-/// code but not encrypted, because the secret is what it hands over.
-String buildFriendInvite({
-  required String name,
-  required String profileId,
-  required String secret,
-}) {
+/// The message to send for [code]: the shows readably, then the block MyTV
+/// imports, as the server's `shareMessage` writes it.
+String shareMessage(Map<String, Object?> code) {
+  final shows = (code['shows'] as List).cast<Map<String, Object?>>();
+  final block = base64Encode(utf8.encode(jsonEncode(code)));
+  return [
+    '${code['senderName']} recommends:',
+    for (final show in shows) '• ${show['title']} (${_showDetails(show)})',
+    '',
+    'In MyTV, copy this whole message and choose Import:',
+    _beginMarker,
+    block,
+    _endMarker,
+  ].join('\n');
+}
+
+/// Whether [code] carries the hash of the rest of it, which a code damaged
+/// on the way does not.
+Future<bool> hasIntactHash(Map<String, Object?> code) async {
+  final claimed = code['integrityHash'];
+  if (claimed is! String) return false;
+  return claimed ==
+      await backupIntegrityHash({...code}..remove('integrityHash'));
+}
+
+/// A friend invite: the profile's name and id, so the friend can add this
+/// profile to their Friend Network. Matches the web's `ContactSheet` invite
+/// field for field.
+String buildFriendInvite({required String name, required String profileId}) {
   final invite = {
     'type': 'mytv-friend-invite',
     'name': name,
     'profileId': profileId,
-    'secret': secret,
   };
   final armored = base64Encode(utf8.encode(jsonEncode(invite)));
   return '$_beginMarker\n$armored\n$_endMarker';
 }
 
-/// Encrypts [bundle] with [secret] and returns the armored code to send.
-///
-/// [iv] exists for the shared test vector. Real codes take a fresh random
-/// nonce, because reusing one with the same key breaks AES-GCM.
-Future<String> encryptShareBundle(
-  ShareBundle bundle, {
-  required String secret,
-  required String senderId,
-  @visibleForTesting List<int>? iv,
-}) async {
-  final envelope = await encryptShareEnvelope(
-    bundle,
-    secret: secret,
-    senderId: senderId,
-    iv: iv,
-  );
-  final armored = base64Encode(utf8.encode(jsonEncode(envelope.toJson())));
-  return '$_beginMarker\n$armored\n$_endMarker';
-}
-
-/// Encrypts [bundle] into the envelope a code armors. Manage Data's Export
-/// as Recommendations saves the envelope itself as a file, as the web does.
-Future<ShareEnvelope> encryptShareEnvelope(
-  ShareBundle bundle, {
-  required String secret,
-  required String senderId,
-  @visibleForTesting List<int>? iv,
-}) async {
-  final key = await Sha256().hash(utf8.encode(secret));
-  final algorithm = AesGcm.with256bits();
-  final nonce = iv ?? algorithm.newNonce();
-  final box = await algorithm.encrypt(
-    utf8.encode(jsonEncode(bundle.toJson())),
-    secretKey: SecretKey(key.bytes),
-    nonce: nonce,
-  );
-  return ShareEnvelope(
-    senderId: senderId,
-    senderName: bundle.senderName,
-    iv: base64Encode(nonce),
-    data: base64Encode(box.cipherText),
-    tag: base64Encode(box.mac.bytes),
-  );
-}
-
-/// Finds a share code in pasted text, which may be surrounded by the
-/// sender's message. Returns null when there is no well-formed code.
-ShareEnvelope? parseShareEnvelope(String text) {
-  final match = _envelopePattern.firstMatch(text);
-  if (match == null) return null;
-  final Object? decoded;
-  try {
-    final base64Text = match.group(1)!.replaceAll(RegExp(r'\s+'), '');
-    decoded = jsonDecode(utf8.decode(base64Decode(base64Text)));
-  } on FormatException {
-    return null;
-  }
-  if (decoded is! Map<String, dynamic>) return null;
-  return _envelopeFromJson(decoded);
-}
-
-ShareEnvelope? _envelopeFromJson(Map<String, Object?> decoded) {
-  if (decoded['v'] != 1) return null;
-  final senderId = _nonEmptyString(decoded['senderId']);
-  final iv = _nonEmptyString(decoded['iv']);
-  final data = _nonEmptyString(decoded['data']);
-  final tag = _nonEmptyString(decoded['tag']);
-  if (senderId == null || iv == null || data == null || tag == null) {
-    return null;
-  }
-  return ShareEnvelope(
-    senderId: senderId,
-    senderName: _nonEmptyString(decoded['senderName']) ?? '',
-    iv: iv,
-    data: data,
-    tag: tag,
-  );
-}
+/// "TV, Netflix" or "movie": the kind of title, and its service when known.
+String _showDetails(Map<String, Object?> show) => [
+  show['mediaType'] == 'movie' ? 'movie' : 'TV',
+  ?_nonEmptyString(show['service']),
+].join(', ');
 
 String? _nonEmptyString(Object? value) =>
     value is String && value.isNotEmpty ? value : null;
 
-/// Thrown when none of the given secrets opens a share code.
-class ShareDecryptException implements Exception {
-  const ShareDecryptException();
-}
-
-/// A code that opened but holds a title of no media type this version
-/// knows, which a newer MyTV could send.
+/// A code that holds a title of no media type this version knows, which a
+/// newer MyTV could send.
 class UnreadableShareException implements Exception {
   const UnreadableShareException();
-}
-
-/// Opens a share code with the first of [secrets] that works, like the
-/// server's `decryptBundle`, which tries every friend's secret. Secrets are
-/// also tried trimmed, as the server does.
-Future<ShareBundle> decryptShareBundle(
-  ShareEnvelope envelope, {
-  required Iterable<String> secrets,
-}) async {
-  final algorithm = AesGcm.with256bits();
-  final box = SecretBox(
-    base64Decode(envelope.data),
-    nonce: base64Decode(envelope.iv),
-    mac: Mac(base64Decode(envelope.tag)),
-  );
-  final candidates = {
-    for (final secret in secrets) ...[secret, secret.trim()],
-  }.where((secret) => secret.isNotEmpty);
-  for (final secret in candidates) {
-    final key = await Sha256().hash(utf8.encode(secret));
-    try {
-      final plain = await algorithm.decrypt(
-        box,
-        secretKey: SecretKey(key.bytes),
-      );
-      final decoded = jsonDecode(utf8.decode(plain));
-      if (decoded is Map) {
-        return ShareBundle.fromJson(decoded.cast<String, Object?>());
-      }
-    } on SecretBoxAuthenticationError {
-      continue;
-    } on FormatException {
-      continue;
-    }
-  }
-  throw const ShareDecryptException();
 }
 
 /// What a pasted MyTV bundle turned out to be, like the web's
@@ -310,21 +192,24 @@ sealed class ImportedBundle {
 }
 
 class FriendInviteBundle extends ImportedBundle {
-  const FriendInviteBundle({
-    required this.name,
-    required this.profileId,
-    required this.secret,
-  });
+  const FriendInviteBundle({required this.name, required this.profileId});
 
   final String name;
   final String profileId;
-  final String secret;
 }
 
+/// A share code, not yet checked: [ShareImportService.check] verifies its
+/// hash before reading anything else.
 class ShareCodeBundle extends ImportedBundle {
-  const ShareCodeBundle(this.envelope);
+  const ShareCodeBundle(this.code);
 
-  final ShareEnvelope envelope;
+  final Map<String, Object?> code;
+}
+
+/// An armored block that does not decode, which a chat app or a cut-off
+/// paste does to a share code.
+class DamagedBundle extends ImportedBundle {
+  const DamagedBundle();
 }
 
 /// A backup file, which is restored elsewhere rather than imported here.
@@ -332,38 +217,43 @@ class BackupBundle extends ImportedBundle {
   const BackupBundle();
 }
 
-/// Not a MyTV bundle, or a bundle this screen has no use for.
+/// Not a MyTV bundle, or a bundle this screen has no use for, such as a share
+/// code of another version.
 class UnreadableBundle extends ImportedBundle {
   const UnreadableBundle();
 }
 
 /// Reads pasted text, which may wrap the bundle in the sender's message. A
-/// bundle may also be bare JSON, as the web accepts.
+/// bundle may also be bare JSON, as a recommendations file is and the web
+/// accepts.
 ImportedBundle readImportedBundle(String text) {
-  final shareCode = parseShareEnvelope(text);
-  if (shareCode != null) return ShareCodeBundle(shareCode);
-
+  final match = _envelopePattern.firstMatch(text);
   final Object? decoded;
   try {
-    final match = _envelopePattern.firstMatch(text);
-    final json = match == null
-        ? text.trim()
-        : utf8.decode(
-            base64Decode(match.group(1)!.replaceAll(RegExp(r'\s+'), '')),
-          );
-    decoded = jsonDecode(json);
+    decoded = jsonDecode(
+      match == null
+          ? text.trim()
+          : utf8.decode(
+              base64Decode(match.group(1)!.replaceAll(RegExp(r'\s+'), '')),
+            ),
+    );
   } on FormatException {
-    return const UnreadableBundle();
+    return match == null ? const UnreadableBundle() : const DamagedBundle();
   }
-  if (decoded is! Map) return const UnreadableBundle();
-  final bareCode = _envelopeFromJson(decoded.cast<String, Object?>());
-  if (bareCode != null) return ShareCodeBundle(bareCode);
-  final type = decoded['type'];
+  if (decoded is! Map) {
+    return match == null ? const UnreadableBundle() : const DamagedBundle();
+  }
+  final json = decoded.cast<String, Object?>();
+  final type = json['type'];
+  if (type == shareCodeType) {
+    return json['v'] == shareCodeVersion
+        ? ShareCodeBundle(json)
+        : const UnreadableBundle();
+  }
   if (type == 'mytv-friend-invite') {
     return FriendInviteBundle(
-      name: _nonEmptyString(decoded['name']) ?? '',
-      profileId: _nonEmptyString(decoded['profileId']) ?? '',
-      secret: _nonEmptyString(decoded['secret']) ?? '',
+      name: _nonEmptyString(json['name']) ?? '',
+      profileId: _nonEmptyString(json['profileId']) ?? '',
     );
   }
   if (type is String && type.startsWith('mytv-backup')) {

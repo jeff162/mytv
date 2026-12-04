@@ -66,8 +66,8 @@ does not sync it, and the server refuses sync for a profile it does not have,
 so none of its data reaches the server, until Device only is turned off. Only its
 name, picture and the device's name are registered there, so household sends
 reach it; turning Device only off ends the registration and keeps its waiting sends. Either
-way, the same stable profile ID is on the server with device-origin metadata
-and the profile's share secret, with everything queued while it was on the
+way, the same stable profile ID is on the server with device-origin metadata,
+with everything queued while it was on the
 device alone, all in one step. The web and other devices then see the profile
 and its data, never the profile without it. If the server cannot be reached,
 the profile keeps waiting; if it refuses the add, the profile becomes private,

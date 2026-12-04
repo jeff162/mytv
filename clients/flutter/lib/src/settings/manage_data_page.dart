@@ -20,7 +20,7 @@ enum ExportChoice {
   /// Every profile on the household server, downloaded from it.
   full,
 
-  /// An encrypted share code of every show, for friends.
+  /// A share code of every show, for friends.
   recommendations,
 }
 
@@ -292,7 +292,7 @@ class _ExportOptionsDialogState extends State<_ExportOptionsDialog> {
       (
         ExportChoice.recommendations,
         'Export as Recommendations',
-        'Export an encrypted bundle of your shows, which you can share directly with friends in your Friend Network!',
+        'Export a bundle of your shows, which you can share directly with friends in your Friend Network!',
       ),
     ];
 

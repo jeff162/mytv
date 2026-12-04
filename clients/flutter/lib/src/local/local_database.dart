@@ -19,7 +19,7 @@ class LocalDatabase {
   LocalDatabase._();
 
   static final LocalDatabase instance = LocalDatabase._();
-  static const int schemaVersion = 18;
+  static const int schemaVersion = 19;
   Database? _db;
   Future<void>? _initializing;
 
@@ -120,6 +120,9 @@ class LocalDatabase {
         }
         if (oldVersion < 18) {
           await _migrateToVersion18(db);
+        }
+        if (oldVersion < 19) {
+          await _migrateToVersion19(db);
         }
       },
     );
@@ -377,6 +380,54 @@ class LocalDatabase {
         'shows',
         {
           'rawJson': jsonEncode({...decoded}..remove('startedAt')),
+        },
+        where: 'id = ?',
+        whereArgs: [row['id']],
+      );
+    }
+  }
+
+  /// Share codes are readable with an integrity hash rather than encrypted
+  /// (`share_bundle.dart`), as the server's migration 44 makes them, so
+  /// profiles have no share secret and friends keep none. The profiles'
+  /// secrets leave the settings, and the friends' leave their rows and
+  /// cached payloads. The contacts' `secret` column stays, empty, because the
+  /// SQLite on older Android versions cannot drop a column; nothing reads it.
+  /// Queued contact changes may still carry one, which the server ignores.
+  Future<void> _migrateToVersion19(Database db) async {
+    // The upgrade tests build only the tables their own version touches.
+    final tables = {
+      for (final row in await db.query(
+        'sqlite_master',
+        columns: ['name'],
+        where: "type = 'table'",
+      ))
+        row['name'],
+    };
+    if (tables.contains('app_settings')) {
+      await db.delete(
+        'app_settings',
+        where: 'key LIKE ?',
+        whereArgs: ['profile.shareSecret.%'],
+      );
+    }
+    if (!tables.contains('contacts')) return;
+    for (final row in await db.query('contacts')) {
+      final json = row['rawJson'];
+      Object? decoded;
+      if (json is String) {
+        try {
+          decoded = jsonDecode(json);
+        } on FormatException {
+          decoded = null;
+        }
+      }
+      await db.update(
+        'contacts',
+        {
+          'secret': null,
+          if (decoded is Map && decoded.containsKey('secret'))
+            'rawJson': jsonEncode({...decoded}..remove('secret')),
         },
         where: 'id = ?',
         whereArgs: [row['id']],
@@ -860,7 +911,6 @@ class LocalDatabase {
         profileId TEXT NOT NULL,
         name TEXT NOT NULL,
         friendProfileId TEXT,
-        secret TEXT,
         updatedAt INTEGER NOT NULL,
         rawJson TEXT
       )
@@ -1145,7 +1195,6 @@ class LocalDatabase {
     'profileId': contact.profileId,
     'name': contact.name,
     'friendProfileId': contact.friendProfileId,
-    'secret': contact.secret,
     'updatedAt': contact.updatedAt,
     'rawJson': contact.rawJson,
   };

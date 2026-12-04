@@ -414,7 +414,7 @@ class LocalSyncService {
   }
 
   /// Adds this profile to the server in one step, with [profile] (its id,
-  /// name, origin and share secret) and everything queued for it, which is
+  /// name and origin) and everything queued for it, which is
   /// then settled as a push's changes are. The caller records the profile
   /// as on the server, then reports a household sources reset if
   /// `householdSourcesRefused`: the profile is on the server either way.
@@ -1673,7 +1673,6 @@ class LocalSyncService {
       friendProfileId:
           _asString(payload['friendProfileId']) ??
           _asString(existing?['friendProfileId']),
-      secret: _asString(payload['secret']) ?? _asString(existing?['secret']),
       updatedAt: incomingUpdatedAt,
       rawJson: jsonEncode(payload),
     );

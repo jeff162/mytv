@@ -21,15 +21,10 @@ import '../theme/tap_twice_delete_button.dart';
 
 /// A friend to add, from the Add Friend form.
 class FriendDraft {
-  const FriendDraft({
-    required this.name,
-    required this.friendProfileId,
-    required this.secret,
-  });
+  const FriendDraft({required this.name, required this.friendProfileId});
 
   final String name;
   final String? friendProfileId;
-  final String? secret;
 }
 
 typedef FriendNetworkData = ({
@@ -49,7 +44,6 @@ Future<void> showFriendNetworkSheet({
   required BuildContext context,
   required String? profileId,
   required String profileName,
-  required Future<String?> Function() loadShareSecret,
   required Future<FriendNetworkData> Function() loadData,
   required Future<LocalContact?> Function(FriendDraft draft) onAddFriend,
   required Future<void> Function(LocalContact contact, String name)
@@ -57,10 +51,9 @@ Future<void> showFriendNetworkSheet({
   required Future<void> Function(List<LocalRecommender> rows, String contactId)
   onLinkRecommenders,
   required Future<void> Function(LocalContact contact) onDeleteFriend,
-  required Future<ShareImportCheck> Function(ShareEnvelope envelope)
+  required Future<ShareImportCheck> Function(Map<String, Object?> code)
   checkShareCode,
   required Future<int> Function(ShareImportPreview preview) importShareCode,
-  Future<String?> Function(String profileId)? loadHouseholdSecret,
   FriendDraft? initialDraft,
 }) {
   return showDialog<void>(
@@ -68,7 +61,6 @@ Future<void> showFriendNetworkSheet({
     builder: (context) => FriendNetworkSheet(
       profileId: profileId,
       profileName: profileName,
-      loadShareSecret: loadShareSecret,
       loadData: loadData,
       onAddFriend: onAddFriend,
       onRenameFriend: onRenameFriend,
@@ -76,7 +68,6 @@ Future<void> showFriendNetworkSheet({
       onDeleteFriend: onDeleteFriend,
       checkShareCode: checkShareCode,
       importShareCode: importShareCode,
-      loadHouseholdSecret: loadHouseholdSecret,
       initialDraft: initialDraft,
     ),
   );
@@ -110,7 +101,6 @@ class FriendNetworkSheet extends StatefulWidget {
     super.key,
     required this.profileId,
     required this.profileName,
-    required this.loadShareSecret,
     required this.loadData,
     required this.onAddFriend,
     required this.onRenameFriend,
@@ -118,13 +108,11 @@ class FriendNetworkSheet extends StatefulWidget {
     required this.onDeleteFriend,
     required this.checkShareCode,
     required this.importShareCode,
-    this.loadHouseholdSecret,
     this.initialDraft,
   });
 
   final String? profileId;
   final String profileName;
-  final Future<String?> Function() loadShareSecret;
   final Future<FriendNetworkData> Function() loadData;
 
   /// Adds the friend and returns them.
@@ -136,15 +124,11 @@ class FriendNetworkSheet extends StatefulWidget {
   final Future<void> Function(List<LocalRecommender> rows, String contactId)
   onLinkRecommenders;
   final Future<void> Function(LocalContact contact) onDeleteFriend;
-  final Future<ShareImportCheck> Function(ShareEnvelope envelope)
+  final Future<ShareImportCheck> Function(Map<String, Object?> code)
   checkShareCode;
 
   /// Returns how many recommendations were added.
   final Future<int> Function(ShareImportPreview preview) importShareCode;
-
-  /// Another household profile's share secret, offered when that profile
-  /// sends a code this one can't open yet. Null without a server.
-  final Future<String?> Function(String profileId)? loadHouseholdSecret;
 
   /// Opens with the Add Friend form filled in, as the web does when an
   /// invite is pasted on the Recs page or an unknown friend sends a code.
@@ -154,14 +138,10 @@ class FriendNetworkSheet extends StatefulWidget {
   State<FriendNetworkSheet> createState() => _FriendNetworkSheetState();
 }
 
-enum _CopyTarget { invite, profileId, secret }
+enum _CopyTarget { invite, profileId }
 
 class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   FriendNetworkData? _data;
-
-  /// Null until loaded, which keeps the invite buttons disabled, as on the
-  /// web. Stays null for a profile with no secret yet.
-  String? _secret;
 
   _CopyTarget? _copied;
   Timer? _copiedTimer;
@@ -171,7 +151,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   String? _error;
   final _nameController = TextEditingController();
   final _profileIdController = TextEditingController();
-  final _secretController = TextEditingController();
   final _addFormKey = GlobalKey();
 
   String? _editingId;
@@ -191,7 +170,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   void initState() {
     super.initState();
     unawaited(_reload());
-    unawaited(_loadSecret());
     _nameController.addListener(_onNameChanged);
     _importController.addListener(_onNameChanged);
     final draft = widget.initialDraft;
@@ -208,7 +186,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     _copiedTimer?.cancel();
     _nameController.dispose();
     _profileIdController.dispose();
-    _secretController.dispose();
     _editController.dispose();
     super.dispose();
   }
@@ -219,7 +196,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   void _fillAddForm(FriendDraft draft) {
     _nameController.text = draft.name;
     _profileIdController.text = draft.friendProfileId ?? '';
-    _secretController.text = draft.secret ?? '';
   }
 
   void _openImportForm() {
@@ -254,33 +230,40 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
         setState(() => _importError = 'No valid MyTV bundle found.');
+      case DamagedBundle():
+        setState(
+          () =>
+              _importError = 'Failed to import file: $damagedShareCodeMessage',
+        );
       case BackupBundle():
         setState(() => _importError = backupImportMessage);
-      case FriendInviteBundle(:final name, :final profileId, :final secret):
+      case FriendInviteBundle(:final name, :final profileId):
         _closeImportForm();
-        _fillAddForm(
-          FriendDraft(name: name, friendProfileId: profileId, secret: secret),
-        );
+        _fillAddForm(FriendDraft(name: name, friendProfileId: profileId));
         _openAddForm();
-      case ShareCodeBundle(:final envelope):
+      case ShareCodeBundle(:final code):
         setState(() => _importBusy = true);
         try {
-          final check = await widget.checkShareCode(envelope);
+          final check = await widget.checkShareCode(code);
           if (!mounted) return;
           switch (check) {
-            case UnknownSender(:final name, :final profileId):
-              await _askForSecret(name, profileId, alreadyFriend: false);
-            case MissingSecret(:final contact):
-              await _askForSecret(
-                contact.name,
-                contact.friendProfileId ?? envelope.senderId,
-                alreadyFriend: true,
-              );
-            case SecretMismatch():
+            case DamagedShareCode():
               setState(
                 () => _importError =
-                    'Failed to import file: $secretMismatchMessage',
+                    'Failed to import file: $damagedShareCodeMessage',
               );
+            case UnknownSender(:final name, :final profileId):
+              final draft = await offerToAddSender(
+                context,
+                name: name,
+                profileId: profileId,
+              );
+              if (draft == null || !mounted) return;
+              // The pasted code stays, so it can be imported once the
+              // friend is saved.
+              setState(() => _importing = false);
+              _fillAddForm(draft);
+              _openAddForm();
             case UnreadableShareCode():
               setState(
                 () => _importError =
@@ -294,35 +277,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
         } finally {
           if (mounted) setState(() => _importBusy = false);
         }
-    }
-  }
-
-  /// Opens Add Friend for a sender whose secret this profile lacks, or says
-  /// what to do (`unreadableCodeStep`).
-  Future<void> _askForSecret(
-    String name,
-    String profileId, {
-    required bool alreadyFriend,
-  }) async {
-    final step = await unreadableCodeStep(
-      context,
-      name: name,
-      profileId: profileId,
-      alreadyFriend: alreadyFriend,
-      loadHouseholdSecret: widget.loadHouseholdSecret ?? (_) async => null,
-    );
-    if (!mounted) return;
-    switch (step) {
-      case AddFriendStep(:final draft):
-        // The pasted code stays, so it can be imported once the friend is
-        // saved.
-        setState(() => _importing = false);
-        _fillAddForm(draft);
-        _openAddForm();
-      case UnreadableCodeError(:final message):
-        setState(() => _importError = message);
-      case UnreadableCodeCancelled():
-        break;
     }
   }
 
@@ -359,11 +313,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
         titleOf: data.titleOf,
       );
     });
-  }
-
-  Future<void> _loadSecret() async {
-    final secret = await widget.loadShareSecret();
-    if (mounted) setState(() => _secret = secret);
   }
 
   Future<void> _copy(String text, _CopyTarget target) async {
@@ -403,18 +352,15 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       _error = null;
       _nameController.clear();
       _profileIdController.clear();
-      _secretController.clear();
     });
   }
 
-  /// The web's rules: a profile cannot add itself; a profile ID needs a
-  /// secret; the same friend with the same secret is refused; the same friend with a new secret replaces the
-  /// old entry.
+  /// The web's rules: a profile cannot add itself, and a friend already in
+  /// the network is refused.
   Future<void> _saveFriend() async {
     final contacts = _data?.contacts ?? const <LocalContact>[];
     final name = _nameController.text.trim();
     final friendProfileId = _profileIdController.text.trim();
-    final secret = _secretController.text.trim();
     if (name.isEmpty) return;
 
     if (friendProfileId.isNotEmpty && friendProfileId == widget.profileId) {
@@ -423,17 +369,12 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       );
       return;
     }
-    // A share code from this friend opens only with their secret.
-    if (friendProfileId.isNotEmpty && secret.isEmpty) {
-      setState(() => _error = friendSecretRequiredMessage);
-      return;
-    }
     final existing = friendProfileId.isEmpty
         ? null
         : contacts
               .where((contact) => contact.friendProfileId == friendProfileId)
               .firstOrNull;
-    if (existing != null && (existing.secret ?? '').trim() == secret) {
+    if (existing != null) {
       setState(
         () => _error = '${existing.name} is already in your Friend Network!',
       );
@@ -446,12 +387,10 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     });
     LocalContact? added;
     try {
-      if (existing != null) await widget.onDeleteFriend(existing);
       added = await widget.onAddFriend(
         FriendDraft(
           name: name,
           friendProfileId: friendProfileId.isEmpty ? null : friendProfileId,
-          secret: secret.isEmpty ? null : secret,
         ),
       );
       if (!mounted) return;
@@ -463,8 +402,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     }
     await _reload();
     // Shows that name the new friend as text: the user says which mean
-    // them. That includes a friend re-added with a new secret, whose old
-    // entry's links were cleared when it was replaced.
+    // them.
     final data = _data;
     if (added == null || data == null || !mounted) return;
     await offerToLinkFriend(
@@ -579,9 +517,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
   }
 
   Widget _buildConnectionInfo() {
-    final secret = _secret;
     final profileId = widget.profileId;
-    final canInvite = secret != null && profileId != null;
     final palette = MyTvPalette.of(context);
 
     return DecoratedBox(
@@ -602,7 +538,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
             ),
             const SizedBox(height: 12),
             Text(
-              'Give these to a friend so they can add you as a trusted source.',
+              'Give your invite or profile ID to a friend so they can add you.',
               style: TextStyle(
                 fontSize: 12,
                 height: 1.625,
@@ -612,16 +548,15 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
             const SizedBox(height: 16),
             _InviteButton(
               copied: _copied == _CopyTarget.invite,
-              onPressed: canInvite
-                  ? () => _copy(
+              onPressed: profileId == null
+                  ? null
+                  : () => _copy(
                       buildFriendInvite(
                         name: widget.profileName,
                         profileId: profileId,
-                        secret: secret,
                       ),
                       _CopyTarget.invite,
-                    )
-                  : null,
+                    ),
             ),
             const SizedBox(height: 24),
             _CopyField(
@@ -631,16 +566,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
               onCopy: profileId == null
                   ? null
                   : () => _copy(profileId, _CopyTarget.profileId),
-            ),
-            const SizedBox(height: 12),
-            _CopyField(
-              label: 'YOUR SHARED SECRET',
-              value: secret ?? '',
-              spaced: true,
-              copied: _copied == _CopyTarget.secret,
-              onCopy: secret == null
-                  ? null
-                  : () => _copy(secret, _CopyTarget.secret),
             ),
           ],
         ),
@@ -846,22 +771,6 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
               controller: _profileIdController,
               hint: 'Paste ID here if they use MyTV',
               monospace: true,
-            ),
-            const SizedBox(height: 16),
-            // Optional only without a profile ID (`_saveFriend`).
-            ValueListenableBuilder(
-              valueListenable: _profileIdController,
-              builder: (context, profileId, _) => _FieldLabel(
-                text: 'SHARED SECRET',
-                optional: profileId.text.trim().isEmpty,
-              ),
-            ),
-            const SizedBox(height: 4),
-            _FormField(
-              controller: _secretController,
-              hint: 'Paste Secret here if they use MyTV',
-              monospace: true,
-              spaced: true,
             ),
             const SizedBox(height: 24),
             Row(
@@ -1290,7 +1199,7 @@ class _InviteButton extends StatelessWidget {
                           ),
                         ),
                         Text(
-                          'Copy ID & Secret',
+                          'Copy Invite',
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
@@ -1338,16 +1247,12 @@ class _CopyField extends StatelessWidget {
     required this.value,
     required this.copied,
     required this.onCopy,
-    this.spaced = false,
   });
 
   final String label;
   final String value;
   final bool copied;
   final VoidCallback? onCopy;
-
-  /// The web's `tracking-widest`, used for the secret.
-  final bool spaced;
 
   @override
   Widget build(BuildContext context) {
@@ -1383,7 +1288,6 @@ class _CopyField extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontFamily: 'monospace',
-                      letterSpacing: spaced ? 1.2 : null,
                       color: palette.text,
                     ),
                   ),
@@ -1456,27 +1360,21 @@ class _FormField extends StatelessWidget {
     required this.hint,
     this.autofocus = false,
     this.monospace = false,
-    this.spaced = false,
   });
 
   final TextEditingController controller;
   final String hint;
   final bool autofocus;
   final bool monospace;
-  final bool spaced;
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
       autofocus: autofocus,
-      textCapitalization: spaced
-          ? TextCapitalization.characters
-          : TextCapitalization.none,
       style: TextStyle(
         fontSize: 16,
         fontFamily: monospace ? 'monospace' : null,
-        letterSpacing: spaced ? 1.6 : null,
         color: MyTvPalette.of(context).text,
       ),
       decoration: myTvInputDecoration(

@@ -27,12 +27,8 @@ void main() {
       shows: [for (final show in picked) ShareBundleShow.fromLocalShow(show)],
       timestamp: 1793577600000,
     );
-    final code = await encryptShareBundle(
-      bundle,
-      secret: 'K7Q2M9XA',
-      senderId: 'profile-1',
-    );
-    return (code: code, bundle: bundle);
+    final code = await buildShareCode(senderId: 'profile-1', bundle: bundle);
+    return (message: shareMessage(code), bundle: bundle);
   }
 
   /// What the last sheet opened by [openSheet] returned.
@@ -133,12 +129,11 @@ void main() {
           ],
           timestamp: 1793577600000,
         );
-        final code = await encryptShareBundle(
-          bundle,
-          secret: 'K7Q2M9XA',
+        final code = await buildShareCode(
           senderId: 'profile-1',
+          bundle: bundle,
         );
-        return (code: code, bundle: bundle);
+        return (message: shareMessage(code), bundle: bundle);
       },
     );
 
@@ -157,7 +152,10 @@ void main() {
 
     await tester.tap(find.text('COPY FULL MESSAGE'));
     await tester.pump();
-    expect(parseShareEnvelope(copied!)?.senderId, 'profile-1');
+    expect(
+      (readImportedBundle(copied!) as ShareCodeBundle).code['senderId'],
+      'profile-1',
+    );
 
     await tester.tap(find.text('DONE'));
     await tester.pumpAndSettle();
@@ -490,8 +488,12 @@ void main() {
 
     expect(shares, hasLength(1));
     final args = shares.single.arguments as Map;
-    expect(parseShareEnvelope(args['text'] as String)?.senderId, 'profile-1');
-    expect(args['text'], startsWith('Hey! Here are some TV recommendations'));
+    expect(
+      (readImportedBundle(args['text'] as String) as ShareCodeBundle)
+          .code['senderId'],
+      'profile-1',
+    );
+    expect(args['text'], startsWith('Zoë recommends:\n'));
     expect(args['subject'], 'TV recommendations from Zoë');
     expect(args['originWidth'], greaterThan(0));
     expect(

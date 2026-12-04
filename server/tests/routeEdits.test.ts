@@ -17,7 +17,7 @@ const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const shareRoutes = (await import("../routes/share")).default;
 const tmdbRoutes = (await import("../routes/tmdb")).default;
-const { decryptBundle, encryptBundle, parseEnvelope } = await import("../services/share");
+const { buildShareCode, readShareCode, shareMessage } = await import("../services/share");
 const { PROFILE_COLORS } = await import("../../src/lib/profileAvatar");
 
 test.after(() => {
@@ -32,9 +32,7 @@ test.beforeEach(() => {
   // Requests without x-profile-id act as the first profile, or as
   // `primary-user` when there is none. Sync refuses unknown profiles, so
   // that fallback profile has to exist.
-  db.prepare(
-    "INSERT INTO profiles (id, name, shareSecret) VALUES ('primary-user', 'Primary', 'PRIMARY1')",
-  ).run();
+  db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
   delete process.env.MYTV_SYNC_DEVICE_ACTIVE_DAYS;
 });
 
@@ -609,10 +607,6 @@ test("a device adds its profile, its data and itself in one step", async () => {
       profileId: string;
     };
     assert.equal(show.profileId, "device-profile");
-    const secret = db
-      .prepare("SELECT shareSecret FROM profiles WHERE id = ?")
-      .get("device-profile") as { shareSecret: string };
-    assert.equal(secret.shareSecret, "JOSECRET");
     const device = db
       .prepare("SELECT lastPulledSequence FROM sync_devices WHERE deviceId = ? AND profileId = ?")
       .get("phone-1", "device-profile") as { lastPulledSequence: number };
@@ -993,7 +987,6 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
       body: JSON.stringify({
         name: "Original contact",
         friendProfileId: "friend-original",
-        secret: "secret-original",
       }),
     });
     assert.equal(createResponse.status, 200);
@@ -1014,7 +1007,6 @@ test("contact patch preserves omitted fields and clears explicit nulls", async (
     assert.ok(row);
     assert.equal(row?.name, "Updated contact");
     assert.equal(row?.friendProfileId, null);
-    assert.equal(row?.secret, "secret-original");
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -1119,7 +1111,6 @@ function addProfileBody(profileId: string, showId: string): Record<string, unkno
       originKind: "device",
       originDeviceId: "phone-1",
       originDeviceName: "Jo's phone",
-      shareSecret: "JOSECRET",
     },
     operations: [
       {
@@ -1350,72 +1341,7 @@ test("web progress edits follow the same stale-version rule as sync push", async
   }
 });
 
-test("a profile's share secret is served only to that profile", async () => {
-  // Alice must be the server's first profile for the headerless check below.
-  db.prepare("DELETE FROM profiles").run();
-  const { server, baseUrl } = await startApp([profilesRoutes]);
-  try {
-    const createResponse = await fetch(`${baseUrl}/api/profiles`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name: "Alice" }),
-    });
-    const created = (await createResponse.json()) as Record<string, unknown>;
-    assert.equal("shareSecret" in created, false);
-    const aliceId = created.id as string;
-
-    const listResponse = await fetch(`${baseUrl}/api/profiles`);
-    const listed = (await listResponse.json()) as Array<Record<string, unknown>>;
-    assert.equal(listed.length, 1);
-    assert.equal("shareSecret" in listed[0], false);
-
-    const secretUrl = `${baseUrl}/api/profiles/${aliceId}/share-secret`;
-    const ownResponse = await fetch(secretUrl, { headers: { "x-profile-id": aliceId } });
-    assert.equal(ownResponse.status, 200);
-    const { shareSecret } = (await ownResponse.json()) as { shareSecret: string };
-    assert.match(shareSecret, /^[A-Z0-9]{8}$/);
-
-    const otherResponse = await fetch(secretUrl, { headers: { "x-profile-id": "someone-else" } });
-    assert.equal(otherResponse.status, 403);
-    // Without the header the server acts as its first profile, Alice, so a
-    // missing header must be refused rather than trusted.
-    const headerlessResponse = await fetch(secretUrl);
-    assert.equal(headerlessResponse.status, 403);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-test("a profile created on a device keeps the share secret it brings", async () => {
-  const { server, baseUrl } = await startApp([profilesRoutes]);
-  try {
-    const create = (body: Record<string, unknown>) =>
-      fetch(`${baseUrl}/api/profiles`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "Jamie", originKind: "device", ...body }),
-      });
-
-    const created = await create({ id: "local-1", shareSecret: "PHONE123" });
-    assert.equal(created.status, 200);
-    const secretResponse = await fetch(`${baseUrl}/api/profiles/local-1/share-secret`, {
-      headers: { "x-profile-id": "local-1" },
-    });
-    assert.deepEqual(await secretResponse.json(), { shareSecret: "PHONE123" });
-
-    const refused = await create({ id: "local-2", shareSecret: "too short" });
-    assert.equal(refused.status, 400);
-    assert.equal(db.prepare("SELECT id FROM profiles WHERE id = 'local-2'").get(), undefined);
-  } finally {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
-  }
-});
-
-test("share codes are encrypted with the sender's stored secret", async () => {
+test("share codes are readable and import only from friends", async () => {
   const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
   try {
     const createProfile = async (name: string) => {
@@ -1429,26 +1355,15 @@ test("share codes are encrypted with the sender's stored secret", async () => {
     const aliceId = await createProfile("Alice");
     const bobId = await createProfile("Bob");
     const carolId = await createProfile("Carol");
-    const secretResponse = await fetch(`${baseUrl}/api/profiles/${aliceId}/share-secret`, {
-      headers: { "x-profile-id": aliceId },
-    });
-    const { shareSecret } = (await secretResponse.json()) as { shareSecret: string };
-
     db.prepare(
-      "INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)",
+      "INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 'Apple TV+', 95396)",
     ).run(aliceId);
+    await fetch(`${baseUrl}/api/contacts`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-profile-id": bobId },
+      body: JSON.stringify({ name: "Alice", friendProfileId: aliceId }),
+    });
 
-    // Bob has Alice's invite; Carol holds a secret that is not Alice's.
-    const addContact = (profileId: string, secret: string) =>
-      fetch(`${baseUrl}/api/contacts`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-profile-id": profileId },
-        body: JSON.stringify({ name: "Alice", friendProfileId: aliceId, secret }),
-      });
-    assert.equal((await addContact(bobId, shareSecret)).status, 200);
-    assert.equal((await addContact(carolId, "WRONGKEY")).status, 200);
-
-    // The client sends no secret: the server uses Alice's stored one.
     const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-profile-id": aliceId },
@@ -1457,16 +1372,19 @@ test("share codes are encrypted with the sender's stored secret", async () => {
     assert.equal(bundleResponse.status, 200);
     const { payload, bundle } = (await bundleResponse.json()) as {
       payload: string;
-      bundle: unknown;
+      bundle: { senderName: string; shows: unknown[]; timestamp: number };
     };
 
-    // The readable bundle the client previews is exactly what the code holds.
-    const envelope = parseEnvelope(payload);
-    assert.ok(envelope);
-    const decrypted = decryptBundle(envelope, [shareSecret]);
-    assert.ok("bundle" in decrypted);
-    assert.deepEqual(bundle, decrypted.bundle);
-    assert.equal(decrypted.bundle.shows[0].title, "Severance");
+    // The message names the shows for a reader without MyTV, and the bundle
+    // the client previews is exactly what the code holds.
+    assert.match(payload, /^Alice recommends:\n• Severance \(TV, Apple TV\+\)\n/);
+    const read = readShareCode(payload);
+    assert.ok(read.ok);
+    assert.equal(read.code.senderId, aliceId);
+    assert.deepEqual(
+      { senderName: read.code.senderName, shows: read.code.shows, timestamp: read.code.timestamp },
+      bundle,
+    );
 
     const importAs = (profileId: string) =>
       fetch(`${baseUrl}/api/share/import`, {
@@ -1477,7 +1395,22 @@ test("share codes are encrypted with the sender's stored secret", async () => {
     const bobImport = await importAs(bobId);
     assert.equal(bobImport.status, 200);
     assert.equal(((await bobImport.json()) as { count: number }).count, 1);
-    assert.equal((await importAs(carolId)).status, 401);
+
+    // Carol isn't Alice's friend: the refusal names Alice so the client can
+    // offer to add her from the code.
+    const carolImport = await importAs(carolId);
+    assert.equal(carolImport.status, 401);
+    const refusal = (await carolImport.json()) as Record<string, unknown>;
+    assert.equal(refusal.unrecognizedProfileId, aliceId);
+    assert.equal(refusal.senderName, "Alice");
+    assert.equal(
+      (
+        db
+          .prepare("SELECT COUNT(*) AS count FROM recommendations WHERE profileId = ?")
+          .get(carolId) as { count: number }
+      ).count,
+      0,
+    );
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -1485,60 +1418,47 @@ test("share codes are encrypted with the sender's stored secret", async () => {
   }
 });
 
-// A friend saved without a secret gets an error that says so, and a
-// household profile's secret is there for the client to offer to fill in.
-test("a friend saved without a secret is named, and a household profile's secret is offered", async () => {
-  const { server, baseUrl } = await startApp([profilesRoutes, contactsRoutes, shareRoutes]);
+// A code damaged on the way is refused whole, rather than importing what
+// survived or a title someone's chat app changed.
+test("a share code changed on the way is refused", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
   try {
-    const createProfile = async (name: string) => {
-      const response = await fetch(`${baseUrl}/api/profiles`, {
+    db.prepare(
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile')",
+    ).run();
+    const code = buildShareCode("alice-profile", {
+      senderName: "Alice",
+      shows: [{ title: "Severance", mediaType: "tv", tmdbId: 95396 }],
+      timestamp: 0,
+    });
+    const armor = (json: unknown) =>
+      `-----BEGIN MYTV BUNDLE-----\n${Buffer.from(JSON.stringify(json)).toString("base64")}\n-----END MYTV BUNDLE-----`;
+    const send = (payload: unknown) =>
+      fetch(`${baseUrl}/api/share/import`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ payload, dryRun: false }),
       });
-      return ((await response.json()) as { id: string }).id;
-    };
-    const aliceId = await createProfile("Alice");
-    const bobId = await createProfile("Bob");
-    db.prepare(
-      "INSERT INTO shows (id, userId, profileId, title, tmdbId) VALUES ('show-1', 'local', ?, 'Severance', 95396)",
-    ).run(aliceId);
-    await fetch(`${baseUrl}/api/contacts`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-profile-id": bobId },
-      body: JSON.stringify({ name: "Al", friendProfileId: aliceId, secret: null }),
-    });
-    const bundleResponse = await fetch(`${baseUrl}/api/share/bundle`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-profile-id": aliceId },
-      body: JSON.stringify({ showIds: ["show-1"] }),
-    });
-    const { payload } = (await bundleResponse.json()) as { payload: string };
 
-    const imported = await fetch(`${baseUrl}/api/share/import`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-profile-id": bobId },
-      body: JSON.stringify({ payload, dryRun: true }),
-    });
-    assert.equal(imported.status, 401);
-    const refusal = (await imported.json()) as Record<string, unknown>;
-    assert.equal(refusal.missingSecret, true);
-    assert.equal(refusal.friendProfileId, aliceId);
-    assert.equal(refusal.senderName, "Al");
-    assert.match(String(refusal.error), /You added Al without their shared secret/);
+    const edited = { ...code, shows: [{ ...code.shows[0], title: "Severence" }] };
+    const message = shareMessage(code);
+    const block = message.split("\n").at(-2)!;
+    const truncated = message.replace(block, block.slice(0, -12));
+    for (const payload of [armor(edited), edited, truncated]) {
+      const response = await send(payload);
+      assert.equal(response.status, 400);
+      assert.match(
+        String(((await response.json()) as { error: string }).error),
+        /changed on the way/,
+      );
+    }
+    assert.equal(
+      (db.prepare("SELECT COUNT(*) AS count FROM recommendations").get() as { count: number })
+        .count,
+      0,
+    );
 
-    const householdSecret = (profileId: string, asProfile: string) =>
-      fetch(`${baseUrl}/api/share/household-secret/${profileId}`, {
-        headers: { "x-profile-id": asProfile },
-      });
-    const offered = await householdSecret(aliceId, bobId);
-    assert.equal(offered.status, 200);
-    const aliceSecret = await fetch(`${baseUrl}/api/profiles/${aliceId}/share-secret`, {
-      headers: { "x-profile-id": aliceId },
-    });
-    assert.deepEqual(await offered.json(), await aliceSecret.json());
-    assert.equal((await householdSecret("not-a-profile", bobId)).status, 404);
-    assert.equal((await householdSecret(bobId, bobId)).status, 404);
+    assert.equal((await send(message)).status, 200);
   } finally {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
@@ -1554,7 +1474,7 @@ test("share import preview and import agree on duplicates and re-sends", async (
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile', 'ALICEKEY')",
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile')",
     ).run();
     db.prepare(
       "INSERT INTO recommendations (id, userId, profileId, title, tmdbId) VALUES ('rec-bear', 'local', 'primary-user', 'The Bear', 136315)",
@@ -1565,8 +1485,8 @@ test("share import preview and import agree on duplicates and re-sends", async (
       "INSERT INTO received_recommendations (id, userId, profileId, tmdbId, contactId, friendProfileId) VALUES ('old-receipt', 'local', 'primary-user', 126308, 'contact-alice', 'alice-profile')",
     ).run();
 
-    const payload = encryptBundle(
-      {
+    const payload = shareMessage(
+      buildShareCode("alice-profile", {
         senderName: "Alice",
         shows: [
           { title: "Severance", service: "Apple TV+", tmdbId: 95396, posterUrl: null },
@@ -1574,9 +1494,7 @@ test("share import preview and import agree on duplicates and re-sends", async (
           { title: "Shogun", service: "Hulu", tmdbId: 126308, posterUrl: null },
         ],
         timestamp: 1782864000000,
-      },
-      "ALICEKEY",
-      "alice-profile",
+      }),
     );
     const send = async (dryRun: boolean) => {
       const response = await fetch(`${baseUrl}/api/share/import`, {
@@ -1647,15 +1565,15 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.exec(`
-      INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret)
-        VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile', 'ALICEKEY');
+      INSERT INTO contacts (id, userId, profileId, name, friendProfileId)
+        VALUES ('contact-alice', 'local', 'primary-user', 'Alice', 'alice-profile');
       INSERT INTO shows (id, userId, profileId, title, tmdbId)
         VALUES ('show-severance', 'local', 'primary-user', 'Severance', 95396);
       INSERT INTO recommendations (id, userId, profileId, title, tmdbId)
         VALUES ('rec-fargo', 'local', 'primary-user', 'Fargo', 60622);
     `);
     const code = (shows: ShareBundleData["shows"]) =>
-      encryptBundle({ senderName: "Alice", shows, timestamp: 0 }, "ALICEKEY", "alice-profile");
+      shareMessage(buildShareCode("alice-profile", { senderName: "Alice", shows, timestamp: 0 }));
     const send = (payload: string) =>
       fetch(`${baseUrl}/api/share/import`, {
         method: "POST",
@@ -1667,7 +1585,7 @@ test("a shared movie is not the TV show with its TMDB id or title", async () => 
       code([
         { title: "Heat", mediaType: "movie", tmdbId: 95396 },
         { title: "Fargo", mediaType: "movie", tmdbId: 275 },
-        // A code from before movies: TV, so the library show it is.
+        // No media type is TV, so the library show it is.
         { title: "Severance", tmdbId: 95396 },
       ]),
     );
@@ -1746,7 +1664,7 @@ test("household inbox accept follows the share import rules", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
     db.prepare(
-      "INSERT INTO profiles (id, name, shareSecret) VALUES ('alice', 'Alice', 'ALICEKEY'), ('bob', 'Bob', 'BOBKEY'), ('carol', 'Carol', 'CAROLKEY')",
+      "INSERT INTO profiles (id, name) VALUES ('alice', 'Alice'), ('bob', 'Bob'), ('carol', 'Carol')",
     ).run();
     db.prepare(
       `INSERT INTO shows (id, userId, profileId, title, service, tmdbId) VALUES
@@ -1757,7 +1675,7 @@ test("household inbox accept follows the share import rules", async () => {
     ).run();
     // Carol has Alice as a friend under her own name for her.
     db.prepare(
-      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId, secret) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice', 'ALICEKEY')",
+      "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES ('c-alice', 'local', 'carol', 'Mom', 'alice')",
     ).run();
 
     const asProfile = (profileId: string) => ({

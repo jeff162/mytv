@@ -3,57 +3,55 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// Encrypted share-bundle envelope used by `/api/share/bundle` and
-// `/api/share/import`.
+// Share codes: the message a Friends share sends, built by
+// `/api/share/bundle` and read by `/api/share/import`. Flutter builds and
+// reads the same message (`share_bundle.dart`), and
+// test/fixtures/share-bundle.json holds both to the same text, so change the
+// format there first.
 //
-// Wire format (the JSON payload that goes into the ASCII-armored
-// `-----BEGIN MYTV BUNDLE-----` envelope):
-//
-//   {
-//     type: 'mytv-recommendations-file',
-//     v: 1,
-//     senderId: <profile id of the sender>,
-//     senderName: <display name>,
-//     iv:   <base64 of 12-byte random IV>,
-//     data: <base64 of AES-256-GCM ciphertext>,
-//     tag:  <base64 of GCM auth tag>
-//   }
-//
-// The encryption key is `sha256(sharedSecret)`. Both sides must
-// have the same secret out of band — the receiver tries all known
-// candidate secrets until one decrypts cleanly. AES-GCM's auth
-// tag means a wrong key fails reliably (vs. silently producing
-// garbage), so the trial loop is safe.
-//
-// Note: `senderId` and `senderName` are *plaintext* in the
-// envelope so the receiver can look up the corresponding contact
-// without having to decrypt first. The actual show data is
-// inside the encrypted blob.
+// - The message lists the shows readably, so a friend without MyTV can read
+//   it, and ends in an armored block that MyTV imports. Someone sending it to
+//   a friend without MyTV can drop the block.
+// - The block is base64 of the code's JSON, because chat apps rewrite text
+//   (quotes, dashes, line breaks) and base64 has nothing for them to rewrite.
+//   The JSON carries an integrity hash so a block damaged on the way is
+//   refused rather than imported wrong.
+// - Nothing is signed or encrypted. Anyone who has seen a profile id can make
+//   a code naming it as the sender, which allows nothing worse than unwanted
+//   recommendations. A secret shared with every friend would not prevent it,
+//   since any friend could forge one too (docs/architecture.md, "Importing a
+//   share code").
 
-import crypto from "crypto";
+import { computeIntegrityHash } from "../integrityHash";
 import type { MediaType } from "../../src/lib/titleIdentity";
 
+export interface ShareShow {
+  title: string;
+  service?: string | null;
+  // TV when left out.
+  mediaType?: MediaType;
+  tmdbId?: number | null;
+  posterUrl?: string | null;
+}
+
+// The readable contents of a code, which the web shows the sender.
 export interface ShareBundleData {
   senderName: string;
-  shows: Array<{
-    title: string;
-    service?: string | null;
-    // TV when left out, as in a code from before movies.
-    mediaType?: MediaType;
-    tmdbId?: number | null;
-    posterUrl?: string | null;
-  }>;
+  shows: ShareShow[];
   timestamp: number;
 }
 
-export interface ShareEnvelope {
-  type: "mytv-recommendations-file";
-  v: 1;
+export const SHARE_CODE_TYPE = "mytv-recommendations-file";
+export const SHARE_CODE_VERSION = 2;
+
+export interface ShareCode {
+  type: typeof SHARE_CODE_TYPE;
+  v: typeof SHARE_CODE_VERSION;
   senderId: string;
   senderName: string;
-  iv: string;
-  data: string;
-  tag: string;
+  shows: ShareShow[];
+  timestamp: number;
+  integrityHash: string;
 }
 
 const BEGIN_MARKER = "-----BEGIN MYTV BUNDLE-----";
@@ -65,91 +63,81 @@ const END_MARKER = "-----END MYTV BUNDLE-----";
 const ENVELOPE_RE =
   /[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*[-—–]{5}END MYTV BUNDLE[-—–]{5}/;
 
-export function encryptBundle(
-  bundle: ShareBundleData,
-  sharedSecret: string,
-  senderId: string,
-): string {
-  const bundleStr = JSON.stringify(bundle);
-  const key = crypto.createHash("sha256").update(sharedSecret).digest();
-  const iv = crypto.randomBytes(12);
-  const cipher = crypto.createCipheriv("aes-256-gcm", key, iv);
-
-  let encrypted = cipher.update(bundleStr, "utf8", "base64");
-  encrypted += cipher.final("base64");
-  const authTag = cipher.getAuthTag().toString("base64");
-
-  const envelope: ShareEnvelope = {
-    type: "mytv-recommendations-file",
-    v: 1,
+// Field order is the order both clients write, which the shared fixture's
+// text depends on; the hash does not.
+export function buildShareCode(senderId: string, bundle: ShareBundleData): ShareCode {
+  const content = {
+    type: SHARE_CODE_TYPE,
+    v: SHARE_CODE_VERSION,
     senderId,
     senderName: bundle.senderName,
-    iv: iv.toString("base64"),
-    data: encrypted,
-    tag: authTag,
-  };
-
-  // ASCII-armor for easy copy-paste through any text channel.
-  const base64 = Buffer.from(JSON.stringify(envelope)).toString("base64");
-  return `${BEGIN_MARKER}\n${base64}\n${END_MARKER}`;
+    shows: bundle.shows.map((show) => ({
+      title: show.title,
+      service: show.service ?? null,
+      mediaType: show.mediaType ?? "tv",
+      tmdbId: show.tmdbId ?? null,
+      posterUrl: show.posterUrl ?? null,
+    })),
+    timestamp: bundle.timestamp,
+  } as const;
+  return { ...content, integrityHash: computeIntegrityHash(content) };
 }
 
-// Pulls the JSON envelope out of either an ASCII-armored payload
-// (the BEGIN/END markers) or a raw object (already parsed). Throws
-// or returns null on malformed input.
-export function parseEnvelope(payload: string | object): ShareEnvelope | null {
-  let candidate: any;
-  if (typeof payload === "object" && payload !== null) {
-    candidate = payload;
-  } else if (typeof payload === "string") {
+// The message to send: the shows readably, then the block MyTV imports.
+export function shareMessage(code: ShareCode): string {
+  const lines = code.shows.map((show) => {
+    const details = [show.mediaType === "movie" ? "movie" : "TV", show.service]
+      .filter(Boolean)
+      .join(", ");
+    return `• ${show.title} (${details})`;
+  });
+  const block = Buffer.from(JSON.stringify(code)).toString("base64");
+  return [
+    `${code.senderName} recommends:`,
+    ...lines,
+    "",
+    "In MyTV, copy this whole message and choose Import:",
+    BEGIN_MARKER,
+    block,
+    END_MARKER,
+  ].join("\n");
+}
+
+export type ReadShareCode =
+  | { ok: true; code: ShareCode }
+  // `notACode`: no share code at all, or one this version doesn't read.
+  // `damaged`: a share code changed on the way, which sending it again fixes.
+  | { ok: false; reason: "notACode" | "damaged" };
+
+// Reads a code from pasted text (the whole message, or only its block) or
+// from the code's JSON already parsed, as a recommendations file is.
+export function readShareCode(payload: unknown): ReadShareCode {
+  let candidate: unknown = payload;
+  if (typeof payload === "string") {
     const match = payload.match(ENVELOPE_RE);
-    if (!match) return null;
-    const base64 = match[1].replace(/\s+/g, "");
+    if (!match) return { ok: false, reason: "notACode" };
     try {
+      const base64 = match[1].replace(/\s+/g, "");
       candidate = JSON.parse(Buffer.from(base64, "base64").toString("utf-8"));
     } catch {
-      return null;
+      return { ok: false, reason: "damaged" };
     }
-  } else {
-    return null;
   }
-
+  if (typeof candidate !== "object" || candidate === null || Array.isArray(candidate)) {
+    return { ok: false, reason: typeof payload === "string" ? "damaged" : "notACode" };
+  }
+  const { integrityHash, ...content } = candidate as Record<string, unknown>;
+  if (content.type !== SHARE_CODE_TYPE || content.v !== SHARE_CODE_VERSION) {
+    return { ok: false, reason: "notACode" };
+  }
   if (
-    candidate.v !== 1 ||
-    !candidate.senderId ||
-    !candidate.iv ||
-    !candidate.data ||
-    !candidate.tag
+    typeof integrityHash !== "string" ||
+    integrityHash !== computeIntegrityHash(content) ||
+    typeof content.senderId !== "string" ||
+    !content.senderId ||
+    !Array.isArray(content.shows)
   ) {
-    return null;
+    return { ok: false, reason: "damaged" };
   }
-  return candidate as ShareEnvelope;
-}
-
-// Try a list of candidate secrets and return the first one that
-// decrypts cleanly. AES-GCM's auth tag rejects wrong keys, so the
-// iteration is safe (no silent corruption). Returns null if none
-// of the candidates work.
-export function decryptBundle(
-  envelope: ShareEnvelope,
-  candidateSecrets: Iterable<string>,
-): { bundle: ShareBundleData } | { error: string } {
-  let lastErr: any = null;
-  for (const secret of candidateSecrets) {
-    try {
-      const key = crypto.createHash("sha256").update(secret).digest();
-      const decipher = crypto.createDecipheriv(
-        "aes-256-gcm",
-        key,
-        Buffer.from(envelope.iv, "base64"),
-      );
-      decipher.setAuthTag(Buffer.from(envelope.tag, "base64"));
-      let decrypted = decipher.update(envelope.data, "base64", "utf8");
-      decrypted += decipher.final("utf8");
-      return { bundle: JSON.parse(decrypted) as ShareBundleData };
-    } catch (err) {
-      lastErr = err;
-    }
-  }
-  return { error: lastErr?.message || "unknown" };
+  return { ok: true, code: candidate as ShareCode };
 }

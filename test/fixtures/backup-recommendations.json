@@ -103,7 +103,6 @@
         "profileId": "backup-profile",
         "name": "Jo",
         "friendProfileId": null,
-        "secret": null,
         "updatedAt": 1000
       }
     ],

@@ -64,7 +64,7 @@ export const RECOMMENDATION_UPDATABLE_COLUMNS = new Set<string>([
   "posterUrl",
 ]);
 
-export const CONTACT_UPDATABLE_COLUMNS = new Set<string>(["name", "friendProfileId", "secret"]);
+export const CONTACT_UPDATABLE_COLUMNS = new Set<string>(["name", "friendProfileId"]);
 
 // A profile's own fields a device may sync (server/services/syncApplier.ts).
 export const PROFILE_UPDATABLE_COLUMNS = new Set<string>(["name", "initials", "color"]);

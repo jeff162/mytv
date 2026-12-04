@@ -9,13 +9,11 @@
 
 import crypto from "crypto";
 import { db } from "../db";
-import { isShareSecret, newShareSecret } from "../shareSecret";
 import { normalizeColor, normalizeInitials, randomProfileColor } from "../../src/lib/profileAvatar";
 
-// Profile fields any client may see. The profile list feeds the
-// profile picker, so the share secret is left out and served only to
-// its own profile by `/api/profiles/:id/share-secret`. Columns are
-// named, not `*`, so a new column stays private until added here.
+// Profile fields any client may see, since the profile list feeds the
+// profile picker before anyone has chosen a profile. Columns are named,
+// not `*`, so a new column stays private until added here.
 export const PUBLIC_PROFILE_COLUMNS =
   "id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, createdAt";
 
@@ -65,17 +63,12 @@ export function insertProfile(
   accountId: string,
   body: Record<string, unknown>,
 ): { ok: true; profile: CreatedProfile } | { ok: false; error: string } {
-  const { id: requestedId, name, originKind, originDeviceId, originDeviceName, shareSecret } = body;
+  const { id: requestedId, name, originKind, originDeviceId, originDeviceName } = body;
   if (typeof name !== "string" || !name.trim()) {
     return { ok: false, error: "Profile name is required." };
   }
   const picture = readPictureFields(body);
   if (!picture.ok) return picture;
-  // A profile made on a device brings the secret it already uses, so
-  // friends it invited keep working once the profile is on the server.
-  if (shareSecret !== undefined && !isShareSecret(shareSecret)) {
-    return { ok: false, error: "Share secret must be 8 letters or digits." };
-  }
 
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
   const normalizedOriginKind = originKind === "device" ? "device" : "server";
@@ -93,8 +86,8 @@ export function insertProfile(
   const color = picture.color ?? randomProfileColor();
   db.prepare(
     `
-    INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName, shareSecret)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO profiles (id, accountId, name, initials, color, originKind, originDeviceId, originDeviceName)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `,
   ).run(
     id,
@@ -105,7 +98,6 @@ export function insertProfile(
     normalizedOriginKind,
     normalizedOriginDeviceId,
     normalizedOriginDeviceName,
-    shareSecret ?? newShareSecret(),
   );
   return {
     ok: true,

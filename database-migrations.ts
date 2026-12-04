@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 43;
+export const LATEST_SCHEMA_VERSION = 44;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -120,8 +120,7 @@ export function buildBaseSchema(db: Database.Database): void {
       originKind TEXT NOT NULL DEFAULT 'server',
       originDeviceId TEXT,
       originDeviceName TEXT,
-      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
-      shareSecret TEXT
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS shows (
@@ -192,7 +191,6 @@ export function buildBaseSchema(db: Database.Database): void {
       profileId TEXT,
       name TEXT NOT NULL,
       friendProfileId TEXT,
-      secret TEXT,
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
@@ -1822,6 +1820,21 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // show's rawJson, so needs no upgrade.
       console.log("[DB] Migration v43: Show watchingSpecials");
       addColumnIfMissing(db, "shows", "watchingSpecials", "INTEGER NOT NULL DEFAULT 0");
+    },
+    44: (db) => {
+      // Share codes are readable with an integrity hash rather than
+      // encrypted (server/services/share.ts), so profiles have no share
+      // secret and friends keep none. Flutter's local database version 19
+      // clears its copies.
+      console.log("[DB] Migration v44: Drop share secrets");
+      const drop = (table: string, column: string) => {
+        const columns = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+        if (columns.some((c) => c.name === column)) {
+          db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+        }
+      };
+      drop("profiles", "shareSecret");
+      drop("contacts", "secret");
     },
   };
 

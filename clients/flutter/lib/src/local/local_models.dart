@@ -163,11 +163,12 @@ class LocalReceivedRecommendation {
   final String id;
   final String profileId;
 
-  /// The contact the code was decrypted with, kept for the server's schema.
+  /// The friend the code was from when it was imported, kept for the
+  /// server's schema.
   final String contactId;
 
   /// The sender's profile id. Matching uses it rather than [contactId],
-  /// which changes when a friend is re-added with a new secret.
+  /// which changes when a friend is deleted and added again.
   final String friendProfileId;
   final int receivedAt;
   final MediaType mediaType;
@@ -382,7 +383,6 @@ class LocalContact {
     required this.name,
     required this.updatedAt,
     this.friendProfileId,
-    this.secret,
     this.rawJson,
   });
 
@@ -391,7 +391,6 @@ class LocalContact {
   final String name;
   final int updatedAt;
   final String? friendProfileId;
-  final String? secret;
   final String? rawJson;
 
   factory LocalContact.fromRow(Map<String, Object?> row) {
@@ -401,7 +400,6 @@ class LocalContact {
       name: row['name'] as String,
       updatedAt: _asInt(row['updatedAt']) ?? 0,
       friendProfileId: row['friendProfileId'] as String?,
-      secret: row['secret'] as String?,
       rawJson: row['rawJson'] as String?,
     );
   }

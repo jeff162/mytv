@@ -17,7 +17,6 @@ import '../server/server_connection_service.dart';
 import '../sync/profile_upload_queue.dart';
 import '../sync/sync_reset_store.dart';
 import 'profile_avatar.dart';
-import 'profile_share_secret_store.dart';
 import 'session_models.dart';
 
 export '../server/server_connection_service.dart'
@@ -553,15 +552,11 @@ class SessionBootstrapService {
   }
 
   /// The fields a device-made profile goes to the server with: the same id,
-  /// its origin, and the share secret its friends already hold, so nothing
-  /// they were sent breaks.
+  /// so friends who added it by id still have it, and its origin.
   static Future<Map<String, Object?>> serverProfileFields(
     LocalDatabase database,
     AppProfile profile,
   ) async {
-    final shareSecret = await ProfileShareSecretStore(
-      database,
-    ).read(profile.id);
     return {
       'id': profile.id,
       'name': profile.name,
@@ -575,7 +570,6 @@ class SessionBootstrapService {
           await DeviceIdentityService(
             database: database,
           ).getOrCreateDeviceName(),
-      'shareSecret': ?shareSecret,
     };
   }
 
@@ -658,9 +652,6 @@ class SessionBootstrapService {
     );
     profiles.add(profile);
     await _saveLocalProfiles(profiles);
-    await ProfileShareSecretStore(
-      database,
-    ).save(profile.id, ProfileShareSecretStore.newSecret());
     return profile;
   }
 

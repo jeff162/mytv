@@ -70,23 +70,6 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   res.json(updated);
 });
 
-// Serves a profile's share secret only to a request acting as that
-// profile. The server has no login, so this keeps each secret inside
-// its own profile rather than truly private. The header is checked
-// directly because `authMiddleware` falls back to the first profile
-// when it is missing.
-router.get("/api/profiles/:id/share-secret", authMiddleware, (req: AuthedRequest, res) => {
-  if (req.headers["x-profile-id"] !== req.params.id) {
-    return res.status(403).json({ error: "Forbidden" });
-  }
-  const row = db.prepare("SELECT shareSecret FROM profiles WHERE id = ?").get(req.params.id) as
-    Pick<ProfileRow, "shareSecret"> | undefined;
-  if (!row?.shareSecret) {
-    return res.status(404).json({ error: "Profile not found" });
-  }
-  res.json({ shareSecret: row.shareSecret });
-});
-
 router.delete("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   const { id } = req.params;
   const profile = db.prepare("SELECT accountId FROM profiles WHERE id = ?").get(id) as
