@@ -66,7 +66,8 @@ import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { recordFieldEdits } from "../services/fieldEdits";
 import { normalizeColor, normalizeInitials } from "../../src/lib/profileAvatar";
-import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
+import { isValidRating, MAX_RATING } from "../../src/lib/showRating";
+import { fillMessage, SHARED_MESSAGES } from "../../src/lib/sharedMessages";
 import { readEpisodeMark, withoutSeasonZeroPositions } from "../../src/lib/episodeMarks";
 import { isRecommenderParentKind, matchFriendByName } from "../../src/lib/recommenders";
 import { hasMarkedShow, listEpisodeMarks, storeEpisodeMark } from "../services/episodeMarks";
@@ -134,7 +135,7 @@ function verifyBackupIntegrity(
   if (claimed === undefined || claimed === null) {
     return {
       ok: false,
-      reason: "Backup is missing its integrity hash — the file may have been modified.",
+      reason: SHARED_MESSAGES.backupHashMissing,
     };
   }
   if (typeof claimed !== "string") {
@@ -146,7 +147,7 @@ function verifyBackupIntegrity(
   if (computed !== claimed) {
     return {
       ok: false,
-      reason: "Backup integrity check failed — the file may be corrupt or modified.",
+      reason: SHARED_MESSAGES.backupHashMismatch,
     };
   }
   return { ok: true };
@@ -371,7 +372,7 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
   ) {
     return res
       .status(400)
-      .json({ error: `This backup can't be restored: ${RATING_FORMAT_ERROR}.` });
+      .json({ error: fillMessage(SHARED_MESSAGES.backupRatingInvalid, { maxRating: MAX_RATING }) });
   }
 
   const {

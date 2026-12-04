@@ -6,6 +6,7 @@
 import { Router } from "express";
 import crypto from "crypto";
 import { db } from "../db";
+import { SHARED_MESSAGES } from "../../src/lib/sharedMessages";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import {
   buildShareCode,
@@ -389,19 +390,14 @@ router.post("/api/share/bundle", authMiddleware, (req: AuthedRequest, res) => {
   }
 });
 
-// What each unreadable code is told. Flutter's import_ui.dart has the same
-// wording.
+// What each unreadable code is told, in the wording Flutter shares
+// (shared/messages.json).
 const SHARE_CODE_REFUSALS = {
-  notACode: "Invalid format. Paste a valid MyTV bundle.",
-  newer: "This bundle is from a newer version of MyTV. Update MyTV to import it.",
-  older:
-    "This bundle is from an older version of MyTV that this version can't read. Ask the sender to update MyTV and send it again.",
-  damaged: "The bundle is corrupted and cannot be imported. Ask the sender to send it again.",
-} as const;
-
-// A code this profile sent itself: its shows are its own, and its sender
-// can't be added as a friend.
-const OWN_SHARE_CODE_MESSAGE = "You generated this bundle, there is nothing to import.";
+  notACode: SHARED_MESSAGES.shareInvalid,
+  newer: SHARED_MESSAGES.shareNewer,
+  older: SHARED_MESSAGES.shareOlder,
+  damaged: SHARED_MESSAGES.shareDamaged,
+};
 
 router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
   try {
@@ -413,7 +409,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     }
     const { code } = read;
     if (code.senderId === req.profileId) {
-      return res.status(400).json({ error: OWN_SHARE_CODE_MESSAGE, refusedCode: true });
+      return res.status(400).json({ error: SHARED_MESSAGES.shareOwn, refusedCode: true });
     }
 
     const isDryRun = req.body.dryRun === true;
@@ -436,8 +432,7 @@ router.post("/api/share/import", authMiddleware, (req: AuthedRequest, res) => {
     const shows = readIncomingShows(code.shows);
     if (!shows) {
       return res.status(400).json({
-        error:
-          "The bundle contains an unknown Media Type. It may be from a more recent version. Update MyTV and try again.",
+        error: SHARED_MESSAGES.shareUnknownMediaType,
         refusedCode: true,
       });
     }

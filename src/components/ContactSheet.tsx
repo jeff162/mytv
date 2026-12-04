@@ -29,6 +29,7 @@ import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundl
 import type { Contact } from "../lib/types";
 import { MediaTypeBadge } from "./MediaType";
 import { offerToAddSender } from "../lib/unknownSender";
+import { SHARED_MESSAGES } from "../lib/sharedMessages";
 
 export const ContactSheet = ({
   isOpen,
@@ -241,7 +242,7 @@ export const ContactSheet = ({
       // which says whether it is a share code damaged on the way.
       const damagedBlock = !parsedData && /MYTV BUNDLE/.test(text);
       if (!damagedBlock && (!parsedData || !parsedData.type)) {
-        setError("Invalid format. Paste a valid MyTV bundle.");
+        setError(SHARED_MESSAGES.shareInvalid);
         return;
       }
       if (parsedData?.type === "mytv-friend-invite") {
@@ -297,7 +298,7 @@ export const ContactSheet = ({
         );
       }
     } catch (e) {
-      setError("Invalid format. Paste a valid MyTV bundle.");
+      setError(SHARED_MESSAGES.shareInvalid);
     }
   };
 

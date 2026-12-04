@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import '../generated/shared_messages.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../recommendations/recommender_conversion.dart';
@@ -46,9 +47,6 @@ class RefusedImportFile extends ImportFile {
   final String message;
 }
 
-const _olderVersionMessage =
-    "This backup is from an older version of MyTV and can't be restored.";
-
 /// Reads a picked file the way the web's Import Data does: friend invites
 /// go to the Friend Network, recommendation files to the Recs page, and a
 /// backup must pass the server's format and integrity checks
@@ -88,32 +86,28 @@ Future<ImportFile> readImportFile(String text) async {
   }
 
   final format = backup['backupFormat'];
-  if (format == null) return const RefusedImportFile(_olderVersionMessage);
+  if (format == null) {
+    return const RefusedImportFile(SharedMessages.backupOlder);
+  }
   if (format is! int || format < 0) {
-    return const RefusedImportFile("This backup's format isn't recognized.");
+    return const RefusedImportFile(SharedMessages.backupFormatUnknown);
   }
   if (format > backupFormatVersion) {
-    return const RefusedImportFile(
-      'This backup was made by a newer version of MyTV. Update MyTV to restore it.',
-    );
+    return const RefusedImportFile(SharedMessages.backupNewer);
   }
   if (format < oldestRestorableBackupFormat) {
-    return const RefusedImportFile(_olderVersionMessage);
+    return const RefusedImportFile(SharedMessages.backupOlder);
   }
 
   final claimed = backup['integrityHash'];
   if (claimed is! String) {
-    return const RefusedImportFile(
-      'Backup is missing its integrity hash — the file may have been modified.',
-    );
+    return const RefusedImportFile(SharedMessages.backupHashMissing);
   }
   final computed = await backupIntegrityHash(
     {...backup}..remove('integrityHash'),
   );
   if (computed != claimed) {
-    return const RefusedImportFile(
-      'Backup integrity check failed — the file may be corrupt or modified.',
-    );
+    return const RefusedImportFile(SharedMessages.backupHashMismatch);
   }
 
   if (type == 'mytv-backup-full') {
@@ -126,9 +120,7 @@ Future<ImportFile> readImportFile(String text) async {
   final converted = format < 8 ? _withConvertedStatuses(upgraded) : upgraded;
   final current = format < 11 ? _withSpecialsSetAside(converted) : converted;
   if (_list(current['shows']).any((show) => !isValidRating(show['rating']))) {
-    return const RefusedImportFile(
-      "This backup can't be restored: rating must be a whole number from 0 to $maxRating.",
-    );
+    return RefusedImportFile(SharedMessages.backupRatingInvalid(maxRating));
   }
   // Format 7 gives titles a media type. An older backup holds only TV, and
   // a title without one reads as TV, so it needs no upgrade step. One that
@@ -136,9 +128,7 @@ Future<ImportFile> readImportFile(String text) async {
   // `readBackupMediaTypes` refuses it.
   final titles = _withMediaTypes(current);
   if (titles == null) {
-    return const RefusedImportFile(
-      "This backup holds a title MyTV can't read.",
-    );
+    return const RefusedImportFile(SharedMessages.backupUnreadableTitle);
   }
   return BackupImportFile(titles);
 }

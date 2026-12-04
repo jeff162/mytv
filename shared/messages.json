@@ -1,0 +1,16 @@
+{
+  "shareInvalid": "Invalid format. Paste a valid MyTV bundle.",
+  "shareNewer": "This bundle is from a newer version of MyTV. Update MyTV to import it.",
+  "shareOlder": "This bundle is from an older version of MyTV that this version can't read. Ask the sender to update MyTV and send it again.",
+  "shareDamaged": "The bundle is corrupted and cannot be imported. Ask the sender to send it again.",
+  "shareOwn": "You generated this bundle, there is nothing to import.",
+  "shareUnknownMediaType": "The bundle contains an unknown Media Type. It may be from a more recent version. Update MyTV and try again.",
+  "shareUnknownSender": "This recommendation is from {name}, who isn't in your Friend Network yet. Add them? After adding them, click Import again.",
+  "backupOlder": "This backup is from an older version of MyTV and can't be restored.",
+  "backupNewer": "This backup was made by a newer version of MyTV. Update MyTV to restore it.",
+  "backupFormatUnknown": "This backup's format isn't recognized.",
+  "backupHashMissing": "Backup is missing its integrity hash — the file may have been modified.",
+  "backupHashMismatch": "Backup integrity check failed — the file may be corrupt or modified.",
+  "backupUnreadableTitle": "This backup holds a title MyTV can't read.",
+  "backupRatingInvalid": "This backup can't be restored: rating must be a whole number from 0 to {maxRating}."
+}

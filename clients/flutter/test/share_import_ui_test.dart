@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/contacts/friend_network_sheet.dart';
+import 'package:mytv_flutter/src/generated/shared_messages.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/import_recommendation_panel.dart';
 import 'package:mytv_flutter/src/recommendations/import_ui.dart';
@@ -90,7 +91,7 @@ void main() {
       checkResult = const DamagedShareCode();
       await pumpPanel(tester);
       await paste(tester, shareCode);
-      expect(find.text(damagedShareCodeMessage), findsOneWidget);
+      expect(find.text(SharedMessages.shareDamaged), findsOneWidget);
       expect(imported, isEmpty);
     });
 
@@ -137,7 +138,10 @@ void main() {
       );
       await pumpPanel(tester);
       await paste(tester, shareCode);
-      expect(find.text(unknownSenderPrompt('Dana')), findsOneWidget);
+      expect(
+        find.text(SharedMessages.shareUnknownSender('Dana')),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(friendDrafts, isEmpty);

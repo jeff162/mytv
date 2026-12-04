@@ -770,6 +770,8 @@ Type declarations live in `src/vite-env.d.ts`. Adding another constant means thr
 
 The Flutter client uses the same product metadata through a checked-in generated file at `clients/flutter/lib/src/generated/app_metadata.dart`. Run `npm run gen:flutter-metadata` after changing `package.json` version or homepage values; the generator rewrites that Dart file from the root package metadata. The file is committed so direct `flutter run` from `clients/flutter` continues to work without an npm step, while release/build scripts still have a simple way to refresh it before packaging.
 
+**Shared messages**: messages the server, the web app and Flutter must word the same live in `shared/messages.json`: the share import refusals and unknown-sender prompt, and the backup restore refusals. The server and web import the JSON through `src/lib/sharedMessages.ts`, whose `fillMessage` fills `{name}` placeholders. Flutter reads the committed `clients/flutter/lib/src/generated/shared_messages.dart` (`SharedMessages`). After editing the JSON, run `npm run gen:shared-messages`; `shared_messages_test.dart` fails until you do. Only messages that must match belong there: each client words its own screens.
+
 **Release pipeline coupling**: `.github/workflows/build-electron.yml` fires on tags matching `v*`, so the conventional cut-a-release ritual is:
 
 1. Bump `pkg.version` in `package.json`.

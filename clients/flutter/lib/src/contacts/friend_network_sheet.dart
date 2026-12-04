@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../generated/shared_messages.dart';
 import '../home/page_header.dart';
 import '../local/local_models.dart';
 import '../recommendations/import_ui.dart';
@@ -229,13 +230,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
 
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
-        setState(() => _importError = invalidBundleMessage);
+        setState(() => _importError = SharedMessages.shareInvalid);
       case final OtherVersionBundle bundle:
         setState(() => _importError = otherVersionMessage(bundle));
       case DamagedBundle():
         setState(
-          () =>
-              _importError = 'Failed to import file: $damagedShareCodeMessage',
+          () => _importError =
+              'Failed to import file: ${SharedMessages.shareDamaged}',
         );
       case BackupBundle():
         setState(() => _importError = backupImportMessage);
@@ -252,12 +253,12 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
             case DamagedShareCode():
               setState(
                 () => _importError =
-                    'Failed to import file: $damagedShareCodeMessage',
+                    'Failed to import file: ${SharedMessages.shareDamaged}',
               );
             case OwnShareCode():
               setState(
                 () => _importError =
-                    'Failed to import file: $ownShareCodeMessage',
+                    'Failed to import file: ${SharedMessages.shareOwn}',
               );
             case UnknownSender(:final name, :final profileId):
               final draft = await offerToAddSender(
@@ -274,7 +275,7 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
             case UnreadableShareCode():
               setState(
                 () => _importError =
-                    'Failed to import file: $unreadableShareCodeMessage',
+                    'Failed to import file: ${SharedMessages.shareUnknownMediaType}',
               );
             case ShareImportPreview():
               setState(() => _preview = check);

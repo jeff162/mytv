@@ -9,6 +9,7 @@ import { convertedStatus } from "../src/lib/showStatus";
 import type { Show } from "../src/lib/types";
 import { getCaughtUpRecord, hasAiredSeasonData } from "../src/lib/utils";
 import { readMediaType } from "../src/lib/titleIdentity";
+import { SHARED_MESSAGES } from "../src/lib/sharedMessages";
 
 // Backups carry their own format version, separate from the database
 // schema version. A backup is a document that import reads field by
@@ -263,7 +264,7 @@ export function readBackupMediaTypes(backup: Backup): BackupFormatResult {
   const read = (row: unknown) => {
     if (!row || typeof row !== "object") return row;
     const mediaType = readMediaType((row as Backup).mediaType);
-    if (!mediaType) throw new Error("This backup holds a title MyTV can't read.");
+    if (!mediaType) throw new Error(SHARED_MESSAGES.backupUnreadableTitle);
     return { ...(row as Backup), mediaType };
   };
   try {
@@ -296,22 +297,22 @@ export function upgradeBackupFormat(backup: Backup): BackupFormatResult {
   if (format === undefined) {
     return {
       ok: false,
-      error: "This backup is from an older version of MyTV and can't be restored.",
+      error: SHARED_MESSAGES.backupOlder,
     };
   }
   if (typeof format !== "number" || !Number.isInteger(format) || format < 0) {
-    return { ok: false, error: "This backup's format isn't recognized." };
+    return { ok: false, error: SHARED_MESSAGES.backupFormatUnknown };
   }
   if (format > BACKUP_FORMAT_VERSION) {
     return {
       ok: false,
-      error: "This backup was made by a newer version of MyTV. Update MyTV to restore it.",
+      error: SHARED_MESSAGES.backupNewer,
     };
   }
   if (format < OLDEST_RESTORABLE_BACKUP_FORMAT) {
     return {
       ok: false,
-      error: "This backup is from an older version of MyTV and can't be restored.",
+      error: SHARED_MESSAGES.backupOlder,
     };
   }
 

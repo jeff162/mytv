@@ -24,6 +24,7 @@ import { useToast } from "../lib/ToastContext";
 import { ContactSheet } from "./ContactSheet";
 import { parseImportBundle } from "../lib/bundleUtils";
 import { todayCalendarDate } from "../lib/utils";
+import { SHARED_MESSAGES } from "../lib/sharedMessages";
 
 type ExportStrategy = "all" | "shows" | "full" | "recommendations";
 
@@ -172,13 +173,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
       const newestFormat = serverConfig?.backupFormat;
       if (typeof newestFormat === "number") {
         if (data.backupFormat === undefined) {
-          toast.error("This backup is from an older version of MyTV and can't be restored.");
+          toast.error(SHARED_MESSAGES.backupOlder);
           return;
         }
         if (typeof data.backupFormat === "number" && data.backupFormat > newestFormat) {
-          toast.error(
-            "This backup was made by a newer version of MyTV. Update MyTV to restore it.",
-          );
+          toast.error(SHARED_MESSAGES.backupNewer);
           return;
         }
       }

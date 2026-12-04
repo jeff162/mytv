@@ -23,6 +23,7 @@
     "prepare": "node scripts/install-hooks.js",
     "gen-icons": "node scripts/gen-icons.js",
     "gen:flutter-metadata": "node scripts/generate-flutter-metadata.js",
+    "gen:shared-messages": "node scripts/generate-shared-messages.js",
     "build:flutter": "node scripts/flutter-stamped.js build",
     "build:flutter-web": "npm run setup:flutter-web && node scripts/flutter-stamped.js build web --release --no-web-resources-cdn",
     "pack:flutter-web": "node scripts/packFlutterWeb.js",

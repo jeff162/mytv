@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import '../generated/shared_messages.dart';
 import '../contacts/friend_network_sheet.dart';
 import '../theme/message_box.dart';
 import '../theme/mytv_theme.dart';
@@ -93,11 +94,11 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
 
     switch (readImportedBundle(text)) {
       case UnreadableBundle():
-        setState(() => _error = invalidBundleMessage);
+        setState(() => _error = SharedMessages.shareInvalid);
       case final OtherVersionBundle bundle:
         setState(() => _error = otherVersionMessage(bundle));
       case DamagedBundle():
-        setState(() => _error = damagedShareCodeMessage);
+        setState(() => _error = SharedMessages.shareDamaged);
       case BackupBundle():
         setState(() => _error = backupImportMessage);
       case FriendInviteBundle(:final name, :final profileId):
@@ -116,9 +117,9 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       if (!mounted) return;
       switch (check) {
         case DamagedShareCode():
-          setState(() => _error = damagedShareCodeMessage);
+          setState(() => _error = SharedMessages.shareDamaged);
         case OwnShareCode():
-          setState(() => _error = ownShareCodeMessage);
+          setState(() => _error = SharedMessages.shareOwn);
         case UnknownSender(:final name, :final profileId):
           final draft = await offerToAddSender(
             context,
@@ -127,7 +128,7 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
           );
           if (draft != null && mounted) widget.onAddFriend(draft);
         case UnreadableShareCode():
-          setState(() => _error = unreadableShareCodeMessage);
+          setState(() => _error = SharedMessages.shareUnknownMediaType);
         case ShareImportPreview():
           if (!await _confirmImport(check)) return;
           final count = await widget.importShareCode(check);

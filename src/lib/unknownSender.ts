@@ -6,7 +6,9 @@
 // A share code names its sender, so an import of one from someone who isn't
 // a friend yet offers to add them from the code itself: the Add Friend form
 // opens filled in, and the user imports again once they are saved. Flutter
-// asks the same way (`import_ui.dart`).
+// asks the same way (`import_ui.dart`), in the same words.
+
+import { fillMessage, SHARED_MESSAGES } from "./sharedMessages";
 
 // The Add Friend form to open, filled in from the code.
 export interface FriendDraft {
@@ -15,10 +17,7 @@ export interface FriendDraft {
 }
 
 export function unknownSenderPrompt(name: string): string {
-  return (
-    `This recommendation is from ${name}, who isn't in your Friend Network yet. ` +
-    `Add them? After adding them, click Import again.`
-  );
+  return fillMessage(SHARED_MESSAGES.shareUnknownSender, { name });
 }
 
 export function offerToAddSender(
