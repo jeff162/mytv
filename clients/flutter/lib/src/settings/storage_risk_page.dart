@@ -69,35 +69,29 @@ class StorageRiskPage extends StatelessWidget {
           icon: Icons.warning_amber_rounded,
           iconBackground: palette.warning.background,
           iconColor: palette.warning.foreground,
-          title: 'Your data is only on this device',
+          title: 'Your profile is local to this device',
           description:
-              "MyTV keeps $profileName's shows, sources and friends in this "
-              "browser's storage. The browser decides how long to keep it, "
-              'and can clear it without asking, most likely when the device '
-              "is low on space and MyTV hasn't been opened for a while. "
-              'Removing MyTV from the Home Screen clears it too.\n\n'
-              'MyTV asked the browser to always keep its storage, and the '
-              'browser said no. There is no setting that changes this.',
+              "$profileName's data is stored in browser storage and the "
+              'browser decides how long to keep it, and can clear it without '
+              'asking. This is most likely to occur when the device is low on '
+              "space and MyTV hasn't been opened for a while. The browser "
+              'refused a request to mark the storage to be kept. There is no '
+              'setting that changes this.',
           children: const [],
         ),
         UtilitySection(
           icon: Icons.sync,
-          title: 'Sync with your household server',
+          title: 'Sync with the household server',
           description:
-              'A profile that syncs has a copy on the server. If this device '
-              'loses its data, everything comes back when you load the '
-              'profile again. This is the only real protection, and why '
-              'MyTV in a browser is meant to be used with a server.\n\n'
+              'A profile which is pushed to a household server '
+              'generates a copy which can be restored if needed.\n\n'
               '$howToSync',
           children: const [],
         ),
         UtilitySection(
           icon: Icons.ios_share,
           title: 'Or export a backup now and then',
-          description:
-              'Export Data in Manage Data saves a file you can import if '
-              'this device loses its data. Anything changed after the export '
-              "isn't in it.",
+          description: 'Export Data in Manage Data can generate a full backup.',
           children: const [],
         ),
       ],

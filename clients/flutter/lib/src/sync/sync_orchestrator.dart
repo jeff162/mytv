@@ -149,7 +149,7 @@ class SyncOrchestrator {
     if (config.serverBaseUrl.trim().isEmpty) return;
     final serverName =
         await database.getSetting(ServerConnectionService.serverNameKey) ??
-        'your household server';
+        'the household server';
     for (final profile in waiting) {
       try {
         await addProfileToServer(profile);

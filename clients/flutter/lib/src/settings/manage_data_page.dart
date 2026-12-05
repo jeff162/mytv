@@ -84,7 +84,7 @@ class ManageDataPage extends StatelessWidget {
           icon: Icons.storage_outlined,
           title: 'Import & Export',
           description:
-              "Save this profile's shows, sources, friends and settings to a file, or merge a backup into this profile. Both work on this device, offline too. A Full Server Backup of every profile is available while connected to your household server.",
+              "Save this profile to a file, or merge a backup into it. A Full Server Backup of every profile is available while connected to the household server.",
           children: [
             Builder(
               builder: (anchor) => WideButton(
@@ -135,7 +135,7 @@ class ManageDataPage extends StatelessWidget {
             ],
             const SizedBox(height: 24),
             Text(
-              'Clear everything this app keeps on this device: profiles, shows, sources, recommendations, friends, settings, the TMDB key, and changes not yet synced. Your household server is not affected.',
+              'Clear everything MyTV keeps on this device, including changes not yet synced. The household server is not affected.',
               style: _descriptionStyle(context),
             ),
             const SizedBox(height: 16),
@@ -275,19 +275,19 @@ class _ExportOptionsDialogState extends State<_ExportOptionsDialog> {
       (
         ExportChoice.profile,
         'Profile Backup',
-        "This profile's shows, sources, settings, and friends. Ideal for moving this profile to a new device or restoring after data loss.",
+        'This profile, for moving it to a new device or restoring it after data loss.',
       ),
       (
         ExportChoice.showsOnly,
         'Shows-Only Backup',
-        "This profile's show watch state only. Restoring leaves your sources, friends, and settings untouched.",
+        "This profile's shows and watch progress. Restoring it leaves everything else as it is.",
       ),
       (
         ExportChoice.full,
         'Full Server Backup',
         widget.serverConnected
-            ? 'Every profile on your household server plus all account-scoped data. The in-app equivalent of copying the server database file.'
-            : 'Every profile on your household server. Needs a connection to the server.',
+            ? 'Every profile on the household server.'
+            : 'Every profile on the household server. Needs a connection to the server.',
       ),
       (
         ExportChoice.recommendations,

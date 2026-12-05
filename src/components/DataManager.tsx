@@ -326,9 +326,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               </h2>
             </div>
             <p className="text-sm text-zinc-500 mb-6 leading-relaxed">
-              Save your view of MyTV — shows, sources, friends, settings — to a file, or restore
-              from a previous backup. A Full Server Backup option is also available for capturing
-              every profile on this server.
+              Save this profile to a file, or restore from a previous backup. A Full Server Backup
+              of every profile on this server is also available.
             </p>
 
             <div className="flex flex-col gap-3">
@@ -455,7 +454,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
                       {incomingIsFull
-                        ? "Wipe every profile and every account-scoped table on this server, then restore from the backup. Cannot be undone."
+                        ? "Wipe every profile on this server, then restore from the backup. Cannot be undone."
                         : "Erase this profile’s existing data and use the backup as the source of truth."}
                     </div>
                   </div>
@@ -478,7 +477,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
                       {incomingIsFull
-                        ? "For each profile in the backup matched by id: add missing shows / sources / recommendations, prefer newer watch state. Profiles not on this server are created. Existing target settings and rows always win on conflict."
+                        ? "Add what each profile is missing and keep the newer watch progress. Profiles not on this server are created. Where both have something else, this server's copy wins."
                         : "Add shows missing from your library. Update existing shows if the backup has more recent watch progress."}
                     </div>
                   </div>
@@ -672,8 +671,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                       Profile Backup
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
-                      This profile's shows, sources, settings, and friends. Ideal for moving this
-                      profile to a new device or restoring after data loss.
+                      This profile, for moving it to a new device or restoring it after data loss.
                     </div>
                   </div>
                 </label>
@@ -694,8 +692,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                       Shows-Only Backup
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
-                      This profile's show watch state only. Restoring leaves your sources, friends,
-                      and settings untouched.
+                      This profile's shows and watch progress. Restoring it leaves everything else
+                      as it is.
                     </div>
                   </div>
                 </label>
@@ -715,10 +713,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                     <div className="font-bold text-zinc-900 dark:text-zinc-100 text-sm">
                       Full Server Backup
                     </div>
-                    <div className="text-xs text-zinc-500 mt-1">
-                      Every profile on this server plus all account-scoped data. The in-app
-                      equivalent of copying the SQLite database file.
-                    </div>
+                    <div className="text-xs text-zinc-500 mt-1">Every profile on this server.</div>
                   </div>
                 </label>
 

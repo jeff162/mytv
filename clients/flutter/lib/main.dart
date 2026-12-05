@@ -2429,7 +2429,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   String _serverLabel(SessionBootstrapResult session) =>
       session.instanceId.isNotEmpty
       ? session.serverName
-      : 'your household server';
+      : 'the household server';
 
   Future<void> _showAddProfileDialog(SessionBootstrapResult session) async {
     if (!mounted) return;

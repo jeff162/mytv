@@ -809,7 +809,7 @@ class _StorageRiskNote extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Your data is only on this device',
+                      'Your data is local to this device',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
@@ -818,7 +818,7 @@ class _StorageRiskNote extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'The browser can clear it without asking. Learn more',
+                      'It can be cleared by the browser. Learn more',
                       style: TextStyle(
                         fontSize: 12,
                         color: palette.textSecondary,
