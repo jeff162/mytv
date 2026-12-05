@@ -50,7 +50,7 @@ class HomeSnapshotService {
         await database.getSetting('tmdb.watchRegion') ?? 'US';
     final deviceName = await DeviceIdentityService(
       database: database,
-    ).getOrCreateDeviceName();
+    ).getDeviceName();
     final useHouseholdSources =
         session.instanceId.isNotEmpty &&
         session.accountSettings.householdSources &&

@@ -35,8 +35,19 @@ class ProfileSetupContent extends StatelessWidget {
   final VoidCallback onRefreshServers;
   final VoidCallback onConnectToServer;
 
+  // A profile is chosen or created only once the device has a name, because
+  // the name is what tells this device apart in the household's list and on
+  // the profiles made here. There is no default to fall back on.
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: deviceNameController,
+      builder: (context, _) =>
+          _build(context, named: deviceNameController.text.trim().isNotEmpty),
+    );
+  }
+
+  Widget _build(BuildContext context, {required bool named}) {
     final connectedToServer = session.instanceId.isNotEmpty;
     final profiles = _uniqueProfilesById(session.profiles);
     final duplicateNames = _duplicateProfileNames(profiles);
@@ -65,7 +76,6 @@ class ProfileSetupContent extends StatelessWidget {
               controller: deviceNameController,
               decoration: const InputDecoration(
                 labelText: 'Device Name',
-                hintText: 'Kitchen tablet',
                 border: OutlineInputBorder(),
               ),
             ),
@@ -152,7 +162,9 @@ class ProfileSetupContent extends StatelessWidget {
                   Padding(
                     padding: const EdgeInsets.only(bottom: 8),
                     child: OutlinedButton.icon(
-                      onPressed: () => onProfileSelected(profile.id),
+                      onPressed: named
+                          ? () => onProfileSelected(profile.id)
+                          : null,
                       icon: const Icon(Icons.person_outline),
                       label: Align(
                         alignment: Alignment.centerLeft,
@@ -168,7 +180,7 @@ class ProfileSetupContent extends StatelessWidget {
             ],
             const SizedBox(height: 12),
             FilledButton.icon(
-              onPressed: onCreateProfile,
+              onPressed: named ? onCreateProfile : null,
               icon: const Icon(Icons.person_add_alt_1),
               label: const Text('Create Profile'),
             ),

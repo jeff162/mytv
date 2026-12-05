@@ -2048,6 +2048,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     final tmdbWatchRegion = _tmdbWatchRegionController.text
         .trim()
         .toUpperCase();
+    // The setup screen asks for a name before anything else, so one is never
+    // taken away here either.
+    if (deviceName.isEmpty) {
+      _showMessage('Enter a name for this device.');
+      return;
+    }
 
     setState(() {
       _savingConfig = true;

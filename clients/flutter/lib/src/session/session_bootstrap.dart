@@ -567,9 +567,7 @@ class SessionBootstrapService {
           profile.originDeviceId ?? await database.getSetting(_deviceIdKey),
       'originDeviceName':
           profile.originDeviceName ??
-          await DeviceIdentityService(
-            database: database,
-          ).getOrCreateDeviceName(),
+          await DeviceIdentityService(database: database).getDeviceName(),
     };
   }
 
@@ -883,7 +881,7 @@ class SessionBootstrapService {
   };
 
   Future<String> _originDeviceName() async {
-    return DeviceIdentityService(database: database).getOrCreateDeviceName();
+    return DeviceIdentityService(database: database).getDeviceName();
   }
 
   String _stringOrDefault(Object? value, String fallback) {

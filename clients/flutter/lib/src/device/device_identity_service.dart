@@ -1,12 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
-import 'dart:io';
-
 import 'package:uuid/uuid.dart';
 
 import '../local/local_database.dart';
-import 'browser.dart';
 
 /// Persists a stable per-installation device identifier for sync.
 class DeviceIdentityService {
@@ -30,35 +27,14 @@ class DeviceIdentityService {
     return created;
   }
 
-  Future<String> getOrCreateDeviceName() async {
-    final existing = await database.getSetting(deviceNameKey);
-    if (existing != null && existing.trim().isNotEmpty) {
-      return existing.trim();
-    }
-
-    final created = _defaultDeviceName();
-    await database.setSetting(key: deviceNameKey, value: created);
-    return created;
+  /// The name the user gave this device, or empty before they have. There is
+  /// no default: a made-up name ("iPhone", a host name) does not tell the
+  /// household's devices apart, so the setup screen asks for one instead.
+  Future<String> getDeviceName() async {
+    return (await database.getSetting(deviceNameKey))?.trim() ?? '';
   }
 
   Future<void> setDeviceName(String name) async {
-    final trimmed = name.trim();
-    await database.setSetting(
-      key: deviceNameKey,
-      value: trimmed.isEmpty ? _defaultDeviceName() : trimmed,
-    );
-  }
-
-  String _defaultDeviceName() {
-    final fromBrowser = browserDeviceName();
-    if (fromBrowser != null) return fromBrowser;
-    try {
-      if (Platform.localHostname.trim().isNotEmpty) {
-        return Platform.localHostname.trim();
-      }
-    } catch (_) {
-      // Hostname is display-only metadata.
-    }
-    return 'This device';
+    await database.setSetting(key: deviceNameKey, value: name.trim());
   }
 }

@@ -228,4 +228,64 @@ void main() {
 
     expect(selectedServer?.id, 'server-1');
   });
+
+  testWidgets(
+    'a profile cannot be chosen or created until the device is named',
+    (tester) async {
+      final deviceName = TextEditingController();
+      String? selectedProfileId;
+      var createTapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProfileSetupContent(
+              session: const SessionBootstrapResult(
+                accountId: 'local',
+                instanceId: 'server-1',
+                mdnsName: 'mytv',
+                serverName: 'Living Room MyTV',
+                profiles: [AppProfile(id: 'server-profile', name: 'Pat')],
+                activeProfileId: null,
+              ),
+              serverUrlController: TextEditingController(),
+              deviceNameController: deviceName,
+              discoveredServers: const [],
+              discoveringServers: false,
+              savingConfig: false,
+              onProfileSelected: (profileId) {
+                selectedProfileId = profileId;
+              },
+              onCreateProfile: () {
+                createTapped = true;
+              },
+              onServerSelected: (_) {},
+              onRefreshServers: () {},
+              onConnectToServer: () {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Pat'));
+      await tester.tap(find.text('Create Profile'));
+      await tester.pump();
+      expect(selectedProfileId, isNull);
+      expect(createTapped, isFalse);
+
+      await tester.enterText(find.byType(TextField), '   ');
+      await tester.pump();
+      await tester.tap(find.text('Create Profile'));
+      await tester.pump();
+      expect(createTapped, isFalse);
+
+      await tester.enterText(find.byType(TextField), 'Den laptop');
+      await tester.pump();
+      await tester.tap(find.text('Pat'));
+      await tester.tap(find.text('Create Profile'));
+      await tester.pump();
+      expect(selectedProfileId, 'server-profile');
+      expect(createTapped, isTrue);
+    },
+  );
 }

@@ -462,8 +462,6 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   as connected for features that check for a configured server.
 - **No discovery.** Browsers cannot send multicast DNS, so `ServerDiscoveryService.supported` is false
   and the discovery controls are hidden.
-- **Device name.** A page cannot read the device's name, so the first name is guessed from the browser
-  (iPhone, iPad, Android; `browser_web.dart`).
 - **Sharing and files.** Text goes to the browser's share sheet where there is one, and is copied
   otherwise. A backup export opens the share sheet or, without one, downloads.
 - **Offline start.** `web/sw.js` caches every file the app loads, fetching from the network first so a
