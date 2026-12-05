@@ -27,8 +27,10 @@ import fs from "fs";
 import path from "path";
 
 // The household port layout: 3000 is the web app over HTTP (PORT), and
-// Caddy gives the web app HTTPS on 3001 and this build HTTPS on 3002. That
-// leaves 3003 for this plain-HTTP port, which only Caddy connects to.
+// Caddy gives this build HTTPS on 3001 (server/caddy.ts). This plain-HTTP
+// port, which only Caddy connects to, is 3003 rather than 3002 so that
+// Caddyfiles written for the earlier layout, which forward to 3003, still
+// work.
 export const DEFAULT_FLUTTER_WEB_PORT = 3003;
 
 // Where the build is: MYTV_FLUTTER_WEB_DIR when set (a server that unpacked

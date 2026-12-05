@@ -136,8 +136,7 @@ is a page that needs no certificate.
   `PORT` and `FLUTTER_WEB_PORT`; the names and ports devices use are in Caddy's config, and a phone that
   scanned the QR code arrives at the LAN address, so its request does not name them either. So the
   server reads Caddy's running config from the admin interface (`GET /config/`) and takes the names and
-  port of the site that forwards to `FLUTTER_WEB_PORT` (and of the one that forwards to `PORT`, for the
-  web app). What Caddy is running is the truth, so it wins. When the admin interface does not answer
+  port of the site that forwards to `FLUTTER_WEB_PORT`. What Caddy is running is the truth, so it wins. When the admin interface does not answer
   (turned off, or Caddy in a container that does not expose it), the server uses the names and
   ports from `.env`, which are what `--caddyfile` builds its config from, so a Caddy set up that way
   agrees with them by construction.

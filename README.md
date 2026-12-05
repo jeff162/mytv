@@ -149,7 +149,7 @@ On iPhone and Android the installed app is the Flutter client's web build, serve
   npm run -s caddyfile > Caddyfile
   ```
 
-  The web app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`, and the phone app at the same names on port 3002. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `HTTPS_PORT` and `FLUTTER_WEB_HTTPS_PORT` change the ports. After changing any of them, print the Caddyfile again and reload Caddy.
+  The phone app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `FLUTTER_WEB_HTTPS_PORT` changes the port. The web app stays on plain HTTP at port 3000; to give it an HTTPS address too, set `HTTPS_PORT`. After changing any of them, print the Caddyfile again and reload Caddy.
 
   Each phone installs from the phone app's address. Keep that address the same, because the app's data belongs to the address it was installed from.
 

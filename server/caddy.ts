@@ -18,18 +18,26 @@
 
 import { DEFAULT_FLUTTER_WEB_PORT } from "./flutterWeb";
 
-// The household port layout (server/flutterWeb.ts): 3000 is the web app over
-// plain HTTP, Caddy serves it over HTTPS on 3001 and the Flutter build on
-// 3002, and 3003 is the Flutter build's plain-HTTP port.
+// The household port layout (server/flutterWeb.ts): the two ports a firewall
+// lets in are 3000, the web app over plain HTTP, and 3001, Caddy serving the
+// Flutter build over HTTPS. 3003 is the Flutter build's plain-HTTP port,
+// which only Caddy connects to.
+//
+// The web app has no HTTPS port unless HTTPS_PORT sets one. Desktops use it
+// in a browser over plain HTTP, which loses only the service worker (opening
+// while the server is unreachable, installing it as an app); a computer that
+// wants those installs the Flutter build, as a phone does. A household may
+// still give the web app HTTPS, and then has to trust Caddy's certificate on
+// each computer that uses it.
 export const DEFAULT_PORT = 3000;
-export const DEFAULT_HTTPS_PORT = 3001;
-export const DEFAULT_FLUTTER_WEB_HTTPS_PORT = 3002;
+export const DEFAULT_FLUTTER_WEB_HTTPS_PORT = 3001;
 
 export type HttpsSettings = {
   // The names devices use and Caddy issues certificates for: the server's
   // mDNS name (`<MDNS_NAME>.local`), and the name of its DNS record.
   names: string[];
-  httpsPort: number;
+  // The web app's HTTPS port, or null for none.
+  httpsPort: number | null;
   flutterWebHttpsPort: number;
   // Where Caddy forwards: the server's own plain-HTTP ports.
   port: number;
@@ -42,7 +50,9 @@ const HOST_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])
 // Unlike the server's own `Number(PORT) || 3000`, a value that does not parse
 // is an error rather than a quiet fallback to the default: a Caddyfile for a
 // port the household did not choose gives devices the wrong address.
-function readPort(env: NodeJS.ProcessEnv, key: string, fallback: number): number {
+function readPort(env: NodeJS.ProcessEnv, key: string, fallback: number): number;
+function readPort(env: NodeJS.ProcessEnv, key: string, fallback: null): number | null;
+function readPort(env: NodeJS.ProcessEnv, key: string, fallback: number | null): number | null {
   const raw = env[key]?.trim();
   if (!raw) return fallback;
   const port = Number(raw);
@@ -76,7 +86,7 @@ export function readHttpsSettings(env: NodeJS.ProcessEnv = process.env): HttpsSe
     : checkName(`${mdnsName}.home.arpa`, "MDNS_NAME");
   return {
     names: [...new Set([local, dns])],
-    httpsPort: readPort(env, "HTTPS_PORT", DEFAULT_HTTPS_PORT),
+    httpsPort: readPort(env, "HTTPS_PORT", null),
     flutterWebHttpsPort: readPort(env, "FLUTTER_WEB_HTTPS_PORT", DEFAULT_FLUTTER_WEB_HTTPS_PORT),
     port: readPort(env, "PORT", DEFAULT_PORT),
     flutterWebPort: readPort(env, "FLUTTER_WEB_PORT", DEFAULT_FLUTTER_WEB_PORT),
@@ -101,15 +111,15 @@ export function buildCaddyfile(settings: HttpsSettings): string {
       `\treverse_proxy 127.0.0.1:${upstream}`,
       "}",
     ].join("\n");
+  const { httpsPort } = settings;
   return [
     "# MyTV's Caddyfile, printed by `--caddyfile` from the server's .env.",
     "# Change the settings there and print it again rather than editing it.",
-    `# The web app: ${urls(settings.httpsPort)}`,
     `# The phone app (install from here): ${urls(settings.flutterWebHttpsPort)}`,
-    "",
-    site(settings.httpsPort, settings.port),
+    ...(httpsPort !== null ? [`# The web app: ${urls(httpsPort)}`] : []),
     "",
     site(settings.flutterWebHttpsPort, settings.flutterWebPort),
     "",
+    ...(httpsPort !== null ? [site(httpsPort, settings.port), ""] : []),
   ].join("\n");
 }

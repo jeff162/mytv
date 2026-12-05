@@ -14,7 +14,7 @@ test.after(() => {
   fs.rmSync(tempDir, { recursive: true, force: true });
 });
 
-test("the Caddyfile gives each app an HTTPS site on both names, forwarding to its port", () => {
+test("with HTTPS_PORT set, the Caddyfile gives each app an HTTPS site on both names, forwarding to its port", () => {
   const caddyfile = buildCaddyfile(
     readHttpsSettings({
       MDNS_NAME: "mytv",
@@ -29,14 +29,28 @@ test("the Caddyfile gives each app an HTTPS site on both names, forwarding to it
   assert.equal(
     sites,
     [
+      "mytv.local:4002, mytv-pi.home.arpa:4002 {",
+      "\ttls internal",
+      "\treverse_proxy 127.0.0.1:4003",
+      "}",
+      "",
       "mytv.local:4001, mytv-pi.home.arpa:4001 {",
       "\ttls internal",
       "\treverse_proxy 127.0.0.1:4000",
       "}",
-      "",
-      "mytv.local:4002, mytv-pi.home.arpa:4002 {",
+    ].join("\n"),
+  );
+});
+
+test("without settings, only the Flutter build has an HTTPS site", () => {
+  const caddyfile = buildCaddyfile(readHttpsSettings({ MDNS_NAME: "mytv" }));
+  const sites = caddyfile.replace(/^#.*\n/gm, "").trim();
+  assert.equal(
+    sites,
+    [
+      "mytv.local:3001, mytv.home.arpa:3001 {",
       "\ttls internal",
-      "\treverse_proxy 127.0.0.1:4003",
+      "\treverse_proxy 127.0.0.1:3003",
       "}",
     ].join("\n"),
   );
@@ -45,8 +59,8 @@ test("the Caddyfile gives each app an HTTPS site on both names, forwarding to it
 test("without settings, the household port layout on the .local and .home.arpa forms of the mDNS name", () => {
   assert.deepEqual(readHttpsSettings({ MDNS_NAME: "mytv-dev" }), {
     names: ["mytv-dev.local", "mytv-dev.home.arpa"],
-    httpsPort: 3001,
-    flutterWebHttpsPort: 3002,
+    httpsPort: null,
+    flutterWebHttpsPort: 3001,
     port: 3000,
     flutterWebPort: 3003,
   });
@@ -57,7 +71,7 @@ test("without settings, the household port layout on the .local and .home.arpa f
 test("a malformed name or port is refused, naming the setting", () => {
   for (const [env, setting] of [
     [{ HTTPS_NAME: "https://mytv.home.arpa" }, "HTTPS_NAME"],
-    [{ HTTPS_NAME: "mytv.home.arpa:3002" }, "HTTPS_NAME"],
+    [{ HTTPS_NAME: "mytv.home.arpa:3001" }, "HTTPS_NAME"],
     [{ MDNS_NAME: "my tv" }, "MDNS_NAME"],
     [{ HTTPS_PORT: "30o1" }, "HTTPS_PORT"],
     [{ FLUTTER_WEB_HTTPS_PORT: "70000" }, "FLUTTER_WEB_HTTPS_PORT"],
@@ -87,7 +101,7 @@ test("--caddyfile prints the file from .env without starting a server or opening
     ["--import", import.meta.resolve("tsx"), path.join(repoRoot, "server.ts"), "--caddyfile"],
     { cwd: tempDir, env, encoding: "utf8", timeout: 60_000 },
   );
-  assert.match(out, /^mytv\.local:3002, mytv-pi\.home\.arpa:3002 \{$/m);
+  assert.match(out, /^mytv\.local:3001, mytv-pi\.home\.arpa:3001 \{$/m);
   assert.deepEqual(fs.readdirSync(tempDir), [".env"]);
 });
 
