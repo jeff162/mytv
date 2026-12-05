@@ -15,6 +15,14 @@ and point out the conflict.
 - The exceptions are `stash` / `stash pop` (for example to look at the committed version and put the
   work back) and `rm` to delete a file, because both leave nothing that cannot be put right before a
   push. Never use git in a way that discards uncommitted work.
+- Nothing personal goes into the repository: no personally identifiable information of any kind
+  (names, email addresses, accounts), and no details of the owner's own setup (host names,
+  addresses, tailnet names, paths) seen in `notes/`, `.env` files or a session. Examples, test values
+  and docs use made-up values (`tv.home.arpa`, `192.168.1.50`, `/home/pat`). The repository is
+  public, and a real value in an example also reads as a recommended one. The owner's name, in the
+  authorship and copyright lines (SPDX headers, `author` and `maintainer` in `package.json`), is the
+  exception, and so is the project's own address there (`@duck.com`); copy them as they are. Any
+  other address of the owner's, such as one an agent's account or session shows, never goes in.
 - The user may edit files between prompts, so re-read a file before changing it rather than relying on
   a read from an earlier prompt.
 - Default delivery: make the change, run the relevant checks, report the result, and stop.
