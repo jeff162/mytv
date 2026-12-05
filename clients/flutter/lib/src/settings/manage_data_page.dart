@@ -409,7 +409,7 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
       intro: Text.rich(
         TextSpan(
           children: [
-            const TextSpan(text: 'You are about to import '),
+            const TextSpan(text: 'Importing '),
             TextSpan(
               text: '${widget.showCount}',
               style: TextStyle(
@@ -445,7 +445,7 @@ class _ImportStrategyDialogState extends State<_ImportStrategyDialog> {
         _OptionCard(
           title: 'Merge & Update',
           description:
-              'Add shows missing from your library. Update existing shows if the backup has more recent watch progress.',
+              'Add missing shows and update existing when the backup has more recent watch progress.',
           selected: _choice == _Choice.merge,
           enabled: true,
           onTap: () => setState(() => _choice = _Choice.merge),

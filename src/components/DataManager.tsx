@@ -6,6 +6,7 @@
 import React, { useState } from "react";
 import {
   ChevronLeft,
+  ChevronRight,
   LogIn,
   LogOut,
   Loader2,
@@ -419,7 +420,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               <p className="text-sm text-zinc-500 mb-6">
                 {incomingIsFull ? (
                   <>
-                    You are about to import a{" "}
+                    Importing a{" "}
                     <span className="font-bold text-indigo-600 dark:text-indigo-400">
                       full server backup
                     </span>{" "}
@@ -435,7 +436,7 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                   </>
                 ) : (
                   <>
-                    You are about to import{" "}
+                    Importing{" "}
                     <span className="font-bold text-indigo-600 dark:text-indigo-400">
                       {parsedData?.shows?.length || 0}
                     </span>{" "}
@@ -485,8 +486,8 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                     </div>
                     <div className="text-xs text-zinc-500 mt-1">
                       {incomingIsFull
-                        ? "Add what each profile is missing and keep the newer watch progress. Profiles not on this server are created. Where both have something else, this server's copy wins."
-                        : "Add shows missing from your library. Update existing shows if the backup has more recent watch progress."}
+                        ? "Merge backup into current data adding missing data. Where there are conflicts, the existing server version is retained."
+                        : "Add missing shows and update existing when the backup has more recent watch progress."}
                     </div>
                   </div>
                 </label>
@@ -587,14 +588,10 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
                 Backup is from a different MyTV install
               </h3>
               <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center">
-                The instance ID embedded in this backup doesn't match this server's. That usually
-                means it came from another MyTV instance — different machine, different database
-                file, or both.
-              </p>
-              <p className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed text-center mt-3">
-                Replace makes this server a new MyTV system with a new ID, because it will hold the
-                backup's data; devices that use it ask before switching. Merge & Update keeps this
-                server's ID.
+                This backup is from a different server. The backup can be used to replace this
+                server's data or it can be merged with the existing database. If you choose to
+                replace, this server will become a new MyTV system with a new system ID. Devices
+                that use it will ask before switching.
               </p>
               <div className="mt-4 grid grid-cols-2 gap-3 text-[10px] font-mono">
                 <div className="rounded-xl border border-zinc-200 dark:border-zinc-800 p-3">
@@ -644,9 +641,10 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
               </button>
               <button
                 onClick={proceedPastGuidWarning}
-                className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all"
+                className="px-5 py-2.5 rounded-xl font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all flex items-center gap-1"
               >
-                Continue
+                Next
+                <ChevronRight size={18} />
               </button>
             </div>
           </div>
