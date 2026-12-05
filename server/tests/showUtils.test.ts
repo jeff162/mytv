@@ -9,6 +9,8 @@ import {
   getWatchedProgressUpdate,
   hasAiredByDate,
   hasNewContent,
+  firstRegularSeason,
+  sortSeasonsByAirDate,
   storedSeasonEpisodes,
   todayCalendarDate,
 } from "../../src/lib/utils";
@@ -189,4 +191,18 @@ test("a season's stored episodes are read in the season route's shape", () => {
   assert.equal(storedSeasonEpisodes(tmdbData, 1), null);
   assert.equal(storedSeasonEpisodes(tmdbData, 4), null);
   assert.equal(storedSeasonEpisodes(null, 1), null);
+});
+
+test('a season named "Season N" with a subtitle is a regular season, not an extra', () => {
+  const seasons = [
+    { seasonNumber: 0, name: "Specials", airDate: "2018-03-01" },
+    { seasonNumber: 12, name: "Season 12 - The Final Chapter", airDate: "2017-01-03" },
+    { seasonNumber: 13, name: "Webisodes", airDate: "2016-01-01" },
+    { seasonNumber: 1, name: "Season 1", airDate: "2005-09-13" },
+  ];
+  assert.deepEqual(
+    sortSeasonsByAirDate(seasons).map((s) => s.seasonNumber),
+    [13, 0, 1, 12],
+  );
+  assert.equal(firstRegularSeason(seasons), 1);
 });

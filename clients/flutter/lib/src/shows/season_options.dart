@@ -16,7 +16,8 @@ class SeasonOption {
   final int number;
   final String label;
 
-  /// Specials (season 0) or a season TMDB names other than "Season N".
+  /// Specials (season 0) or a season whose TMDB name does not start with
+  /// "Season N".
   final bool isExtra;
 }
 
@@ -47,7 +48,10 @@ List<SeasonOption> seasonOptions(Map<String, Object?>? tmdbData) {
   final seasonsValue = tmdbData?['seasons'];
   if (seasonsValue is! List<dynamic>) return const [];
 
-  final defaultName = RegExp(r'^Season \d+$', caseSensitive: false);
+  // TMDB has no field for a season's kind, so the name decides, as in the
+  // web's `isExtraSeason`: a name that starts "Season N", with or without a
+  // subtitle ("Season 12 - The Final Chapter"), is a regular season.
+  final regularName = RegExp(r'^Season \d+\b', caseSensitive: false);
   final entries = <({SeasonOption option, DateTime? airDate})>[];
   for (final season in seasonsValue.whereType<Map>()) {
     final seasonMap = season.cast<String, Object?>();
@@ -67,7 +71,7 @@ List<SeasonOption> seasonOptions(Map<String, Object?>? tmdbData) {
         label: year == null ? base : '$base ($year)',
         isExtra:
             number == 0 ||
-            (name != null && name.isNotEmpty && !defaultName.hasMatch(name)),
+            (name != null && name.isNotEmpty && !regularName.hasMatch(name)),
       ),
       airDate: airDateText == null ? null : DateTime.tryParse(airDateText),
     ));

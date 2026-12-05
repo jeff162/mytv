@@ -147,15 +147,20 @@ export function getSeasonLabel(
 
 type PickerSeason = { airDate?: string | null; seasonNumber?: number; name?: string };
 
+// TMDB has no field for what kind of season a season is, only its number and
+// name, so the name decides: a season named anything but "Season N" is an
+// extra, and one that starts "Season N" and adds a subtitle ("Season 12 - The
+// Final Chapter") is still a regular season. Flutter's `seasonOptions`
+// follows the same rule.
 function isExtraSeason(s: PickerSeason): boolean {
   if (s.seasonNumber === 0) return true;
   const name = s.name?.trim();
-  return !!(name && !/^Season \d+$/i.test(name));
+  return !!(name && !/^Season \d+\b/i.test(name));
 }
 
 // Sort seasons for the progress picker. Extras (season_number 0
-// or any season whose name doesn't match the default "Season N"
-// pattern, e.g. "Specials" / "Flux") are grouped first, sorted by
+// or any season whose name doesn't start with "Season N",
+// e.g. "Specials" / "Flux") are grouped first, sorted by
 // air date among themselves; regular numbered seasons follow,
 // also air-date sorted with season_number as fallback.
 export function sortSeasonsByAirDate<T extends PickerSeason>(seasons: T[]): T[] {

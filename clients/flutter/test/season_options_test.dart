@@ -23,4 +23,25 @@ void main() {
     expect(firstRegularSeason(seasons), 1);
     expect(firstRegularSeason(seasonOptions({'seasons': const []})), isNull);
   });
+
+  test('a season named "Season N" with a subtitle is a regular season', () {
+    final seasons = seasonOptions({
+      'seasons': [
+        {'season_number': 0, 'name': 'Specials', 'air_date': '2018-03-01'},
+        {
+          'season_number': 12,
+          'name': 'Season 12 - The Final Chapter',
+          'air_date': '2017-01-03',
+        },
+        {'season_number': 1, 'name': 'Season 1', 'air_date': '2005-09-13'},
+      ],
+    });
+
+    expect(seasons.map((season) => season.label), [
+      'Specials (2018)',
+      'Season 1 (2005)',
+      'Season 12 - The Final Chapter (2017)',
+    ]);
+    expect(firstRegularSeason(seasons), 1);
+  });
 }
