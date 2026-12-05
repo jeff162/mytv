@@ -276,7 +276,7 @@ MYTV_SERVER_NAME=MyTV
 
 # Optional: let native/device clients copy the server TMDB key into local settings.
 # Unset/empty defaults to false.
-# PROVIDE_TMDB_KEY_TO_CLIENTS=true
+#PROVIDE_TMDB_KEY_TO_CLIENTS=true
 ```
 
 `PROVIDE_TMDB_KEY_TO_CLIENTS=true` is intended for trusted household deployments. When enabled, a Flutter/native client that connects to this server and has no local TMDB key can copy the server's `TMDB_API_KEY` into its own local settings, so it can keep using TMDB even when the server is unavailable. Clients should not automatically overwrite an existing local TMDB key.

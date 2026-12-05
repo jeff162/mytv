@@ -149,12 +149,12 @@ TMDB_WATCH_REGION=US
 GEMINI_API_KEY="your_gemini_api_key"      
       
 # Optional: Set a custom mDNS name (default is mytv.local)      
-# MDNS_NAME="mytv"      
+#MDNS_NAME="mytv"      
       
 # Optional: Enable Bonjour service-browser discovery.
 # Complains if multiple servers run on one network.      
 # Leave false unless you specifically want `_http._tcp` browsing support.      
-# ENABLE_BONJOUR=false
+#ENABLE_BONJOUR=false
 ```
 
 ## Important Usage Notes
