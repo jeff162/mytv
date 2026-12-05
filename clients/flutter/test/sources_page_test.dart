@@ -221,9 +221,22 @@ void main() {
     expect(calls.activated, ['directv']);
   });
 
-  testWidgets('the trash deletes on the second tap and cancels a suspend', (
-    tester,
-  ) async {
+  testWidgets('the trash deletes on the second tap', (tester) async {
+    _useTallView(tester);
+    final calls = _Calls();
+    await tester.pumpWidget(_page([_source('hulu', 'Hulu')], calls));
+
+    await tester.tap(find.byTooltip('Remove source'));
+    await tester.pump();
+    expect(calls.deleted, isEmpty);
+
+    await tester.tap(find.byTooltip('Tap again to delete'));
+    await tester.pump();
+    expect(calls.deleted, ['hulu']);
+    expect(calls.suspended, isEmpty);
+  });
+
+  testWidgets('the trash only cancels a waiting suspend', (tester) async {
     _useTallView(tester);
     final calls = _Calls();
     await tester.pumpWidget(_page([_source('hulu', 'Hulu')], calls));
@@ -235,11 +248,25 @@ void main() {
     await tester.tap(find.byTooltip('Remove source'));
     await tester.pump();
     expect(find.text('TAP AGAIN'), findsNothing);
+    expect(find.byTooltip('Tap again to delete'), findsNothing);
     expect(calls.deleted, isEmpty);
+    expect(calls.suspended, isEmpty);
+  });
 
-    await tester.tap(find.byTooltip('Tap again to delete'));
+  testWidgets('the tile only cancels a waiting delete', (tester) async {
+    _useTallView(tester);
+    final calls = _Calls();
+    await tester.pumpWidget(_page([_source('hulu', 'Hulu')], calls));
+
+    await tester.tap(find.byTooltip('Remove source'));
     await tester.pump();
-    expect(calls.deleted, ['hulu']);
+    expect(find.byTooltip('Tap again to delete'), findsOneWidget);
+
+    await tester.tap(find.text('Hulu'));
+    await tester.pump();
+    expect(find.byTooltip('Tap again to delete'), findsNothing);
+    expect(find.text('TAP AGAIN'), findsNothing);
+    expect(calls.deleted, isEmpty);
     expect(calls.suspended, isEmpty);
   });
 

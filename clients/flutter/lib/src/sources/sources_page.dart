@@ -148,6 +148,13 @@ class _SourcesPageState extends State<SourcesPage> {
       return;
     }
 
+    // A tap on the tile while its trash waits for a second tap only cancels
+    // that, so a missed second tap does not start a suspend instead.
+    if (_confirmingDeleteId == source.id) {
+      _clearConfirm();
+      return;
+    }
+
     if (!_isActive(source)) {
       var target = _toggleTarget(source);
       // A carried channel that is itself on is off because its provider
@@ -176,6 +183,11 @@ class _SourcesPageState extends State<SourcesPage> {
   }
 
   void _onTrashTap(LocalSource source) {
+    // Likewise a tap on the trash while the tile waits to suspend.
+    if (_confirmingSuspendId == _toggleTarget(source).id) {
+      _clearConfirm();
+      return;
+    }
     if (_confirmingDeleteId == source.id) {
       _clearConfirm();
       widget.onDelete(source);

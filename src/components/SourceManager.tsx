@@ -169,6 +169,14 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
     const suspendTarget = item.source.aliasForSourceId
       ? getEffectiveSource(item.source, sources)
       : item.source;
+
+    // A tap on the tile while its trash waits for a second tap only cancels
+    // that, so a missed second tap does not start a suspend instead.
+    if (confirmingDelete === item.source.id) {
+      setConfirmingDelete(null);
+      return;
+    }
+
     const isCurrentlyActive = getEffectiveActive(item.source, sources);
 
     if (!isCurrentlyActive) {
@@ -200,6 +208,12 @@ export default function SourceManager({ onClose }: { onClose: () => void }) {
 
   const handleTrashPress = (e: React.MouseEvent, source: Source) => {
     e.stopPropagation();
+    // Likewise a tap on the trash while the tile waits to suspend.
+    const suspendTarget = source.aliasForSourceId ? getEffectiveSource(source, sources) : source;
+    if (confirmingSuspend === suspendTarget.id) {
+      setConfirmingSuspend(null);
+      return;
+    }
     if (confirmingDelete === source.id) {
       setConfirmingDelete(null);
       deleteSource(source.id);
