@@ -25,9 +25,14 @@ reason each step is where it is. Caddy's config already comes from `.env`, print
 
 1. **Check the setup page's probes on real devices.** Confirm that a plain-HTTP page can tell a trusted
    certificate from an untrusted one and from a name that does not resolve
-   ([the setup page](#the-setup-page)), in Safari on an iPhone and in Chrome on Android. The page's
-   design depends on it: if a browser refuses the probes, the page falls back to a manual "Check again"
-   with no automatic redirect, and that is better known before it is built.
+   ([the setup page](#the-setup-page)), in Safari on an iPhone and in Chrome on Android, for both the
+   `.home.arpa` and the `.local` name. Also confirm that Caddy's certificate for the `.local` name
+   works on an iPhone, since a device whose `.home.arpa` name does not resolve installs from it. The
+   page's design depends on it: if a browser refuses the probes, the page falls back to a manual "Check
+   again" with no automatic redirect, and that is better known before it is built. A throwaway page
+   runs the probes and prints what each phone reports: `node --import tsx scripts/https-probe-check.ts`
+   on the server's machine (instructions at the top of the script). Record the results here, then
+   delete the script.
 2. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
    binary, write its config with the server's generator (`server/caddy.ts`), and settle
    `skip_install_trust`, the Windows firewall prompt and the licenses. Done before the device steps so that they are built and tested
@@ -95,13 +100,22 @@ is a page that needs no certificate.
   cannot share one port between the setup page and the HTTPS site in a way that helps: its
   `http_redirect` listener wrapper sends every plain-HTTP request on an HTTPS port to HTTPS, including
   those from devices that do not trust the certificate yet, which is exactly the case the page is for.
+- **The device installs from the `.home.arpa` name if it resolves there, and otherwise from
+  `.local`.** Caddy's sites answer on both (`--caddyfile`). The `.home.arpa` name also works over a
+  tailnet, but it needs a local DNS record, which most routers supplied by an internet provider cannot
+  make (it takes something like pfSense, Pi-hole or AdGuard Home). The `.local` name is the server's
+  mDNS name and needs no setup. So the page probes the `.home.arpa` name over plain HTTP on `PORT`; if
+  it answers, that is the name, and if not, the page uses `.local`. The page says nothing about the
+  choice: not that `.local` works only at home, and not what switching later would take. It is the
+  household's network that decides, and a caveat the household cannot act on is noise.
 - **A device that already trusts the certificate goes straight on.** The page probes the Flutter
-  build's HTTPS address with a `no-cors` fetch: it resolves when the device trusts the certificate and
-  fails when it does not. On success the page sends the device on to install the app instead of
-  showing the certificate steps. A second probe, to the same name over plain HTTP on `PORT`, tells the
-  two failures apart: if that also fails, the name does not resolve (the DNS record is missing or the
-  device is off the home network), so the page says that rather than blaming the certificate. Both
-  probes are untested; step 1 of the [build order](#build-order) checks them on iPhone and Android.
+  build's HTTPS address on the chosen name with a `no-cors` fetch: it resolves when the device trusts
+  the certificate and fails when it does not. On success the page sends the device on to install the
+  app instead of showing the certificate steps. A probe to the same name over plain HTTP on `PORT`
+  tells the two failures apart: if that also fails, the name does not resolve, so the page says that
+  rather than blaming the certificate. With the `.local` fallback this happens only when neither name
+  resolves (mDNS blocked, such as on guest Wi-Fi with client isolation). The probes are untested; step
+  1 of the [build order](#build-order) checks them on iPhone and Android.
 - **For a device that does not trust it yet**, in order:
   - a "Download certificate" link (the route below);
   - the steps for the device's platform, chosen from the browser. On iPhone the last step is easy to
@@ -118,9 +132,9 @@ is a page that needs no certificate.
   ([server-packages.md](server-packages.md#command-line-tools)), which reads it from Caddy without
   going through a browser, or the desktop app's window.
 - **The page asks Caddy for the HTTPS addresses, and falls back to `.env`.** MyTV only listens on
-  `PORT` and `FLUTTER_WEB_PORT`; the name and ports devices use are in Caddy's config, and a phone that
+  `PORT` and `FLUTTER_WEB_PORT`; the names and ports devices use are in Caddy's config, and a phone that
   scanned the QR code arrives at the LAN address, so its request does not name them either. So the
-  server reads Caddy's running config from the admin interface (`GET /config/`) and takes the name and
+  server reads Caddy's running config from the admin interface (`GET /config/`) and takes the names and
   port of the site that forwards to `FLUTTER_WEB_PORT` (and of the one that forwards to `PORT`, for the
   web app). What Caddy is running is the truth, so it wins. When the admin interface does not answer
   (turned off, or Caddy in a container that does not expose it), the server uses the names and
@@ -131,8 +145,8 @@ is a page that needs no certificate.
 
 The desktop app's window, and the React app's Settings on the server's own machine, show a QR code
 for the setup page, so a phone scans it rather than typing an address. The code uses the machine's LAN
-address rather than the `home.arpa` name, so it works even when the DNS record is wrong, and the page's
-probe then reports that. It is generated each time it is shown, so a changed LAN address is no
+address rather than either name, so it works even when neither resolves, and the page's probes then
+choose the name or report that neither works. It is generated each time it is shown, so a changed LAN address is no
 problem.
 
 ### The certificate route
