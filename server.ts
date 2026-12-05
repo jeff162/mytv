@@ -166,7 +166,9 @@ async function startServer() {
       throw new Error(`Production assets not found in ${distPath}`);
     }
     app.use(express.static(distPath));
-    app.get("/{*path}", (req, res) => res.sendFile(path.join(distPath, "index.html")));
+    // By name with `root`, as in server/routes/imageProxy.ts, so an install under a hidden folder
+    // (~/.local/...) is not refused.
+    app.get("/{*path}", (req, res) => res.sendFile("index.html", { root: distPath }));
   }
 
   const server = app.listen(PORT, "0.0.0.0", () => {

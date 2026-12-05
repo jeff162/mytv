@@ -53,9 +53,13 @@ router.get("/api/image-proxy", async (req, res) => {
 
   const fileName = `${hash}.${ext}`;
   const filePath = path.join(CACHE_DIR, fileName);
+  // Sent by name from the cache folder as root, not by full path: `send` refuses any path with a
+  // folder whose name starts with a dot, and checks only the part below the root. The headless
+  // Linux package keeps the cache in ~/.local/share/mytv, where every poster answered 404.
+  const sendCached = () => res.sendFile(fileName, { root: path.resolve(CACHE_DIR) });
 
   if (fs.existsSync(filePath)) {
-    return res.sendFile(filePath);
+    return sendCached();
   }
 
   try {
@@ -63,7 +67,7 @@ router.get("/api/image-proxy", async (req, res) => {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const buffer = Buffer.from(await response.arrayBuffer());
     fs.writeFileSync(filePath, buffer);
-    res.sendFile(filePath);
+    sendCached();
   } catch (e) {
     console.error(`Image proxy failed for ${url}:`, e);
     res.redirect(url); // Fallback to original URL
