@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/contacts/friend_network_sheet.dart';
+import 'package:mytv_flutter/src/generated/shared_messages.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/recommendations/share_bundle.dart';
 import 'package:mytv_flutter/src/recommendations/share_import_service.dart';
@@ -66,6 +67,52 @@ void main() {
       'name': 'Jamie',
       'profileId': 'profile-1',
     });
+  });
+
+  // An invite is checked when imported, not only on Save.
+  testWidgets('an invite from a friend already added is refused at once', (
+    tester,
+  ) async {
+    final added = <FriendDraft>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: FriendNetworkSheet(
+            profileId: 'me',
+            profileName: 'Jamie',
+            loadData: () async => (
+              contacts: [contact('Sally', friendProfileId: 'sally')],
+              recommenders: const <LocalRecommender>[],
+              titleOf: (LocalRecommender _) => null,
+            ),
+            onAddFriend: (draft) async {
+              added.add(draft);
+              return null;
+            },
+            onRenameFriend: (_, _) async {},
+            onLinkRecommenders: (_, _) async {},
+            onDeleteFriend: (_) async {},
+            checkShareCode: (_) async => const DamagedShareCode(),
+            importShareCode: (_) async => 0,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('IMPORT'));
+    await tester.tap(find.text('IMPORT'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byType(TextField),
+      buildFriendInvite(name: 'Sal', profileId: 'sally'),
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.text('Import'));
+    await tester.tap(find.text('Import'));
+    await tester.pumpAndSettle();
+    expect(find.text(SharedMessages.friendExists('Sally')), findsOneWidget);
+    expect(find.text('Save Friend'), findsNothing);
+    expect(added, isEmpty);
   });
 
   group('Add Friend', () {

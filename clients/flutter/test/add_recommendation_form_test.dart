@@ -75,6 +75,7 @@ void main() {
             checkShareCode: (_) async => const DamagedShareCode(),
             onAddSource: (_) async {},
             importShareCode: (_) async => 0,
+            checkFriendInvite: (_) async => null,
             householdInbox: const [],
             onAcceptInboxItem: (_) {},
             onDeclineInboxItem: (_) {},

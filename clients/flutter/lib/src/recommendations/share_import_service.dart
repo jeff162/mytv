@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:uuid/uuid.dart';
 
+import '../contacts/friend_check.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
 import '../shows/show_payload_helper.dart';
@@ -244,6 +245,17 @@ class ShareImportService {
       senderId: senderId,
       bundle: bundle,
       kinds: [for (final show in bundle.shows) context.classify(show)],
+    );
+  }
+
+  /// Why a pasted invite's [friendProfileId] can't be added as a friend of
+  /// the active profile, or null when it can ([addFriendRefusal]).
+  Future<String?> checkFriendInvite(String friendProfileId) async {
+    final profileId = await _profileId();
+    return addFriendRefusal(
+      friendProfileId: friendProfileId,
+      ownProfileId: profileId,
+      contacts: await database.getContacts(profileId: profileId),
     );
   }
 

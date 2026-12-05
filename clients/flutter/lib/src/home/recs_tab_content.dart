@@ -46,6 +46,7 @@ class RecsTabContent extends StatefulWidget {
     required this.onOpenFriendNetwork,
     required this.checkShareCode,
     required this.importShareCode,
+    required this.checkFriendInvite,
     required this.onAddSource,
     required this.householdInbox,
     this.householdInboxOffline = false,
@@ -89,6 +90,7 @@ class RecsTabContent extends StatefulWidget {
   final Future<ShareImportCheck> Function(Map<String, Object?> code)
   checkShareCode;
   final Future<int> Function(ShareImportPreview preview) importShareCode;
+  final Future<String?> Function(String friendProfileId) checkFriendInvite;
 
   /// Makes a service a source, from a card's Where to watch dialog.
   final Future<void> Function(String name) onAddSource;
@@ -194,6 +196,7 @@ class _RecsTabContentState extends State<RecsTabContent> {
           ImportRecommendationPanel(
             checkShareCode: widget.checkShareCode,
             importShareCode: widget.importShareCode,
+            checkFriendInvite: widget.checkFriendInvite,
             onAddFriend: widget.onOpenFriendNetwork,
             onClose: () {
               if (mounted) setState(() => _panel = _RecsPanel.none);

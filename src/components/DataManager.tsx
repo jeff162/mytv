@@ -25,6 +25,8 @@ import { ContactSheet } from "./ContactSheet";
 import { parseImportBundle } from "../lib/bundleUtils";
 import { todayCalendarDate } from "../lib/utils";
 import { SHARED_MESSAGES } from "../lib/sharedMessages";
+import { addFriendRefusal } from "../lib/friendCheck";
+import { useRecs } from "../lib/RecsContext";
 
 type ExportStrategy = "all" | "shows" | "full" | "recommendations";
 
@@ -53,6 +55,7 @@ function buildBackupFilename(opts: {
 
 export default function DataManager({ onClose }: { onClose: () => void }) {
   const { activeProfile, serverConfig } = useAuth();
+  const { contacts } = useRecs();
   const toast = useToast();
   const [exporting, setExporting] = useState(false);
   const [importing, setImporting] = useState(false);
@@ -155,6 +158,11 @@ export default function DataManager({ onClose }: { onClose: () => void }) {
   // pre-check and then the strategy modal.
   const routeParsedBundle = (data: any) => {
     if (data.type === "mytv-friend-invite") {
+      const refusal = addFriendRefusal(data.profileId, activeProfile?.id, contacts);
+      if (refusal) {
+        toast.error(refusal);
+        return;
+      }
       setContactAddContext({
         name: data.name || "",
         profileId: data.profileId || "",

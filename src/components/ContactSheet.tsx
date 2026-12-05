@@ -30,6 +30,7 @@ import type { Contact } from "../lib/types";
 import { MediaTypeBadge } from "./MediaType";
 import { offerToAddSender } from "../lib/unknownSender";
 import { SHARED_MESSAGES } from "../lib/sharedMessages";
+import { addFriendRefusal } from "../lib/friendCheck";
 
 export const ContactSheet = ({
   isOpen,
@@ -134,16 +135,9 @@ export const ContactSheet = ({
     if (!newName) return;
     setError(null);
 
-    if (activeProfile?.id && newProfileId && activeProfile.id === newProfileId) {
-      setError("You cannot add yourself to your friend network.");
-      return;
-    }
-
-    const existingByProfile = newProfileId
-      ? contacts.find((c) => c.friendProfileId === newProfileId)
-      : undefined;
-    if (existingByProfile) {
-      setError(`${existingByProfile.name} is already in your Friend Network!`);
+    const refusal = addFriendRefusal(newProfileId, activeProfile?.id, contacts);
+    if (refusal) {
+      setError(refusal);
       return;
     }
 
@@ -246,6 +240,11 @@ export const ContactSheet = ({
         return;
       }
       if (parsedData?.type === "mytv-friend-invite") {
+        const refusal = addFriendRefusal(parsedData.profileId, activeProfile?.id, contacts);
+        if (refusal) {
+          setError(refusal);
+          return;
+        }
         setIsImporting(false);
         setImportPayload("");
         setIsAdding(true);

@@ -3732,6 +3732,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           _showFriendNetworkSheet(data.session, draft),
       checkShareCode: _shareImportService.check,
       importShareCode: _importShareCode,
+      checkFriendInvite: _shareImportService.checkFriendInvite,
       onAddSource: _addStreamingSource,
       householdInbox: _householdInbox.items,
       householdInboxOffline: _householdInbox.offline,

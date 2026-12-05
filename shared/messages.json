@@ -6,6 +6,8 @@
   "shareOwn": "You generated this bundle, there is nothing to import.",
   "shareUnknownMediaType": "The bundle contains an unknown Media Type. It may be from a more recent version. Update MyTV and try again.",
   "shareUnknownSender": "This recommendation is from {name}, who isn't in your Friend Network yet. Add them? After adding them, click Import again.",
+  "friendSelf": "You cannot add yourself to your friend network.",
+  "friendExists": "{name} is already in your Friend Network!",
   "backupOlder": "This backup is from an older version of MyTV and can't be restored.",
   "backupNewer": "This backup was made by a newer version of MyTV. Update MyTV to restore it.",
   "backupFormatUnknown": "This backup's format isn't recognized.",

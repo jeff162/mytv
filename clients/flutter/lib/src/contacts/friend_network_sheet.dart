@@ -6,6 +6,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
+import 'friend_check.dart';
 import '../generated/shared_messages.dart';
 import '../home/page_header.dart';
 import '../local/local_models.dart';
@@ -241,6 +242,15 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
       case BackupBundle():
         setState(() => _importError = backupImportMessage);
       case FriendInviteBundle(:final name, :final profileId):
+        final refusal = addFriendRefusal(
+          friendProfileId: profileId,
+          ownProfileId: widget.profileId,
+          contacts: _data?.contacts ?? const [],
+        );
+        if (refusal != null) {
+          setState(() => _importError = refusal);
+          return;
+        }
         _closeImportForm();
         _fillAddForm(FriendDraft(name: name, friendProfileId: profileId));
         _openAddForm();
@@ -371,21 +381,13 @@ class _FriendNetworkSheetState extends State<FriendNetworkSheet> {
     final friendProfileId = _profileIdController.text.trim();
     if (name.isEmpty) return;
 
-    if (friendProfileId.isNotEmpty && friendProfileId == widget.profileId) {
-      setState(
-        () => _error = 'You cannot add yourself to your friend network.',
-      );
-      return;
-    }
-    final existing = friendProfileId.isEmpty
-        ? null
-        : contacts
-              .where((contact) => contact.friendProfileId == friendProfileId)
-              .firstOrNull;
-    if (existing != null) {
-      setState(
-        () => _error = '${existing.name} is already in your Friend Network!',
-      );
+    final refusal = addFriendRefusal(
+      friendProfileId: friendProfileId,
+      ownProfileId: widget.profileId,
+      contacts: contacts,
+    );
+    if (refusal != null) {
+      setState(() => _error = refusal);
       return;
     }
 

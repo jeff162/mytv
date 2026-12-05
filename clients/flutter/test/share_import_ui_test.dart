@@ -51,10 +51,12 @@ void main() {
     late List<FriendDraft> friendDrafts;
     late List<ShareImportPreview> imported;
     late ShareImportCheck checkResult;
+    String? inviteRefusal;
 
     Future<void> pumpPanel(WidgetTester tester) async {
       friendDrafts = [];
       imported = [];
+      inviteRefusal = null;
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -64,6 +66,7 @@ void main() {
                 imported.add(preview);
                 return 2;
               },
+              checkFriendInvite: (_) async => inviteRefusal,
               onAddFriend: friendDrafts.add,
               onClose: () {},
             ),
@@ -85,6 +88,16 @@ void main() {
       await paste(tester, 'Add me!\n$invite');
       expect(friendDrafts.single.name, 'Carol');
       expect(friendDrafts.single.friendProfileId, 'carol-profile');
+    });
+
+    testWidgets('an invite from a friend already added is refused at once', (
+      tester,
+    ) async {
+      await pumpPanel(tester);
+      inviteRefusal = 'Carol is already in your Friend Network!';
+      await paste(tester, invite);
+      expect(find.text(inviteRefusal!), findsOneWidget);
+      expect(friendDrafts, isEmpty);
     });
 
     testWidgets('a code damaged on the way is refused', (tester) async {

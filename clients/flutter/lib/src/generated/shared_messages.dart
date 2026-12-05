@@ -20,6 +20,11 @@ abstract final class SharedMessages {
       "This recommendation is from {name}, who isn't in your Friend Network yet. Add them? After adding them, click Import again.";
   static String shareUnknownSender(Object name) =>
       shareUnknownSenderTemplate.replaceAll('{name}', '$name');
+  static const friendSelf = "You cannot add yourself to your friend network.";
+  static const friendExistsTemplate =
+      "{name} is already in your Friend Network!";
+  static String friendExists(Object name) =>
+      friendExistsTemplate.replaceAll('{name}', '$name');
   static const backupOlder =
       "This backup is from an older version of MyTV and can't be restored.";
   static const backupNewer =
@@ -46,6 +51,8 @@ abstract final class SharedMessages {
     'shareOwn': shareOwn,
     'shareUnknownMediaType': shareUnknownMediaType,
     'shareUnknownSender': shareUnknownSenderTemplate,
+    'friendSelf': friendSelf,
+    'friendExists': friendExistsTemplate,
     'backupOlder': backupOlder,
     'backupNewer': backupNewer,
     'backupFormatUnknown': backupFormatUnknown,

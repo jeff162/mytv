@@ -23,6 +23,7 @@ class ImportRecommendationPanel extends StatefulWidget {
     super.key,
     required this.checkShareCode,
     required this.importShareCode,
+    required this.checkFriendInvite,
     required this.onAddFriend,
     required this.onClose,
   });
@@ -32,6 +33,10 @@ class ImportRecommendationPanel extends StatefulWidget {
 
   /// Returns how many recommendations were added.
   final Future<int> Function(ShareImportPreview preview) importShareCode;
+
+  /// Why an invite's profile id can't be added as a friend, or null when it
+  /// can, so a refused invite is refused here rather than on Save.
+  final Future<String?> Function(String friendProfileId) checkFriendInvite;
 
   /// Opens Friend Network's Add Friend form filled in from an invite, or
   /// with an unknown sender's name and profile id.
@@ -102,6 +107,12 @@ class _ImportRecommendationPanelState extends State<ImportRecommendationPanel> {
       case BackupBundle():
         setState(() => _error = backupImportMessage);
       case FriendInviteBundle(:final name, :final profileId):
+        final refusal = await widget.checkFriendInvite(profileId);
+        if (!mounted) return;
+        if (refusal != null) {
+          setState(() => _error = refusal);
+          return;
+        }
         _payloadController.clear();
         widget.onAddFriend(FriendDraft(name: name, friendProfileId: profileId));
         widget.onClose();

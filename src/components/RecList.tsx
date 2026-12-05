@@ -35,6 +35,7 @@ import PageHeader from "./PageHeader";
 import { FilterEmptyState, PageFilterButton } from "./PageFilter";
 import { filterRecommendations } from "../lib/pageFilter";
 import { usePageFilter } from "../lib/usePageFilter";
+import { addFriendRefusal } from "../lib/friendCheck";
 import { importPreviewParts, joinPhrases, parseImportBundle } from "../lib/bundleUtils";
 import {
   getDisplaySourceName,
@@ -685,6 +686,11 @@ export default function RecList() {
       const parsedData = parseImportBundle(payload);
 
       if (parsedData?.type === "mytv-friend-invite") {
+        const refusal = addFriendRefusal(parsedData.profileId, activeProfile?.id, contacts);
+        if (refusal) {
+          setImportError(refusal);
+          return;
+        }
         setContactAddContext({
           name: parsedData.name || "",
           profileId: parsedData.profileId || "",
