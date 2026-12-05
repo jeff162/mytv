@@ -31,6 +31,7 @@ import { MediaTypeBadge } from "./MediaType";
 import { offerToAddSender } from "../lib/unknownSender";
 import { SHARED_MESSAGES } from "../lib/sharedMessages";
 import { addFriendRefusal } from "../lib/friendCheck";
+import { copyText } from "../lib/clipboard";
 
 export const ContactSheet = ({
   isOpen,
@@ -194,34 +195,9 @@ export const ContactSheet = ({
   };
 
   const copyToClipboard = async (text: string, type: string) => {
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        // Avoid scrolling
-        textArea.style.top = "0";
-        textArea.style.left = "0";
-        textArea.style.position = "fixed";
-
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-
-        try {
-          document.execCommand("copy");
-        } catch (err) {
-          console.error("Failed to copy via execCommand", err);
-        }
-
-        document.body.removeChild(textArea);
-      }
-      setCopied(type);
-      setTimeout(() => setCopied(null), 2000);
-    } catch (e) {
-      console.error("Failed to copy", e);
-    }
+    if (!(await copyText(text))) return;
+    setCopied(type);
+    setTimeout(() => setCopied(null), 2000);
   };
 
   const handleImportSubmit = async (e: React.FormEvent) => {

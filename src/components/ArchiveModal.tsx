@@ -15,6 +15,7 @@ import { MAX_RATING, nextRating, ratingLabel } from "../lib/showRating";
 import type { ShowStatus, ShowUpdate } from "../lib/types";
 import { isMovie } from "../lib/titleIdentity";
 import { watchedOnSuggestions } from "../lib/movieAvailability";
+import { copyText } from "../lib/clipboard";
 import ServicePicker from "./ServicePicker";
 
 interface ArchiveModalProps {
@@ -102,7 +103,7 @@ export default function ArchiveModal({
     }
   };
 
-  const handleShare = () => {
+  const handleShare = async () => {
     const heading = mode === "archive" || show.isArchived ? "Just finished" : "Reviewing";
     const label = ratingLabel(rating);
     const text = [
@@ -112,7 +113,7 @@ export default function ArchiveModal({
       "",
       "Shared via MyTV",
     ].join("\n");
-    navigator.clipboard.writeText(text);
+    if (!(await copyText(text))) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

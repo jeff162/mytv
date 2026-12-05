@@ -18,6 +18,7 @@ import { alreadyHasLabel, householdSendMessage } from "../lib/householdShare";
 import { countSentToFriend, sentSummary, type SentRecord } from "../lib/sentRecord";
 import type { HouseholdRecipient, ShareBundle } from "../lib/types";
 import { MediaTypeBadge } from "./MediaType";
+import { copyText } from "../lib/clipboard";
 
 export const ShareModal = ({
   isOpen,
@@ -276,35 +277,10 @@ export const ShareModal = ({
 
   const copyToClipboard = async () => {
     // The server's message already lists the shows and says how to import it.
-    const text = payload;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        textArea.style.top = "0";
-        textArea.style.left = "0";
-        textArea.style.position = "fixed";
-
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-
-        try {
-          document.execCommand("copy");
-        } catch (err) {
-          console.error("Failed to copy via execCommand", err);
-        }
-
-        document.body.removeChild(textArea);
-      }
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-      recordSend();
-    } catch (e) {
-      console.error("Failed to copy", e);
-    }
+    if (!(await copyText(payload))) return;
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+    recordSend();
   };
 
   if (!isOpen) return null;
