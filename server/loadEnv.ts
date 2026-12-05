@@ -14,8 +14,8 @@
 //
 // MYTV_ENV_FILE names the file instead of `.env` in the working directory.
 // The headless Linux packages' `mytv` command sets it, because their settings
-// are not in the folder the server runs from (docs/backlog/server-packages.md
-// → "Where things live").
+// are not in the folder the server runs from (docs/architecture.md
+// → "Headless Linux server packages").
 
 import dotenv from "dotenv";
 

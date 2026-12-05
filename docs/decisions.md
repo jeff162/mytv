@@ -402,7 +402,8 @@ device's comparison is there so the user sees the collision.
 - **The household server is what a household installs.** Phones need one to install the web build
   from, and it is optionally their sync and backup partner. On Windows and Mac it is the Electron
   desktop app, which Linux desktops can use too. Linux servers and Raspberry Pis want a headless
-  package instead (`docs/backlog/server-packages.md`), because Electron needs a desktop session.
+  package instead (`docs/architecture.md` → "Headless Linux server packages"), because Electron needs
+  a desktop session.
 - **Caddy is part of the setup, not an extra.** An installed web app opens offline only from an HTTPS
   address, and Caddy on the server machine provides it. The desktop app bundles Caddy
   (`docs/backlog/laptop-provisioning.md`), and the app helps each device install Caddy's certificate

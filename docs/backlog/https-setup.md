@@ -6,9 +6,9 @@ the app for getting each device to trust Caddy's certificate before it installs 
 app needs no HTTPS ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
 
 Caddy is part of a household's setup ([ADR-023](../decisions.md)): the desktop app is meant to bundle
-it ([laptop-provisioning.md](laptop-provisioning.md)) and the headless Linux package to install it
-([server-packages.md](server-packages.md)). This file covers what every setup shares: choosing an
-address, and getting each device to trust Caddy's certificate.
+it ([laptop-provisioning.md](laptop-provisioning.md)), and the headless Linux packages already do
+([architecture.md](../architecture.md#headless-linux-server-packages)). This file covers what every
+setup shares: choosing an address, and getting each device to trust Caddy's certificate.
 
 The owner's own setup already works, so this is for making it repeatable for others. The owner's
 working notes are in `notes/config-notes.md`, which is kept out of the repository (`notes/` is in
@@ -16,35 +16,33 @@ working notes are in `notes/config-notes.md`, which is kept out of the repositor
 
 ## Build order
 
-This work is spread over three files, because each server setup has its own: this one for what every
-setup shares, [laptop-provisioning.md](laptop-provisioning.md) for the desktop app and
-[server-packages.md](server-packages.md) for headless Linux. This is the order to build it in, and the
-reason each step is where it is. Caddy's config already comes from `.env`, printed by `--caddyfile`
-([architecture.md](../architecture.md#local-app-hosting-household-instance)). Steps 1 and 2 put Caddy
-on every kind of server; 3 to 8 set up devices. Remove a step when it is done.
+This work is spread over two files: this one for what every setup shares, and
+[laptop-provisioning.md](laptop-provisioning.md) for the desktop app. The headless Linux packages are
+built ([architecture.md](../architecture.md#headless-linux-server-packages)). This is the order to build
+it in, and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
+`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1 puts
+Caddy in the desktop app; 2 to 7 set up devices. Remove a step when it is done.
 
 1. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
-   binary, run it with the server's code from step 2, and settle `skip_install_trust` on Windows and
-   Mac, the Windows firewall prompt and the licenses. Done before the device steps so that they are
+   binary, run it with the server's code the Linux packages use, and settle `skip_install_trust` on
+   Windows and Mac, the Windows firewall prompt and the licenses. Done before the device steps so that they are
    built and tested against the setup most households will have.
-2. **The headless Linux package** ([server-packages.md](server-packages.md)): the server bundle, the
-   bundled Caddy the server runs (shared with step 1), `--systemd-unit`, and the `.deb` and tarball.
-   It needs no other step, so it can run alongside step 1 or the device steps, but it comes before the
-   device steps finish so that they are tested on both kinds of server.
-3. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
+2. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
    Caddy's config for the HTTPS addresses and choose the name devices are given, the certificate route
-   and `--certificate-fingerprint`. Every later step uses it.
-4. **The certificate panel** ([installing the certificate](#installing-the-certificate)): the link on
+   and `--certificate-fingerprint` (a print-and-exit option in `server/commandLine.ts`, which prints
+   SHA-256 and SHA-1 and says whether the fingerprint matches the one the server remembers, from
+   [below](#when-caddys-certificate-changes)). Every later step uses it.
+3. **The certificate panel** ([installing the certificate](#installing-the-certificate)): the link on
    the Flutter build's first screen, the panel with steps for each kind of device, and the same panel in
    both apps' Settings. Then check on an iPhone that trusting the certificate before Add to Home Screen
    gives the installed app MyTV's icon, and that Caddy's certificate for the `.local` name works.
-5. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
-   user-installed certificates. Small, and tested on the same Android device as step 4.
-6. **The QR code** in the desktop app's window and in Settings on the server's own machine.
-7. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+4. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
+   user-installed certificates. Small, and tested on the same Android device as step 3.
+5. **The QR code** in the desktop app's window and in Settings on the server's own machine.
+6. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice and the hint in the unreachable message. Last of the device steps because it
    matters only once devices rely on the ones before.
-8. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+7. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 
@@ -147,9 +145,9 @@ each time it is shown.
 - **Show the certificate's fingerprint.** On a first visit the panel arrives over the connection in
   question, so a certificate swapped on the way could come with a matching page. The risk is small at
   home, and the fingerprint lets a careful user compare it with one read on the server's machine:
-  `--certificate-fingerprint` ([server-packages.md](server-packages.md#command-line-tools)), which reads
-  it from Caddy without going through a browser, or the desktop app's window. Show SHA-256 and SHA-1,
-  because Windows shows only SHA-1 (as *Thumbprint*), and the name and expiry date beneath them.
+  `--certificate-fingerprint`, which reads it from Caddy's admin interface without going through a
+  browser, or the desktop app's window. Show SHA-256 and SHA-1, because Windows shows only SHA-1 (as
+  *Thumbprint*), and the name and expiry date beneath them.
 
 #### The panel's wording
 

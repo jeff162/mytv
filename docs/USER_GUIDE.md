@@ -10,6 +10,8 @@
 
 - [Linux](#linux)
 
+- [Linux Server (no desktop)](#linux-server-no-desktop)
+
 - [Configuration (.env)](#configuration)
 
 - [Where is My Data?](#where-is-my-data)
@@ -92,7 +94,43 @@ Edit `~/.config/MyTV/.env` and add your specific settings (see [Configuration](#
 
 - **.deb**: Launch **MyTV** from your applications menu.
 
-- This version of MyTV requires an x-display. To start this on a headless system or to run it from a ssh connection use the [built from source version](./DEVELOPMENT.md).
+- This version of MyTV requires an x-display. To run MyTV on a system without a desktop or from an ssh connection, use the [Linux server package](#linux-server-no-desktop).
+
+## Linux Server (no desktop)
+
+For a Linux machine or Raspberry Pi without a desktop, use the `mytv-server` package. It includes everything it needs, including Caddy for the HTTPS address phones install the app from. A Raspberry Pi needs the 64-bit version of Raspberry Pi OS.
+
+Download it from the [Releases](https://github.com/jeff162/mytv/releases/latest) page: `arm64` for a Raspberry Pi, `amd64` or `x64` for most other machines.
+
+### A. Installable (.deb)
+
+1. Install the package: `sudo apt install ./mytv-server_*.deb`. MyTV starts right away, and at every boot.
+
+2. Add your [TMDB key](#getting-a-tmdb-api-key) to `/etc/mytv/mytv.env`: `sudo nano /etc/mytv/mytv.env`.
+
+3. Restart MyTV: `sudo systemctl restart mytv`.
+
+The data is kept in `/var/lib/mytv`. Its log is shown by `journalctl -u mytv`.
+
+### B. Tarball (other distributions)
+
+1. Unpack it where the program should live: `tar -xzf mytv-server-*.tar.gz`.
+
+2. Create the data folder and its settings, and add your [TMDB key](#getting-a-tmdb-api-key) to the `.env`: `mkdir -p ~/.local/share/mytv && cp mytv-server-*/.env.example ~/.local/share/mytv/.env`.
+
+3. Start MyTV: `mytv-server-*/bin/mytv`.
+
+4. To start it at boot, print its systemd unit with `mytv-server-*/bin/mytv --systemd-unit` and follow the instructions at the top.
+
+To upgrade, replace the unpacked folder with the new one. The data stays in `~/.local/share/mytv`.
+
+### Moving From a Git Checkout
+
+1. Stop MyTV and remove it from PM2: `pm2 delete mytv && pm2 save`.
+
+2. Copy `mytv.db` and `.env` from the checkout to where the package keeps them: for the `.deb`, stop the service (`sudo systemctl stop mytv`), copy `mytv.db` to `/var/lib/mytv` and `.env` to `/etc/mytv/mytv.env`, run `sudo chown mytv:mytv /var/lib/mytv/mytv.db`, then start it again (`sudo systemctl start mytv`). For the tarball, copy both into `~/.local/share/mytv`. The `cache` folder doesn't need to be copied.
+
+3. If phones already use a Caddy you set up yourself, either keep it, by adding `RUN_BUNDLED_CADDY=false` to the settings, or stop it and let MyTV run its own. MyTV's own Caddy has a new certificate, so each phone then needs to trust it again.
 
 ## Configuration
 
@@ -156,6 +194,8 @@ By default, this is located at:
 - **macOS:** `~/Library/Application Support/MyTV`
 
 - **Linux:** `~/.config/MyTV`
+
+- **Linux server package:** `/var/lib/mytv` for the `.deb` (settings in `/etc/mytv/mytv.env`), or `~/.local/share/mytv` for the tarball.
 
 **To Back up the data:** Just copy this folder! (Note: The `cache` directory does not need to be backed-up. While the app tries to keep this clean, it can safely be deleted anytime if it seems bloated.)
 

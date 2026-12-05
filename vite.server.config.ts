@@ -4,8 +4,8 @@
  */
 
 // The server as one file that runs on plain Node (`npm run build:server`), for the headless Linux
-// packages (docs/backlog/server-packages.md). A checkout runs server.ts through tsx, which is a dev
-// dependency and so not in a package.
+// packages (docs/architecture.md → "Headless Linux server packages"). A checkout runs server.ts
+// through tsx, which is a dev dependency and so not in a package.
 //
 // A config of its own rather than an option on vite.config.ts, whose Electron plugin rewrites
 // dist-electron/ on every build.

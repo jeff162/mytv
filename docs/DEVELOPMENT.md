@@ -106,7 +106,7 @@ compiled into Caddy; fetching refuses a version without them.
 ## Building the Linux Server Packages
 
 The headless household server for Linux and a Raspberry Pi, with no Electron
-([server-packages.md](backlog/server-packages.md)), as a tarball and a `.deb`:
+([architecture.md](architecture.md#headless-linux-server-packages)), as a tarball and a `.deb`:
 
 ```bash
 npm run pack:server                        # this machine's architecture

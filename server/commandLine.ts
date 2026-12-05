@@ -4,7 +4,8 @@
  */
 
 // Options on the server's entry point that print something and exit without
-// starting a server (docs/backlog/server-packages.md → "Command-line tools").
+// starting a server (docs/architecture.md → "Local App Hosting"
+// and "Headless Linux server packages").
 //
 // server.ts imports this module right after server/loadEnv.ts, and module
 // bodies run in import order, so an option is handled here with `.env`

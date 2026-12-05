@@ -7,7 +7,8 @@ is often off. That fits the sync model as it is: installed apps work offline and
 reach the server ([ADR-009](../decisions.md)).
 
 This is the Windows and Mac household setup in [ADR-023](../decisions.md), whether the computer is a
-laptop or one that stays on. The headless Linux equivalent is [server-packages.md](server-packages.md).
+laptop or one that stays on. The headless Linux equivalent is built
+([architecture.md](../architecture.md#headless-linux-server-packages)).
 
 Bundling Caddy is scheduled as part of the HTTPS work, in the order in
 [https-setup.md → Build order](https-setup.md#build-order). The rest came up while deciding to keep the
@@ -22,10 +23,9 @@ native builds and is not scheduled: the questions below need a design discussion
 - **The desktop package provides HTTPS by bundling Caddy.** An installed web app opens offline only
   from a secure address ([https-setup.md](https-setup.md)). Electron cannot load Caddy as a library, but
   it can ship the `caddy` binary for its platform (one static file, Apache-2.0), and the server runs
-  it as a child process with the code the headless Linux package uses
-  ([server-packages.md](server-packages.md#caddy)): the config comes from the server's Caddyfile
-  generator, from the same `.env` settings `--caddyfile` uses
-  ([architecture.md](../architecture.md#local-app-hosting-household-instance)), so the desktop and
+  it as a child process with the code the headless Linux packages use
+  ([architecture.md](../architecture.md#local-app-hosting-household-instance)): the config comes from
+  the server's Caddyfile generator, from the same `.env` settings `--caddyfile` uses, so the desktop and
   headless setups cannot drift apart.
   - **Packaged builds run it by default.** electron-builder puts the platform's binary in the app's
     resources (from `npm run fetch:caddy`), and the main process sets `MYTV_CADDY` to it before
@@ -45,8 +45,9 @@ native builds and is not scheduled: the questions below need a design discussion
     bundled config sets `skip_install_trust`; check that it does what it should on Windows and Mac.
   - Windows asks the user to allow Caddy through the firewall the first time it listens.
   - The bundled Caddy's admin interface is a socket file in its data folder
-    ([server-packages.md](server-packages.md#caddy)). Check that Caddy and Node both use one on
-    Windows; if not, a localhost port derived from the installation's own ports would do.
+    ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Check that Caddy and
+    Node both use one on Windows; if not, a localhost port derived from the installation's own ports
+    would do.
   - Caddy's license and those of the Go modules compiled into it are owed with the package
     ([architecture.md](../architecture.md#desktop-app-electron)). They are in
     `scripts/caddy-notices.txt` (`npm run gen:caddy-notices`), to be folded into the package's

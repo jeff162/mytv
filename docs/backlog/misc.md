@@ -148,6 +148,13 @@ blank notes would make the two mean the same thing everywhere.
 
 ## Server, web client and tooling
 
+### Try the Linux server `.deb` on a Raspberry Pi
+
+The headless server packages ([architecture.md](../architecture.md#headless-linux-server-packages))
+have not been tried on a Pi yet. Install the arm64 `.deb` from a release on a Pi running 64-bit
+Raspberry Pi OS and check: the service starts at boot, an upgrade keeps the settings and data and restarts the
+service, and remove then purge leave `/var/lib/mytv` and the `mytv` user in place.
+
 ### Database compaction
 
 Neither database is ever compacted. SQLite reuses whole pages freed by deletes for later writes, but the

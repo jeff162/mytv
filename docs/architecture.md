@@ -338,6 +338,81 @@ The Electron desktop app is the household server on Windows and Mac (ADR-023): a
 
 **Other component listeners:** `RecList` still subscribes to `mytv-force-refresh-data` for its own concern (recommendations + contacts), which are a separate domain not owned by `LibraryContext`. The intent is _shows + sources state only flows through `LibraryContext`_; components that own other tables (recs, contacts) may run their own subscription against the same event. Building parallel `RecsContext` / `ContactsContext` containers is a reasonable future step if those domains grow more consumers, but it isn't load-bearing today.
 
+### Headless Linux server packages
+
+The household server for Linux machines and Raspberry Pis without a desktop (ADR-023). Electron opens
+a Chromium window, so it does not start without a desktop session, and on a 1 GB Pi 3 the browser costs
+memory the server does not need. `npm run pack:server` (`scripts/packServer.js`) builds a `.deb`
+named `mytv-server` and a plain tarball for other distributions, both from one staging folder, for x64
+or arm64; the release workflow's `server-packages` job builds both architectures and attaches the four
+files to each release. The Electron AppImage and `.deb` stay for Linux desktops.
+
+- **What a package holds**: Node; the server built as one file that runs on plain Node
+  (`npm run build:server`, `vite.server.config.ts`, since a checkout's `tsx` is a dev dependency) with
+  its production `node_modules`; the React and Flutter web builds; Caddy; the `mytv` command
+  (`scripts/server-package/mytv`); and the licenses of all of it, Node's and Caddy's included, from the
+  same notices code as the desktop packages. Node is bundled rather than taken from the distribution,
+  because distributions lag (Debian 12 ships Node 18) and the bundled one is the version that was
+  tested. Its version is pinned in `scripts/fetchNode.js`, and its major should be the one CI tests
+  with. better-sqlite3 has no 32-bit ARM prebuild, so a Pi needs 64-bit Raspberry Pi OS.
+- **Either architecture builds on any Linux machine**: Node and Caddy are fetched for the target, and
+  better-sqlite3's npm package carries every platform's binary, of which only the target's is kept. Any
+  other native binary in `node_modules` fails the build, since it would be the build machine's, so a new
+  native dependency needs the same treatment. The `.deb` depends on the glibc read from the binaries
+  rather than a written-down version, so an upgrade of Node or better-sqlite3 that needs a newer one
+  says so.
+- **Caddy is bundled, not the distribution's**: the official release binary at a pinned version,
+  checked against Caddy's published checksums (`scripts/fetchCaddy.js`), which the server runs as
+  described under [Local App Hosting](#local-app-hosting-household-instance). The distribution's
+  `caddy` package starts its own `caddy.service` reading `/etc/caddy/Caddyfile`, so configuring it
+  would mean writing into another package's config, at whatever version the distribution carries.
+  Caddy is not a systemd service of its own: that is needed only to open a port below 1024, and MyTV's
+  HTTPS ports are above it, so Caddy runs as the server's user. Addresses always carry a port rather
+  than taking 443, which every other HTTPS service on the machine wants; moving MyTV off it later
+  would strand every install, since an install belongs to the address it was made from.
+
+| | `.deb` | Tarball |
+| --- | --- | --- |
+| Program | `/usr/lib/mytv`, with `/usr/bin/mytv` | the unpacked folder |
+| Data (`mytv.db`, `cache/`, Caddy's data) | `/var/lib/mytv` | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`), or `MYTV_DATA_DIR` |
+| Settings | `/etc/mytv/mytv.env` | `.env` in the data folder |
+| Runs as | a `mytv` system user the package creates | the user who printed the unit |
+| Starts at boot | a unit the package installs and enables | the unit `--systemd-unit` prints |
+
+- **The `mytv` command chooses** by where it runs from: from `/usr/lib/mytv` it is the `.deb`'s, and
+  anywhere else it uses the home folder. So the service and a `mytv --caddyfile` typed in a shell read
+  the same settings (`MYTV_ENV_FILE`, read by `server/loadEnv.ts`). It starts the server in the data
+  folder, so the database, cache and Caddy's data land there by default and a relative path in the
+  settings is read from there.
+- **The tarball keeps everything in one folder outside the unpacked one,** so upgrading is replacing
+  the unpacked folder, and backing up or moving an install is copying one folder, the same shape as the
+  desktop app. Its unit starts the server through `mytv` (`MYTV_COMMAND`) rather than the Node it ran
+  with, since the command is what chooses the data folder, and names that folder (`MYTV_DATA_DIR`),
+  since a service has no shell's `XDG_DATA_HOME`.
+- **The `.deb`'s settings belong to root,** so the service cannot rewrite its own settings; a headless
+  install has no Settings panel that would need to. The file is `root:mytv 0640`, since it holds API
+  keys, so reading it takes `sudo mytv --caddyfile`. The install script creates it from `.env.example`
+  only when it is missing, rather than the package shipping it, because dpkg would put a shipped file's
+  owner and mode back on every upgrade. The service is enabled on the first install only, so one the
+  household disabled stays disabled.
+- **In the `.deb`, only the `mytv` user starts the server** (`MYTV_SERVICE_USER`). Started by hand as
+  anyone else it would leave files the service cannot open. The print-and-exit options work for anyone
+  who can read the settings, and `--systemd-unit` refuses, since the package installed its own, made
+  by the same generator when the package is built so the two cannot disagree.
+- **Purging the `.deb` keeps `/var/lib/mytv`** and the `mytv` user that owns it, removing only the
+  settings: the folder holds the household's database and the certificate authority every device
+  trusts, and nothing could bring those back.
+- **It conflicts with the desktop `.deb`** (`mytv`), which also runs a household server and links
+  `/usr/bin/mytv` to the desktop app.
+- **`--systemd-unit`** (`server/systemdUnit.ts`; `npm run -s systemd-unit` in a checkout) prints the
+  unit that starts the server at boot and restarts it after a crash. It runs the same Node, options and
+  entry point the command ran with, from the same folder, as the user who printed it, and refuses to
+  print when that user is root. Settings stay in `.env` rather than the unit. Like `--caddyfile`, it is
+  printed rather than shipped as a file to edit, because every value in it is one the installation
+  already holds, and installing it needs root, which the server's user should not have.
+- **PM2 (`ecosystem.config.cjs`) stays for git checkouts,** which have Node and npm. A package needs
+  nothing installed first, which PM2, itself an npm package, would undo.
+
 ### Progressive Web App (PWA) & Offline Availability
 
 - **Vite PWA Plugin & Workbox**: Implements caching strategies so the app UI installs and loads instantly.

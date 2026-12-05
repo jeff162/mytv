@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
-# The `mytv` command of the headless Linux packages (docs/backlog/server-packages.md → "Where things
-# live"). It starts the server, or with an option such as --caddyfile prints something and exits,
+# The `mytv` command of the headless Linux packages (docs/architecture.md → "Headless
+# Linux server packages"). It starts the server, or with an option such as --caddyfile prints something and exits,
 # and passes its arguments on to the server.
 #
 # - It chooses the data folder and settings file by where it is installed: from /usr/lib/mytv it is

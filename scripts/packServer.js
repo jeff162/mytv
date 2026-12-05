@@ -4,7 +4,7 @@
  */
 
 // `npm run pack:server`: builds the headless Linux packages of the household server, a tarball and
-// a `.deb`, for one architecture (docs/backlog/server-packages.md).
+// a `.deb`, for one architecture (docs/architecture.md → "Headless Linux server packages").
 //
 //   npm run pack:server                          # this machine's architecture
 //   npm run pack:server -- --arch arm64          # a Raspberry Pi's, from any Linux machine

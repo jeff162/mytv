@@ -4,7 +4,7 @@
  */
 
 // The systemd unit that starts the server at boot and restarts it after a crash
-// (docs/backlog/server-packages.md → "Command-line tools"). One generator for both uses, so they
+// (docs/architecture.md → "Headless Linux server packages"). One generator for both uses, so they
 // cannot disagree: `--systemd-unit` prints it for the installation it runs from, and the `.deb` is
 // built with it for its own command and user (scripts/packServer.js).
 //
