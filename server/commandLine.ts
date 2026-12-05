@@ -13,10 +13,17 @@
 // command was run from.
 
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
+import { systemdUnitForThisProcess } from "./systemdUnit";
 
-if (process.argv.includes("--caddyfile")) {
+const OPTIONS: Record<string, () => string> = {
+  "--caddyfile": () => buildCaddyfile(readHttpsSettings()),
+  "--systemd-unit": systemdUnitForThisProcess,
+};
+
+const option = Object.keys(OPTIONS).find((name) => process.argv.includes(name));
+if (option) {
   try {
-    process.stdout.write(buildCaddyfile(readHttpsSettings()));
+    process.stdout.write(OPTIONS[option]());
     process.exit(0);
   } catch (err) {
     console.error(`❌ ${(err as Error).message}`);

@@ -28,10 +28,11 @@ import express from "express";
 import fs from "fs";
 import path from "path";
 
-import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + migrations
+import { DATA_DIR, PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + migrations
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
 import { startFlutterWebServer } from "./server/flutterWeb";
+import { startBundledCaddy } from "./server/bundledCaddy";
 import { DEFAULT_PORT } from "./server/caddy";
 import { refuseOtherServer } from "./server/instance";
 
@@ -176,6 +177,7 @@ async function startServer() {
     writePidfile();
     console.log(`🚀 Server running on http://localhost:${PORT} (pidfile: ${PIDFILE_PATH})`);
     startFlutterWebServer(api, rootPath);
+    void startBundledCaddy(DATA_DIR);
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {

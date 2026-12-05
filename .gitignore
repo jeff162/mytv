@@ -7,6 +7,9 @@ node_modules/
 dist/
 dist-ssr/
 dist-electron/
+dist-server/
+# Caddy for the packages and a checkout's server (scripts/fetchCaddy.js)
+build/caddy/
 release/
 *.local
 
@@ -21,6 +24,8 @@ mytv-backup-*.json
 
 # Runtime
 *.pid
+# The bundled Caddy's data, beside the database (server/bundledCaddy.ts)
+/caddy/
 
 # Cache and Assets
 cache/

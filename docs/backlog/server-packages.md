@@ -17,43 +17,109 @@ Electron AppImage and deb can stay for people who want a desktop app on Linux.
 
 ## What the package holds
 
-- Node, the built server, and its production `node_modules` with the matching better-sqlite3 prebuild.
-  better-sqlite3 ships `linux-x64` and `linux-arm64` prebuilds; there is none for 32-bit ARM, so a Pi
-  needs 64-bit Raspberry Pi OS.
+- Node, the built server (`npm run build:server`, one file in `dist-server/` that runs on plain Node,
+  with `.env` read from where `MYTV_ENV_FILE` says), and its production `node_modules` with the matching better-sqlite3 prebuild.
+  Node is bundled rather than taken from the distribution, because distributions lag (Debian 12 ships
+  Node 18) and a bundled one is the version that was tested. better-sqlite3 ships `linux-x64` and
+  `linux-arm64` prebuilds; there is none for 32-bit ARM, so a Pi needs 64-bit Raspberry Pi OS.
 - The React build and the Flutter web build.
-- A systemd unit, so the server starts at boot and restarts after a crash, replacing PM2.
+- Caddy ([below](#caddy)).
+- A `mytv` command that says where the install and its data are and starts the server
+  ([where things live](#where-things-live)).
 - Its licenses, as the Electron packages carry them
-  ([architecture.md](../architecture.md#desktop-app-electron)), plus Node's own `LICENSE`.
+  ([architecture.md](../architecture.md#desktop-app-electron)), plus Node's and Caddy's.
 
-Built for x64 and arm64 in the release workflow (GitHub has arm64 Linux runners), as a `.deb` and a
-plain tarball for other distributions.
+Built for x64 and arm64 in the release workflow (GitHub's arm64 Linux runner, so `npm` installs the
+arm64 prebuild), as a `.deb` and a plain tarball for other distributions, both made from one staging
+folder; the `.deb` with `dpkg-deb`, which the runners already have.
+
+## Caddy
+
+**The package bundles Caddy, and the server runs it.** Caddy is part of a household's setup
+([ADR-023](../decisions.md)), because phones install the web build only from an HTTPS address, so the
+package leaves it installed, configured and running rather than leave that to a guide.
+
+- **Bundled:** the official release binary for the architecture, at a pinned version, checked against
+  Caddy's published checksums. Not the distribution's `caddy` package: that starts its own
+  `caddy.service` reading `/etc/caddy/Caddyfile`, so configuring it means writing into another
+  package's config file, and its version is whatever the distribution carries. Caddy is Apache-2.0, and
+  Go compiles its dependencies into the binary, so their notices are owed too.
+- **Run by the server** as a child process when the install has a bundled `caddy`, with the config from
+  `server/caddy.ts`: restarted if it exits, stopped when the server stops, and its output in the
+  server's log (the journal, under systemd). The desktop app runs its Caddy with the same code
+  ([laptop-provisioning.md](laptop-provisioning.md)), so the two setups cannot drift apart. The
+  bundled config adds the global `skip_install_trust`, since the phones need to trust Caddy's root
+  rather than the server, and adding it to the machine's store needs root; and it keeps Caddy's data
+  in MyTV's data folder. `--caddyfile` leaves the global options out, because they would clash with
+  those in a household's own Caddyfile.
+- **Not a systemd service of its own.** A service of its own would be needed only for a port below
+  1024, which a process that is not root cannot open. MyTV's HTTPS ports (`FLUTTER_WEB_HTTPS_PORT`,
+  `HTTPS_PORT`) are above 1024, so Caddy runs as the server's user.
+  Addresses always carry a port: 443 would give one without, but it is the port every other HTTPS
+  service on the machine wants, and moving MyTV off it later would strand every install, since an
+  install belongs to the address it was made from.
+- **Each installation's Caddy is its own.** Its admin interface is a socket in its data folder rather
+  than Caddy's default `localhost:2019`, so several installations on one machine (two desktop
+  instances, a test server beside a real one) each run theirs, and a Caddy answering on that socket is
+  this installation's, left over from a crash. A household's own Caddy is no obstacle unless it holds
+  MyTV's ports; the log mentions it, since the household may rather add `--caddyfile`'s output to it
+  and turn the bundled one off with `RUN_BUNDLED_CADDY=false`. Their choice.
+
+## Where things live
+
+| | `.deb` | Tarball |
+| --- | --- | --- |
+| Program | `/usr/lib/mytv`, with `/usr/bin/mytv` | the unpacked folder |
+| Data (`mytv.db`, `cache/`, Caddy's data) | `/var/lib/mytv` | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`) |
+| Settings | `/etc/mytv/mytv.env` | `.env` in the data folder |
+| Runs as | a `mytv` system user the package creates | the user who printed the unit |
+| Starts at boot | a unit the package installs and enables | the unit `--systemd-unit` prints |
+
+- **The `mytv` command chooses** by where it runs from: from `/usr/lib/mytv` it is the `.deb`'s, and
+  anywhere else it uses the home folder. So the service and a `mytv --caddyfile` typed in a shell read
+  the same settings.
+- **The `.deb`'s settings belong to root,** so the service cannot rewrite its own settings; a headless
+  install has no Settings panel that would need to.
+- **The tarball keeps everything in one folder outside the unpacked one,** so upgrading is replacing
+  the unpacked folder, and backing up or moving an install is copying one folder. It is the same shape
+  as the desktop app, which keeps its `.env` in its data folder.
+- **The `.deb`'s unit comes from the same generator as `--systemd-unit`,** run when the package is
+  built, so the two cannot disagree.
+- **PM2 (`ecosystem.config.cjs`) stays for git checkouts,** which have Node and npm. A package needs
+  nothing installed first, which PM2, itself an npm package, would undo.
+- **Moving off a git checkout:** copy `mytv.db`, `cache/` and `.env` to where the package keeps them,
+  and remove the PM2 entry. Goes in the setup guide.
 
 ## Command-line tools
 
 Options on the server's entry point (`server.ts`, which the package's `mytv` command runs) that print
 something and exit, without starting a server. A checkout reaches them through npm scripts. They are
 printed rather than shipped as files to edit because every value in them is one the installation
-already holds, and installing them needs root, which the server's user should not have. The idea and
-much of the reasoning are from Luma (`backend/server_setup.py`, `docs/operations.md` → *LAN server*).
-They go in `server/commandLine.ts` beside `--caddyfile`, which is built
+already holds, and installing them needs root, which the server's user should not have. They go in
+`server/commandLine.ts` beside `--caddyfile`
 ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
 
-- **`--systemd-unit`:** the unit that starts the server at boot and restarts it after a crash, running
-  as the user who printed it, from where the install actually is.
+- **`--systemd-unit`** (built, `server/systemdUnit.ts`; `npm run -s systemd-unit` in a checkout): the
+  unit that starts the server at boot and restarts it after a crash. It runs the same Node, options
+  and entry point the command ran with, from the same folder, as the user who printed it, and refuses
+  to print when that user is root. Settings stay in `.env` rather than the unit.
 - **`--certificate-fingerprint`:** the fingerprint of Caddy's root certificate, read from Caddy's admin
   interface, so a device's download can be checked against a reading that did not pass through a
   browser ([https-setup.md](https-setup.md#installing-the-certificate)). Print SHA-256 and SHA-1, because the
   Windows certificate viewer shows only SHA-1 (as *Thumbprint*). It also says whether it matches the
   fingerprint the server remembers ([https-setup.md](https-setup.md#when-caddys-certificate-changes)).
 
-## Open questions
+## Build order
 
-- **Caddy.** Bundled, or a dependency from the distribution's packages. Caddy is part of a household's
-  setup ([ADR-023](../decisions.md)), because phones install the web build only from an HTTPS address, so
-  the package should leave it installed, configured (the `--caddyfile` output) and started by
-  systemd rather than leave that to a guide. Bundling makes HTTPS work out of the box; Caddy is
-  Apache-2.0, and Go compiles its dependencies into the binary, so their notices are owed too. The
-  desktop app's plan for the same problem is in [laptop-provisioning.md](laptop-provisioning.md).
-- **Where data and settings live.** A packaged install wants `/var/lib/mytv` and `/etc/mytv` (or the
-  service user's home) rather than the checkout directory, and a migration note for households moving
-  off a git checkout.
+Remove a step when it is done.
+
+1. **The packages:** the `mytv` command and a script that builds the staging folder, the tarball and
+   the `.deb` (its user, folders and unit). It sets `MYTV_CADDY` to the Caddy that
+   `npm run fetch:caddy` fetched, and carries `scripts/caddy-notices.txt` with the other notices.
+   `--systemd-unit` puts the Node and entry point it was started with in `ExecStart`, which for the
+   package is what the `mytv` command runs, so the command has to tell it to start through `mytv`
+   instead, or the service misses the settings the command chooses; the `.deb`'s unit is
+   `buildSystemdUnit` with `/usr/bin/mytv` and the `mytv` user.
+2. **The release workflow:** a job for x64 and arm64.
+3. **Docs:** `RUN_BUNDLED_CADDY` in the README and `.env.example`; what is settled here moves to
+   `architecture.md`, and the migration note to the setup guide.

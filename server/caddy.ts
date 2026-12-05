@@ -16,6 +16,8 @@
 // - Kept free of the database and the rest of the server, so the command line
 //   and the Electron main process can load it without opening `mytv.db`.
 
+import path from "path";
+
 import { DEFAULT_FLUTTER_WEB_PORT } from "./flutterWeb";
 
 // The household port layout (server/flutterWeb.ts): the two ports a firewall
@@ -93,17 +95,45 @@ export function readHttpsSettings(env: NodeJS.ProcessEnv = process.env): HttpsSe
   };
 }
 
+// The admin interface of a Caddy the household runs itself: Caddy's default.
+// The bundled Caddy's is a socket in its own data folder instead
+// (`bundledAdminSocket`).
+export const CADDY_ADMIN_ADDRESS = "localhost:2019";
+
+// The longest path a Unix socket can have: the address holds 104 bytes on
+// macOS and 108 on Linux, ending in a zero byte.
+const MAX_SOCKET_PATH_BYTES = 103;
+
+/**
+ * The bundled Caddy's admin interface, a socket in the folder that holds its
+ * data. Each installation's Caddy has its own, so several installations on one
+ * machine each run theirs, and a Caddy answering there is this installation's.
+ * Throws when the data folder's path is too long for a socket.
+ */
+export function bundledAdminSocket(storageDir: string): string {
+  const socket = path.join(storageDir, "admin.sock");
+  if (Buffer.byteLength(socket) > MAX_SOCKET_PATH_BYTES) {
+    throw new Error(
+      `Caddy's admin socket would be ${socket}, longer than the ${MAX_SOCKET_PATH_BYTES} bytes a socket's path can have. Keep the database (DB_NAME) in a folder with a shorter path.`,
+    );
+  }
+  return socket;
+}
+
+/** The addresses devices use for an HTTPS port, as "https://a:port or https://b:port". */
+export function httpsUrls(settings: HttpsSettings, httpsPort: number): string {
+  return settings.names.map((name) => `https://${name}:${httpsPort}`).join(" or ");
+}
+
 // `tls internal` has Caddy issue the certificates from its own authority,
 // since no public one issues for `home.arpa` or `.local`. One site block
 // serves every name, so each app has one block per port. The upstreams are
 // 127.0.0.1, the address the server binds (it listens on IPv4 only).
 // localhost also works, but it can resolve to `::1` first, and then Caddy
 // waits for that attempt to fail before falling back to IPv4.
-export function buildCaddyfile(settings: HttpsSettings): string {
+function sites(settings: HttpsSettings): string[] {
   const addresses = (httpsPort: number) =>
     settings.names.map((name) => `${name}:${httpsPort}`).join(", ");
-  const urls = (httpsPort: number) =>
-    settings.names.map((name) => `https://${name}:${httpsPort}`).join(" or ");
   const site = (httpsPort: number, upstream: number) =>
     [
       `${addresses(httpsPort)} {`,
@@ -113,13 +143,63 @@ export function buildCaddyfile(settings: HttpsSettings): string {
     ].join("\n");
   const { httpsPort } = settings;
   return [
-    "# MyTV's Caddyfile, printed by `--caddyfile` from the server's .env.",
-    "# Change the settings there and print it again rather than editing it.",
-    `# The phone app (install from here): ${urls(settings.flutterWebHttpsPort)}`,
-    ...(httpsPort !== null ? [`# The web app: ${urls(httpsPort)}`] : []),
+    `# The phone app (install from here): ${httpsUrls(settings, settings.flutterWebHttpsPort)}`,
+    ...(httpsPort !== null ? [`# The web app: ${httpsUrls(settings, httpsPort)}`] : []),
     "",
     site(settings.flutterWebHttpsPort, settings.flutterWebPort),
     "",
     ...(httpsPort !== null ? [site(httpsPort, settings.port), ""] : []),
+  ];
+}
+
+// What `--caddyfile` prints: the sites alone, for a household's own Caddy,
+// whose global options are its own.
+export function buildCaddyfile(settings: HttpsSettings): string {
+  return [
+    "# MyTV's Caddyfile, printed by `--caddyfile` from the server's .env.",
+    "# Change the settings there and print it again rather than editing it.",
+    ...sites(settings),
+  ].join("\n");
+}
+
+// The config of the Caddy the server runs itself (server/bundledCaddy.ts):
+// the same sites, after global options that suit only a Caddy MyTV owns.
+//
+// - `admin`: the socket `bundledAdminSocket` gives, readable and writable
+//   only by the server's user, since whoever reaches it can reconfigure Caddy.
+// - `persist_config off`: the config is written at every start, so the copy
+//   Caddy would otherwise save in its own config folder, outside MyTV's
+//   data, is only clutter.
+// - `skip_install_trust`: the phones need to trust Caddy's root, not this
+//   machine, and adding it to the machine's store needs root or an
+//   administrator.
+// - `auto_https disable_redirects`: otherwise Caddy also listens on port 80
+//   to redirect HTTP to HTTPS, which a process that is not root cannot open
+//   on Linux, and which addresses with a port do not use.
+// - `storage`: Caddy's authority and certificates in MyTV's data folder, so
+//   they move with the database (a new authority means every device has to
+//   install a new certificate). In backquotes, Caddyfile's raw string, since
+//   a Windows path holds backslashes and often spaces.
+// - `log` at WARN: Caddy notes every start and certificate at INFO, which
+//   would bury the server's own log; the server says itself when Caddy is up.
+export function buildBundledCaddyfile(settings: HttpsSettings, storageDir: string): string {
+  if (storageDir.includes("`")) {
+    throw new Error(`Caddy cannot keep its data in ${storageDir}, whose name holds a backquote.`);
+  }
+  return [
+    "# Written by MyTV each time it starts Caddy, from the server's .env.",
+    "# Change the settings there: changes made here are replaced.",
+    "{",
+    `\tadmin \`unix/${bundledAdminSocket(storageDir)}|0600\``,
+    "\tpersist_config off",
+    "\tskip_install_trust",
+    "\tauto_https disable_redirects",
+    `\tstorage file_system \`${storageDir}\``,
+    "\tlog {",
+    "\t\tlevel WARN",
+    "\t}",
+    "}",
+    "",
+    ...sites(settings),
   ].join("\n");
 }

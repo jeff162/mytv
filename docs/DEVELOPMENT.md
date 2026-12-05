@@ -82,6 +82,27 @@ also reads a `.env` from the folder it is started in: started from the repositor
 `.env` applies, including any `DB_NAME`. Start it from another folder to keep it apart from the
 development database.
 
+## Bundled Caddy
+
+The packages carry Caddy, and the server runs it to give phones their HTTPS address
+([architecture](architecture.md#local-app-hosting-household-instance)). A checkout runs it only when
+told where it is:
+
+```bash
+npm run fetch:caddy                                   # into build/caddy/<platform>-<arch>/
+MYTV_CADDY=build/caddy/linux-x64/caddy npm run dev
+```
+
+The server writes the config into a `caddy` folder beside the database, where Caddy also keeps its
+certificate authority and its admin socket, so use a throwaway `DB_NAME` to keep a test authority apart
+from a real one. A socket's path is limited to about 100 bytes, so that folder needs a short path (the
+session scratchpad is too long). Give a second server its own HTTPS ports: one already in use stops
+Caddy from starting.
+
+The version is pinned in `scripts/fetchCaddy.js`, with each download's checksum. After changing it, run
+`npm run gen:caddy-notices` and commit `scripts/caddy-notices.txt`, the licenses of the Go modules
+compiled into Caddy; fetching refuses a version without them.
+
 ## Testing Production Build
 
 To test the production web build locally without Electron:

@@ -15,8 +15,8 @@
 // - The server's dependencies, which are not bundled: electron-builder copies the production
 //   dependency tree into the package as `node_modules`, and `installedEntries` walks that tree.
 //
-// A package that ships no license file takes one from `scripts/license-texts/<name>.txt` (a scoped
-// name's `/` becomes `__`), whose leading `#` lines say where the text came from. One with neither
+// A package that ships no license file takes one from `scripts/license-texts/<name>.txt` (each `/`
+// in the name becomes `__`), whose leading `#` lines say where the text came from. One with neither
 // fails the build rather than being left out: a package missing here is one the build is out of
 // compliance with, and nothing else would say so.
 
@@ -28,7 +28,7 @@ const scriptsDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(scriptsDir, "..");
 const supplementDir = path.join(scriptsDir, "license-texts");
 
-const LICENSE_FILE = /^(licen[cs]e|copying|notice)([-._].*)?$/i;
+export const LICENSE_FILE = /^(licen[cs]e|copying|notice)([-._].*)?$/i;
 
 export const RULE = "-".repeat(78);
 
@@ -88,6 +88,12 @@ function readSupplement(file) {
   return `${header}\n\n${lines.slice(end).join("\n").trim()}`;
 }
 
+/** The supplied license text for a package from `scripts/license-texts/`, or null when there is none. */
+export function suppliedText(name) {
+  const file = path.join(supplementDir, `${name.replaceAll("/", "__")}.txt`);
+  return fs.existsSync(file) ? readSupplement(file) : null;
+}
+
 function packageEntry(dir) {
   const manifest = readManifest(dir);
   const texts = fs
@@ -95,10 +101,8 @@ function packageEntry(dir) {
     .filter((name) => LICENSE_FILE.test(name) && fs.statSync(path.join(dir, name)).isFile())
     .sort()
     .map((name) => ({ name, text: fs.readFileSync(path.join(dir, name), "utf8").trim() }));
-  const supplement = path.join(supplementDir, `${manifest.name.replace("/", "__")}.txt`);
-  if (!texts.length && fs.existsSync(supplement)) {
-    texts.push({ name: "supplied license text", text: readSupplement(supplement) });
-  }
+  const supplied = texts.length ? null : suppliedText(manifest.name);
+  if (supplied) texts.push({ name: "supplied license text", text: supplied });
   return {
     name: manifest.name,
     version: manifest.version,

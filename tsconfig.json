@@ -19,5 +19,5 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["node_modules", "dist", "dist-electron", "release", "test-bundle.js"]
+  "exclude": ["node_modules", "dist", "dist-electron", "dist-server", "release", "test-bundle.js"]
 }

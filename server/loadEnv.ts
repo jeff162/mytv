@@ -11,7 +11,12 @@
 // in `.env` was ignored. Values already in the environment win, as the
 // Electron main process relies on: it loads its own `.env` files and sets
 // DB_NAME and CACHE_DIR before importing the server.
+//
+// MYTV_ENV_FILE names the file instead of `.env` in the working directory.
+// The headless Linux packages' `mytv` command sets it, because their settings
+// are not in the folder the server runs from (docs/backlog/server-packages.md
+// → "Where things live").
 
 import dotenv from "dotenv";
 
-dotenv.config();
+dotenv.config({ path: process.env.MYTV_ENV_FILE || ".env" });

@@ -33,6 +33,11 @@ db.pragma("cache_size = -10000"); // 10MB cache
 const parsedDbPath = path.parse(dbName);
 export const PIDFILE_PATH = path.join(parsedDbPath.dir, parsedDbPath.name + ".pid");
 
+// The folder holding the database, where what belongs with it lives too:
+// the pidfile, and the bundled Caddy's data (server/bundledCaddy.ts), whose
+// certificate authority devices trust and so must move with the database.
+export const DATA_DIR = path.resolve(parsedDbPath.dir);
+
 export function writePidfile(): void {
   fs.writeFileSync(PIDFILE_PATH, String(process.pid) + "\n");
 }
