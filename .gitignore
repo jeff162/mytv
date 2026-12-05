@@ -10,6 +10,8 @@ dist-electron/
 dist-server/
 # Caddy for the packages and a checkout's server (scripts/fetchCaddy.js)
 build/caddy/
+# Node for the headless Linux packages (scripts/fetchNode.js)
+build/node/
 release/
 *.local
 

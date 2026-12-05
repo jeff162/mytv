@@ -13,7 +13,8 @@
 //   package pulls in others that no manifest here names. Minification strips the comments that
 //   would have carried their notices, so without this file the bundle ships none.
 // - The server's dependencies, which are not bundled: electron-builder copies the production
-//   dependency tree into the package as `node_modules`, and `installedEntries` walks that tree.
+//   dependency tree into the package as `node_modules` (and scripts/packServer.js into the headless
+//   Linux packages), and `installedEntries` walks that tree.
 //
 // A package that ships no license file takes one from `scripts/license-texts/<name>.txt` (each `/`
 // in the name becomes `__`), whose leading `#` lines say where the text came from. One with neither
@@ -182,12 +183,13 @@ function resolvePackageDir(name, fromDir) {
 }
 
 /**
- * Every package in the production dependency tree, as electron-builder copies it: the root's
- * `dependencies`, and each package's `dependencies` and installed `optionalDependencies`, followed
- * the way Node resolves them. A missing required dependency throws, since a package built from a
- * broken install would not run anyway.
+ * The folder of every package in the production dependency tree, as electron-builder copies it: the
+ * root's `dependencies`, and each package's `dependencies` and installed `optionalDependencies`,
+ * followed the way Node resolves them. A missing required dependency throws, since a package built
+ * from a broken install would not run anyway. The headless Linux packages copy exactly these
+ * (scripts/packServer.js), so what they ship and what their notices list cannot differ.
  */
-export function installedEntries() {
+export function installedPackageDirs() {
   const seen = new Map();
   const visit = (dir, isRoot) => {
     const manifest = readManifest(dir);
@@ -207,5 +209,25 @@ export function installedEntries() {
     }
   };
   visit(repoRoot, true);
-  return [...seen.keys()].map(packageEntry);
+  return [...seen.keys()];
+}
+
+/** The notices entry of every package `installedPackageDirs` finds. */
+export function installedEntries() {
+  return installedPackageDirs().map(packageEntry);
+}
+
+/**
+ * One package's whole notices file: the introduction, then each section (already rendered),
+ * divided by a double rule.
+ */
+export function combineNotices(introduction, sections) {
+  const separator = `\n\n${RULE}\n${RULE}\n\n`;
+  return (
+    "Third-party licenses\n\n" +
+    introduction.trim() +
+    separator +
+    sections.map((section) => section.trim()).join(separator) +
+    "\n"
+  );
 }

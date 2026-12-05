@@ -12,6 +12,8 @@
 // config file must not create or migrate `mytv.db` in whatever folder the
 // command was run from.
 
+import os from "os";
+
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
 import { systemdUnitForThisProcess } from "./systemdUnit";
 
@@ -29,4 +31,16 @@ if (option) {
     console.error(`❌ ${(err as Error).message}`);
     process.exit(1);
   }
+}
+
+// The `.deb` runs the server as its `mytv` user, under systemd (MYTV_SERVICE_USER, which its `mytv`
+// command sets). Started by hand as anyone else, it would leave files in the data folder that the
+// service cannot open, or find the service already holding its ports. So only the print-and-exit
+// options above work for other users, and starting the server is left to systemd.
+const serviceUser = process.env.MYTV_SERVICE_USER;
+if (serviceUser && os.userInfo().username !== serviceUser) {
+  console.error(
+    `❌ The MyTV server runs as the ${serviceUser} service. Start it with \`sudo systemctl start mytv\`, and read its log with \`journalctl -u mytv\`.`,
+  );
+  process.exit(1);
 }

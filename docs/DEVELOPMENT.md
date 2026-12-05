@@ -103,6 +103,29 @@ The version is pinned in `scripts/fetchCaddy.js`, with each download's checksum.
 `npm run gen:caddy-notices` and commit `scripts/caddy-notices.txt`, the licenses of the Go modules
 compiled into Caddy; fetching refuses a version without them.
 
+## Building the Linux Server Packages
+
+The headless household server for Linux and a Raspberry Pi, with no Electron
+([server-packages.md](backlog/server-packages.md)), as a tarball and a `.deb`:
+
+```bash
+npm run pack:server                        # this machine's architecture
+npm run pack:server -- --arch arm64        # a Raspberry Pi's, from any Linux machine
+npm run pack:server -- --skip-build        # package dist/ and dist-server/ as they are
+```
+
+It needs the Flutter web build in `clients/flutter/build/web`, and `dpkg-deb` and `readelf`, and writes
+both packages to `release/`. Node and Caddy are fetched for the target into `build/`. Node's version is
+pinned in `scripts/fetchNode.js`, with each download's checksum; keep its major the one CI tests with.
+
+To try the tarball without touching your own data, unpack it and point it at a throwaway data folder
+whose `.env` gives it its own ports (and a short path, for Caddy's socket):
+
+```bash
+tar -xzf release/mytv-server-<version>-linux-x64.tar.gz -C /tmp
+MYTV_DATA_DIR=/tmp/mytv-test /tmp/mytv-server-<version>-linux-x64/bin/mytv
+```
+
 ## Testing Production Build
 
 To test the production web build locally without Electron:

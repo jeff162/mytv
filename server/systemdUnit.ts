@@ -6,7 +6,13 @@
 // The systemd unit that starts the server at boot and restarts it after a crash
 // (docs/backlog/server-packages.md → "Command-line tools"). One generator for both uses, so they
 // cannot disagree: `--systemd-unit` prints it for the installation it runs from, and the `.deb` is
-// built with it for its own command and user.
+// built with it for its own command and user (scripts/packServer.js).
+//
+// - A package's server starts through its `mytv` command (MYTV_COMMAND, which the command sets),
+//   not the Node and entry point it ran with, because the command is what chooses the data folder
+//   and settings file. A unit that ran Node directly would start a server with neither.
+// - The `.deb` installs and enables its own unit and runs the server as its `mytv` user
+//   (MYTV_SERVICE_USER), so printing another there is refused rather than leaving two units.
 //
 // - Settings stay in `.env`, not in the unit, so the service and a command typed in a shell read
 //   the same ones, and changing one is a restart rather than printing the unit again.
@@ -18,8 +24,12 @@
 import os from "os";
 
 export interface SystemdUnitSettings {
+  /** Comment lines at the top, saying where the unit came from and how it is installed. */
+  comment: string[];
   /** The command that starts the server: the executable, then its arguments. */
   command: string[];
+  /** Variables set for the server, beside NODE_ENV. */
+  environment?: Record<string, string>;
   /** Where it starts, which a relative DB_NAME, CACHE_DIR or `.env` is read from. */
   workingDirectory: string;
   user: string;
@@ -31,16 +41,24 @@ function escapeSpecifiers(value: string): string {
   return value.replace(/%/g, "%%");
 }
 
-function commandWord(word: string): string {
-  const escaped = escapeSpecifiers(word).replace(/\$/g, "$$$$");
+function quoted(escaped: string): string {
   if (escaped && !/[\s"'\\;]/.test(escaped)) return escaped;
   return `"${escaped.replace(/[\\"]/g, "\\$&").replace(/\n/g, "\\n").replace(/\t/g, "\\t")}"`;
 }
 
+function commandWord(word: string): string {
+  return quoted(escapeSpecifiers(word).replace(/\$/g, "$$$$"));
+}
+
+// Environment= expands specifiers but not variables, so a `$` stays as it is.
+function assignment(name: string, value: string): string {
+  return quoted(escapeSpecifiers(`${name}=${value}`));
+}
+
 export function buildSystemdUnit(settings: SystemdUnitSettings): string {
+  const environment = { NODE_ENV: "production", ...settings.environment };
   return [
-    "# MyTV's systemd unit, printed by `--systemd-unit`. Install it as root, as",
-    "# /etc/systemd/system/mytv.service, then run `systemctl enable --now mytv`.",
+    ...settings.comment.map((line) => `# ${line}`),
     "[Unit]",
     "Description=MyTV household server",
     // mDNS answers with the address the machine had when the server started (server/mdns.ts),
@@ -51,7 +69,7 @@ export function buildSystemdUnit(settings: SystemdUnitSettings): string {
     "[Service]",
     `User=${settings.user}`,
     `WorkingDirectory=${escapeSpecifiers(settings.workingDirectory)}`,
-    "Environment=NODE_ENV=production",
+    ...Object.entries(environment).map(([name, value]) => `Environment=${assignment(name, value)}`),
     `ExecStart=${settings.command.map(commandWord).join(" ")}`,
     "Restart=on-failure",
     "RestartSec=5",
@@ -63,19 +81,35 @@ export function buildSystemdUnit(settings: SystemdUnitSettings): string {
 }
 
 /**
- * The unit for the installation this process runs from: the same Node, options and entry point,
- * from the same folder, as the user running it. Throws when that user is root, since the unit
- * would then run the server as root.
+ * The unit for the installation this process runs from: the same command, from the same folder, as
+ * the user running it. Throws when that user is root, since the unit would then run the server as
+ * root, and in the `.deb`, which installed its own.
  */
 export function systemdUnitForThisProcess(): string {
+  if (process.env.MYTV_SERVICE_USER) {
+    throw new Error(
+      "This package installed and enabled its own unit, mytv.service, so it needs no other. Manage it with `systemctl`, and read its log with `journalctl -u mytv`.",
+    );
+  }
   const { uid, username } = os.userInfo();
   if (uid === 0) {
     throw new Error(
       "Run --systemd-unit as the user the server should run as, not as root. Only installing the unit needs root.",
     );
   }
+  const packageCommand = process.env.MYTV_COMMAND;
+  const dataDir = process.env.MYTV_DATA_DIR;
   return buildSystemdUnit({
-    command: [process.execPath, ...process.execArgv, process.argv[1]],
+    comment: [
+      "MyTV's systemd unit, printed by `--systemd-unit`. Install it as root, as",
+      "/etc/systemd/system/mytv.service, then run `systemctl enable --now mytv`.",
+    ],
+    command: packageCommand
+      ? [packageCommand]
+      : [process.execPath, ...process.execArgv, process.argv[1]],
+    // The command finds the data folder from the environment it runs in, which under systemd
+    // lacks a shell's XDG_DATA_HOME, so the unit names the folder this command chose.
+    environment: packageCommand && dataDir ? { MYTV_DATA_DIR: dataDir } : {},
     workingDirectory: process.cwd(),
     user: username,
   });

@@ -30,6 +30,7 @@
     "build:flutter": "node scripts/flutter-stamped.js build",
     "build:flutter-web": "npm run setup:flutter-web && node scripts/flutter-stamped.js build web --release --no-web-resources-cdn",
     "pack:flutter-web": "node scripts/packFlutterWeb.js",
+    "pack:server": "node --import tsx scripts/packServer.js",
     "fetch:caddy": "node scripts/fetchCaddy.js",
     "gen:caddy-notices": "node scripts/generateCaddyNotices.js",
     "setup:flutter-web": "cd clients/flutter && dart run sqflite_common_ffi_web:setup",

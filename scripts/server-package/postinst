@@ -1,0 +1,40 @@
+#!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+# The mytv-server .deb's setup after its files are unpacked (docs/backlog/server-packages.md →
+# "Where things live").
+#
+# - The data folder and the settings file are made here, only when missing, rather than shipped
+#   in the package: dpkg would put a shipped file's owner and mode back on every upgrade, and the
+#   settings file must be readable by the service's group, which does not exist when the package
+#   is built. A household that changes either keeps its change.
+# - The settings file is not world-readable, because it holds API keys.
+# - The service is enabled on the first install only, so one the household disabled stays
+#   disabled, and (re)started whenever it is enabled, so an upgrade runs the new version.
+
+set -e
+
+if [ "$1" = configure ]; then
+  if ! getent passwd mytv >/dev/null; then
+    useradd --system --user-group --home-dir /var/lib/mytv --no-create-home \
+      --shell /usr/sbin/nologin --comment "MyTV household server" mytv
+  fi
+  if [ ! -d /var/lib/mytv ]; then
+    install -d -o mytv -g mytv -m 0750 /var/lib/mytv
+  fi
+  if [ ! -e /etc/mytv/mytv.env ]; then
+    install -d -m 0755 /etc/mytv
+    install -o root -g mytv -m 0640 /usr/lib/mytv/.env.example /etc/mytv/mytv.env
+  fi
+
+  if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+    if [ -z "$2" ]; then
+      systemctl enable mytv.service
+    fi
+    if systemctl is-enabled --quiet mytv.service; then
+      systemctl restart mytv.service
+    fi
+  fi
+fi

@@ -29,9 +29,13 @@ Electron AppImage and deb can stay for people who want a desktop app on Linux.
 - Its licenses, as the Electron packages carry them
   ([architecture.md](../architecture.md#desktop-app-electron)), plus Node's and Caddy's.
 
-Built for x64 and arm64 in the release workflow (GitHub's arm64 Linux runner, so `npm` installs the
-arm64 prebuild), as a `.deb` and a plain tarball for other distributions, both made from one staging
-folder; the `.deb` with `dpkg-deb`, which the runners already have.
+Built for x64 and arm64 by `npm run pack:server` (`scripts/packServer.js`), as a `.deb` named
+`mytv-server` and a plain tarball for other distributions, both made from one staging folder; the
+`.deb` with `dpkg-deb`, which the runners already have. Either architecture builds on any Linux
+machine: Node and Caddy are fetched for the target, and better-sqlite3's npm package carries every
+platform's binary, of which only the target's is kept. Another native package would need the same
+treatment, and the build fails until it gets it. Both need the glibc their binaries were linked
+against, which the build reads from them for the `.deb`'s `Depends`.
 
 ## Caddy
 
@@ -70,16 +74,31 @@ package leaves it installed, configured and running rather than leave that to a 
 | | `.deb` | Tarball |
 | --- | --- | --- |
 | Program | `/usr/lib/mytv`, with `/usr/bin/mytv` | the unpacked folder |
-| Data (`mytv.db`, `cache/`, Caddy's data) | `/var/lib/mytv` | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`) |
+| Data (`mytv.db`, `cache/`, Caddy's data) | `/var/lib/mytv` | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`), or `MYTV_DATA_DIR` |
 | Settings | `/etc/mytv/mytv.env` | `.env` in the data folder |
 | Runs as | a `mytv` system user the package creates | the user who printed the unit |
 | Starts at boot | a unit the package installs and enables | the unit `--systemd-unit` prints |
 
 - **The `mytv` command chooses** by where it runs from: from `/usr/lib/mytv` it is the `.deb`'s, and
   anywhere else it uses the home folder. So the service and a `mytv --caddyfile` typed in a shell read
-  the same settings.
+  the same settings. It starts the server in the data folder, so the database, cache and Caddy's data
+  land there by default and a relative path in the settings is read from there.
+- **The tarball's unit starts the server through `mytv`** (`MYTV_COMMAND`), not the Node it ran with,
+  since the command is what chooses the data folder, and names that folder (`MYTV_DATA_DIR`), since a
+  service has no shell's `XDG_DATA_HOME`.
 - **The `.deb`'s settings belong to root,** so the service cannot rewrite its own settings; a headless
-  install has no Settings panel that would need to.
+  install has no Settings panel that would need to. The file is `root:mytv 0640`, since it holds API
+  keys, so reading it takes `sudo mytv --caddyfile`. Its install script creates it from
+  `.env.example` only when it is missing, rather than the package shipping it, because dpkg would
+  put a shipped file's owner and mode back on every upgrade.
+- **In the `.deb`, only the `mytv` user starts the server** (`MYTV_SERVICE_USER`). Started by hand as
+  anyone else it would leave files the service cannot open; the print-and-exit options work for anyone
+  who can read the settings, and `--systemd-unit` refuses, since the package installed its own.
+- **Purging the `.deb` keeps `/var/lib/mytv`** and the `mytv` user that owns it, removing only the
+  settings: the folder holds the household's database and the certificate authority every device
+  trusts, and nothing could bring those back.
+- **It conflicts with the desktop `.deb`** (`mytv`), which also runs a household server and links
+  `/usr/bin/mytv` to the desktop app.
 - **The tarball keeps everything in one folder outside the unpacked one,** so upgrading is replacing
   the unpacked folder, and backing up or moving an install is copying one folder. It is the same shape
   as the desktop app, which keeps its `.env` in its data folder.
@@ -113,13 +132,9 @@ already holds, and installing them needs root, which the server's user should no
 
 Remove a step when it is done.
 
-1. **The packages:** the `mytv` command and a script that builds the staging folder, the tarball and
-   the `.deb` (its user, folders and unit). It sets `MYTV_CADDY` to the Caddy that
-   `npm run fetch:caddy` fetched, and carries `scripts/caddy-notices.txt` with the other notices.
-   `--systemd-unit` puts the Node and entry point it was started with in `ExecStart`, which for the
-   package is what the `mytv` command runs, so the command has to tell it to start through `mytv`
-   instead, or the service misses the settings the command chooses; the `.deb`'s unit is
-   `buildSystemdUnit` with `/usr/bin/mytv` and the `mytv` user.
-2. **The release workflow:** a job for x64 and arm64.
-3. **Docs:** `RUN_BUNDLED_CADDY` in the README and `.env.example`; what is settled here moves to
+1. **The release workflow:** a job that runs `npm run pack:server` for x64 and for arm64 (one runner
+   can build both) with the `flutter-web` job's build, and attaches the four files to the release.
+   Then try the `.deb` on a Raspberry Pi: install, the service starting at boot, an upgrade, remove
+   and purge.
+2. **Docs:** `RUN_BUNDLED_CADDY` in the README and `.env.example`; what is settled here moves to
    `architecture.md`, and the migration note to the setup guide.

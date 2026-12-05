@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+# The `mytv` command of the headless Linux packages (docs/backlog/server-packages.md → "Where things
+# live"). It starts the server, or with an option such as --caddyfile prints something and exits,
+# and passes its arguments on to the server.
+#
+# - It chooses the data folder and settings file by where it is installed: from /usr/lib/mytv it is
+#   the .deb's, and anywhere else the tarball's, which keeps them in the home folder. So the service
+#   and a command typed in a shell read the same settings.
+# - It starts the server in the data folder, so the database, image cache and Caddy's data land
+#   there by default (DB_NAME and CACHE_DIR), a relative path in the settings is read from there,
+#   and the unit `--systemd-unit` prints starts there too.
+# - MYTV_DATA_DIR chooses another data folder for the tarball; the unit it prints names the folder,
+#   because the service's environment has no XDG_DATA_HOME of a shell's.
+
+set -eu
+
+self=$(readlink -f "$0")
+install_dir=$(dirname "$(dirname "$self")")
+
+if [ "$install_dir" = /usr/lib/mytv ]; then
+  data_dir=/var/lib/mytv
+  export MYTV_ENV_FILE=/etc/mytv/mytv.env
+  export MYTV_SERVICE_USER=mytv
+  if ! cd "$data_dir" 2>/dev/null; then
+    echo "mytv: $data_dir, where MyTV keeps its data, cannot be opened. Run it as root (sudo mytv $*)." >&2
+    exit 1
+  fi
+else
+  data_dir=${MYTV_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mytv}
+  mkdir -p -m 700 "$data_dir"
+  cd "$data_dir"
+  data_dir=$(pwd -P)
+  export MYTV_ENV_FILE="$data_dir/.env"
+  export MYTV_DATA_DIR="$data_dir"
+fi
+
+export APP_ROOT_PATH="$install_dir"
+export MYTV_FLUTTER_WEB_DIR="$install_dir/flutter-web"
+# A MYTV_CADDY from the environment wins, as every system setting does.
+export MYTV_CADDY="${MYTV_CADDY:-$install_dir/caddy/caddy}"
+export MYTV_COMMAND="$self"
+export NODE_ENV=production
+
+exec "$install_dir/node/bin/node" "$install_dir/server.js" "$@"

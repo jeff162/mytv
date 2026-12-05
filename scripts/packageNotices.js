@@ -27,7 +27,7 @@ import { fileURLToPath } from "node:url";
 import asar from "@electron/asar";
 import {
   NOTICES_FILE,
-  RULE,
+  combineNotices,
   installedEntries,
   missingTextError,
   renderNotices,
@@ -52,20 +52,16 @@ export async function beforePack() {
   if (error) throw new Error(error);
 
   const sections = [
-    ...bundledNotices.map((file) => fs.readFileSync(file, "utf8").trim()),
-    renderNotices("Third-party software in the MyTV server.", server).trim(),
+    ...bundledNotices.map((file) => fs.readFileSync(file, "utf8")),
+    renderNotices("Third-party software in the MyTV server.", server),
   ];
-  const separator = `\n\n${RULE}\n${RULE}\n\n`;
-  const text =
-    "Third-party licenses\n" +
-    "\n" +
+  const text = combineNotices(
     "MyTV is licensed under the PolyForm Noncommercial License 1.0.0; the full text is in\n" +
-    "LICENSE.txt. This file covers the other software packaged in this build, except Electron and\n" +
-    "Chromium, whose license files are packaged beside it, and the Flutter web app, which carries\n" +
-    "its own in assets/NOTICES." +
-    separator +
-    sections.join(separator) +
-    "\n";
+      "LICENSE.txt. This file covers the other software packaged in this build, except Electron and\n" +
+      "Chromium, whose license files are packaged beside it, and the Flutter web app, which carries\n" +
+      "its own in assets/NOTICES.",
+    sections,
+  );
   fs.writeFileSync(outFile, text);
 }
 

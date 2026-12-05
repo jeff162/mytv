@@ -1,0 +1,12 @@
+#!/bin/sh
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+# Stops the service before the mytv-server .deb is removed. Not on an upgrade: the running server
+# has already loaded its files, and postinst restarts it on the new ones.
+
+set -e
+
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+  systemctl stop mytv.service || true
+fi
