@@ -20,44 +20,31 @@ This work is spread over three files, because each server setup has its own: thi
 setup shares, [laptop-provisioning.md](laptop-provisioning.md) for the desktop app and
 [server-packages.md](server-packages.md) for headless Linux. This is the order to build it in, and the
 reason each step is where it is. Caddy's config already comes from `.env`, printed by `--caddyfile`
-([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1 is groundwork;
-2 and 3 put Caddy on every kind of server; 4 to 9 set up devices. Remove a step when it is done.
+([architecture.md](../architecture.md#local-app-hosting-household-instance)). Steps 1 and 2 put Caddy
+on every kind of server; 3 to 8 set up devices. Remove a step when it is done.
 
-1. **Check on an iPhone what an install made before trusting the certificate does.** Open the
-   Flutter build's HTTPS address on a phone that does not trust Caddy's certificate, tap past the
-   warning, Add to Home Screen, then install and trust the certificate: does the installed app work,
-   and open offline? Also confirm that Caddy's certificate for the `.local` name works on an iPhone.
-   Both decide how hard [setting up a device](#setting-up-a-device) has to guard the order. Already
-   found with a probe page on real phones: Safari on an iPhone resolves the server's `.local` name and
-   a plain-HTTP page can fetch it, while Chrome on Android 10 does not resolve `.local` names at all.
-   With a DNS record, both phones reach the `.home.arpa` name over HTTP and HTTPS. Once the warning
-   has been tapped past, Chrome and Safari both let a page's `fetch` to that address succeed without
-   the certificate being trusted, so a fetch cannot tell whether a device trusts it. Safari offers Add
-   to Home Screen on a page whose certificate was tapped past, but the installed app gets a letter in
-   place of MyTV's icon. That install still works: it opens offline after a force quit, keeps changes
-   made offline, and syncs them when the connection is back. Still to check: whether trusting the
-   certificate and adding the app again brings the icon back, and Caddy's `.local` certificate.
-2. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
+1. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
    binary, write its config with the server's generator (`server/caddy.ts`), and settle
    `skip_install_trust`, the Windows firewall prompt and the licenses. Done before the device steps so
    that they are built and tested against the setup most households will have.
-3. **The headless Linux package** ([server-packages.md](server-packages.md)): `--systemd-unit`, the
+2. **The headless Linux package** ([server-packages.md](server-packages.md)): `--systemd-unit`, the
    `.deb` and tarball, and whether Caddy is bundled or a dependency. It needs no other step, so it can
-   run alongside step 2 or the device steps, but it comes before the device steps finish so that they
+   run alongside step 1 or the device steps, but it comes before the device steps finish so that they
    are tested on both kinds of server.
-4. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
+3. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
    Caddy's config for the HTTPS addresses and choose the name devices are given, the certificate route
    and `--certificate-fingerprint`. Every later step uses it.
-5. **The certificate panel** ([installing the certificate](#installing-the-certificate)): the link on
+4. **The certificate panel** ([installing the certificate](#installing-the-certificate)): the link on
    the Flutter build's first screen, the panel with steps for each kind of device, and the same panel in
-   both apps' Settings.
-6. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
-   user-installed certificates. Small, and tested on the same Android device as step 5.
-7. **The QR code** in the desktop app's window and in Settings on the server's own machine.
-8. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+   both apps' Settings. Then check on an iPhone that trusting the certificate before Add to Home Screen
+   gives the installed app MyTV's icon, and that Caddy's certificate for the `.local` name works.
+5. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
+   user-installed certificates. Small, and tested on the same Android device as step 4.
+6. **The QR code** in the desktop app's window and in Settings on the server's own machine.
+7. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice and the hint in the unreachable message. Last of the device steps because it
    matters only once devices rely on the ones before.
-9. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+8. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 
@@ -93,8 +80,16 @@ record", which covers the hardest step without the app knowing how any router wo
 
 The order is what matters: a device must trust Caddy's certificate **before** it installs the app from
 the HTTPS address, or the install is made from an address the browser does not trust. On an iPhone
-such an install opens offline and syncs, but has a letter in place of MyTV's icon (step 1 of the
-[build order](#build-order)).
+such an install opens offline, keeps changes made offline and syncs them, but has a letter in place of
+MyTV's icon.
+
+Found with a probe page on real phones:
+
+- Safari on an iPhone resolves the server's `.local` name; Chrome on Android 10 does not resolve
+  `.local` names at all. With a DNS record, both reach the `.home.arpa` name.
+- Once the warning has been tapped past, Chrome and Safari both let a page's `fetch` to that address
+  succeed without the certificate being trusted, so a fetch cannot tell whether a device trusts it.
+- Safari offers Add to Home Screen on a page whose certificate was tapped past.
 
 The flow is the one Luma uses (`frontend/src/components/ServerCertificate.jsx` there): the phone opens
 the Flutter build's HTTPS address, taps past the browser's warning once, and the app's first screen
