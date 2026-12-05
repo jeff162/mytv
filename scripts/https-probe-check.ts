@@ -9,30 +9,27 @@
 // designed around those probes, so they are checked before it is built. Not part of the app: delete
 // it once the results are in the doc.
 //
-//   node --import tsx scripts/https-probe-check.ts     (from the MyTV folder, beside .env, MyTV stopped)
+//   node --import tsx scripts/https-probe-check.ts [port]     (from the MyTV folder, beside .env)
 //
 // - Runs on the server's machine, beside Caddy, and reads the names and ports from .env the way
 //   `--caddyfile` does, so Caddy must be running the Caddyfile that `npm run -s caddyfile` prints.
-// - It takes MyTV's own port (PORT), so stop MyTV first: that port is already open in the firewall
-//   and is where the setup page would be. The HTTP probes then reach this script, and the HTTPS ones
-//   get a 502 from Caddy; either is an answer, which is all a probe looks for. With MyTV stopped
-//   nothing answers mDNS for `<MDNS_NAME>.local`, so this script does, as MyTV's responder would.
-// - A probe is a `no-cors` fetch: it resolves on any HTTP answer (even a 502 from Caddy with MyTV
-//   stopped) and rejects on a DNS, connection or certificate failure, which the browser reports
+// - MyTV must be running: the probes go to its ports (through Caddy for HTTPS), and it answers mDNS
+//   for the `.local` name. So the page has a port of its own (default 3010, or the argument), which
+//   the server's firewall has to let in. The setup page would be on PORT; for a probe only the
+//   page's being plain HTTP matters.
+// - A probe is a `no-cors` fetch: it resolves on any HTTP answer and rejects on a DNS, connection or certificate failure, which the browser reports
 //   identically. Hence two probes per name, and the time each took, which may tell them apart.
 // - "Send results" posts them here and they are printed below, so they can be pasted back. Every
-//   request is printed too, so a probe that reached this machine shows here even if the browser
-//   reported it as failed.
+//   request to this page is printed too, so a send that never arrived is visible.
 
 import "../server/loadEnv";
 
 import http from "node:http";
 import os from "node:os";
-import mdns from "multicast-dns";
 import { readHttpsSettings } from "../server/caddy";
 
 const settings = readHttpsSettings();
-const listenPort = settings.port;
+const listenPort = Number(process.argv[2] || 3010);
 const CADDY_ADMIN = "http://localhost:2019";
 
 // Names that resolve nowhere, one of each kind, for the "does not resolve" case.
@@ -44,22 +41,6 @@ function lanAddresses(): string[] {
     .flat()
     .filter((i): i is os.NetworkInterfaceInfo => !!i && i.family === "IPv4" && !i.internal)
     .map((i) => i.address);
-}
-
-// Answers mDNS for the `.local` name, as server/mdns.ts does (which cannot be imported here, since it
-// opens the database), with the address MyTV would give: the first non-internal IPv4 one.
-function answerMdns(): string {
-  const ip = lanAddresses()[0] ?? "127.0.0.1";
-  const host = `${process.env.MDNS_NAME || "mytv"}.local`.toLowerCase();
-  const responder = mdns({ interface: ip, bind: "0.0.0.0" });
-  responder.on("query", (query) => {
-    const question = query.questions.find((q) => q.name.toLowerCase().replace(/\.$/, "") === host);
-    if (question) {
-      responder.respond({ answers: [{ name: question.name, type: "A", ttl: 120, data: ip }] });
-    }
-  });
-  responder.on("error", (err) => console.warn("mDNS responder error:", err));
-  return `${host} → ${ip}`;
 }
 
 // Caddy's root certificate, for putting it on a phone before the "after trust" run. The real route
@@ -256,7 +237,7 @@ const server = http.createServer(async (req, res) => {
 server.on("error", (err: NodeJS.ErrnoException) => {
   console.error(
     err.code === "EADDRINUSE"
-      ? `Port ${listenPort} is in use. Stop MyTV first: this check takes its port.`
+      ? `Port ${listenPort} is in use. Give another port as the argument.`
       : err.message,
   );
   process.exit(1);
@@ -276,6 +257,5 @@ server.listen(listenPort, "0.0.0.0", () => {
   console.log(
     `Probing ${settings.names.join(" and ")} (HTTPS on ${settings.flutterWebHttpsPort}, HTTP on ${settings.port}), plus two names that resolve nowhere.`,
   );
-  console.log(`Answering mDNS for ${answerMdns()}.`);
   console.log("Requests and results sent from a phone are printed here. Ctrl+C to stop.");
 });
