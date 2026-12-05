@@ -9,25 +9,30 @@
 // designed around those probes, so they are checked before it is built. Not part of the app: delete
 // it once the results are in the doc.
 //
-//   node --import tsx scripts/https-probe-check.ts [port]     (from the MyTV folder, beside .env)
+//   node --import tsx scripts/https-probe-check.ts     (from the MyTV folder, beside .env, MyTV stopped)
 //
 // - Runs on the server's machine, beside Caddy, and reads the names and ports from .env the way
 //   `--caddyfile` does, so Caddy must be running the Caddyfile that `npm run -s caddyfile` prints.
-// - Its own port (PROBE_CHECK_PORT, default 3010) rather than the server's, so the app is untouched.
-//   The setup page will be on PORT; for a probe only the page's being plain HTTP matters.
+// - It takes MyTV's own port (PORT), so stop MyTV first: that port is already open in the firewall
+//   and is where the setup page would be. The HTTP probes then reach this script, and the HTTPS ones
+//   get a 502 from Caddy; either is an answer, which is all a probe looks for. With MyTV stopped
+//   nothing answers mDNS for `<MDNS_NAME>.local`, so this script does, as MyTV's responder would.
 // - A probe is a `no-cors` fetch: it resolves on any HTTP answer (even a 502 from Caddy with MyTV
 //   stopped) and rejects on a DNS, connection or certificate failure, which the browser reports
 //   identically. Hence two probes per name, and the time each took, which may tell them apart.
-// - "Send results" posts them here and they are printed below, so they can be pasted back.
+// - "Send results" posts them here and they are printed below, so they can be pasted back. Every
+//   request is printed too, so a probe that reached this machine shows here even if the browser
+//   reported it as failed.
 
 import "../server/loadEnv";
 
 import http from "node:http";
 import os from "node:os";
+import mdns from "multicast-dns";
 import { readHttpsSettings } from "../server/caddy";
 
 const settings = readHttpsSettings();
-const listenPort = Number(process.argv[2] || process.env.PROBE_CHECK_PORT || 3010);
+const listenPort = settings.port;
 const CADDY_ADMIN = "http://localhost:2019";
 
 // Names that resolve nowhere, one of each kind, for the "does not resolve" case.
@@ -39,6 +44,22 @@ function lanAddresses(): string[] {
     .flat()
     .filter((i): i is os.NetworkInterfaceInfo => !!i && i.family === "IPv4" && !i.internal)
     .map((i) => i.address);
+}
+
+// Answers mDNS for the `.local` name, as server/mdns.ts does (which cannot be imported here, since it
+// opens the database), with the address MyTV would give: the first non-internal IPv4 one.
+function answerMdns(): string {
+  const ip = lanAddresses()[0] ?? "127.0.0.1";
+  const host = `${process.env.MDNS_NAME || "mytv"}.local`.toLowerCase();
+  const responder = mdns({ interface: ip, bind: "0.0.0.0" });
+  responder.on("query", (query) => {
+    const question = query.questions.find((q) => q.name.toLowerCase().replace(/\.$/, "") === host);
+    if (question) {
+      responder.respond({ answers: [{ name: question.name, type: "A", ttl: 120, data: ip }] });
+    }
+  });
+  responder.on("error", (err) => console.warn("mDNS responder error:", err));
+  return `${host} → ${ip}`;
 }
 
 // Caddy's root certificate, for putting it on a phone before the "after trust" run. The real route
@@ -87,6 +108,7 @@ const page = `<!doctype html>
 <br>
 <button id="run">Run probes</button>
 <button id="send">Send results</button>
+<p id="status"></p>
 <table>
   <thead><tr><th>Probe</th><th>Result</th><th>ms</th><th>Error</th></tr></thead>
   <tbody id="rows"></tbody>
@@ -95,7 +117,6 @@ const page = `<!doctype html>
 <ul id="links"></ul>
 <p class="muted">Notes (optional, sent with the results):</p>
 <textarea id="notes"></textarea>
-<p class="muted" id="sent"></p>
 <script>
 const NAMES = ${JSON.stringify(names)};
 const HTTPS_PORT = ${settings.flutterWebHttpsPort};
@@ -132,11 +153,16 @@ async function probe(p) {
   }
 }
 
+const status = document.getElementById("status");
+
 document.getElementById("run").onclick = async () => {
   const rows = document.getElementById("rows");
+  const run = document.getElementById("run");
+  run.disabled = true;
   rows.innerHTML = "";
   results = [];
-  for (const p of probes) {
+  for (const [i, p] of probes.entries()) {
+    status.textContent = "Running probe " + (i + 1) + " of " + probes.length + "…";
     const r = await probe(p);
     results.push(r);
     const tr = document.createElement("tr");
@@ -144,6 +170,8 @@ document.getElementById("run").onclick = async () => {
       (r.ok ? "answered" : "failed") + "</td><td>" + r.ms + "</td><td>" + r.error + "</td>";
     rows.appendChild(tr);
   }
+  run.disabled = false;
+  status.textContent = "Done. Now Send results.";
 };
 
 document.getElementById("send").onclick = async () => {
@@ -154,11 +182,14 @@ document.getElementById("send").onclick = async () => {
     userAgent: navigator.userAgent,
     results,
   };
+  status.textContent = "Sending…";
   try {
-    await fetch("/results", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    document.getElementById("sent").textContent = "Sent at " + new Date().toLocaleTimeString() + ".";
+    const response = await fetch("/results", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    status.textContent = response.ok
+      ? "Sent " + results.length + " results at " + new Date().toLocaleTimeString() + "."
+      : "The server answered " + response.status + ".";
   } catch (e) {
-    document.getElementById("sent").textContent = "Could not send: " + e.message;
+    status.textContent = "Could not send: " + e.name + ": " + e.message;
   }
 };
 </script>
@@ -190,6 +221,9 @@ function printReport(report: Report) {
 }
 
 const server = http.createServer(async (req, res) => {
+  console.log(
+    `${new Date().toLocaleTimeString()}  ${req.socket.remoteAddress}  ${req.method} http://${req.headers.host}${req.url}`,
+  );
   if (req.method === "GET" && req.url === "/") {
     res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
     res.end(page);
@@ -219,11 +253,29 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+server.on("error", (err: NodeJS.ErrnoException) => {
+  console.error(
+    err.code === "EADDRINUSE"
+      ? `Port ${listenPort} is in use. Stop MyTV first: this check takes its port.`
+      : err.message,
+  );
+  process.exit(1);
+});
+
 server.listen(listenPort, "0.0.0.0", () => {
   console.log("MyTV probe check. Open one of these on each phone:");
-  for (const address of lanAddresses()) console.log(`  http://${address}:${listenPort}/`);
+  // Tailscale's addresses are in 100.64.0.0/10. Safari on an iPhone with iCloud Private Relay can
+  // treat them as public and fail to reach them, so the phone should use the LAN address on Wi-Fi.
+  for (const address of lanAddresses()) {
+    const [a, b] = address.split(".").map(Number);
+    const tailscale = a === 100 && b >= 64 && b < 128;
+    console.log(
+      `  http://${address}:${listenPort}/${tailscale ? "   (Tailscale; use the LAN address on Wi-Fi)" : ""}`,
+    );
+  }
   console.log(
     `Probing ${settings.names.join(" and ")} (HTTPS on ${settings.flutterWebHttpsPort}, HTTP on ${settings.port}), plus two names that resolve nowhere.`,
   );
-  console.log("Results sent from a phone are printed here. Ctrl+C to stop.");
+  console.log(`Answering mDNS for ${answerMdns()}.`);
+  console.log("Requests and results sent from a phone are printed here. Ctrl+C to stop.");
 });

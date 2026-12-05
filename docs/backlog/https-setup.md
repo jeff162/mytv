@@ -31,7 +31,8 @@ reason each step is where it is. Caddy's config already comes from `.env`, print
    page's design depends on it: if a browser refuses the probes, the page falls back to a manual "Check
    again" with no automatic redirect, and that is better known before it is built. A throwaway page
    runs the probes and prints what each phone reports: `node --import tsx scripts/https-probe-check.ts`
-   on the server's machine (instructions at the top of the script). Record the results here, then
+   on the server's machine with MyTV stopped, since it takes MyTV's port (instructions at the top of
+   the script). Record the results here, then
    delete the script.
 2. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
    binary, write its config with the server's generator (`server/caddy.ts`), and settle
