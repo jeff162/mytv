@@ -32,7 +32,11 @@ reason each step is where it is. Caddy's config already comes from `.env`, print
    a plain-HTTP page can fetch it, while Chrome on Android 10 does not resolve `.local` names at all.
    With a DNS record, both phones reach the `.home.arpa` name over HTTP and HTTPS. Once the warning
    has been tapped past, Chrome and Safari both let a page's `fetch` to that address succeed without
-   the certificate being trusted, so a fetch cannot tell whether a device trusts it.
+   the certificate being trusted, so a fetch cannot tell whether a device trusts it. Safari offers Add
+   to Home Screen on a page whose certificate was tapped past, but the installed app gets a letter in
+   place of MyTV's icon. That install still works: it opens offline after a force quit, keeps changes
+   made offline, and syncs them when the connection is back. Still to check: whether trusting the
+   certificate and adding the app again brings the icon back, and Caddy's `.local` certificate.
 2. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
    binary, write its config with the server's generator (`server/caddy.ts`), and settle
    `skip_install_trust`, the Windows firewall prompt and the licenses. Done before the device steps so
@@ -88,9 +92,9 @@ record", which covers the hardest step without the app knowing how any router wo
 ## Setting up a device
 
 The order is what matters: a device must trust Caddy's certificate **before** it installs the app from
-the HTTPS address, or the install is made from an address the browser does not trust. A service worker
-runs only on a secure page, so that install may not open offline (step 1 of the
-[build order](#build-order) checks what Safari does).
+the HTTPS address, or the install is made from an address the browser does not trust. On an iPhone
+such an install opens offline and syncs, but has a letter in place of MyTV's icon (step 1 of the
+[build order](#build-order)).
 
 The flow is the one Luma uses (`frontend/src/components/ServerCertificate.jsx` there): the phone opens
 the Flutter build's HTTPS address, taps past the browser's warning once, and the app's first screen
@@ -131,8 +135,9 @@ each time it is shown.
   per device and should not compete with the screen's own purpose. It opens the certificate panel.
 - **Guarding the order.** Chrome refuses to register a service worker on a page with a certificate
   error, so a failed registration on an HTTPS page can make the link a prominent notice instead, before
-  the user adds the app to the Home Screen. Whether Safari behaves the same is to be checked when this
-  is built; how much the guard matters depends on step 1.
+  the user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the
+  install opened offline), so this does not catch an iPhone, where the cost of the wrong order is the
+  icon.
 - **The panel**, in order:
   - a "Download certificate" button (the route below);
   - the steps for the device, chosen from the browser and changeable, for iPhone, Android, Windows, Mac
