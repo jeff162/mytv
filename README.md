@@ -143,20 +143,15 @@ When running multiple instances of MyTV on the local network (e.g., dev/test/pro
 On iPhone and Android the installed app is the Flutter client's web build, served by the MyTV server on its own port (`FLUTTER_WEB_PORT`, 3003 by default). The server serves it whenever it finds a build, and the desktop app has one built in.
 
 - **Getting the build:** Each release includes `mytv-flutter-web-<version>.tar.gz`. Unpack it into `clients/flutter/build` in the MyTV folder (it contains a `web` folder) and restart the server. A Raspberry Pi doesn't have the memory to build Flutter, so this is the way to get it there. With Flutter installed, `npm run build:flutter-web` builds the same thing in place, and `npm run pack:flutter-web` also packs it as `release/mytv-flutter-web-<version>.tar.gz` to copy to another server. To keep the build somewhere else, set `MYTV_FLUTTER_WEB_DIR` in `.env` to the folder that holds `index.html`, and unpack into it without the tarball's top `web` folder: `tar -xzf mytv-flutter-web-<version>.tar.gz -C <that folder> --strip-components=1`.
-- **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. This Caddyfile gives the web app an HTTPS address on port 3001 and the phone app one on port 3002:
+- **HTTPS:** The port only answers on the server machine itself, which is handy for trying it in a browser there. An installed app only opens without a connection when it came from an HTTPS address, so phones reach it through Caddy on the same machine. The server prints the Caddyfile from its `.env`:
 
-  ```text
-  <host>.home.arpa:3001 {
-          tls internal
-          reverse_proxy localhost:3000
-  }
-  <host>.home.arpa:3002 {
-          tls internal
-          reverse_proxy localhost:3003
-  }
+  ```bash
+  npm run -s caddyfile > Caddyfile
   ```
 
-  Each phone installs from `https://<host>.home.arpa:3002`. Keep that address the same, because the app's data belongs to the address it was installed from.
+  The web app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`, and the phone app at the same names on port 3002. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `HTTPS_PORT` and `FLUTTER_WEB_HTTPS_PORT` change the ports. After changing any of them, print the Caddyfile again and reload Caddy.
+
+  Each phone installs from the phone app's address. Keep that address the same, because the app's data belongs to the address it was installed from.
 
 #### Database Migrations
 

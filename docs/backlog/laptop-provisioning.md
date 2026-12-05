@@ -27,10 +27,9 @@ native builds and is not scheduled: the questions below need a design discussion
     which needs administrator rights. The phones are what need to trust it, not the laptop, so
     `skip_install_trust` is probably right.
   - Windows asks the user to allow Caddy through the firewall the first time it listens.
-  - Electron chooses the public name (`.home.arpa` or `.local`, below) when it writes the config. It
-    writes it with the server's Caddyfile generator, from the same `.env` settings `--caddyfile` uses
-    ([server-packages.md](server-packages.md#caddys-config-comes-from-env)), so the desktop and
-    headless setups cannot drift apart.
+  - Electron writes the config with the server's Caddyfile generator, from the same `.env` settings
+    `--caddyfile` uses ([architecture.md](../architecture.md#local-app-hosting-household-instance)),
+    so the desktop and headless setups cannot drift apart.
   - Caddy's license and those of the Go modules compiled into it are owed with the package
     ([architecture.md](../architecture.md#desktop-app-electron)).
 

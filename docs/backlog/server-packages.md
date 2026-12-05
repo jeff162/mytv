@@ -28,25 +28,6 @@ Electron AppImage and deb can stay for people who want a desktop app on Linux.
 Built for x64 and arm64 in the release workflow (GitHub has arm64 Linux runners), as a `.deb` and a
 plain tarball for other distributions.
 
-## Caddy's config comes from `.env`
-
-Today a household writes its Caddyfile by hand from the README example, typing the HTTPS name and ports
-that nothing in MyTV knows. The name has to be the one Caddy issues the certificate for and the one
-devices are given (on the [setup page](https-setup.md#the-setup-page)), and a mismatch fails on the
-device with nothing on screen to say why. So the values move into `.env` and the Caddyfile is built
-from them, rather than typed twice:
-
-- **New settings:** the HTTPS name (a `home.arpa` name, or `<MDNS_NAME>.local`), the web app's HTTPS
-  port and the Flutter build's HTTPS port. Their defaults are named constants in the server, as
-  `DEFAULT_FLUTTER_WEB_PORT` is.
-- **One generator, in the server.** `--caddyfile` prints its output, and the desktop app writes its
-  bundled Caddy's config with the same code ([laptop-provisioning.md](laptop-provisioning.md)), so
-  there is one place that decides what MyTV's Caddy config looks like.
-- **Changing a value means printing the file again.** The setup page asks Caddy for the addresses
-  first and uses `.env` only when Caddy's admin interface does not answer
-  ([https-setup.md](https-setup.md#the-setup-page)), so a stale Caddyfile shows up as the addresses
-  Caddy actually serves, not as wrong links.
-
 ## Command-line tools
 
 Options on the server's entry point (`server.ts`, which the package's `mytv` command runs) that print
@@ -54,9 +35,9 @@ something and exit, without starting a server. A checkout reaches them through n
 printed rather than shipped as files to edit because every value in them is one the installation
 already holds, and installing them needs root, which the server's user should not have. The idea and
 much of the reasoning are from Luma (`backend/server_setup.py`, `docs/operations.md` → *LAN server*).
+They go in `server/commandLine.ts` beside `--caddyfile`, which is built
+([architecture.md](../architecture.md#local-app-hosting-household-instance)).
 
-- **`--caddyfile`:** the Caddyfile above, for the two HTTPS sites. Containers can run it as a step that
-  writes the file before Caddy starts, so a change to `.env` reaches Caddy on the next start.
 - **`--systemd-unit`:** the unit that starts the server at boot and restarts it after a crash, running
   as the user who printed it, from where the install actually is.
 - **`--certificate-fingerprint`:** the fingerprint of Caddy's root certificate, read from Caddy's admin

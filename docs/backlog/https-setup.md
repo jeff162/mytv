@@ -19,41 +19,37 @@ working notes are in `notes/config-notes.md`, which is kept out of the repositor
 This work is spread over three files, because each server setup has its own: this one for what every
 setup shares, [laptop-provisioning.md](laptop-provisioning.md) for the desktop app and
 [server-packages.md](server-packages.md) for headless Linux. This is the order to build it in, and the
-reason each step is where it is. Steps 1 and 2 are groundwork, useful on their own with a hand-written
-Caddyfile; 3 and 4 put Caddy on every kind of server; 5 to 10 set up devices. Remove a step when it is
-done.
+reason each step is where it is. Caddy's config already comes from `.env`, printed by `--caddyfile`
+([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1 is groundwork;
+2 and 3 put Caddy on every kind of server; 4 to 9 set up devices. Remove a step when it is done.
 
-1. **Caddy's config from `.env`.** The HTTPS name and port settings, the Caddyfile generator and
-   `--caddyfile` ([server-packages.md](server-packages.md#caddys-config-comes-from-env)). Every later
-   step reads these values, and bundling Caddy needs the generator. It can be checked at once against
-   the owner's own Caddyfile.
-2. **Check the setup page's probes on real devices.** Confirm that a plain-HTTP page can tell a trusted
+1. **Check the setup page's probes on real devices.** Confirm that a plain-HTTP page can tell a trusted
    certificate from an untrusted one and from a name that does not resolve
    ([the setup page](#the-setup-page)), in Safari on an iPhone and in Chrome on Android. The page's
    design depends on it: if a browser refuses the probes, the page falls back to a manual "Check again"
    with no automatic redirect, and that is better known before it is built.
-3. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
-   binary, write its config with step 1's generator, and settle `skip_install_trust`, the Windows
-   firewall prompt and the licenses. Done before the device steps so that they are built and tested
+2. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
+   binary, write its config with the server's generator (`server/caddy.ts`), and settle
+   `skip_install_trust`, the Windows firewall prompt and the licenses. Done before the device steps so that they are built and tested
    against the setup most households will have.
-4. **The headless Linux package** ([server-packages.md](server-packages.md)): `--systemd-unit`, the
-   `.deb` and tarball, and whether Caddy is bundled or a dependency. It needs only step 1, so it can
-   run alongside step 3 or the device steps, but it comes before the device steps finish so that they
+3. **The headless Linux package** ([server-packages.md](server-packages.md)): `--systemd-unit`, the
+   `.deb` and tarball, and whether Caddy is bundled or a dependency. It needs no other step, so it can
+   run alongside step 2 or the device steps, but it comes before the device steps finish so that they
    are tested on both kinds of server.
-5. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
+4. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
    Caddy's config for the HTTPS addresses, the certificate route and `--certificate-fingerprint`.
    Every later step uses it.
-6. **The setup page**, with steps for iPhone and Android, and the "Download Caddy certificate" button
+5. **The setup page**, with steps for iPhone and Android, and the "Download Caddy certificate" button
    in both apps' Settings ([downloading it again later](#downloading-it-again-later)).
-7. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
-   user-installed certificates. Small, and tested on the same Android device as step 6.
-8. **The QR code** in the desktop app's window and in Settings on the server's own machine.
-9. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+6. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
+   user-installed certificates. Small, and tested on the same Android device as step 5.
+7. **The QR code** in the desktop app's window and in Settings on the server's own machine.
+8. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice and the hint in the unreachable message. Last of the device steps because it
    matters only once devices rely on the ones before.
-10. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
-    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
-    setups.
+9. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+   "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
+   setups.
 
 ## The two setups that work
 
@@ -105,7 +101,7 @@ is a page that needs no certificate.
   showing the certificate steps. A second probe, to the same name over plain HTTP on `PORT`, tells the
   two failures apart: if that also fails, the name does not resolve (the DNS record is missing or the
   device is off the home network), so the page says that rather than blaming the certificate. Both
-  probes are untested; step 2 of the [build order](#build-order) checks them on iPhone and Android.
+  probes are untested; step 1 of the [build order](#build-order) checks them on iPhone and Android.
 - **For a device that does not trust it yet**, in order:
   - a "Download certificate" link (the route below);
   - the steps for the device's platform, chosen from the browser. On iPhone the last step is easy to
@@ -127,7 +123,7 @@ is a page that needs no certificate.
   server reads Caddy's running config from the admin interface (`GET /config/`) and takes the name and
   port of the site that forwards to `FLUTTER_WEB_PORT` (and of the one that forwards to `PORT`, for the
   web app). What Caddy is running is the truth, so it wins. When the admin interface does not answer
-  (turned off, or Caddy in a container that does not expose it), the server uses the HTTPS name and
+  (turned off, or Caddy in a container that does not expose it), the server uses the names and
   ports from `.env`, which are what `--caddyfile` builds its config from, so a Caddy set up that way
   agrees with them by construction.
 

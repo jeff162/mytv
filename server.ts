@@ -18,6 +18,9 @@
 // logic lives under `server/routes/` (one Express.Router per
 // resource) with shared business logic in `server/services/`.
 
+// First, so a print-and-exit option runs before anything opens the database.
+import "./server/commandLine";
+
 import express from "express";
 import fs from "fs";
 import path from "path";
@@ -29,6 +32,7 @@ import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + 
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";
 import { startMdnsAdvertising } from "./server/mdns";
 import { startFlutterWebServer } from "./server/flutterWeb";
+import { DEFAULT_PORT } from "./server/caddy";
 import { refuseOtherServer } from "./server/instance";
 
 import configRoutes from "./server/routes/config";
@@ -67,7 +71,7 @@ self.addEventListener("activate", (event) => {
 async function startServer() {
   console.log("🚀 startServer() called");
   const app = express();
-  const PORT = Number(process.env.PORT) || 3000;
+  const PORT = Number(process.env.PORT) || DEFAULT_PORT;
 
   // The Firebase-authenticated mode was removed (docs/decisions.md,
   // ADR-013). Refuse to start rather than ignore the old setting: an

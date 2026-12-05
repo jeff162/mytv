@@ -12,6 +12,7 @@
     "dev": "tsx server.ts",
     "build": "vite build",
     "start": "node --import tsx server.ts",
+    "caddyfile": "node --import tsx server.ts --caddyfile",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-electron",
     "lint": "tsc --noEmit",

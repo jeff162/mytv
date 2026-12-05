@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+
+import { buildCaddyfile, readHttpsSettings } from "../caddy";
+
+const repoRoot = path.resolve(import.meta.dirname, "../..");
+const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-caddyfile-"));
+
+test.after(() => {
+  fs.rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("the Caddyfile gives each app an HTTPS site on both names, forwarding to its port", () => {
+  const caddyfile = buildCaddyfile(
+    readHttpsSettings({
+      MDNS_NAME: "mytv",
+      HTTPS_NAME: "mytv-pi.home.arpa",
+      HTTPS_PORT: "4001",
+      FLUTTER_WEB_HTTPS_PORT: "4002",
+      PORT: "4000",
+      FLUTTER_WEB_PORT: "4003",
+    }),
+  );
+  const sites = caddyfile.replace(/^#.*\n/gm, "").trim();
+  assert.equal(
+    sites,
+    [
+      "mytv.local:4001, mytv-pi.home.arpa:4001 {",
+      "\ttls internal",
+      "\treverse_proxy 127.0.0.1:4000",
+      "}",
+      "",
+      "mytv.local:4002, mytv-pi.home.arpa:4002 {",
+      "\ttls internal",
+      "\treverse_proxy 127.0.0.1:4003",
+      "}",
+    ].join("\n"),
+  );
+});
+
+test("without settings, the household port layout on the .local and .home.arpa forms of the mDNS name", () => {
+  assert.deepEqual(readHttpsSettings({ MDNS_NAME: "mytv-dev" }), {
+    names: ["mytv-dev.local", "mytv-dev.home.arpa"],
+    httpsPort: 3001,
+    flutterWebHttpsPort: 3002,
+    port: 3000,
+    flutterWebPort: 3003,
+  });
+  assert.deepEqual(readHttpsSettings({}).names, ["mytv.local", "mytv.home.arpa"]);
+  assert.deepEqual(readHttpsSettings({ HTTPS_NAME: "mytv.local" }).names, ["mytv.local"]);
+});
+
+test("a malformed name or port is refused, naming the setting", () => {
+  for (const [env, setting] of [
+    [{ HTTPS_NAME: "https://mytv.home.arpa" }, "HTTPS_NAME"],
+    [{ HTTPS_NAME: "mytv.home.arpa:3002" }, "HTTPS_NAME"],
+    [{ MDNS_NAME: "my tv" }, "MDNS_NAME"],
+    [{ HTTPS_PORT: "30o1" }, "HTTPS_PORT"],
+    [{ FLUTTER_WEB_HTTPS_PORT: "70000" }, "FLUTTER_WEB_HTTPS_PORT"],
+    [{ PORT: "0" }, "PORT"],
+  ] as const) {
+    assert.throws(() => readHttpsSettings(env), new RegExp(`^Error: ${setting} `), setting);
+  }
+});
+
+// The guard for server/commandLine.ts being imported first: printing the
+// file from a folder with no database must not create one there.
+test("--caddyfile prints the file from .env without starting a server or opening the database", () => {
+  fs.writeFileSync(path.join(tempDir, ".env"), "HTTPS_NAME=mytv-pi.home.arpa\n");
+  const env = { ...process.env };
+  for (const key of [
+    "HTTPS_NAME",
+    "MDNS_NAME",
+    "HTTPS_PORT",
+    "FLUTTER_WEB_HTTPS_PORT",
+    "PORT",
+    "DB_NAME",
+  ]) {
+    delete env[key];
+  }
+  const out = execFileSync(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), path.join(repoRoot, "server.ts"), "--caddyfile"],
+    { cwd: tempDir, env, encoding: "utf8", timeout: 60_000 },
+  );
+  assert.match(out, /^mytv\.local:3002, mytv-pi\.home\.arpa:3002 \{$/m);
+  assert.deepEqual(fs.readdirSync(tempDir), [".env"]);
+});
+
+test("--caddyfile with a malformed setting exits with an error and prints no file", () => {
+  fs.writeFileSync(path.join(tempDir, ".env"), "HTTPS_NAME=https://mytv.home.arpa\n");
+  const env = { ...process.env };
+  delete env.HTTPS_NAME;
+  const result = spawnSync(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), path.join(repoRoot, "server.ts"), "--caddyfile"],
+    { cwd: tempDir, env, encoding: "utf8", timeout: 60_000 },
+  );
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, "");
+  assert.match(result.stderr, /HTTPS_NAME/);
+});
