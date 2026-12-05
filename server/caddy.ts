@@ -16,6 +16,7 @@
 // - Kept free of the database and the rest of the server, so the command line
 //   and the Electron main process can load it without opening `mytv.db`.
 
+import crypto from "crypto";
 import path from "path";
 
 import { DEFAULT_FLUTTER_WEB_PORT } from "./flutterWeb";
@@ -96,28 +97,56 @@ export function readHttpsSettings(env: NodeJS.ProcessEnv = process.env): HttpsSe
 }
 
 // The admin interface of a Caddy the household runs itself: Caddy's default.
-// The bundled Caddy's is a socket in its own data folder instead
-// (`bundledAdminSocket`).
+// The bundled Caddy's is its own (`bundledAdmin`).
 export const CADDY_ADMIN_ADDRESS = "localhost:2019";
 
 // The longest path a Unix socket can have: the address holds 104 bytes on
 // macOS and 108 on Linux, ending in a zero byte.
 const MAX_SOCKET_PATH_BYTES = 103;
 
+// Where Windows admin ports are chosen from: below the dynamic range
+// (49152 and up), from which Windows reserves blocks for Hyper-V, WSL and
+// Docker that nothing else can bind.
+const WINDOWS_ADMIN_PORTS = { first: 20000, count: 10000 };
+
+/** Where a Caddy admin interface on this machine answers. */
+export type CaddyAdminAddress = { socketPath: string } | { host: string };
+
+export type BundledAdmin = {
+  /** The Caddyfile's `admin` value. */
+  listen: string;
+  address: CaddyAdminAddress;
+  /** For the log. */
+  label: string;
+};
+
 /**
- * The bundled Caddy's admin interface, a socket in the folder that holds its
- * data. Each installation's Caddy has its own, so several installations on one
- * machine each run theirs, and a Caddy answering there is this installation's.
- * Throws when the data folder's path is too long for a socket.
+ * The bundled Caddy's admin interface. Each installation's Caddy has its own,
+ * so several installations on one machine each run theirs.
+ *
+ * - A socket in the folder that holds Caddy's data, readable only by the
+ *   server's user. Throws when that folder's path is too long for a socket.
+ * - On Windows, a port on 127.0.0.1 chosen from the data folder's path, since
+ *   Caddy listens on a Unix socket there but Node can only reach named pipes.
+ *   Chosen from the folder rather than MyTV's ports, so a Caddy left running
+ *   is still found after the ports are changed in Settings. Any program on
+ *   the machine can reach it, which on a computer of its own is no more than
+ *   that program could do anyway; Caddy refuses web pages.
  */
-export function bundledAdminSocket(storageDir: string): string {
+export function bundledAdmin(storageDir: string, platform = process.platform): BundledAdmin {
+  if (platform === "win32") {
+    const hash = crypto.createHash("sha256").update(storageDir.toLowerCase()).digest();
+    const port = WINDOWS_ADMIN_PORTS.first + (hash.readUInt16BE(0) % WINDOWS_ADMIN_PORTS.count);
+    const host = `127.0.0.1:${port}`;
+    return { listen: host, address: { host }, label: host };
+  }
   const socket = path.join(storageDir, "admin.sock");
   if (Buffer.byteLength(socket) > MAX_SOCKET_PATH_BYTES) {
     throw new Error(
       `Caddy's admin socket would be ${socket}, longer than the ${MAX_SOCKET_PATH_BYTES} bytes a socket's path can have. Keep the database (DB_NAME) in a folder with a shorter path.`,
     );
   }
-  return socket;
+  return { listen: `unix/${socket}|0600`, address: { socketPath: socket }, label: socket };
 }
 
 /** The addresses devices use for an HTTPS port, as "https://a:port or https://b:port". */
@@ -165,8 +194,8 @@ export function buildCaddyfile(settings: HttpsSettings): string {
 // The config of the Caddy the server runs itself (server/bundledCaddy.ts):
 // the same sites, after global options that suit only a Caddy MyTV owns.
 //
-// - `admin`: the socket `bundledAdminSocket` gives, readable and writable
-//   only by the server's user, since whoever reaches it can reconfigure Caddy.
+// - `admin`: the address `bundledAdmin` gives, since whoever reaches it can
+//   reconfigure Caddy.
 // - `persist_config off`: the config is written at every start, so the copy
 //   Caddy would otherwise save in its own config folder, outside MyTV's
 //   data, is only clutter.
@@ -190,7 +219,7 @@ export function buildBundledCaddyfile(settings: HttpsSettings, storageDir: strin
     "# Written by MyTV each time it starts Caddy, from the server's .env.",
     "# Change the settings there: changes made here are replaced.",
     "{",
-    `\tadmin \`unix/${bundledAdminSocket(storageDir)}|0600\``,
+    `\tadmin \`${bundledAdmin(storageDir).listen}\``,
     "\tpersist_config off",
     "\tskip_install_trust",
     "\tauto_https disable_redirects",

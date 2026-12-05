@@ -4,8 +4,7 @@
  */
 
 // Requests to a Caddy admin interface on this machine: the bundled Caddy's
-// socket (`bundledAdminSocket`), or a household's own Caddy on
-// CADDY_ADMIN_ADDRESS.
+// (`bundledAdmin`), or a household's own Caddy on CADDY_ADMIN_ADDRESS.
 //
 // Through node:http rather than fetch: fetch sends `Sec-Fetch-Mode: cors`, as a browser would,
 // and Caddy refuses any admin request that carries it (403, "client is not allowed to access from
@@ -13,25 +12,29 @@
 
 import http from "http";
 
-import { CADDY_ADMIN_ADDRESS } from "./caddy";
+import { CADDY_ADMIN_ADDRESS, type CaddyAdminAddress } from "./caddy";
 
 const TIMEOUT_MS = 1000;
 
 export type AdminAnswer = { status: number; body: string };
 
 /**
- * Caddy's answer, or undefined when nothing answers. `socket` is the bundled
- * Caddy's admin socket; without it the request goes to CADDY_ADMIN_ADDRESS.
+ * Caddy's answer, or undefined when nothing answers. Without `admin` the
+ * request goes to CADDY_ADMIN_ADDRESS.
  */
 export function caddyAdmin(
   method: "GET" | "POST",
   path: string,
-  socket?: string,
+  admin: CaddyAdminAddress = { host: CADDY_ADMIN_ADDRESS },
 ): Promise<AdminAnswer | undefined> {
   return new Promise((resolve) => {
     const request = http.request(
-      socket ? `http://localhost${path}` : `http://${CADDY_ADMIN_ADDRESS}${path}`,
-      { method, timeout: TIMEOUT_MS, ...(socket ? { socketPath: socket } : {}) },
+      "socketPath" in admin ? `http://localhost${path}` : `http://${admin.host}${path}`,
+      {
+        method,
+        timeout: TIMEOUT_MS,
+        ...("socketPath" in admin ? { socketPath: admin.socketPath } : {}),
+      },
       (response) => {
         let body = "";
         response.setEncoding("utf8");

@@ -3,20 +3,21 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// electron-builder hooks (`beforePack` and `afterPack` in package.json) that give every Electron
-// package one file of third-party notices, `THIRD-PARTY-NOTICES.txt`.
+// Gives every Electron package one file of third-party notices, `THIRD-PARTY-NOTICES.txt`, from
+// the electron-builder hooks (scripts/electronPack.js).
 //
-// - `beforePack` folds the notices the Vite build wrote for the web app and the main process
-//   together with the server's installed dependencies, into `dist-electron/`, so it is packed into
-//   the app with the rest of that folder.
-// - `afterPack` also copies it, with MyTV's `LICENSE`, beside Electron's own license files: someone
-//   whose download will not start still received a copy and is still owed its licenses, and license
-//   scanners look there rather than in the asar. Copied here rather than through `extraFiles`,
-//   because electron-builder leaves a file that `extraFiles` names out of the asar, and because on
-//   macOS Electron's license files sit in `Contents/Resources`, where `extraFiles` cannot put them.
-// - `afterPack` then fails the build when the asar holds a package the notices do not list. The
-//   server list is walked from package.json the way electron-builder collects it, so nothing else
-//   would notice the day the two disagree.
+// - `writePackageNotices`, before packing, folds the notices the Vite build wrote for the web app
+//   and the main process together with the server's installed dependencies and Caddy's, into
+//   `dist-electron/`, so it is packed into the app with the rest of that folder.
+// - `placeAndCheckPackageNotices`, after packing, also copies it, with MyTV's `LICENSE`, beside
+//   Electron's own license files: someone whose download will not start still received a copy and
+//   is still owed its licenses, and license scanners look there rather than in the asar. Copied
+//   here rather than through `extraFiles`, because electron-builder leaves a file that `extraFiles`
+//   names out of the asar, and because on macOS Electron's license files sit in
+//   `Contents/Resources`, where `extraFiles` cannot put them.
+// - It then fails the build when the asar holds a package the notices do not list. The server list
+//   is walked from package.json the way electron-builder collects it, so nothing else would notice
+//   the day the two disagree.
 //
 // Electron and Chromium carry their own license files, which electron-builder adds, and the Flutter
 // web build carries `assets/NOTICES`, so neither is repeated here.
@@ -25,6 +26,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import asar from "@electron/asar";
+import { CADDY_NOTICES_FILE } from "./fetchCaddy.js";
 import {
   NOTICES_FILE,
   combineNotices,
@@ -42,7 +44,7 @@ const bundledNotices = [
   path.join(repoRoot, "dist-electron", NOTICES_FILE),
 ];
 
-export async function beforePack() {
+export function writePackageNotices() {
   const missingBuild = bundledNotices.filter((file) => !fs.existsSync(file));
   if (missingBuild.length) {
     throw new Error(`Run \`vite build\` before packaging: ${missingBuild.join(", ")} not found.`);
@@ -54,6 +56,7 @@ export async function beforePack() {
   const sections = [
     ...bundledNotices.map((file) => fs.readFileSync(file, "utf8")),
     renderNotices("Third-party software in the MyTV server.", server),
+    fs.readFileSync(CADDY_NOTICES_FILE, "utf8"),
   ];
   const text = combineNotices(
     "MyTV is licensed under the PolyForm Noncommercial License 1.0.0; the full text is in\n" +
@@ -68,7 +71,7 @@ export async function beforePack() {
 // A package's root `package.json` in the asar, at any depth of nesting.
 const PACKAGE_MANIFEST = /^(\/node_modules\/(@[^/]+\/)?[^/@][^/]*)+\/package\.json$/;
 
-export async function afterPack(context) {
+export function placeAndCheckPackageNotices(context) {
   const resourcesDir = context.packager.getResourcesDir(context.appOutDir);
   // Where electron-builder puts LICENSE.electron.txt (retainElectronLicenseFiles in app-builder-lib).
   const besideElectron =

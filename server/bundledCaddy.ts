@@ -15,11 +15,12 @@
 //   running `npm run dev` should get unasked.
 // - RUN_BUNDLED_CADDY=false turns it off, for a household whose own Caddy serves MyTV's sites
 //   (`--caddyfile`).
-// - Each installation's Caddy has its own admin interface, a socket in its data folder
-//   (`bundledAdminSocket`), so several installations on one machine each run theirs. A Caddy
-//   answering on that socket is this installation's own, left over from a run that was killed
-//   before it could stop it, and it is stopped and replaced, so it runs the current settings and is
-//   a child that stops with the server again.
+// - Each installation's Caddy has its own admin interface (`bundledAdmin`: a socket in its data
+//   folder, or on Windows a port chosen from that folder's path), so several installations on one
+//   machine each run theirs. A Caddy answering there with this installation's data folder is its
+//   own, left over from a run that was killed before it could stop it, and it is stopped and
+//   replaced, so it runs the current settings and is a child that stops with the server again.
+//   Anything else answering there is left alone, and Caddy is not started.
 // - A household's own Caddy (on CADDY_ADMIN_ADDRESS) is no obstacle unless it holds MyTV's ports.
 //   The log mentions it, since the household may rather serve MyTV from it (`--caddyfile`).
 // - What Caddy reports goes to the server's log, so a Caddy that will not start (a port already
@@ -36,10 +37,12 @@ import path from "path";
 import { caddyAdmin } from "./caddyAdmin";
 import {
   buildBundledCaddyfile,
-  bundledAdminSocket,
+  bundledAdmin,
   CADDY_ADMIN_ADDRESS,
   httpsUrls,
   readHttpsSettings,
+  type BundledAdmin,
+  type CaddyAdminAddress,
   type HttpsSettings,
 } from "./caddy";
 
@@ -67,8 +70,8 @@ export function findBundledCaddy(): { file: string } | { error: string } | null 
 
 // What an admin interface answers for /config/: undefined when nothing answers, and null when
 // what answers is not a Caddy config.
-async function runningConfig(socket?: string): Promise<unknown> {
-  const answer = await caddyAdmin("GET", "/config/", socket);
+async function runningConfig(admin?: CaddyAdminAddress): Promise<unknown> {
+  const answer = await caddyAdmin("GET", "/config/", admin);
   if (!answer) return undefined;
   try {
     return answer.status === 200 ? JSON.parse(answer.body) : null;
@@ -156,12 +159,12 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
   }
 
   let settings: HttpsSettings;
-  let socket: string;
+  let admin: BundledAdmin;
   const storageDir = path.join(dataDir, "caddy");
   const configFile = path.join(storageDir, "Caddyfile");
   try {
     settings = readHttpsSettings();
-    socket = bundledAdminSocket(storageDir);
+    admin = bundledAdmin(storageDir);
     fs.mkdirSync(storageDir, { recursive: true });
     fs.writeFileSync(configFile, buildBundledCaddyfile(settings, storageDir));
   } catch (err) {
@@ -169,12 +172,23 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
     return;
   }
 
-  if ((await runningConfig(socket)) !== undefined) {
+  const leftOver = await runningConfig(admin.address);
+  if (leftOver !== undefined) {
+    const storage = (leftOver as { storage?: { root?: unknown } } | null)?.storage;
+    if (storage?.root !== storageDir) {
+      console.error(
+        `❌ Another program answers on ${admin.label}, where this server's Caddy is reached, so Caddy is not started.`,
+      );
+      return;
+    }
     console.log("🔒 Stopping a Caddy left running by an earlier start of this server.");
     // Whether it stopped is checked next, since it may close the connection as it stops.
-    await caddyAdmin("POST", "/stop", socket);
+    await caddyAdmin("POST", "/stop", admin.address);
     if (
-      !(await waitFor(async () => (await runningConfig(socket)) === undefined, STOP_TIMEOUT_MS))
+      !(await waitFor(
+        async () => (await runningConfig(admin.address)) === undefined,
+        STOP_TIMEOUT_MS,
+      ))
     ) {
       console.error(`❌ The Caddy left running did not stop, so Caddy is not started.`);
       return;
@@ -238,7 +252,7 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
       retry(`Caddy stopped (${signal ?? `exit code ${code}`})`, performance.now() - startedAt);
     });
     void waitFor(
-      async () => exited || (await runningConfig(socket)) !== undefined,
+      async () => exited || (await runningConfig(admin.address)) !== undefined,
       STARTUP_TIMEOUT_MS,
     ).then((answered) => {
       if (exited) return;

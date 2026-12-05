@@ -366,6 +366,17 @@ function createWindow() {
           }
 
           let loadedValues = {};
+          let settingsByKey = {};
+
+          // A checkbox that is on unless set to false (defaultOn) is saved empty when on, so the
+          // default applies, and as false when off. Any other is saved as true when on.
+          function isChecked(setting, value) {
+            return setting.defaultOn ? value.trim().toLowerCase() !== 'false' : value === 'true';
+          }
+          function checkboxValue(setting, checked) {
+            if (setting.defaultOn) return checked ? '' : 'false';
+            return checked ? 'true' : '';
+          }
           let restartNeeded = false;
           let activeTab = 'tmdb';
 
@@ -396,6 +407,7 @@ function createWindow() {
           // Built with textContent rather than markup, because values come from a file the user edits.
           function renderSettings(state) {
             loadedValues = state.values;
+            settingsByKey = Object.fromEntries(state.settings.map((setting) => [setting.key, setting]));
             restartNeeded = state.restartNeeded;
             const tabs = {
               tmdb: document.getElementById('settings-tab-tmdb'),
@@ -413,7 +425,7 @@ function createWindow() {
               if (setting.kind === 'checkbox') {
                 input = document.createElement('input');
                 input.type = 'checkbox';
-                input.checked = state.values[setting.key] === 'true';
+                input.checked = isChecked(setting, state.values[setting.key] || '');
                 input.style.marginRight = '8px';
                 label.append(input, setting.label);
                 row.append(label);
@@ -483,7 +495,8 @@ function createWindow() {
             const updates = {};
             for (const input of document.querySelectorAll('[data-setting]')) {
               if (input.disabled) continue;
-              const value = input.dataset.kind === 'checkbox' ? (input.checked ? 'true' : '') : input.value.trim();
+              const setting = settingsByKey[input.dataset.setting];
+              const value = setting.kind === 'checkbox' ? checkboxValue(setting, input.checked) : input.value.trim();
               if (value !== (loadedValues[input.dataset.setting] || '')) updates[input.dataset.setting] = value;
             }
             for (const el of document.querySelectorAll('[data-error]')) el.textContent = '';
@@ -610,15 +623,18 @@ function settingsState() {
   }
   return {
     // Only the plain fields: the validators are functions, which IPC cannot pass.
-    settings: DESKTOP_SETTINGS.map(({ key, label, help, kind, tab, placeholder, link }) => ({
-      key,
-      label,
-      help,
-      kind,
-      tab,
-      placeholder,
-      link,
-    })),
+    settings: DESKTOP_SETTINGS.map(
+      ({ key, label, help, kind, tab, placeholder, link, defaultOn }) => ({
+        key,
+        label,
+        help,
+        kind,
+        tab,
+        placeholder,
+        link,
+        defaultOn,
+      }),
+    ),
     values,
     locked: DESKTOP_SETTINGS.map((s) => s.key).filter((key) => systemEnvKeys.has(key)),
     restartNeeded: Object.keys(savedForRestart).length > 0,
@@ -715,6 +731,14 @@ async function startApp() {
 
     process.env.DB_NAME = process.env.DB_NAME || path.join(userDataPath, "mytv.db");
     process.env.CACHE_DIR = process.env.CACHE_DIR || path.join(userDataPath, "cache");
+    // The packaged app runs the Caddy in its resources (server/bundledCaddy.ts), so a household gets
+    // HTTPS with nothing to set up. A run from the repository does not, as `npm run dev` does not:
+    // starting Caddy opens ports to the network and creates a certificate authority, which nobody
+    // should get unasked. A MYTV_CADDY from the system environment or a `.env` wins.
+    if (app.isPackaged && !process.env.MYTV_CADDY) {
+      const executable = process.platform === "win32" ? "caddy.exe" : "caddy";
+      process.env.MYTV_CADDY = path.join(process.resourcesPath, "caddy", executable);
+    }
 
     let instanceClaim = await claimInstanceOwnership();
     // After Restart, the previous instance may not have released its ports yet.

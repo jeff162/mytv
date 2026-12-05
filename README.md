@@ -151,7 +151,7 @@ On iPhone and Android the installed app is the Flutter client's web build, serve
 
   The phone app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `FLUTTER_WEB_HTTPS_PORT` changes the port. The web app stays on plain HTTP at port 3000; to give it an HTTPS address too, set `HTTPS_PORT`. After changing any of them, print the Caddyfile again and reload Caddy.
 
-  The [Linux server package](./docs/USER_GUIDE.md#linux-server-no-desktop) runs its own Caddy with this config, so there's nothing to set up, and a restart picks up changed settings. To use a Caddy you already run instead, add the printed config to it and set `RUN_BUNDLED_CADDY=false` in `.env`.
+  The desktop app and the [Linux server package](./docs/USER_GUIDE.md#linux-server-no-desktop) run their own Caddy with this config, so there's nothing to set up, and a restart picks up changed settings. To use a Caddy you already run instead, add the printed config to it and turn off **Run MyTV's own Caddy** in the desktop app's Settings, or set `RUN_BUNDLED_CADDY=false` in `.env`.
 
   Each phone installs from the phone app's address. Keep that address the same, because the app's data belongs to the address it was installed from.
 
@@ -173,7 +173,7 @@ MyTV includes built-in support for packaging as a standalone Desktop application
 Click **Settings** in the desktop app's window to set the TMDB API key. The window opens to Settings when no key is set, since show search doesn't work without one.
 
 - **TMDB tab**: the key, with a link to TMDB's page for getting a free one and a **Test** button that asks TMDB whether it accepts the key (a newly saved key is checked automatically). Also the watch region and whether devices can copy the key. These apply as soon as they're saved.
-- **Advanced tab**: server name, network name, port and Gemini key. The defaults work, and changes apply after **Restart MyTV**.
+- **Advanced tab**: server name, network name, port, whether to run MyTV's own Caddy, and Gemini key. The defaults work, and changes apply after **Restart MyTV**.
 
 Settings are saved in a `.env` file in the data folder, which can also be edited by hand for any setting in [.env.example](./.env.example):
 
@@ -186,7 +186,7 @@ A setting set in the system environment wins over the file, and Settings shows i
 
 #### Building the Desktop App
 
-Before packaging, make sure the Flutter web build is current (`npm run build:flutter-web`), because the package carries the build in `clients/flutter/build/web` as it is. To build standalone executable packages for your operating system:
+Before packaging, make sure the Flutter web build is current (`npm run build:flutter-web`), because the package carries the build in `clients/flutter/build/web` as it is. Packaging also downloads Caddy for the package's platform. To build standalone executable packages for your operating system:
 
 - **macOS**: `npm run pack:mac` (Creates both a `.dmg` installer and a `.zip` archive)
 - **Windows**: `npm run pack:win` (Creates both a `.exe` installer and a portable `.exe`)

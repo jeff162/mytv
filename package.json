@@ -44,8 +44,8 @@
     "productName": "MyTV",
     "asar": true,
     "npmRebuild": false,
-    "beforePack": "./scripts/packageNotices.js",
-    "afterPack": "./scripts/packageNotices.js",
+    "beforePack": "./scripts/electronPack.js",
+    "afterPack": "./scripts/electronPack.js",
     "directories": {
       "output": "release"
     },
@@ -64,6 +64,10 @@
       {
         "from": "clients/flutter/build/web",
         "to": "flutter-web"
+      },
+      {
+        "from": "build/caddy/electron",
+        "to": "caddy"
       }
     ],
     "icon": "build/icon.png",

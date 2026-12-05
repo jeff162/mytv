@@ -30,6 +30,11 @@ export type DesktopSetting = {
   link?: { label: string; url: string };
   /** Read on every use, so a saved value applies without a restart. */
   live: boolean;
+  /**
+   * A checkbox that is on unless the setting is `false`, saved empty when on so the default
+   * applies. Other checkboxes are off unless the setting is `true`.
+   */
+  defaultOn?: boolean;
   /** Returns an error message, or null when the value is acceptable. Not called for empty values. */
   validate?: (value: string) => string | null;
 };
@@ -108,6 +113,15 @@ export const DESKTOP_SETTINGS: DesktopSetting[] = [
     },
   },
   {
+    key: "RUN_BUNDLED_CADDY",
+    label: "Run MyTV's own Caddy",
+    help: "Gives phones the HTTPS address they install the app from. Turn this off only if another Caddy on this computer serves MyTV.",
+    kind: "checkbox",
+    tab: "advanced",
+    live: false,
+    defaultOn: true,
+  },
+  {
     key: "GEMINI_API_KEY",
     label: "Gemini API key",
     help: "Optional. Used to look up a show when TMDB has no match.",
@@ -135,7 +149,9 @@ export function validateSettings(updates: Record<string, string>): Record<string
       continue;
     }
     if (setting.kind === "checkbox") {
-      if (value !== "true" && value !== "") errors[key] = "Must be on or off.";
+      if (value !== (setting.defaultOn ? "false" : "true") && value !== "") {
+        errors[key] = "Must be on or off.";
+      }
       continue;
     }
     if (value === "") continue;

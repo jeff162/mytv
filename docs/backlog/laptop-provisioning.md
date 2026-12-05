@@ -10,7 +10,7 @@ This is the Windows and Mac household setup in [ADR-023](../decisions.md), wheth
 laptop or one that stays on. The headless Linux equivalent is built
 ([architecture.md](../architecture.md#headless-linux-server-packages)).
 
-Bundling Caddy is scheduled as part of the HTTPS work, in the order in
+Checking the bundled Caddy on Windows and Mac is scheduled as part of the HTTPS work, in the order in
 [https-setup.md → Build order](https-setup.md#build-order). The rest came up while deciding to keep the
 native builds and is not scheduled: the questions below need a design discussion before it is built.
 
@@ -20,38 +20,17 @@ native builds and is not scheduled: the questions below need a design discussion
   (`npm run pack:mac` / `pack:win`). Flutter has no macOS target. The packages carry the Flutter web
   build and the server serves it on its own port ([architecture](../architecture.md#flutter-web-build)),
   bound to the laptop itself, so phones reach it only through HTTPS.
-- **The desktop package provides HTTPS by bundling Caddy.** An installed web app opens offline only
-  from a secure address ([https-setup.md](https-setup.md)). Electron cannot load Caddy as a library, but
-  it can ship the `caddy` binary for its platform (one static file, Apache-2.0), and the server runs
-  it as a child process with the code the headless Linux packages use
-  ([architecture.md](../architecture.md#local-app-hosting-household-instance)): the config comes from
-  the server's Caddyfile generator, from the same `.env` settings `--caddyfile` uses, so the desktop and
-  headless setups cannot drift apart.
-  - **Packaged builds run it by default.** electron-builder puts the platform's binary in the app's
-    resources (from `npm run fetch:caddy`), and the main process sets `MYTV_CADDY` to it before
-    loading the server, so a household gets HTTPS with nothing to set up. That is decided the way the
-    Flutter web build is found, by `MYTV_ELECTRON_RUNTIME === "packaged"`.
-  - **A development run (`npx electron` from the repository) does not,** as `npm run dev` does not:
-    starting Caddy opens ports to the network and creates a certificate authority, which nobody
-    should get unasked. Setting `MYTV_CADDY` runs it there too.
-  - **A `MYTV_CADDY` from the system environment wins,** as every system setting does over the app's
-    own.
-  - **`RUN_BUNDLED_CADDY=false` turns it off,** for a household whose own Caddy serves MyTV; the
-    Settings panel's Advanced tab offers it (`DESKTOP_SETTINGS`), applied on restart.
-
-  To settle when it is built:
+- **The desktop package provides HTTPS by bundling Caddy**, which the server runs with the code the
+  headless Linux packages use ([architecture.md](../architecture.md#desktop-app-electron)). Still to
+  check on real machines, since WSL can do neither:
   - Caddy's `tls internal` tries to add its root certificate to the machine's trust store on first run,
     which needs administrator rights. The phones are what need to trust it, not the laptop, so the
-    bundled config sets `skip_install_trust`; check that it does what it should on Windows and Mac.
-  - Windows asks the user to allow Caddy through the firewall the first time it listens.
-  - The bundled Caddy's admin interface is a socket file in its data folder
-    ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Check that Caddy and
-    Node both use one on Windows; if not, a localhost port derived from the installation's own ports
-    would do.
-  - Caddy's license and those of the Go modules compiled into it are owed with the package
-    ([architecture.md](../architecture.md#desktop-app-electron)). They are in
-    `scripts/caddy-notices.txt` (`npm run gen:caddy-notices`), to be folded into the package's
-    notices by `scripts/packageNotices.js`.
+    bundled config sets `skip_install_trust`; check that no prompt appears on Windows and Mac.
+  - Windows asks the user to allow Caddy through the firewall the first time it listens. Check what
+    the prompt shows and that phones reach Caddy once it is allowed, then say what to choose in the
+    user guide.
+  - On Windows the admin interface is a loopback port rather than a socket (`bundledAdmin`). Check that
+    Caddy starts, a Caddy left by a killed app is replaced, and quitting the app stops Caddy.
 
 ## Questions to settle
 

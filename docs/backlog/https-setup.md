@@ -5,9 +5,9 @@ over HTTPS, which an installed web app needs to open without a connection: a set
 the app for getting each device to trust Caddy's certificate before it installs the app. The React web
 app needs no HTTPS ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
 
-Caddy is part of a household's setup ([ADR-023](../decisions.md)): the desktop app is meant to bundle
-it ([laptop-provisioning.md](laptop-provisioning.md)), and the headless Linux packages already do
-([architecture.md](../architecture.md#headless-linux-server-packages)). This file covers what every
+Caddy is part of a household's setup ([ADR-023](../decisions.md)): the desktop app
+([architecture.md](../architecture.md#desktop-app-electron)) and the headless Linux packages
+([architecture.md](../architecture.md#headless-linux-server-packages)) bundle it and run it. This file covers what every
 setup shares: choosing an address, and getting each device to trust Caddy's certificate.
 
 The owner's own setup already works, so this is for making it repeatable for others. The owner's
@@ -17,16 +17,15 @@ working notes are in `notes/config-notes.md`, which is kept out of the repositor
 ## Build order
 
 This work is spread over two files: this one for what every setup shares, and
-[laptop-provisioning.md](laptop-provisioning.md) for the desktop app. The headless Linux packages are
-built ([architecture.md](../architecture.md#headless-linux-server-packages)). This is the order to build
-it in, and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
-`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1 puts
-Caddy in the desktop app; 2 to 7 set up devices. Remove a step when it is done.
+[laptop-provisioning.md](laptop-provisioning.md) for the desktop app. This is the order to build it in,
+and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
+`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1
+checks the desktop app's Caddy; 2 to 7 set up devices. Remove a step when it is done.
 
-1. **Bundle Caddy in the desktop app** ([laptop-provisioning.md](laptop-provisioning.md)): ship the
-   binary, run it with the server's code the Linux packages use, and settle `skip_install_trust` on
-   Windows and Mac, the Windows firewall prompt and the licenses. Done before the device steps so that they are
-   built and tested against the setup most households will have.
+1. **Check the desktop app's Caddy on Windows and Mac**
+   ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, the Windows
+   firewall prompt and the admin port on Windows. Done before the device steps so that they are built
+   and tested against the setup most households will have.
 2. **The server's link to Caddy.** Fetch and check the root certificate, compute its fingerprint, read
    Caddy's config for the HTTPS addresses and choose the name devices are given, the certificate route
    and `--certificate-fingerprint` (a print-and-exit option in `server/commandLine.ts`, which prints

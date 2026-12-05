@@ -85,6 +85,8 @@ test("validation refuses values the server would misread and accepts empty ones"
       TMDB_WATCH_REGION: "gb",
       TMDB_API_KEY: "eyJhbGciOi.J9-x_y",
       PROVIDE_TMDB_KEY_TO_CLIENTS: "",
+      // On unless set to false, so the panel saves it as false when turned off.
+      RUN_BUNDLED_CADDY: "false",
       MYTV_SERVER_NAME: "Den",
     }),
     {},
