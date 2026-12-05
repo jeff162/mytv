@@ -71,6 +71,59 @@ jobs:
           generate_release_notes: true
           files: release/*.tar.gz
 
+  # The headless Linux household server (docs/backlog/server-packages.md): a .deb and a tarball for
+  # x64 and for arm64, both built on one runner, since Node and Caddy are fetched for the target and
+  # better-sqlite3's npm package carries every platform's binary.
+  server-packages:
+    needs: [test, flutter-web]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+        with:
+          # Full history and tags, for the build stamp (see scripts/build-stamp.js).
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Install Dependencies
+        run: npm install
+
+      - name: Download Flutter Web Build
+        uses: actions/download-artifact@v5
+        with:
+          name: flutter-web
+          path: clients/flutter/build/web
+
+      - name: Build x64 Packages
+        run: npm run pack:server -- --arch x64
+
+      # The web app and the server bundle are the same for every architecture, so arm64 packages
+      # the ones the x64 step built.
+      - name: Build arm64 Packages
+        run: npm run pack:server -- --arch arm64 --skip-build
+
+      - name: Upload Server Packages
+        uses: actions/upload-artifact@v5
+        with:
+          name: mytv-server
+          path: |
+            release/mytv-server-*.tar.gz
+            release/mytv-server_*.deb
+          retention-days: 7
+
+      - name: Attach Server Packages to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/mytv-server-*.tar.gz
+            release/mytv-server_*.deb
+
   build:
     needs: [test, flutter-web]
     runs-on: ${{ matrix.os }}

@@ -57,6 +57,10 @@ not that every distribution channel is already automated.
   makes the same tarball locally.
 - [ ] Check that two packaged instances cannot silently share a database, port,
   or mDNS name.
+- [ ] Verify the release carries the headless Linux server packages for x64 and
+  arm64: `mytv-server-<version>-linux-<arch>.tar.gz` and
+  `mytv-server_<version>_<amd64|arm64>.deb`, built by the release workflow's
+  `server-packages` job (`npm run pack:server` locally).
 
 ## Flutter build readiness
 

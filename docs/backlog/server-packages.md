@@ -132,9 +132,7 @@ already holds, and installing them needs root, which the server's user should no
 
 Remove a step when it is done.
 
-1. **The release workflow:** a job that runs `npm run pack:server` for x64 and for arm64 (one runner
-   can build both) with the `flutter-web` job's build, and attaches the four files to the release.
-   Then try the `.deb` on a Raspberry Pi: install, the service starting at boot, an upgrade, remove
-   and purge.
+1. **Try the `.deb` on a Raspberry Pi** (the release workflow's `server-packages` job builds it):
+   install, the service starting at boot, an upgrade, remove and purge.
 2. **Docs:** `RUN_BUNDLED_CADDY` in the README and `.env.example`; what is settled here moves to
    `architecture.md`, and the migration note to the setup guide.
