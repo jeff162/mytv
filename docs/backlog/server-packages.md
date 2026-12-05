@@ -42,7 +42,7 @@ They go in `server/commandLine.ts` beside `--caddyfile`, which is built
   as the user who printed it, from where the install actually is.
 - **`--certificate-fingerprint`:** the fingerprint of Caddy's root certificate, read from Caddy's admin
   interface, so a device's download can be checked against a reading that did not pass through a
-  browser ([https-setup.md](https-setup.md#the-setup-page)). Print SHA-256 and SHA-1, because the
+  browser ([https-setup.md](https-setup.md#installing-the-certificate)). Print SHA-256 and SHA-1, because the
   Windows certificate viewer shows only SHA-1 (as *Thumbprint*). It also says whether it matches the
   fingerprint the server remembers ([https-setup.md](https-setup.md#when-caddys-certificate-changes)).
 
