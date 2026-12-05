@@ -18,15 +18,15 @@
 // logic lives under `server/routes/` (one Express.Router per
 // resource) with shared business logic in `server/services/`.
 
-// First, so a print-and-exit option runs before anything opens the database.
+// These two first, in this order: `.env` is loaded before any module reads
+// a setting, and a print-and-exit option runs before anything opens the
+// database.
+import "./server/loadEnv";
 import "./server/commandLine";
 
 import express from "express";
 import fs from "fs";
 import path from "path";
-import dotenv from "dotenv";
-
-dotenv.config();
 
 import { PIDFILE_PATH, writePidfile } from "./server/db"; // schema bootstrap + migrations
 import { CACHE_DIR, runCacheSweep } from "./server/imageCache";

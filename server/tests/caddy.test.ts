@@ -104,3 +104,27 @@ test("--caddyfile with a malformed setting exits with an error and prints no fil
   assert.equal(result.stdout, "");
   assert.match(result.stderr, /HTTPS_NAME/);
 });
+
+// The guard for server/loadEnv.ts being imported first: server/db.ts reads
+// DB_NAME as it loads, so `.env` must be loaded before then.
+// AUTHORIZATION_REQUIRED makes the server refuse to start once its modules
+// have loaded, before it listens or announces itself on the network.
+test("the server reads .env before its modules load, so DB_NAME there picks the database", () => {
+  const dir = fs.mkdtempSync(path.join(tempDir, "env-"));
+  fs.writeFileSync(
+    path.join(dir, ".env"),
+    `DB_NAME=from-env.db\nCACHE_DIR=${path.join(dir, "cache")}\n`,
+  );
+  const env: NodeJS.ProcessEnv = { ...process.env, AUTHORIZATION_REQUIRED: "true" };
+  delete env.DB_NAME;
+  delete env.CACHE_DIR;
+  const result = spawnSync(
+    process.execPath,
+    ["--import", import.meta.resolve("tsx"), path.join(repoRoot, "server.ts")],
+    { cwd: dir, env, encoding: "utf8", timeout: 60_000 },
+  );
+  assert.match(result.stderr, /AUTHORIZATION_REQUIRED/);
+  const files = fs.readdirSync(dir);
+  assert.ok(files.includes("from-env.db"), files.join(", "));
+  assert.ok(!files.includes("mytv.db"), files.join(", "));
+});
