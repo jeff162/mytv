@@ -401,18 +401,34 @@ export function LibraryProvider({ children }: { children: React.ReactNode }) {
     saveOfflineCopy("/api/sources", next);
   }, []);
 
+  // Shown before the server answers, as addShow is: offline the request is
+  // queued and the refetch reads back the saved list, so a source added
+  // only on the server's reply would not appear until the queue was sent.
   const addSource = useCallback(
     async (input: SourceInput): Promise<Source | null> => {
+      const optimistic: Source = {
+        isActive: 1,
+        networkName: null,
+        aliasForSourceId: null,
+        providedBySourceId: null,
+        suspendedAt: null,
+        ...input,
+        id: input.id || createLocalEntityId("source"),
+      };
+      const previous = sources;
+      changeSources([...sources, optimistic]);
       try {
-        const created = await api.addSource(input);
+        const created = await api.addSource(optimistic);
+        if ((created as { offline?: boolean }).offline) return optimistic;
         await refetch();
         return created as Source;
       } catch (e) {
         console.error("addSource failed", e);
+        changeSources(previous);
         return null;
       }
     },
-    [refetch],
+    [refetch, sources, changeSources],
   );
 
   const updateSource = useCallback(
