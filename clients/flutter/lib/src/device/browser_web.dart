@@ -27,6 +27,17 @@ String? browserDeviceName() {
 bool get browserHasShareSheet =>
     (web.window.navigator as JSObject).has('share');
 
+/// Whether MyTV was opened as an installed app (from the Home Screen, or
+/// installed on a computer) rather than in a browser tab. Browsers keep an
+/// installed app's storage far more readily than a tab's.
+bool get runningAsInstalledApp {
+  final window = web.window;
+  if (window.matchMedia('(display-mode: standalone)').matches) return true;
+  // Safari on iOS says so only through this, for a Home Screen app.
+  final standalone = (window.navigator as JSObject)['standalone'];
+  return standalone.isA<JSBoolean>() && (standalone as JSBoolean).toDart;
+}
+
 /// Asks the browser to keep this site's storage, which holds the database,
 /// until the user removes it, rather than clearing it when the device runs
 /// low on space. Returns whether the browser will keep it.

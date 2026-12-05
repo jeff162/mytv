@@ -35,10 +35,15 @@ class StorageRiskPage extends StatelessWidget {
     super.key,
     required this.profileName,
     required this.reason,
+    required this.installedApp,
   });
 
   final String profileName;
   final UnsyncedReason reason;
+
+  /// Whether MyTV was opened as an installed app rather than in a browser
+  /// tab. A tab is told that installing may get the storage kept.
+  final bool installedApp;
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +64,10 @@ class StorageRiskPage extends StatelessWidget {
             'reset. Use the bar at the top of the page to load it from the '
             'server again.',
     };
+    final whatChangesIt = installedApp
+        ? 'There is no setting that changes this.'
+        : 'Adding MyTV to the Home Screen (or installing it, on a computer) '
+              'and opening it from there may change this.';
     return UtilityPage(
       title: 'Keeping Your Data',
       subtitle: 'Why this device could lose it',
@@ -71,27 +80,28 @@ class StorageRiskPage extends StatelessWidget {
           iconColor: palette.warning.foreground,
           title: 'Your profile is local to this device',
           description:
-              "$profileName's data is stored in browser storage and the "
+              "$profileName's data is stored in browser storage. The "
               'browser decides how long to keep it, and can clear it without '
               'asking. This is most likely to occur when the device is low on '
               "space and MyTV hasn't been opened for a while. The browser "
-              'refused a request to mark the storage to be kept. There is no '
-              'setting that changes this.',
+              'refused a request to mark the storage to be kept. $whatChangesIt',
           children: const [],
         ),
         UtilitySection(
           icon: Icons.sync,
           title: 'Sync with the household server',
           description:
-              'A profile which is pushed to a household server '
-              'generates a copy which can be restored if needed.\n\n'
+              'The profile can be managed from a laptop and '
+              'the server acts as a backup.\n\n'
               '$howToSync',
           children: const [],
         ),
         UtilitySection(
           icon: Icons.ios_share,
-          title: 'Or export a backup now and then',
-          description: 'Export Data in Manage Data can generate a full backup.',
+          title: 'Export a backup file now and then',
+          description:
+              'Manage Data->Export Data stores a full backup '
+              'outside of browser storage.',
           children: const [],
         ),
       ],

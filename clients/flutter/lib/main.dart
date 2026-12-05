@@ -3799,6 +3799,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         // Should the profile start syncing while the page is open, the
         // page keeps its text until closed rather than going blank.
         reason: _unsyncedReason(data) ?? opened,
+        installedApp: runningAsInstalledApp,
       ),
     );
   }
