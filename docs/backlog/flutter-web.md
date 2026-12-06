@@ -9,5 +9,7 @@ left:
 - **First open of each screen is slow.** Flutter prepares each screen's drawing the first time it is
   shown. Measure on an iPhone before deciding whether anything is worth doing.
 - **Household sources start off.** Every new device starts opted out ([ADR-007](../decisions.md)), and
-  installing the web build makes a new device. Decide whether an install served by the household server
-  should start opted in.
+  installing the web build makes a new device, including the same app opened in another browser.
+  Decide whether an install served by the household server should start opted in. Proposed: start
+  opted in when the device has no sources of its own yet, since the opt-in exists to keep a device's
+  own sources from being merged and a new install has none; a device with sources still starts off.

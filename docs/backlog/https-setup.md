@@ -228,7 +228,8 @@ options, which five names outgrow on a phone.
 
 Devices trust Caddy's root certificate, not the certificates it issues from it, so Caddy's routine
 renewals change nothing on a device. The root changes only when Caddy makes a new authority: its data
-folder was lost or wiped, Caddy was reinstalled, or the server moved to another machine. Then every
+folder was lost or wiped, Caddy was reinstalled, the server moved to another machine, or the household
+switched between its own Caddy and the one MyTV runs, which keeps its authority in MyTV's data folder. Then every
 device's trust is for the old root, and the installed app cannot reach the server at all. On the
 device this looks like the server being offline, and an HTTPS page cannot probe a plain-HTTP address
 to find out why, so the place to notice is the server.
@@ -250,7 +251,10 @@ to find out why, so the place to notice is the server.
   install it." Where the notice can be acknowledged, its button is "Accept the new certificate".
 - **The unreachable message gives a hint.** When the installed app cannot reach the server it cannot
   tell a changed certificate from a server that is off, so its message mentions the possibility and
-  where to go: the server's QR code, which leads to the certificate panel.
+  where to go: the server's QR code, which leads to the certificate panel. Seen in practice: after a
+  switch to the bundled Caddy, an installed Flutter web app kept opening its saved files, showed no
+  server and no update, and gave no clue why. About's Reload app already says the certificate may not
+  be trusted when the server cannot be reached; the app's other "offline" states say nothing yet.
 
 ### Downloading it again later
 

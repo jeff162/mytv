@@ -104,8 +104,9 @@ export function systemdUnitForThisProcess(): string {
       "MyTV's systemd unit, printed by `--systemd-unit`. Install it as root, as",
       "/etc/systemd/system/mytv.service, then run `systemctl enable --now mytv`.",
     ],
+    // The packages' `mytv` command shows its usage without an option.
     command: packageCommand
-      ? [packageCommand]
+      ? [packageCommand, "--server"]
       : [process.execPath, ...process.execArgv, process.argv[1]],
     // The command finds the data folder from the environment it runs in, which under systemd
     // lacks a shell's XDG_DATA_HOME, so the unit names the folder this command chose.

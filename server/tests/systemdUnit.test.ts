@@ -57,7 +57,7 @@ function withEnv(values: Record<string, string>, body: () => void) {
 test("a package's unit starts through its mytv command, in the data folder that command chose", () => {
   withEnv({ MYTV_COMMAND: "/opt/mytv/bin/mytv", MYTV_DATA_DIR: "/data/mytv" }, () => {
     const unit = systemdUnitForThisProcess();
-    assert.equal(setting(unit, "ExecStart"), "/opt/mytv/bin/mytv");
+    assert.equal(setting(unit, "ExecStart"), "/opt/mytv/bin/mytv --server");
     assert.match(unit, /^Environment=MYTV_DATA_DIR=\/data\/mytv$/m);
   });
 });

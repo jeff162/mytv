@@ -124,7 +124,7 @@ whose `.env` gives it its own ports (and a short path, for Caddy's socket):
 
 ```bash
 tar -xzf release/mytv-server-<version>-linux-x64.tar.gz -C /tmp
-MYTV_DATA_DIR=/tmp/mytv-test /tmp/mytv-server-<version>-linux-x64/bin/mytv
+MYTV_DATA_DIR=/tmp/mytv-test /tmp/mytv-server-<version>-linux-x64/bin/mytv --server
 ```
 
 ## Testing Production Build

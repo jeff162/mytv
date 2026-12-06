@@ -44,4 +44,10 @@ export MYTV_CADDY="${MYTV_CADDY:-$install_dir/caddy/caddy}"
 export MYTV_COMMAND="$self"
 export NODE_ENV=production
 
+# On its own it shows the usage rather than starting a server: `--server` starts one (as the units
+# do), so a mistyped option or a bare `mytv` never does by accident.
+if [ "$#" -eq 0 ]; then
+  set -- --help
+fi
+
 exec "$install_dir/node/bin/node" "$install_dir/server.js" "$@"

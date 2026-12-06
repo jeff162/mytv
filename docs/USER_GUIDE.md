@@ -118,7 +118,7 @@ The data is kept in `/var/lib/mytv`. Its log is shown by `journalctl -u mytv`.
 
 2. Create the data folder and its settings, and add your [TMDB key](#getting-a-tmdb-api-key) to the `.env`: `mkdir -p ~/.local/share/mytv && cp mytv-server-*/.env.example ~/.local/share/mytv/.env`.
 
-3. Start MyTV: `mytv-server-*/bin/mytv`.
+3. Start MyTV: `mytv-server-*/bin/mytv --server`. On its own, `mytv` lists what it can do.
 
 4. To start it at boot, print its systemd unit with `mytv-server-*/bin/mytv --systemd-unit` and follow the instructions at the top.
 

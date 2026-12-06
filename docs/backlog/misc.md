@@ -158,9 +158,25 @@ updated.
 ### Try the Linux server `.deb` on a Raspberry Pi
 
 The headless server packages ([architecture.md](../architecture.md#headless-linux-server-packages))
-have not been tried on a Pi yet. Install the arm64 `.deb` from a release on a Pi running 64-bit
-Raspberry Pi OS and check: the service starts at boot, an upgrade keeps the settings and data and restarts the
-service, and remove then purge leave `/var/lib/mytv` and the `mytv` user in place.
+install on a Pi running 64-bit Raspberry Pi OS and the service starts. Still to check: it starts at
+boot, an upgrade keeps the settings and data and restarts the service (and, from a build before
+`--server`, brings the new unit with it), and remove then purge leave `/var/lib/mytv` and the `mytv`
+user in place.
+
+### The tarball's first run could create its settings file
+
+The `.deb` creates `/etc/mytv/mytv.env` from `.env.example` when it is installed; the tarball leaves the
+user to find the hidden `.env.example` in the unpacked folder and copy it to the data folder, and
+without it the server runs on defaults with no TMDB key. Proposed: the `mytv` command copies it to
+`.env` in the data folder when there is none (never over one), so the user only adds the key. The
+user guide's tarball step 2 would shrink to that.
+
+### The README's sample settings repeat defaults
+
+The README's "Common settings" block sets `TMDB_WATCH_REGION=US`, `MDNS_NAME=mytv` and
+`MYTV_SERVER_NAME=MyTV`, labelled optional, which are the defaults. `.env.example` now writes such
+lines commented out (`#NAME=value`); the README block could match, so a copy of it does not pin
+defaults.
 
 ### Database compaction
 

@@ -380,6 +380,10 @@ four files to each release. The Electron AppImage and `.deb` stay for Linux desk
 | Runs as | a `mytv` system user the package creates | the user who printed the unit |
 | Starts at boot | a unit the package installs and enables | the unit `--systemd-unit` prints |
 
+- **`mytv` on its own shows its usage;** `mytv --server` starts the server, as both packages' units
+  do, and an option it does not know is refused with the usage (`server/commandLine.ts`), because an
+  ignored typo used to start a second server. A checkout's `node server.ts` still starts the server
+  with no option, as `npm start` and PM2 expect.
 - **The `mytv` command chooses** by where it runs from: from `/usr/lib/mytv` it is the `.deb`'s, and
   anywhere else it uses the home folder. So the service and a `mytv --caddyfile` typed in a shell read
   the same settings (`MYTV_ENV_FILE`, read by `server/loadEnv.ts`). It starts the server in the data
@@ -387,9 +391,9 @@ four files to each release. The Electron AppImage and `.deb` stay for Linux desk
   settings is read from there.
 - **The tarball keeps everything in one folder outside the unpacked one,** so upgrading is replacing
   the unpacked folder, and backing up or moving an install is copying one folder, the same shape as the
-  desktop app. Its unit starts the server through `mytv` (`MYTV_COMMAND`) rather than the Node it ran
-  with, since the command is what chooses the data folder, and names that folder (`MYTV_DATA_DIR`),
-  since a service has no shell's `XDG_DATA_HOME`.
+  desktop app. Its unit starts the server through `mytv --server` (`MYTV_COMMAND`) rather than the
+  Node it ran with, since the command is what chooses the data folder, and names that folder
+  (`MYTV_DATA_DIR`), since a service has no shell's `XDG_DATA_HOME`.
 - **The `.deb`'s settings belong to root,** so the service cannot rewrite its own settings; a headless
   install has no Settings panel that would need to. The file is `root:mytv 0640`, since it holds API
   keys, so reading it takes `sudo mytv --caddyfile`. The install script creates it from `.env.example`

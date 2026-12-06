@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -97,6 +97,38 @@ test("a server that cannot take its port starts nothing that depends on it", asy
     assert.equal(fs.readFileSync(path.join(dir, "mytv.pid"), "utf8"), "4242\n");
   } finally {
     holder.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// An option the server did not know used to be ignored, so a typo started a second server.
+test("an unknown option or --help prints the usage and starts nothing", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-start-"));
+  try {
+    const run = (arg: string) =>
+      spawnSync(
+        process.execPath,
+        ["--import", import.meta.resolve("tsx"), path.join(repoRoot, "server.ts"), arg],
+        {
+          cwd: dir,
+          env: { ...process.env, DB_NAME: path.join(dir, "mytv.db") },
+          encoding: "utf8",
+          timeout: 60_000,
+        },
+      );
+
+    const typo = run("--systemd");
+    assert.equal(typo.status, 2);
+    assert.match(typo.stderr, /Unknown option --systemd/);
+    assert.match(typo.stderr, /--systemd-unit/);
+
+    const help = run("--help");
+    assert.equal(help.status, 0, help.stderr);
+    assert.match(help.stdout, /--server/);
+    assert.match(help.stdout, new RegExp(`Data folder: ${dir}`));
+
+    assert.deepEqual(fs.readdirSync(dir), []);
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

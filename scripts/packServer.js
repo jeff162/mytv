@@ -149,7 +149,7 @@ function readme(arch, glibc) {
 
 Needs 64-bit Linux with glibc ${glibc} or later, which \`ldd --version\` shows.
 
-  bin/mytv                      starts the server
+  bin/mytv --server             starts the server
   bin/mytv --systemd-unit       prints a systemd unit that starts it at boot
   bin/mytv --caddyfile          prints the config for a Caddy of your own
 
@@ -184,7 +184,7 @@ function buildDeb(stageDir, outDir, arch, glibc) {
         "MyTV's systemd unit, installed and enabled by the mytv-server package.",
         "Its settings are in /etc/mytv/mytv.env.",
       ],
-      command: ["/usr/bin/mytv"],
+      command: ["/usr/bin/mytv", "--server"],
       workingDirectory: "/var/lib/mytv",
       user: "mytv",
     }),
