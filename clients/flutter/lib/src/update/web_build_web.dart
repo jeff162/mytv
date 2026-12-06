@@ -44,15 +44,18 @@ Future<ServedBuild?> fetchServedBuild() async {
 /// database is kept elsewhere and is not touched.
 ///
 /// Throws when a file cannot be downloaded, before the page reloads, so the
-/// old build stays whole and still opens offline.
+/// old build stays whole and still opens offline. A file the new build no
+/// longer has is forgotten instead ([refetchOutcome]).
 Future<void> reloadToServedBuild() async {
   final base = Uri.parse(web.document.baseURI);
   final urls = {for (final file in _shellFiles) base.resolve(file).toString()};
   // `caches` exists only on a secure page.
+  final caches = <web.Cache>[];
   if ((web.window as JSObject).has('caches')) {
     final storage = web.window.caches;
     for (final name in (await storage.keys().toDart).toDart) {
       final cache = await storage.open(name.toDart).toDart;
+      caches.add(cache);
       for (final request in (await cache.keys().toDart).toDart) {
         if (Uri.parse(request.url).origin == base.origin) {
           urls.add(request.url);
@@ -65,12 +68,21 @@ Future<void> reloadToServedBuild() async {
       final response = await web.window
           .fetch(url.toJS, web.RequestInit(cache: 'reload'))
           .toDart;
-      if (!response.ok) {
-        throw StateError('Could not download $url (${response.status})');
+      final isShellFile = _shellFiles.any(
+        (file) => base.resolve(file).toString() == url,
+      );
+      switch (refetchOutcome(response.status, isShellFile: isShellFile)) {
+        case RefetchOutcome.drop:
+          for (final cache in caches) {
+            await cache.delete(url.toJS).toDart;
+          }
+        case RefetchOutcome.fail:
+          throw StateError('Could not download $url (${response.status})');
+        case RefetchOutcome.keep:
+          // Read to the end, so the browser has the whole file cached
+          // before the page reloads.
+          await response.arrayBuffer().toDart;
       }
-      // Read to the end, so the browser has the whole file cached before
-      // the page reloads.
-      await response.arrayBuffer().toDart;
     }),
   );
   web.window.location.reload();

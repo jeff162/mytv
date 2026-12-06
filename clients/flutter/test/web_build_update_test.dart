@@ -141,4 +141,16 @@ void main() {
       expect(reloads, 1);
     });
   });
+
+  test(
+    'a saved file the new build no longer has is dropped, not a failure',
+    () {
+      expect(refetchOutcome(200, isShellFile: false), RefetchOutcome.keep);
+      expect(refetchOutcome(404, isShellFile: false), RefetchOutcome.drop);
+      // Without its own page files there is no build to reload into.
+      expect(refetchOutcome(404, isShellFile: true), RefetchOutcome.fail);
+      expect(refetchOutcome(500, isShellFile: false), RefetchOutcome.fail);
+      expect(refetchOutcome(502, isShellFile: true), RefetchOutcome.fail);
+    },
+  );
 }

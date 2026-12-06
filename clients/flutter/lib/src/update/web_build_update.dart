@@ -106,3 +106,27 @@ class WebBuildUpdate extends ChangeNotifier {
     }
   }
 }
+
+/// What Reload to update does with a file the app had saved, by the status
+/// the server answered when it was fetched again.
+enum RefetchOutcome {
+  /// The new copy, kept.
+  keep,
+
+  /// Not part of the new build, so the saved copy is deleted.
+  drop,
+
+  /// The update stops, and the old build stays as it was.
+  fail,
+}
+
+/// A 404 for a saved file means the new build no longer has it: builds drop
+/// and rename files (Flutter's own fallback font went when the app brought
+/// its own), and failing over one left every install unable to update. The
+/// page's own files ([isShellFile]) are another matter: a 404 for one of
+/// those means the server has no build to reload into.
+RefetchOutcome refetchOutcome(int status, {required bool isShellFile}) {
+  if (status >= 200 && status < 300) return RefetchOutcome.keep;
+  if (status == 404 && !isShellFile) return RefetchOutcome.drop;
+  return RefetchOutcome.fail;
+}
