@@ -460,6 +460,9 @@ platform pieces swapped at compile time (`*_io.dart` / `*_web.dart` pairs behind
   server sends no cross-origin headers. That address is therefore the server, and the build saves the
   page's own address as its configured server on first start (`ConfigPrecedenceService`), so it counts
   as connected for features that check for a configured server.
+- **Its own font.** The web build draws with Roboto carried in the app's assets (`webFontFamily` in
+  `mytv_theme.dart`) rather than the platform's font, which a page does not have, and the fallbacks
+  the engine downloads from Google, which an install opening without internet would not get.
 - **No discovery.** Browsers cannot send multicast DNS, so `ServerDiscoveryService.supported` is false
   and the discovery controls are hidden.
 - **Sharing and files.** Text goes to the browser's share sheet where there is one, and is copied

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'mytv_palette.dart';
@@ -245,12 +246,27 @@ SwitchThemeData _switchTheme({
   );
 }
 
+/// The web build's font: Roboto, carried in the app's assets (pubspec.yaml)
+/// in the weights the app uses.
+///
+/// - Without it the web build asks for the platform's font, which a browser
+///   page does not have (on an iPhone, Apple's system font), and draws with
+///   fallback fonts, some downloaded from Google on first use. An installed
+///   iPhone app once opened drawing digits from the emoji font that way, wide
+///   and heavy ("3 0 0 2").
+/// - Carried rather than downloaded, so an install that opens without an
+///   internet connection still has it, and real bold and black weights
+///   rather than ones drawn from the regular face.
+/// - Native builds keep their platform's font.
+const String? webFontFamily = kIsWeb ? 'Roboto' : null;
+
 ThemeData _buildTheme(
   ColorScheme colorScheme,
   MyTvPalette palette, {
   SwitchThemeData? switchTheme,
 }) {
   return ThemeData(
+    fontFamily: webFontFamily,
     colorScheme: colorScheme,
     extensions: [palette],
     switchTheme: switchTheme,

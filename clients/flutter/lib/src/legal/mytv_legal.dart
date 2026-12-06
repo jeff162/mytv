@@ -25,4 +25,12 @@ void registerMyTvLicense() {
     final licenseText = await rootBundle.loadString('assets/legal/LICENSE');
     yield LicenseEntryWithLineBreaks(<String>['MyTV'], licenseText);
   });
+  // Roboto is an asset of the app (pubspec.yaml), not a package, so its
+  // license is not among the ones Flutter lists on its own.
+  LicenseRegistry.addLicense(() async* {
+    final licenseText = await rootBundle.loadString(
+      'assets/fonts/Roboto_LICENSE.txt',
+    );
+    yield LicenseEntryWithLineBreaks(<String>['Roboto'], licenseText);
+  });
 }
