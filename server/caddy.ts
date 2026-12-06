@@ -50,6 +50,10 @@ export type HttpsSettings = {
 // A DNS name or IPv4 address, without a scheme, port or path.
 const HOST_NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$/i;
 
+export function isHostName(name: string): boolean {
+  return HOST_NAME.test(name);
+}
+
 // Unlike the server's own `Number(PORT) || 3000`, a value that does not parse
 // is an error rather than a quiet fallback to the default: a Caddyfile for a
 // port the household did not choose gives devices the wrong address.
@@ -66,7 +70,7 @@ function readPort(env: NodeJS.ProcessEnv, key: string, fallback: number | null):
 }
 
 function checkName(name: string, source: string): string {
-  if (!HOST_NAME.test(name)) {
+  if (!isHostName(name)) {
     throw new Error(
       `${source} gives "${name}", which is not a host name. Use a name such as mytv.home.arpa, without https:// or a port.`,
     );

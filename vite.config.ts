@@ -26,6 +26,13 @@ export default defineConfig(({ mode }) => {
   // The app and its service worker are separate builds into the same folder, so they share one
   // file; scripts/packageNotices.js folds both files into the Electron package's notices.
   const webNotices = createNotices({ title: "Third-party software in the MyTV web app." });
+  // The version and build stamp, for the web app's About and for the server bundled into the main
+  // process, which logs which build it is (server/buildInfo.ts). The stamp is read once when Vite
+  // starts, so `npm run dev` shows the commit it was started on.
+  const buildDefines = {
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __APP_BUILD__: JSON.stringify(describeBuild()),
+  };
   const mainNotices = createNotices({
     title: "Third-party software in the MyTV desktop app's main process.",
   });
@@ -39,6 +46,7 @@ export default defineConfig(({ mode }) => {
           entry: "electron/main.ts",
           vite: {
             plugins: [mainNotices()],
+            define: buildDefines,
             build: {
               // vite-plugin-electron leaves the folder in place so a preload build can share it.
               // There is no preload build, and without this every build's hashed chunks pile up
@@ -80,10 +88,8 @@ export default defineConfig(({ mode }) => {
       // Single source of truth for version + repo URL. Surfaced in
       // the About pill in Settings; type declarations live in
       // src/vite-env.d.ts.
-      __APP_VERSION__: JSON.stringify(pkg.version),
+      ...buildDefines,
       __APP_REPO_URL__: JSON.stringify(pkg.homepage || ""),
-      // Read once when Vite starts, so `npm run dev` shows the commit it was started on.
-      __APP_BUILD__: JSON.stringify(describeBuild()),
       __APP_NOTICES_URL__: JSON.stringify(`/${NOTICES_FILE}`),
     },
     resolve: {

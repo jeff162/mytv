@@ -24,24 +24,50 @@
 import os from "os";
 import path from "path";
 
+import { caddyAdminAddress } from "./bundledCaddy";
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
+import { readRootCertificate } from "./caddyLink";
 import { systemdUnitForThisProcess } from "./systemdUnit";
 
-const OPTIONS: Record<string, () => string> = {
+// As server/db.ts works it out, which this module runs before.
+const dataDir = path.dirname(path.resolve(process.env.DB_NAME || "mytv.db"));
+
+// For comparing with the fingerprint a device shows for the certificate it was given. Read from
+// Caddy's admin interface rather than a browser, which would show whatever certificate reached it.
+async function certificateFingerprint(): Promise<string> {
+  const admin = caddyAdminAddress(dataDir);
+  const certificate = await readRootCertificate(admin);
+  if (!certificate) {
+    const where = "socketPath" in admin ? admin.socketPath : admin.host;
+    throw new Error(
+      `Caddy's certificate authority could not be read from its admin interface (${where}). Caddy may not be running, or may not have issued a certificate yet.`,
+    );
+  }
+  return [
+    `Caddy's root certificate: ${certificate.name}`,
+    `  SHA-256: ${certificate.sha256}`,
+    `  SHA-1:   ${certificate.sha1}`,
+    `  Expires: ${certificate.expires.toISOString().slice(0, 10)}`,
+    "",
+  ].join("\n");
+}
+
+const OPTIONS: Record<string, () => string | Promise<string>> = {
   "--caddyfile": () => buildCaddyfile(readHttpsSettings()),
+  "--certificate-fingerprint": certificateFingerprint,
   "--systemd-unit": systemdUnitForThisProcess,
 };
 
 function usage(): string {
   const command = process.env.MYTV_COMMAND ? "mytv" : "node server.ts";
-  const dataDir = path.dirname(path.resolve(process.env.DB_NAME || "mytv.db"));
   return [
-    `Usage: ${command} [--server | --caddyfile | --systemd-unit | --help]`,
+    `Usage: ${command} [--server | --caddyfile | --certificate-fingerprint | --systemd-unit | --help]`,
     "",
-    "  --server        start the server",
-    "  --caddyfile     print the Caddyfile for a Caddy of your own",
-    "  --systemd-unit  print a systemd unit that starts the server at boot",
-    "  --help          show this",
+    "  --server                   start the server",
+    "  --caddyfile                print the Caddyfile for a Caddy of your own",
+    "  --certificate-fingerprint  print the fingerprint of Caddy's root certificate",
+    "  --systemd-unit             print a systemd unit that starts the server at boot",
+    "  --help                     show this",
     "",
     `Data folder: ${dataDir}`,
     "",
@@ -65,7 +91,7 @@ if (!process.env.MYTV_ELECTRON_RUNTIME) {
 const option = Object.keys(OPTIONS).find((name) => process.argv.includes(name));
 if (option) {
   try {
-    process.stdout.write(OPTIONS[option]());
+    process.stdout.write(await OPTIONS[option]());
     process.exit(0);
   } catch (err) {
     console.error(`❌ ${(err as Error).message}`);

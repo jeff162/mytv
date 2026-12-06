@@ -65,6 +65,21 @@ export function missingFlutterWebBuildMessage(): string {
   return `📱 No Flutter web build in MYTV_FLUTTER_WEB_DIR (${dir}), so the phone app is not served. Unpack a release's mytv-flutter-web tarball there with \`tar -xzf <tarball> -C ${dir} --strip-components=1\` (see the README).`;
 }
 
+// Which build is in `dir`, from the build.json `npm run build:flutter-web` writes beside it
+// (scripts/flutter-stamped.js): its stamp and its id, the time it was built. Null for a build made
+// another way, which has no id, and installed apps are then never offered it as an update.
+export function describeFlutterWebBuild(dir: string): string | null {
+  let info: { id?: unknown; build?: unknown } | null = null;
+  try {
+    info = JSON.parse(fs.readFileSync(path.join(dir, "build.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  if (typeof info?.id !== "string" || !info.id) return null;
+  const build = typeof info.build === "string" && info.build ? info.build : "unstamped";
+  return `${build} (built ${info.id})`;
+}
+
 export function createFlutterWebApp(api: express.Router, dir: string): express.Express {
   const app = express();
   app.use(api);
@@ -89,7 +104,12 @@ export function startFlutterWebServer(api: express.Router, rootPath: string) {
   // reports (see server.ts).
   const server = createFlutterWebApp(api, dir).listen(port, "127.0.0.1", (err?: Error) => {
     if (err) return;
-    console.log(`📱 Flutter web build on http://localhost:${port} (from ${dir})`);
+    const build = describeFlutterWebBuild(dir);
+    console.log(
+      build
+        ? `📱 Flutter web build ${build} on http://localhost:${port} (from ${dir})`
+        : `📱 Flutter web build on http://localhost:${port} (from ${dir}). It has no build id (build.json from \`npm run build:flutter-web\`), so installed apps are not offered it as an update.`,
+    );
   });
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {

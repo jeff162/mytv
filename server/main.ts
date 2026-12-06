@@ -19,8 +19,10 @@ import { startFlutterWebServer } from "./flutterWeb";
 import { startBundledCaddy } from "./bundledCaddy";
 import { DEFAULT_PORT } from "./caddy";
 import { refuseOtherServer } from "./instance";
+import { describeServerBuild } from "./buildInfo";
 
 import configRoutes from "./routes/config";
+import httpsRoutes from "./routes/https";
 import profilesRoutes from "./routes/profiles";
 import sourcesRoutes from "./routes/sources";
 import showsRoutes from "./routes/shows";
@@ -54,7 +56,7 @@ self.addEventListener("activate", (event) => {
 `;
 
 async function startServer() {
-  console.log("🚀 startServer() called");
+  console.log(`🚀 ${await describeServerBuild()}`);
   const app = express();
   const PORT = Number(process.env.PORT) || DEFAULT_PORT;
 
@@ -99,6 +101,7 @@ async function startServer() {
   // express trie matches them before the protected resources.
   api.use(imageProxyRoutes);
   api.use(configRoutes);
+  api.use(httpsRoutes);
   api.use(profilesRoutes);
   api.use(sourcesRoutes);
   api.use(showsRoutes);

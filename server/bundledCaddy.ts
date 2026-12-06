@@ -68,6 +68,26 @@ export function findBundledCaddy(): { file: string } | { error: string } | null 
   return { file };
 }
 
+function bundledCaddyTurnedOff(): boolean {
+  return process.env.RUN_BUNDLED_CADDY?.trim().toLowerCase() === "false";
+}
+
+// Beside the database, so its certificate authority moves with it.
+function bundledCaddyStorage(dataDir: string): string {
+  return path.join(dataDir, "caddy");
+}
+
+/**
+ * Where the Caddy serving this server's sites is asked: the bundled one when this installation
+ * runs it, and the household's own otherwise. Throws when the bundled one's admin interface cannot
+ * be placed, in which case it is not started either.
+ */
+export function caddyAdminAddress(dataDir: string): CaddyAdminAddress {
+  const found = findBundledCaddy();
+  if (!found || "error" in found || bundledCaddyTurnedOff()) return { host: CADDY_ADMIN_ADDRESS };
+  return bundledAdmin(bundledCaddyStorage(dataDir)).address;
+}
+
 // What an admin interface answers for /config/: undefined when nothing answers, and null when
 // what answers is not a Caddy config.
 async function runningConfig(admin?: CaddyAdminAddress): Promise<unknown> {
@@ -153,14 +173,14 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
     console.error(`❌ ${found.error}`);
     return;
   }
-  if (process.env.RUN_BUNDLED_CADDY?.trim().toLowerCase() === "false") {
+  if (bundledCaddyTurnedOff()) {
     console.log("🔒 RUN_BUNDLED_CADDY=false, so the bundled Caddy is not started.");
     return;
   }
 
   let settings: HttpsSettings;
   let admin: BundledAdmin;
-  const storageDir = path.join(dataDir, "caddy");
+  const storageDir = bundledCaddyStorage(dataDir);
   const configFile = path.join(storageDir, "Caddyfile");
   try {
     settings = readHttpsSettings();
