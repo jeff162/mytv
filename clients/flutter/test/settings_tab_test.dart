@@ -148,6 +148,34 @@ void main() {
     expect(reloads, 1);
   });
 
+  testWidgets('opening about looks for a newer build itself', (tester) async {
+    _useLargeTestView(tester);
+    // On the server, but not yet seen: no check has run since it appeared.
+    final update = WebBuildUpdate(
+      runningId: 'running',
+      fetchServed: () async => const ServedBuild(id: 'newer', stamp: 'v9.9.9'),
+      reload: () async {},
+    );
+    addTearDown(update.dispose);
+
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+        webBuildUpdate: update,
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('About'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Reload to update'), findsOneWidget);
+    expect(find.text('Reload app'), findsNothing);
+  });
+
   testWidgets(
     'about dialog reloads the web build on request and says why it failed',
     (tester) async {

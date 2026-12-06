@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -341,6 +343,16 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
 
   /// Why the last reload failed, shown under its button until the next try.
   String? _reloadError;
+
+  // The app looks for a new build when it starts and when it comes back to
+  // the foreground; looking again here means About offers Reload to update
+  // whenever there is one, and Reload app only when this is the server's
+  // build. The open dialog follows the answer (it listens to the update).
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.webBuildUpdate.check());
+  }
 
   /// Downloads the server's build and restarts the app with it, whether or
   /// not a newer one was found: Reload to update and Reload app are the same
