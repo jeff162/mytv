@@ -16,7 +16,7 @@
 // cannot serve: rebuilding uncommitted work gives the same "-dirty" stamp every time.
 
 import { spawnSync } from "node:child_process";
-import { writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeBuild } from "./build-stamp.js";
@@ -40,6 +40,17 @@ if (result.status === 0 && isWebBuild) {
   writeFileSync(
     path.join(flutterDir, "build", "web", "build.json"),
     `${JSON.stringify({ id: webBuildId, build: stamp })}\n`,
+  );
+  // Temporary, to be removed in the week after 2026-12-05. Builds before the app carried its own
+  // Roboto had Flutter's fallback copy at this path, and their Reload to update stops at any file
+  // the server no longer has, so an install of one could not update. A copy at the old path lets
+  // it reach a build that skips missing files. Remove once no installs of those builds remain.
+  const webDir = path.join(flutterDir, "build", "web");
+  const oldFallbackFont = path.join(webDir, "assets", "fonts", "fallback", "Roboto-Regular.ttf");
+  mkdirSync(path.dirname(oldFallbackFont), { recursive: true });
+  copyFileSync(
+    path.join(webDir, "assets", "assets", "fonts", "Roboto-Regular.ttf"),
+    oldFallbackFont,
   );
 }
 process.exit(result.status ?? 1);

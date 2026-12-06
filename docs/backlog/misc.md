@@ -148,6 +148,13 @@ blank notes would make the two mean the same thing everywhere.
 
 ## Server, web client and tooling
 
+### Remove the old fallback font copy from the Flutter web build
+
+`scripts/flutter-stamped.js` copies Roboto to `assets/fonts/fallback/Roboto-Regular.ttf`, where builds
+from before the app carried its own fonts expect it, so their Reload to update can reach a build that
+skips missing files. Remove it in the week after 2026-12-05, once the household's installs have
+updated.
+
 ### Try the Linux server `.deb` on a Raspberry Pi
 
 The headless server packages ([architecture.md](../architecture.md#headless-linux-server-packages))
