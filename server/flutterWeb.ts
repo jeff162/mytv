@@ -85,7 +85,10 @@ export function startFlutterWebServer(api: express.Router, rootPath: string) {
     return;
   }
   const port = Number(process.env.FLUTTER_WEB_PORT) || DEFAULT_FLUTTER_WEB_PORT;
-  const server = createFlutterWebApp(api, dir).listen(port, "127.0.0.1", () => {
+  // Express 5 calls this on a failed listen too, which the handler below
+  // reports (see server.ts).
+  const server = createFlutterWebApp(api, dir).listen(port, "127.0.0.1", (err?: Error) => {
+    if (err) return;
     console.log(`📱 Flutter web build on http://localhost:${port} (from ${dir})`);
   });
   server.on("error", (err: NodeJS.ErrnoException) => {

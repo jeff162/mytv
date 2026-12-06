@@ -443,7 +443,7 @@ only by inspecting request responses or database rows.
 | Area | Starting points |
 | --- | --- |
 | Web product behavior | `src/components/WatchNow.tsx`, `src/components/ShowList.tsx`, `src/components/UpdateProgressModal.tsx`, `src/lib/utils.ts`, `src/lib/LibraryContext.tsx` |
-| Server and API | `server.ts`, `server/routes/`, `server/services/syncApplier.ts`, `server/mdns.ts` |
+| Server and API | `server.ts` (entry), `server/main.ts`, `server/routes/`, `server/services/syncApplier.ts`, `server/mdns.ts` |
 | Server schema | `database-migrations.ts` |
 | Flutter app shell | `clients/flutter/lib/main.dart` |
 | Flutter Home/Library | `clients/flutter/lib/src/home/`, `clients/flutter/lib/src/shows/` |

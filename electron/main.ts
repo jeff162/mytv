@@ -4,7 +4,6 @@
  */
 
 import { app, BrowserWindow, shell, dialog, Menu, ipcMain } from "electron";
-import crypto from "crypto";
 import path from "path";
 import net from "net";
 import { fileURLToPath } from "url";
@@ -17,6 +16,14 @@ import {
   testTmdbKey,
   validateSettings,
 } from "./desktopSettings";
+import {
+  claimInstance,
+  conflictMessage,
+  databaseClaim,
+  mdnsClaim,
+  portClaim,
+  type InstanceOwnership,
+} from "../shared/instanceLock";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -35,7 +42,7 @@ let mainWindow: BrowserWindow | null = null;
 let startupViewReady = false;
 let pendingStartupLogs: Array<{ message: string; type: string }> = [];
 let currentPort: number | null = null;
-let coordinatorServers: net.Server[] = [];
+let releaseInstance = () => {};
 let pendingWindowState: {
   heading?: string;
   subtitle?: string;
@@ -48,8 +55,12 @@ let pendingWindowState: {
   detailUrl: null,
 };
 
+function getMdnsName() {
+  return process.env.MDNS_NAME || "mytv";
+}
+
 function getMdnsHost() {
-  return `${process.env.MDNS_NAME || "mytv"}.local`;
+  return `${getMdnsName()}.local`;
 }
 
 function getPreferredPort() {
@@ -71,110 +82,14 @@ function getDbIdentity() {
   return path.resolve(process.env.DB_NAME || path.join(userDataPath, "mytv.db"));
 }
 
-function getIdentityClaims() {
-  const claims: Array<{ kind: string; key: string; label: string }> = [
-    {
-      kind: "db",
-      key: getDbIdentity().toLowerCase(),
-      label: `database ${getDbIdentity()}`,
-    },
-    {
-      kind: "port",
-      key: String(getPreferredPort()),
-      label: `port ${getPreferredPort()}`,
-    },
-    {
-      kind: "mdns",
-      key: getMdnsHost().toLowerCase(),
-      label: `mDNS name ${getMdnsHost()}`,
-    },
-  ];
-
-  return claims;
-}
-
-function getCoordinatorPort(kind: string, key: string) {
-  const hash = crypto.createHash("sha256").update(`${kind}:${key}`).digest();
-  const spread = hash.readUInt16BE(0);
-  return 42000 + (spread % 20000);
-}
-
-async function notifyExistingInstance(port: number) {
-  await new Promise<void>((resolve) => {
-    const client = net.createConnection({ port, host: "127.0.0.1" }, () => {
-      client.write("focus");
-      client.end();
-      resolve();
-    });
-    client.on("error", () => resolve());
-    client.on("close", () => resolve());
-  });
-}
-
-async function claimCoordinator(kind: string, key: string) {
-  const coordinatorPort = getCoordinatorPort(kind, key);
-  const server = net.createServer((socket) => {
-    socket.on("data", () => {
-      focusMainWindow();
-    });
-  });
-
-  return await new Promise<
-    { owned: true; port: number; server: net.Server | null } | { owned: false; port: number }
-  >((resolve, reject) => {
-    server.once("error", async (err: any) => {
-      if (err.code === "EADDRINUSE") {
-        await notifyExistingInstance(coordinatorPort);
-        resolve({ owned: false, port: coordinatorPort });
-        return;
-      }
-      if (err.code === "EACCES") {
-        // Windows reserves chunks of high dynamic ports for Hyper-V,
-        // WSL, and Docker Desktop. The hash-derived coordinator port
-        // can land in one of those ranges, in which case binding
-        // fails with EACCES and there's no real recovery for *this*
-        // claim's coordination slot. Proceed without coordination
-        // here — duplicate-instance detection on the actual server
-        // port (`getPort()`) is the real safety net, and the only
-        // thing lost is the "another instance is already running,
-        // bring its window to the front" affordance for this claim.
-        console.warn(
-          `[electron] Coordinator port ${coordinatorPort} bind refused (EACCES) — probably a Windows reserved port range. ` +
-            `Proceeding without single-instance coordination for claim "${kind}".`,
-        );
-        resolve({ owned: true, port: coordinatorPort, server: null });
-        return;
-      }
-      reject(err);
-    });
-    server.once("listening", () => {
-      resolve({ owned: true, port: coordinatorPort, server });
-    });
-    server.listen(coordinatorPort, "127.0.0.1");
-  });
-}
-
-async function claimInstanceOwnership() {
-  const claims = getIdentityClaims();
-  const acquired: net.Server[] = [];
-
-  for (const claim of claims) {
-    const result = await claimCoordinator(claim.kind, claim.key);
-    if (!result.owned) {
-      for (const server of acquired) {
-        server.close();
-      }
-      return { owned: false as const, conflict: claim.label };
-    }
-    // `server` may be null when the coordinator port couldn't be
-    // claimed but we chose to proceed anyway (see the EACCES path
-    // in claimCoordinator). Filter those out — nothing to close on
-    // shutdown for that claim.
-    if (result.server) acquired.push(result.server);
-  }
-
-  coordinatorServers = acquired;
-  return { owned: true as const };
+// The locks the headless server takes too (shared/instanceLock.ts), so a desktop app and a server
+// cannot run on the same database, port or mDNS name. Each is held for the app's life, and the
+// system lets it go when the app ends, crash included.
+function claimInstanceOwnership(): Promise<InstanceOwnership> {
+  return claimInstance(
+    [databaseClaim(getDbIdentity()), portClaim(getPreferredPort()), mdnsClaim(getMdnsName())],
+    focusMainWindow,
+  );
 }
 
 // Override console to capture startup logs
@@ -750,12 +665,15 @@ async function startApp() {
     }
     if (!instanceClaim.owned) {
       dialog.showErrorBox(
-        "MyTV Is Already Running",
-        `Another MyTV instance is already using ${instanceClaim.conflict}. Its window has been brought to the front if possible.`,
+        instanceClaim.heldByMyTv ? "MyTV Is Already Running" : "MyTV Cannot Start",
+        instanceClaim.heldByMyTv
+          ? `${conflictMessage(instanceClaim)} Its window has been brought to the front if it has one.`
+          : conflictMessage(instanceClaim),
       );
       app.exit(0);
       return;
     }
+    releaseInstance = instanceClaim.release;
 
     await app.whenReady();
     createWindow();
@@ -797,9 +715,6 @@ startApp();
 // --- 4. EXPLICIT SHUTDOWN ---
 // Ensures the server stops when the UI is closed
 app.on("window-all-closed", () => {
-  for (const server of coordinatorServers) {
-    server.close();
-  }
-  coordinatorServers = [];
+  releaseInstance();
   app.quit();
 });
