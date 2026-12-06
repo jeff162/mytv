@@ -30,7 +30,6 @@ class SettingsTab extends StatelessWidget {
     required this.onManageSources,
     required this.onOpenLink,
     required this.webBuildUpdate,
-    required this.onReloadToNewBuild,
     this.onOpenStorageRisk,
     this.profileButton,
   });
@@ -68,7 +67,6 @@ class SettingsTab extends StatelessWidget {
   /// The dialog listens to it directly, since a dialog does not rebuild
   /// with the home screen.
   final WebBuildUpdate webBuildUpdate;
-  final VoidCallback onReloadToNewBuild;
 
   /// Opens the page explaining that this device's data could be lost (see
   /// `StorageRiskPage`). Null when it is safe, which hides the note.
@@ -189,7 +187,6 @@ class SettingsTab extends StatelessWidget {
         serverHost: Uri.tryParse(data.config.serverBaseUrl.trim())?.authority,
         onOpenLink: onOpenLink,
         webBuildUpdate: webBuildUpdate,
-        onReloadToNewBuild: onReloadToNewBuild,
       ),
     );
   }
@@ -322,14 +319,12 @@ class _MyTvAboutDialog extends StatefulWidget {
   const _MyTvAboutDialog({
     required this.onOpenLink,
     required this.webBuildUpdate,
-    required this.onReloadToNewBuild,
     this.serverName,
     this.serverHost,
   });
 
   final Future<void> Function(Uri url) onOpenLink;
   final WebBuildUpdate webBuildUpdate;
-  final VoidCallback onReloadToNewBuild;
 
   /// Shown only while connected, as the web always is.
   final String? serverName;
@@ -343,6 +338,28 @@ class _MyTvAboutDialog extends StatefulWidget {
 
 class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
   static final _tmdbUrl = Uri.parse('https://www.themoviedb.org/');
+
+  /// Why the last reload failed, shown under its button until the next try.
+  String? _reloadError;
+
+  /// Downloads the server's build and restarts the app with it, whether or
+  /// not a newer one was found: Reload to update and Reload app are the same
+  /// download. A failure says why here, since a toast behind the dialog
+  /// would go unseen.
+  Future<void> _reload() async {
+    setState(() => _reloadError = null);
+    try {
+      await widget.webBuildUpdate.reload(evenIfCurrent: true);
+    } catch (error) {
+      if (!mounted) return;
+      setState(
+        () => _reloadError = describeReloadFailure(
+          error,
+          widget.serverHost ?? 'this address',
+        ),
+      );
+    }
+  }
 
   late final TapGestureRecognizer _tmdbLink = TapGestureRecognizer()
     ..onTap = () => widget.onOpenLink(_tmdbUrl);
@@ -460,44 +477,60 @@ class _MyTvAboutDialogState extends State<_MyTvAboutDialog> {
             listenable: widget.webBuildUpdate,
             builder: (context, _) {
               final update = widget.webBuildUpdate;
+              if (!update.canReload) return const SizedBox.shrink();
               final available = update.available;
-              if (available == null) return const SizedBox.shrink();
+              final error = _reloadError;
               return Padding(
                 padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
                 child: Column(
                   children: [
-                    Text(
-                      'A new version is on the server',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textStrong,
-                      ),
-                    ),
-                    if (available.stamp.isNotEmpty &&
-                        available.stamp != myTvBuildStamp)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 2),
-                        child: SelectableText(
-                          'Build ${available.stamp}',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontFamily: 'monospace',
-                            color: palette.textTertiary,
-                          ),
+                    if (available == null)
+                      DialogButton(
+                        label: 'Reload app',
+                        busy: update.reloading,
+                        onPressed: update.reloading ? null : _reload,
+                      )
+                    else ...[
+                      Text(
+                        'A new version is on the server',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textStrong,
                         ),
                       ),
-                    const SizedBox(height: 8),
-                    DialogButton(
-                      label: 'Reload to update',
-                      primary: true,
-                      busy: update.reloading,
-                      onPressed: update.reloading
-                          ? null
-                          : widget.onReloadToNewBuild,
-                    ),
+                      if (available.stamp.isNotEmpty &&
+                          available.stamp != myTvBuildStamp)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 2),
+                          child: SelectableText(
+                            'Build ${available.stamp}',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontFamily: 'monospace',
+                              color: palette.textTertiary,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 8),
+                      DialogButton(
+                        label: 'Reload to update',
+                        primary: true,
+                        busy: update.reloading,
+                        onPressed: update.reloading ? null : _reload,
+                      ),
+                    ],
+                    if (error != null)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          error,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 12, color: palette.danger),
+                        ),
+                      ),
                   ],
                 ),
               );

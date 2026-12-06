@@ -71,6 +71,9 @@ class WebBuildUpdate extends ChangeNotifier {
 
   bool get reloading => _reloading;
 
+  /// Whether this is a web build, which can reload into the server's build.
+  bool get canReload => runningId.isNotEmpty;
+
   Future<void> check() async {
     if (runningId.isEmpty || _checking) return;
     _checking = true;
@@ -93,8 +96,13 @@ class WebBuildUpdate extends ChangeNotifier {
   }
 
   /// Rethrows a failed download, after which the running build carries on.
-  Future<void> reload() async {
-    if (_reloading || _available == null) return;
+  ///
+  /// [evenIfCurrent] reloads when no other build was found: About's Reload
+  /// app, for an app that will not start afresh on its own (an iPhone keeps
+  /// a Home Screen app's page alive), or whose check cannot tell.
+  Future<void> reload({bool evenIfCurrent = false}) async {
+    if (_reloading || !canReload) return;
+    if (_available == null && !evenIfCurrent) return;
     _reloading = true;
     notifyListeners();
     try {
@@ -129,4 +137,43 @@ RefetchOutcome refetchOutcome(int status, {required bool isShellFile}) {
   if (status >= 200 && status < 300) return RefetchOutcome.keep;
   if (status == 404 && !isShellFile) return RefetchOutcome.drop;
   return RefetchOutcome.fail;
+}
+
+/// Why downloading the server's files failed, for the user.
+class WebBuildDownloadError implements Exception {
+  /// The server could not be reached for [url].
+  const WebBuildDownloadError.unreachable(this.url) : status = null;
+
+  /// The server answered [status] for [url].
+  const WebBuildDownloadError.status(this.url, int this.status);
+
+  final String url;
+  final int? status;
+
+  @override
+  String toString() => status == null
+      ? 'Could not reach the server for $url'
+      : 'The server answered $status for $url';
+}
+
+/// What to tell the user when a reload failed, with [serverHost] being the
+/// address the app came from.
+///
+/// A browser reports a certificate it does not trust exactly as it reports
+/// a server that is down, so an unreachable server mentions both: an
+/// installed app opens from its saved files either way, and a new
+/// certificate otherwise leaves no clue (docs/backlog/https-setup.md, "When
+/// Caddy's certificate changes").
+String describeReloadFailure(Object error, String serverHost) {
+  if (error is WebBuildDownloadError) {
+    final status = error.status;
+    if (status == null) {
+      return "Couldn't reach the server at $serverHost. If it's running, "
+          "this device may not trust the server's certificate.";
+    }
+    final file = Uri.tryParse(error.url)?.pathSegments.lastOrNull;
+    final name = file == null || file.isEmpty ? 'the app' : file;
+    return 'The server answered with an error ($status) for $name.';
+  }
+  return "Couldn't download the app: $error";
 }

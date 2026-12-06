@@ -65,9 +65,14 @@ Future<void> reloadToServedBuild() async {
   }
   await Future.wait(
     urls.map((url) async {
-      final response = await web.window
-          .fetch(url.toJS, web.RequestInit(cache: 'reload'))
-          .toDart;
+      final web.Response response;
+      try {
+        response = await web.window
+            .fetch(url.toJS, web.RequestInit(cache: 'reload'))
+            .toDart;
+      } catch (_) {
+        throw WebBuildDownloadError.unreachable(url);
+      }
       final isShellFile = _shellFiles.any(
         (file) => base.resolve(file).toString() == url,
       );
@@ -77,7 +82,7 @@ Future<void> reloadToServedBuild() async {
             await cache.delete(url.toJS).toDart;
           }
         case RefetchOutcome.fail:
-          throw StateError('Could not download $url (${response.status})');
+          throw WebBuildDownloadError.status(url, response.status);
         case RefetchOutcome.keep:
           // Read to the end, so the browser has the whole file cached
           // before the page reloads.

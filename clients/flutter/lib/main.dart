@@ -3548,10 +3548,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   Future<void> _reloadToNewBuild() async {
     try {
       await _webBuildUpdate.reload();
-    } catch (_) {
+    } catch (error) {
+      final host = Uri.tryParse(
+        (await _serverConnectionService.stableConfig()).serverBaseUrl,
+      )?.authority;
       _showMessage(
-        "Couldn't download the new version of MyTV. Try again when "
-        'the server can be reached.',
+        "Couldn't download the new version of MyTV. "
+        '${describeReloadFailure(error, host == null || host.isEmpty ? 'this address' : host)}',
       );
     }
   }
@@ -3766,7 +3769,6 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onManageSources: _openSourcesPage,
       onOpenLink: _openLink,
       webBuildUpdate: _webBuildUpdate,
-      onReloadToNewBuild: () => unawaited(_reloadToNewBuild()),
       onOpenStorageRisk: _storageRiskOpener(data),
     );
   }

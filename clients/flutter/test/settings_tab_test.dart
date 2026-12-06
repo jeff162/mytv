@@ -115,19 +115,18 @@ void main() {
   ) async {
     _useLargeTestView(tester);
     ServedBuild? served;
+    var reloads = 0;
     final update = WebBuildUpdate(
       runningId: 'running',
       fetchServed: () async => served,
-      reload: () async {},
+      reload: () async => reloads++,
     );
     addTearDown(update.dispose);
-    var reloads = 0;
 
     await tester.pumpWidget(
       _settingsHarness(
         profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
         webBuildUpdate: update,
-        onReloadToNewBuild: () => reloads++,
       ),
     );
     await tester.scrollUntilVisible(
@@ -147,6 +146,73 @@ void main() {
 
     await tester.tap(find.text('Reload to update'));
     expect(reloads, 1);
+  });
+
+  testWidgets(
+    'about dialog reloads the web build on request and says why it failed',
+    (tester) async {
+      _useLargeTestView(tester);
+      Object? reloadError;
+      var reloads = 0;
+      final update = WebBuildUpdate(
+        runningId: 'running',
+        fetchServed: () async => null,
+        reload: () async {
+          reloads++;
+          if (reloadError != null) throw reloadError;
+        },
+      );
+      addTearDown(update.dispose);
+
+      await tester.pumpWidget(
+        _settingsHarness(
+          profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+          webBuildUpdate: update,
+          serverBaseUrl: 'https://mytv.home.arpa:3001',
+        ),
+      );
+      await tester.scrollUntilVisible(
+        find.text('About'),
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.text('About'));
+      await tester.pumpAndSettle();
+
+      // No newer build was found, and it reloads all the same.
+      reloadError = const WebBuildDownloadError.unreachable(
+        'https://mytv.home.arpa:3001/main.dart.js',
+      );
+      await tester.tap(find.text('Reload app'));
+      await tester.pumpAndSettle();
+      expect(reloads, 1);
+      expect(find.textContaining('mytv.home.arpa:3001'), findsWidgets);
+      expect(find.textContaining('certificate'), findsOneWidget);
+
+      // A reload that works restarts the page, so the button stays busy.
+      reloadError = null;
+      await tester.tap(find.text('Reload app'));
+      await tester.pump();
+      expect(reloads, 2);
+      expect(find.textContaining('certificate'), findsNothing);
+    },
+  );
+
+  testWidgets('a native build has nothing to reload', (tester) async {
+    _useLargeTestView(tester);
+    await tester.pumpWidget(
+      _settingsHarness(
+        profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.text('About'),
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+    expect(find.text('Reload app'), findsNothing);
   });
 
   testWidgets('settings tab exposes local search and household opt-ins', (
@@ -352,7 +418,6 @@ Widget _settingsHarness({
   VoidCallback? onManageSources,
   Future<void> Function(Uri url)? onOpenLink,
   WebBuildUpdate? webBuildUpdate,
-  VoidCallback? onReloadToNewBuild,
 }) {
   return MaterialApp(
     home: Scaffold(
@@ -409,7 +474,6 @@ Widget _settingsHarness({
               fetchServed: () async => null,
               reload: () async {},
             ),
-        onReloadToNewBuild: onReloadToNewBuild ?? () {},
       ),
     ),
   );
