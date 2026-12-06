@@ -345,8 +345,8 @@ The household server for Linux machines and Raspberry Pis without a desktop (ADR
 a Chromium window, so it does not start without a desktop session, and on a 1 GB Pi 3 the browser costs
 memory the server does not need. `npm run pack:server` (`scripts/packServer.js`) builds a `.deb`
 named `mytv-server` and a plain tarball for other distributions, both from one staging folder, for x64
-or arm64; the release workflow's `server-packages` job builds both architectures and attaches the four
-files to each release. The Electron AppImage and `.deb` stay for Linux desktops.
+and arm64 (`--arch` for one); the release workflow's `server-packages` job runs it and attaches the
+four files to each release. The Electron AppImage and `.deb` stay for Linux desktops.
 
 - **What a package holds**: Node; the server built as one file that runs on plain Node
   (`npm run build:server`, `vite.server.config.ts`, since a checkout's `tsx` is a dev dependency) with

@@ -109,13 +109,14 @@ The headless household server for Linux and a Raspberry Pi, with no Electron
 ([architecture.md](architecture.md#headless-linux-server-packages)), as a tarball and a `.deb`:
 
 ```bash
-npm run pack:server                        # this machine's architecture
-npm run pack:server -- --arch arm64        # a Raspberry Pi's, from any Linux machine
+npm run pack:server                        # x64 and arm64
+npm run pack:server -- --arch arm64        # only one, such as a Raspberry Pi's
 npm run pack:server -- --skip-build        # package dist/ and dist-server/ as they are
 ```
 
-It needs the Flutter web build in `clients/flutter/build/web`, and `dpkg-deb` and `readelf`, and writes
-both packages to `release/`. Node and Caddy are fetched for the target into `build/`. Node's version is
+It needs the Flutter web build in `clients/flutter/build/web` (`npm run build:flutter-web` first when the
+Flutter app has changed, since this does not build it), and `dpkg-deb` and `readelf`, and writes the
+packages to `release/`. Node and Caddy are fetched for the target into `build/`. Node's version is
 pinned in `scripts/fetchNode.js`, with each download's checksum; keep its major the one CI tests with.
 
 To try the tarball without touching your own data, unpack it and point it at a throwaway data folder

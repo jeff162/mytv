@@ -98,13 +98,9 @@ jobs:
           name: flutter-web
           path: clients/flutter/build/web
 
-      - name: Build x64 Packages
-        run: npm run pack:server -- --arch x64
-
-      # The web app and the server bundle are the same for every architecture, so arm64 packages
-      # the ones the x64 step built.
-      - name: Build arm64 Packages
-        run: npm run pack:server -- --arch arm64 --skip-build
+      # Both architectures, from one build of the web app and the server bundle.
+      - name: Build x64 and arm64 Packages
+        run: npm run pack:server
 
       - name: Upload Server Packages
         uses: actions/upload-artifact@v5

@@ -4,14 +4,15 @@
  */
 
 // `npm run pack:server`: builds the headless Linux packages of the household server, a tarball and
-// a `.deb`, for one architecture (docs/architecture.md → "Headless Linux server packages").
+// a `.deb`, for x64 and arm64 (docs/architecture.md → "Headless Linux server packages").
 //
-//   npm run pack:server                          # this machine's architecture
-//   npm run pack:server -- --arch arm64          # a Raspberry Pi's, from any Linux machine
+//   npm run pack:server                          # both architectures
+//   npm run pack:server -- --arch arm64          # only one: a Raspberry Pi's, here
 //   npm run pack:server -- --skip-build          # package the builds already in dist/ and dist-server/
 //
 // It needs the Flutter web build in clients/flutter/build/web (`npm run build:flutter-web`, or the
-// release workflow's), and builds the web app and the server bundle unless told not to.
+// release workflow's), and builds the web app and the server bundle once, unless told not to, since
+// they are the same for every architecture.
 //
 // - Both packages are made from one staging folder, the install as the tarball unpacks it; the
 //   `.deb` puts that folder at /usr/lib/mytv.
@@ -229,8 +230,8 @@ function buildDeb(stageDir, outDir, arch, glibc) {
 
 async function main() {
   if (process.platform !== "linux") throw new Error("Build the Linux packages on Linux.");
-  const arch = option("arch") ?? process.arch;
-  if (!DEB_ARCHES[arch]) throw new Error(`No package for ${arch}; use x64 or arm64.`);
+  const only = option("arch");
+  if (only && !DEB_ARCHES[only]) throw new Error(`No package for ${only}; use x64 or arm64.`);
 
   if (!process.argv.includes("--skip-build")) {
     run("npm", ["run", "build"]);
@@ -246,6 +247,10 @@ async function main() {
     "Run `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build.",
   );
 
+  for (const arch of only ? [only] : Object.keys(DEB_ARCHES)) await packArch(arch);
+}
+
+async function packArch(arch) {
   const nodeDir = await fetchNode(arch);
   const caddyDir = await fetchCaddy("linux", arch);
 
