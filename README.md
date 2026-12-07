@@ -27,6 +27,7 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 - **No authentication** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
 - **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
 - **Friend-share messages are not encrypted.** A share message lists its shows in plain text and ends in a block MyTV imports, with a SHA-256 integrity hash that catches damage on the way. Anyone who sees the message can read what was recommended, and anyone who knows a profile ID could send recommendations in that profile's name.
+- **Installing the server's certificate trusts it for every website.** HTTPS uses a certificate issued by the Caddy on your server. Adding this certificate as a trusted root certificate means that the device/browser will trust any site signed by this certificate, so the private key should be treated with care. MyTV keeps Caddy's private key readable only by the MyTV installation and allows only MyTV to reconfigure Caddy. Use `mytv --check-certificate` on the server to validate the fingerprint of the certificate displayed on the device/browser.
 
 ## Quick Start
 
@@ -41,11 +42,35 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 2. Run `npm install` and `npm run dev`.
 3. See [Development Docs](./docs/DEVELOPMENT.md) for details.
 
-## Flutter Client (WIP)
+## How Devices Use MyTV
 
-The Flutter native client lives in [clients/flutter](./clients/flutter).
+One machine in the household runs the MyTV server: the [desktop app](./docs/USER_GUIDE.md) on Windows, macOS or Linux, or the [server package](./docs/USER_GUIDE.md#linux-server-no-desktop) on a Linux machine or Raspberry Pi without a desktop. Every other device uses the MyTV app from that server.
 
-- Current status: the local-first foundation and profile sync are working. The app runs standalone on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it. The Home, Library, Recommendations, and Settings tabs exist; matching the web app's polish is ongoing and tracked in the [parity checklist](./docs/flutter-parity.md).
+- **Phones and tablets** install the MyTV app from the server's HTTPS address, `https://mytv.local:3001` by default. The app keeps its own copy of the household's shows, works without a connection, and syncs with the server when it is back on the home network.
+- **Laptops and desktops** install it the same way from Chrome, Edge or Safari, or just open the HTTPS address in a browser.
+- **Any browser** can open MyTV at `http://mytv.local:3000` with nothing to set up, as long as it can reach the server. This is the web app; it needs the server, and is not installed on the device. On the machine running the desktop app, it is the app's own address.
+
+### Why HTTPS
+
+The MyTV app is a web app that installs to the Home Screen, rather than a native app from an app store, which would need store accounts and signing for each platform. Browsers only let a web app install and run without a connection when it comes from an HTTPS address, so the server runs [Caddy](https://caddyserver.com/) to give it one. That is the only reason for HTTPS: it is not there to protect MyTV's data (see [Trust Model](#trust-model--deployment-assumptions)).
+
+Caddy issues the certificate itself, so no device trusts it at first, and each device trusts it once before installing the app.
+
+### Installing the App on a Device
+
+1. Open the HTTPS address in the device's browser: Safari on an iPhone or iPad, Chrome on Android. The first time, the browser warns about the certificate; continue past the warning.
+2. On the first screen, choose **Browser warning about this server? Install its certificate** and follow the steps for that kind of device. Then close the browser and open the address again. The warning is gone.
+3. Install the app:
+   - **iPhone/iPad**: tap **Share**, then **Add to Home Screen**.
+   - **Android**: in Chrome's menu, tap **Add to Home screen**, then **Install**.
+   - **PC/Mac**: in Chrome or Edge, choose the install button at the right of the address bar. In Safari on a Mac, choose **File**, then **Add to Dock**.
+
+Trust the certificate before installing: on an iPhone, an app added before the certificate is trusted shows a letter in place of MyTV's icon.
+
+## The Flutter Client
+
+The MyTV app is the Flutter client in [clients/flutter](./clients/flutter). It runs on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it.
+
 - More detail: [Project Overview](./docs/PROJECT_OVERVIEW.md) (status and design) and [clients/flutter/README.md](./clients/flutter/README.md) (client layout)
 
 Once Flutter SDK is installed locally:
@@ -65,10 +90,10 @@ The Flutter-specific README covers the client's code layout and local setup in m
 - **One-Click Tracking**: Quickly mark episodes as watched.
 - **Show Search**: Start typing the name of a show to see a list of potential matches.
 - **Friend Recommendations**: Exchange recommendations.
-- **Desktop App (Current Path)**: An optional Electron standalone build provides a self-contained server and control window, making it easy to run without building from source (requires Node).
+- **Desktop App**: Runs the household server with a small control window, without building from source.
 - **Self-Hosted Database**: SQLite (`mytv.db`);
-- **Web Client (Current Path)**: Works as a browser app/PWA on iOS and Android.
-- **mDNS Discovery**: Local server is at `http://mytv.local:3000`.
+- **The MyTV App**: Installs on iPhone, iPad, Android and computers from the server's HTTPS address, and works without a connection ([How Devices Use MyTV](#how-devices-use-mytv)).
+- **mDNS Discovery**: The server is found on the home network as `mytv.local`, and the web app is at `http://mytv.local:3000`.
 - **Multiple users**: Anyone with local network access can pick their own profile. For outside access to a household instance, Tailscale or a similar VPN should be used.
 
 ## Tech Stack
@@ -149,7 +174,7 @@ On iPhone and Android the installed app is the Flutter client's web build, serve
   npm run -s caddyfile > Caddyfile
   ```
 
-  The phone app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `FLUTTER_WEB_HTTPS_PORT` changes the port. The web app stays on plain HTTP at port 3000; to give it an HTTPS address too, set `HTTPS_PORT`. After changing any of them, print the Caddyfile again and reload Caddy.
+  The phone app is then at `https://mytv.local:3001` or `https://mytv.home.arpa:3001`. The `.local` name is the server's mDNS name (`MDNS_NAME`), and the `.home.arpa` one needs a local DNS record; set `HTTPS_NAME` if the record has a different name. `FLUTTER_WEB_HTTPS_PORT` changes the port. The web app stays on plain HTTP at port 3000. After changing any of them, print the Caddyfile again and reload Caddy.
 
   The desktop app and the [Linux server package](./docs/USER_GUIDE.md#linux-server-no-desktop) run their own Caddy with this config, so there's nothing to set up, and a restart picks up changed settings. To use a Caddy you already run instead, add the printed config to it and turn off **Run MyTV's own Caddy** in the desktop app's Settings, or set `RUN_BUNDLED_CADDY=false` in `.env`.
 
@@ -196,20 +221,6 @@ Before packaging, make sure the Flutter web build is current (`npm run build:flu
 > **Note:** Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting (e.g., run `pack:mac` on a Mac, `pack:win` on Windows) rather than trying to cross-compile apps for other systems. For Windows, that means a checkout on Windows itself (`npm install`, then `npm run pack:win`), not WSL.
 
 Built executables are located in the `release/` directory.
-
-### Web App Installation & PWA Assets
-
-MyTV is designed as a **Progressive Web App (PWA)**.
-
-- **Web client installation**: The web app can be **installed** directly from the browser.
-- **Target Platform Icons**: To customize the home screen icons, add `icon-192.png` and `icon-512.png` to a `public` folder and reference them in a `manifest.webmanifest`.
-- **Packaging for Desktop**: While the Electron build provides a seamless desktop server experience, for users running the app via Node.js/PM2, the **PWA "Install"** feature is the better option to create a native-feeling client on your desktop without running an additional server.
-
-#### How to Install
-
-- **iPhone/iPad**: Open in Safari, tap the **Share** button, then **Add to Home Screen**.
-- **Android**: Tap the menu (three dots) in Chrome, then **Install App**.
-- **PC/Mac**: Click the "Install" icon in the address bar (Chrome/Edge).
 
 ## Folder Structure
 

@@ -99,6 +99,11 @@ from a real one. A socket's path is limited to about 100 bytes, so that folder n
 session scratchpad is too long). Give a second server its own HTTPS ports: one already in use stops
 Caddy from starting.
 
+`HTTPS_PORT` in `.env` gives the web app (React) an HTTPS site as well, which Caddy serves on both names
+like the Flutter build's. It is left out of the user docs: the web app works the same over HTTP and HTTPS,
+since it has no service worker, so HTTPS changes only the transport. It matters only for the bundled
+Caddy, whose config MyTV writes; a household editing its own Caddyfile can add the site itself.
+
 The version is pinned in `scripts/fetchCaddy.js`, with each download's checksum. After changing it, run
 `npm run gen:caddy-notices` and commit `scripts/caddy-notices.txt`, the licenses of the Go modules
 compiled into Caddy; fetching refuses a version without them.
