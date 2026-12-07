@@ -10,7 +10,7 @@ This is the Windows and Mac household setup in [ADR-023](../decisions.md), wheth
 laptop or one that stays on. The headless Linux equivalent is built
 ([architecture.md](../architecture.md#headless-linux-server-packages)).
 
-Checking the bundled Caddy on Windows and Mac is scheduled as part of the HTTPS work, in the order in
+Checking the bundled Caddy on a Mac is scheduled as part of the HTTPS work (Windows is checked), in the order in
 [https-setup.md → Build order](https-setup.md#build-order). The rest came up while deciding to keep the
 native builds and is not scheduled: the questions below need a design discussion before it is built.
 
@@ -21,16 +21,19 @@ native builds and is not scheduled: the questions below need a design discussion
   build and the server serves it on its own port ([architecture](../architecture.md#flutter-web-build)),
   bound to the laptop itself, so phones reach it only through HTTPS.
 - **The desktop package provides HTTPS by bundling Caddy**, which the server runs with the code the
-  headless Linux packages use ([architecture.md](../architecture.md#desktop-app-electron)). Still to
-  check on real machines, since WSL can do neither:
+  headless Linux packages use ([architecture.md](../architecture.md#desktop-app-electron)). Checked on
+  Windows:
   - Caddy's `tls internal` tries to add its root certificate to the machine's trust store on first run,
     which needs administrator rights. The phones are what need to trust it, not the laptop, so the
-    bundled config sets `skip_install_trust`; check that no prompt appears on Windows and Mac.
-  - Windows asks the user to allow Caddy through the firewall the first time it listens. Check what
-    the prompt shows and that phones reach Caddy once it is allowed, then say what to choose in the
-    user guide.
-  - On Windows the admin interface is a loopback port rather than a socket (`bundledAdmin`). Check that
-    Caddy starts, a Caddy left by a killed app is replaced, and quitting the app stops Caddy.
+    bundled config sets `skip_install_trust`, and no prompt appears.
+  - Windows asks twice the first time, once for MyTV and once for Caddy, whether to allow them on the
+    network. Allowing Private networks is enough, provided the home network is set to Private, and
+    phones then reach both; the user guide says so. The answers hold when the app is started again.
+  - The bundled Caddy has no admin interface on Windows (`admin off`); it starts with the app and stops
+    when the app quits.
+
+  Still to check on a Mac, since WSL cannot: that no trust-store prompt appears, and that Caddy starts
+  with the app and stops when it quits.
 
 ## Questions to settle
 
@@ -38,8 +41,8 @@ native builds and is not scheduled: the questions below need a design discussion
   it was installed from, and the web build cannot switch servers (Change Manually is native-only). A
   raw IP address changes when DHCP hands out a new one; a name does not. Two names work: a `home.arpa` name
   with a DNS record, which also works over a tailnet and is the owner's preference, and the laptop's
-  own `.local` name, which it announces over mDNS. `.local` has been tested on an iPad and in a
-  Chromium browser; Caddy's certificate for it on an iPhone is still to be confirmed.
+  own `.local` name, which it announces over mDNS. `.local` works, with Caddy's certificate for it, on
+  an iPhone, an iPad, an Android phone and in a Chromium browser.
 - **Replacing the laptop under a new name strands every install.** Keeping the same name avoids it.
   Installing again from a new address makes a new device with an empty database, and its data comes
   back only through the new server (a backup restore, or a profile that synced) or an export. Decide what moving to a new laptop looks like.

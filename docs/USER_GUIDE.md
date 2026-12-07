@@ -44,6 +44,12 @@ The installer version acts like a standard application and stores its data in yo
 
 4. Create a `.env` file in the opened directory (`%APPDATA%\\\\\\\\MyTV`) (see [Configuration](#configuration)).
 
+### Windows Firewall
+
+The first time MyTV starts, Windows asks twice whether to allow it on the network: once for MyTV and once for Caddy, which gives phones the secure address they install the app from. Allow both on **Private networks**.
+
+Your home network needs to be a private one too. In **Settings → Network & internet**, open your Wi-Fi or Ethernet connection and choose **Private network**.
+
 ## macOS
 
 1. Download the `.dmg` or `.zip` from the [Releases](https://github.com/jeff162/mytv/releases/latest) page.

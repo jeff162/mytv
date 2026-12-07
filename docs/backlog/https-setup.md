@@ -20,29 +20,21 @@ This work is spread over two files: this one for what every setup shares, and
 [laptop-provisioning.md](laptop-provisioning.md) for the desktop app. This is the order to build it in,
 and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
 `--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1
-checks the desktop app's Caddy; 2 to 6 set up devices, on the server's link to Caddy that is already
+checks the desktop app's Caddy; 2 to 4 set up devices, on the server's link to Caddy that is already
 built (the root certificate, its fingerprint and the address devices are given;
 [architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a step when it is
 done.
 
-1. **Check the desktop app's Caddy on Windows and Mac**
-   ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, the Windows
-   firewall prompt and the admin port on Windows. Done before the device steps so that they are built
-   and tested against the setup most households will have.
-2. **Check the certificate panel on devices** ([installing the certificate](#installing-the-certificate)).
-   The panel is built ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
-   Check on an iPhone that trusting the certificate before Add to Home Screen gives the installed app
-   MyTV's icon, and that Caddy's certificate for the `.local` name works. Check each device's steps
-   where a device is at hand, the install steps above all, which were written for the panel rather than
-   tested. Then decide whether guarding the order is worth building.
-3. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
-   user-installed certificates. Small, and tested on the same Android device as step 2.
-4. **The QR code** in the desktop app's window and in Settings on the server's own machine.
-5. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+1. **Check the desktop app's Caddy on a Mac**
+   ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, and Caddy
+   starting and stopping with the app. Windows is checked. Done before the device steps so that they
+   are built and tested against the setup most households will have.
+2. **The QR code** in the desktop app's window and in Settings on the server's own machine.
+3. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice, the hint in the unreachable message, and `--certificate-fingerprint` saying
    whether the fingerprint matches the one the server remembers. Last of the device steps because it
    matters only once devices rely on the ones before.
-6. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+4. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 
@@ -109,17 +101,23 @@ not resolve `.local` names, so such a phone needs the DNS record.
 
 The panel and its links are built
 ([architecture.md](../architecture.md#local-app-hosting-household-instance)), with their text in
-`shared/certificate-panel.json`. Not built:
+`shared/certificate-panel.json`. Its steps were checked on devices and worked as written: on an
+iPhone, trusting the certificate before Add to Home Screen gives the installed app MyTV's icon, and
+Caddy's certificate for the `.local` name works. On Android, once the certificate is installed and
+the page reloaded, Chrome offers to install the app, and the install runs from the Home Screen. Not
+built:
 
-- **Guarding the order.** Chrome refuses to register a service worker on a page with a certificate
-  error, so a failed registration on an HTTPS page can make the link a prominent notice instead, before
-  the user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the
-  install opened offline), so this does not catch an iPhone, where the cost of the wrong order is the
-  icon.
 - **The fingerprint in the desktop app's window**, beside the QR code, as a second place to read it on
   the server's machine besides `--certificate-fingerprint`. On a first visit the panel arrives over the
   connection in question, so a certificate swapped on the way could come with a matching page; the
   fingerprint read on the server is what a careful user compares.
+
+Not scheduled: **guarding the order.** Chrome refuses to register a service worker on a page with a
+certificate error, so a failed registration on an HTTPS page could make the link a prominent notice
+before the user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the
+install opened offline), so this cannot catch an iPhone, where the cost of the wrong order is the
+icon, and the panel's steps worked as written. Worth building only if Android installs made in the
+wrong order turn up.
 
 Decided against: **a box in the apps for comparing a fingerprint.** A page served over the connection
 in question can announce a match whatever it is given, and a device cannot check its own certificate
@@ -171,8 +169,10 @@ to find out why, so the place to notice is the server.
 On iOS, a fully trusted root also covers apps, so a native install needs nothing more. Android apps
 ignore user-installed certificates unless the app opts in, so the Android build adds a
 `network_security_config.xml` that trusts user certificates; without it a native install on Android
-cannot reach the Caddy address even after the certificate is installed. Chrome on Android trusts them
-already, so the Flutter web build there needs only the certificate.
+cannot reach the Caddy address even after the certificate is installed. That is not scheduled
+([misc.md](misc.md#native-android-app-trusting-caddys-certificate)), since the native app has to be
+sideloaded. Chrome on Android trusts user certificates already, so the Flutter web build there needs
+only the certificate, as tested on a phone.
 
 History: the May HTTPS work (`4f8b4e4`) had the server make its own authority and serve it as an Apple
 profile (`/api/https/ca`); it was removed with the server's own HTTPS in `0275ae0`. With Caddy owning

@@ -118,6 +118,16 @@ Flutter's dark mode follows the device (see the Dark Mode row in
 are tinted toward the indigo. If that looks wrong next to Windows 11's neutral greys, add a Windows
 palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
+### Native Android app trusting Caddy's certificate
+
+Android apps ignore user-installed certificates unless the app opts in, so a native Android install
+cannot reach the Caddy address even after the phone trusts Caddy's certificate. The fix is a
+`network_security_config.xml` in the Android build that trusts user certificates
+([https-setup.md](https-setup.md#native-flutter)). Not scheduled: the native Android app has to be
+sideloaded, while the Flutter web build installs from Chrome once the certificate is trusted (tested),
+so phones use that. Build it when a native Android install is wanted, for example for
+[guest connections](guest-connections.md), which need a native app.
+
 ## Shows and library
 
 ### Web Add Title adds the first match for a picked suggestion
