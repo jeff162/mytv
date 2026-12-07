@@ -18,6 +18,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { spawnTool } from "./spawnTool.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const buildParent = path.join(repoRoot, "clients", "flutter", "build");
@@ -25,14 +26,7 @@ const webDir = path.join(buildParent, "web");
 const { version } = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
 const out = path.join(repoRoot, "release", `mytv-flutter-web-${version}.tar.gz`);
 
-function run(command, args, options = {}) {
-  // npm is a .cmd on Windows, which spawn only finds through the shell.
-  const result = spawnSync(command, args, {
-    cwd: repoRoot,
-    stdio: "inherit",
-    shell: process.platform === "win32",
-    ...options,
-  });
+function check(result, command, args) {
   if (result.status !== 0) {
     console.error(`${command} ${args.join(" ")} failed.`);
     process.exit(result.status ?? 1);
@@ -40,7 +34,8 @@ function run(command, args, options = {}) {
 }
 
 if (!process.argv.includes("--skip-build")) {
-  run("npm", ["run", "build:flutter-web"]);
+  const args = ["run", "build:flutter-web"];
+  check(spawnTool("npm", args, { cwd: repoRoot, stdio: "inherit" }), "npm", args);
 }
 if (!fs.existsSync(path.join(webDir, "index.html"))) {
   console.error(`No Flutter web build in ${webDir}. Run without --skip-build to build it.`);
@@ -71,11 +66,12 @@ The licenses of the other software in this build are in assets/NOTICES.
 fs.mkdirSync(path.dirname(out), { recursive: true });
 // tar ships with Linux, macOS and Windows 10 and later. Relative paths, because Windows tar reads
 // "C:" in an archive path as a remote host.
-run(
-  "tar",
-  ["-czf", path.relative(repoRoot, out), "-C", path.relative(repoRoot, buildParent), "web"],
-  {
-    shell: false,
-  },
-);
+const tarArgs = [
+  "-czf",
+  path.relative(repoRoot, out),
+  "-C",
+  path.relative(repoRoot, buildParent),
+  "web",
+];
+check(spawnSync("tar", tarArgs, { cwd: repoRoot, stdio: "inherit" }), "tar", tarArgs);
 console.log(`Packed ${path.relative(repoRoot, out)}`);

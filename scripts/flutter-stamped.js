@@ -15,11 +15,11 @@
 // the running app can tell when the server holds a different build and offer to reload. The stamp
 // cannot serve: rebuilding uncommitted work gives the same "-dirty" stamp every time.
 
-import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeBuild } from "./build-stamp.js";
+import { spawnTool } from "./spawnTool.js";
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -30,12 +30,7 @@ const webBuildId = new Date().toISOString();
 if (isWebBuild) args.push(`--dart-define=MYTV_WEB_BUILD_ID=${webBuildId}`);
 
 const flutterDir = path.join(repoRoot, "clients", "flutter");
-const result = spawnSync("flutter", args, {
-  cwd: flutterDir,
-  stdio: "inherit",
-  // flutter is a .bat on Windows, which spawn only finds through the shell.
-  shell: process.platform === "win32",
-});
+const result = spawnTool("flutter", args, { cwd: flutterDir, stdio: "inherit" });
 if (result.status === 0 && isWebBuild) {
   writeFileSync(
     path.join(flutterDir, "build", "web", "build.json"),
