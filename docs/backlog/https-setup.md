@@ -97,6 +97,11 @@ each time it is shown, from the address `GET /api/https` gives
 ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Android before 12 does
 not resolve `.local` names, so such a phone needs the DNS record.
 
+The address is also printed as text under the code, for a phone that cannot scan it and so the owner
+can see where the code points. A separate HTTPS address line in the desktop app's window was
+considered and dropped in favor of this: the text and the code show the same address from the same
+place.
+
 ### Installing the certificate
 
 The panel and its links are built

@@ -165,6 +165,15 @@ from before the app carried its own fonts expect it, so their Reload to update c
 skips missing files. Remove it in the week after 2026-12-05, once the household's installs have
 updated.
 
+### Name the other Caddy in the "Another Caddy is running" message
+
+When something answers on Caddy's default admin address, `server/bundledCaddy.ts` logs that another
+Caddy is running and suggests serving MyTV from it (`--caddyfile`, `RUN_BUNDLED_CADDY=false`). That
+advice assumes the other Caddy is the household's own. On a Windows test machine it was a stray Caddy
+left running for weeks by another project, which the message gave no way to recognize. Naming the
+program that listens on the port (its executable path, which Windows and Linux can both report) would
+let the user tell which case it is without looking it up.
+
 ### Try the Linux server `.deb` on a Raspberry Pi
 
 The headless server packages ([architecture.md](../architecture.md#headless-linux-server-packages))
