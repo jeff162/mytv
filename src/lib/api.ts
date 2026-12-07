@@ -18,6 +18,7 @@ import type {
   ContactInput,
   DeleteSourceResponse,
   ExportPayload,
+  HttpsInfo,
   ImportDataResponse,
   Profile,
   ProfileInput,
@@ -688,6 +689,11 @@ export const api = {
   // mutations get queued for replay when offline.
   async getConfig(): Promise<AppConfig> {
     return fetchWithAuth("/api/config");
+  },
+  // The certificate of the server's Caddy, for the certificate panel. Online only, since a saved
+  // answer could offer a certificate the server no longer has.
+  async getHttps(): Promise<HttpsInfo> {
+    return fetchWithAuth("/api/https", {}, { onlineOnly: true });
   },
   async getProfiles(): Promise<Profile[]> {
     return fetchWithAuth("/api/profiles");

@@ -1,0 +1,98 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mytv_flutter/src/generated/certificate_panel_text.dart';
+import 'package:mytv_flutter/src/https/certificate_panel_page.dart';
+import 'package:mytv_flutter/src/https/server_certificate.dart';
+
+final _downloadUrl = Uri.parse(
+  'http://tv.home.arpa:3000/api/https/caddy-root-certificate',
+);
+
+final _certificate = ServerCertificate(
+  name: 'Caddy Local Authority - 2026 ECC Root',
+  sha256: 'AB:CD',
+  sha1: '12:34',
+  expires: DateTime.utc(2036, 10, 14),
+  downloadUrl: _downloadUrl,
+);
+
+CertificateDeviceText _device(String id) =>
+    CertificatePanelText.devices.firstWhere((device) => device.id == id);
+
+void main() {
+  Future<void> pumpPanel(WidgetTester tester, {required bool forInstall}) {
+    // Tall enough for the whole page, so nothing is left unbuilt below.
+    tester.view.physicalSize = const Size(800, 4000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    return tester.pumpWidget(
+      MaterialApp(
+        home: CertificatePanelPage(
+          certificate: _certificate,
+          forInstall: forInstall,
+        ),
+      ),
+    );
+  }
+
+  test('the certificate is read from the answer of GET /api/https', () {
+    final parsed = ServerCertificate.parse({
+      'name': 'Caddy Local Authority - 2026 ECC Root',
+      'sha256': 'AB:CD',
+      'sha1': '12:34',
+      'expires': '2036-10-14T03:30:30.000Z',
+    }, downloadUrl: _downloadUrl);
+    expect(parsed?.expires, DateTime.utc(2036, 10, 14, 3, 30, 30));
+    // No Caddy authority, or not that shape.
+    expect(ServerCertificate.parse(null, downloadUrl: _downloadUrl), isNull);
+    expect(
+      ServerCertificate.parse({'name': 'x'}, downloadUrl: _downloadUrl),
+      isNull,
+    );
+  });
+
+  test('each kind of device starts at its own steps', () {
+    expect(defaultCertificateDeviceId(TargetPlatform.iOS), 'iphone');
+    expect(defaultCertificateDeviceId(TargetPlatform.android), 'android');
+    expect(defaultCertificateDeviceId(TargetPlatform.windows), 'windows');
+    expect(defaultCertificateDeviceId(TargetPlatform.macOS), 'mac');
+    expect(defaultCertificateDeviceId(TargetPlatform.linux), 'linux');
+    final ids = {for (final device in CertificatePanelText.devices) device.id};
+    for (final platform in TargetPlatform.values) {
+      expect(ids, contains(defaultCertificateDeviceId(platform)));
+    }
+  });
+
+  testWidgets('the panel shows this device\'s steps, and another kind\'s when '
+      'chosen', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await pumpPanel(tester, forInstall: true);
+      expect(find.text(_device('iphone').steps.last), findsOneWidget);
+      expect(find.text(_device('android').steps.last), findsNothing);
+
+      await tester.tap(find.text(_device('iphone').name));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(_device('android').name).last);
+      await tester.pumpAndSettle();
+      expect(find.text(_device('android').steps.last), findsOneWidget);
+      expect(find.text(_device('iphone').steps.last), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('installing MyTV is part of the steps only before it is '
+      'installed', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await pumpPanel(tester, forInstall: true);
+      expect(find.text(_device('iphone').install), findsOneWidget);
+      await pumpPanel(tester, forInstall: false);
+      expect(find.text(_device('iphone').install), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+}

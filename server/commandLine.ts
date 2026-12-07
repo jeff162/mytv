@@ -23,18 +23,19 @@
 
 import os from "os";
 import path from "path";
+import readline from "readline/promises";
 
 import { caddyAdminAddress } from "./bundledCaddy";
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
-import { readRootCertificate } from "./caddyLink";
+import { fingerprintMatches, readRootCertificate, type RootCertificate } from "./caddyLink";
 import { systemdUnitForThisProcess } from "./systemdUnit";
 
 // As server/db.ts works it out, which this module runs before.
 const dataDir = path.dirname(path.resolve(process.env.DB_NAME || "mytv.db"));
 
-// For comparing with the fingerprint a device shows for the certificate it was given. Read from
-// Caddy's admin interface rather than a browser, which would show whatever certificate reached it.
-async function certificateFingerprint(): Promise<string> {
+// Read from Caddy's admin interface rather than a browser, which would show whatever certificate
+// reached it.
+async function caddyRootCertificate(): Promise<RootCertificate> {
   const admin = caddyAdminAddress(dataDir);
   const certificate = await readRootCertificate(admin);
   if (!certificate) {
@@ -43,6 +44,12 @@ async function certificateFingerprint(): Promise<string> {
       `Caddy's certificate authority could not be read from its admin interface (${where}). Caddy may not be running, or may not have issued a certificate yet.`,
     );
   }
+  return certificate;
+}
+
+// For comparing with the fingerprint a device shows for the certificate it was given.
+async function certificateFingerprint(): Promise<string> {
+  const certificate = await caddyRootCertificate();
   return [
     `Caddy's root certificate: ${certificate.name}`,
     `  SHA-256: ${certificate.sha256}`,
@@ -52,20 +59,57 @@ async function certificateFingerprint(): Promise<string> {
   ].join("\n");
 }
 
+// Whether the fingerprint copied off a device (from the certificate's details there, which no page
+// can alter) is Caddy's root certificate's. The one check a device cannot do for itself: a page
+// served over the connection in question could announce a match whatever it was given, so the
+// apps have no box for this (docs/backlog/https-setup.md → "Installing the certificate").
+//
+// The fingerprint is everything after the option, so a pasted one with spaces works unquoted, and
+// it is asked for when there is none.
+async function checkCertificate(): Promise<string> {
+  const after = process.argv.slice(process.argv.indexOf(CHECK_CERTIFICATE) + 1).join(" ");
+  const given = after.trim() || (await askForFingerprint());
+  const certificate = await caddyRootCertificate();
+  const matches = fingerprintMatches(given, certificate);
+  if (matches === null) {
+    throw new Error("That is not a whole SHA-256 or SHA-1 fingerprint.");
+  }
+  if (!matches) {
+    throw new Error(
+      `It does not match Caddy's root certificate (${certificate.name}), so it is not this server's certificate.`,
+    );
+  }
+  return `✅ Matches Caddy's root certificate (${certificate.name}).\n`;
+}
+
+async function askForFingerprint(): Promise<string> {
+  const prompt = readline.createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    return await prompt.question("Fingerprint copied from the device: ");
+  } finally {
+    prompt.close();
+  }
+}
+
+const CHECK_CERTIFICATE = "--check-certificate";
+
 const OPTIONS: Record<string, () => string | Promise<string>> = {
   "--caddyfile": () => buildCaddyfile(readHttpsSettings()),
   "--certificate-fingerprint": certificateFingerprint,
+  [CHECK_CERTIFICATE]: checkCertificate,
   "--systemd-unit": systemdUnitForThisProcess,
 };
 
 function usage(): string {
   const command = process.env.MYTV_COMMAND ? "mytv" : "node server.ts";
   return [
-    `Usage: ${command} [--server | --caddyfile | --certificate-fingerprint | --systemd-unit | --help]`,
+    `Usage: ${command} [--server | --caddyfile | --certificate-fingerprint | --check-certificate [fingerprint] | --systemd-unit | --help]`,
     "",
     "  --server                   start the server",
     "  --caddyfile                print the Caddyfile for a Caddy of your own",
     "  --certificate-fingerprint  print the fingerprint of Caddy's root certificate",
+    "  --check-certificate        say whether a fingerprint copied from a device is that",
+    "                             certificate's (asked for when not given)",
     "  --systemd-unit             print a systemd unit that starts the server at boot",
     "  --help                     show this",
     "",
@@ -76,7 +120,10 @@ function usage(): string {
 
 if (!process.env.MYTV_ELECTRON_RUNTIME) {
   const known = new Set([...Object.keys(OPTIONS), "--server", "--help", "-h"]);
-  const unknown = process.argv.slice(2).find((arg) => !known.has(arg));
+  // What follows --check-certificate is its fingerprint.
+  const checkAt = process.argv.indexOf(CHECK_CERTIFICATE);
+  const options = checkAt === -1 ? process.argv.slice(2) : process.argv.slice(2, checkAt + 1);
+  const unknown = options.find((arg) => !known.has(arg));
   if (unknown) {
     console.error(`❌ Unknown option ${unknown}.\n`);
     process.stderr.write(usage());

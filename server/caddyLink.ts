@@ -72,6 +72,23 @@ export async function readRootCertificate(
   }
 }
 
+const hexOnly = (value: string) => value.replace(/[^0-9a-f]/gi, "").toUpperCase();
+
+/**
+ * Whether a fingerprint copied off a device is the certificate's: true, false, or null when what
+ * was given is not a whole SHA-256 or SHA-1 fingerprint. Devices differ in case and separators (an
+ * iPhone shows lowercase pairs with spaces), so only the hex digits are compared.
+ */
+export function fingerprintMatches(
+  given: string,
+  certificate: Pick<RootCertificate, "sha256" | "sha1">,
+): boolean | null {
+  const digits = hexOnly(given);
+  const known = [certificate.sha256, certificate.sha1].map(hexOnly).filter(Boolean);
+  if (!known.some((value) => value.length === digits.length)) return null;
+  return known.includes(digits);
+}
+
 /** An HTTPS site: the names it answers on, and its port. */
 export type HttpsSite = { names: string[]; port: number };
 

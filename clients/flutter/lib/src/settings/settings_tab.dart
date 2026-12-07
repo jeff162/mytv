@@ -33,6 +33,7 @@ class SettingsTab extends StatelessWidget {
     required this.onOpenLink,
     required this.webBuildUpdate,
     this.onOpenStorageRisk,
+    this.onOpenCertificatePanel,
     this.profileButton,
   });
 
@@ -73,6 +74,10 @@ class SettingsTab extends StatelessWidget {
   /// Opens the page explaining that this device's data could be lost (see
   /// `StorageRiskPage`). Null when it is safe, which hides the note.
   final VoidCallback? onOpenStorageRisk;
+
+  /// Opens the panel for installing the server's certificate. Null when the
+  /// server's Caddy has none, which hides the button.
+  final VoidCallback? onOpenCertificatePanel;
   final Widget? profileButton;
 
   @override
@@ -159,6 +164,14 @@ class SettingsTab extends StatelessWidget {
           label: 'Manage Data',
           onPressed: onOpenManageData,
         ),
+        if (onOpenCertificatePanel case final onOpenCertificatePanel?) ...[
+          const SizedBox(height: 12),
+          WideButton(
+            icon: Icons.verified_user_outlined,
+            label: 'Server Certificate',
+            onPressed: onOpenCertificatePanel,
+          ),
+        ],
         const SizedBox(height: 48),
         Center(child: _AboutPill(onTap: () => _showMyTvAboutDialog(context))),
       ],

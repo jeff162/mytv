@@ -1,0 +1,88 @@
+{
+  "title": "Server Certificate",
+  "subtitle": "Install on this device",
+  "link": "Browser warning about this server? Install its certificate",
+  "whatItIs": "The connection to this server is encrypted with a certificate issued by the server. Installing MyTV as a web app requires a trusted certificate. Until the certificate is installed and marked as trusted, the browser keeps warning about this server.",
+  "whatTrustingMeans": "Installing the certificate tells this device to trust anything this server vouches for, and that could be any website, not just MyTV. Best practice is to remove this if it is no longer needed.",
+  "download": "Download the certificate",
+  "deviceLabel": "Steps for",
+  "reopen": "Afterwards, close the browser and open this address again. Once the certificate is trusted, the warning is gone.",
+  "installTitle": "Then install MyTV",
+  "removingTitle": "Removing it later",
+  "listedAs": "It is listed as {name}.",
+  "sameName": "Other servers' certificates can have the same name; the fingerprint below tells them apart.",
+  "fingerprintTitle": "Checking the fingerprint",
+  "fingerprintNote": "After downloading, copy the SHA-256 fingerprint from the certificate's details on this device. To confirm it came from this server, validate it with 'mytv --check-certificate' on the server.",
+  "fingerprintCaption": "The certificate's fingerprints",
+  "sha1Note": "Windows shows the SHA-1 fingerprint, as its Thumbprint.",
+  "expires": "Expires {date}",
+  "devices": [
+    {
+      "id": "iphone",
+      "name": "iPhone and iPad",
+      "steps": [
+        "Download the certificate in Safari and allow the configuration profile.",
+        "In Settings, open General, then VPN & Device Management, and install the downloaded profile.",
+        "In Settings, open General, then About, then Certificate Trust Settings, and turn on full trust for the certificate."
+      ],
+      "lastStepStandsOut": true,
+      "note": "",
+      "install": "In Safari, tap Share, then Add to Home Screen.",
+      "removing": "In Settings, open General, then VPN & Device Management; select the certificate's profile and choose Remove Profile."
+    },
+    {
+      "id": "android",
+      "name": "Android",
+      "steps": [
+        "Download the certificate.",
+        "In Settings, search for \"CA certificate\" (usually under Security, then Encryption & credentials, then Install a certificate).",
+        "Choose CA certificate, confirm the warning, and pick the downloaded file."
+      ],
+      "lastStepStandsOut": false,
+      "note": "Android then says the network may be monitored. That is expected for a certificate installed this way.",
+      "install": "In Chrome's menu, tap Add to Home screen, then Install.",
+      "removing": "In Settings, search for \"Trusted credentials\" (usually under Security, then Encryption & credentials); on the User tab, select the certificate and choose Remove."
+    },
+    {
+      "id": "windows",
+      "name": "Windows",
+      "steps": [
+        "Download the certificate.",
+        "In File Explorer, open the Downloads folder and double-click root-certificate.crt. If Windows asks which app to use, choose Crypto Shell Extensions.",
+        "Choose Install Certificate, then Current User.",
+        "Choose \"Place all certificates in the following store\", then Browse, and select Trusted Root Certification Authorities. Any other store appears to work and does not.",
+        "Accept the security warning."
+      ],
+      "lastStepStandsOut": false,
+      "note": "The browser's own certificate manager can import the file as well; the store to choose is the same.",
+      "install": "In Chrome or Edge, choose the install button at the right of the address bar.",
+      "removing": "Press Windows+R and run certmgr.msc; open Trusted Root Certification Authorities, then Certificates; select the certificate and delete it."
+    },
+    {
+      "id": "mac",
+      "name": "Mac",
+      "steps": [
+        "Download the certificate and open the file, which adds it to Keychain Access.",
+        "In Keychain Access, open the certificate and expand Trust.",
+        "Set \"When using this certificate\" to Always Trust."
+      ],
+      "lastStepStandsOut": false,
+      "note": "",
+      "install": "In Safari, choose File, then Add to Dock. In Chrome, choose the install button at the right of the address bar.",
+      "removing": "Open Keychain Access and search for the certificate by name; select it and delete it."
+    },
+    {
+      "id": "linux",
+      "name": "Linux",
+      "steps": [
+        "Download the certificate.",
+        "In the browser's settings, open the certificate manager and its Authorities list.",
+        "Import the downloaded file and trust it for identifying websites."
+      ],
+      "lastStepStandsOut": false,
+      "note": "",
+      "install": "In Chrome, choose the install button at the right of the address bar.",
+      "removing": "In the browser's settings, open the certificate manager and its Authorities list; select the certificate and delete it."
+    }
+  ]
+}

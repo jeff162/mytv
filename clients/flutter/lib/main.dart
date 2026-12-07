@@ -5,7 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -21,6 +21,8 @@ import 'src/device/device_identity_service.dart';
 import 'src/device/native_share.dart';
 import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
+import 'src/https/certificate_panel_page.dart';
+import 'src/https/server_certificate.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
 import 'src/home/list_controls_bar.dart';
@@ -202,6 +204,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   // Whether the browser promised to keep the web build's storage; always
   // true natively, and null until the browser answers.
   bool? _storageKept;
+  // The certificate of the configured server's Caddy, which the certificate
+  // panel offers, and the address it was asked of. Null when there is none.
+  ServerCertificate? _serverCertificate;
+  String? _certificateAskedOf;
   bool _refreshingShowData = false;
   bool _exporting = false;
   bool _importing = false;
@@ -364,6 +370,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       // A Home Screen app is mostly resumed rather than started, so a new
       // build is looked for here too.
       unawaited(_webBuildUpdate.check());
+      _certificateAskedOf = null;
     }
   }
 
@@ -2715,6 +2722,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
         final data = snapshot.data!;
         _lastSnapshot = data;
+        _checkServerCertificate(data.config.serverBaseUrl);
         _signalHomeRebuilt();
         // While a reload runs, the builder still has the previous snapshot,
         // whose settings may be out of date (a just-changed server address).
@@ -2756,6 +2764,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 onServerSelected: _connectToDiscoveredServer,
                 onRefreshServers: _refreshDiscoveredServers,
                 onConnectToServer: _connectToServerFromSetup,
+                onOpenCertificatePanel: _certificateLinkOnFirstScreen
+                    ? () => _openCertificatePanel(forInstall: true)
+                    : null,
               ),
             ),
           );
@@ -3770,6 +3781,52 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onOpenLink: _openLink,
       webBuildUpdate: _webBuildUpdate,
       onOpenStorageRisk: _storageRiskOpener(data),
+      onOpenCertificatePanel: _serverCertificate == null
+          ? null
+          : () => _openCertificatePanel(forInstall: false),
+    );
+  }
+
+  /// Asks the configured server for its Caddy's certificate, once for each
+  /// address and again when the app is resumed, since the server may have
+  /// a new one. Called while building; the answer comes with a rebuild.
+  void _checkServerCertificate(String serverBaseUrl) {
+    if (serverBaseUrl == _certificateAskedOf) return;
+    _certificateAskedOf = serverBaseUrl;
+    if (serverBaseUrl.trim().isEmpty) {
+      _serverCertificate = null;
+      return;
+    }
+    unawaited(() async {
+      ServerCertificate? found;
+      try {
+        found = await ServerCertificate.fetch(
+          await _serverConnectionService.settledClient(),
+        );
+      } catch (error) {
+        debugPrint('Reading the server certificate failed: $error');
+      }
+      if (!mounted || _certificateAskedOf != serverBaseUrl) return;
+      setState(() => _serverCertificate = found);
+    }());
+  }
+
+  /// The first screen links to the certificate panel only in a browser on
+  /// the HTTPS address, where a device is about to install the web build,
+  /// and only when the server's Caddy has a certificate to install.
+  bool get _certificateLinkOnFirstScreen =>
+      kIsWeb && Uri.base.scheme == 'https' && _serverCertificate != null;
+
+  void _openCertificatePanel({required bool forInstall}) {
+    final opened = _serverCertificate;
+    if (opened == null) return;
+    _pushLivePage(
+      (data) => CertificatePanelPage(
+        // Should the server stop answering while the page is open, it keeps
+        // the certificate it opened with.
+        certificate: _serverCertificate ?? opened,
+        forInstall: forInstall,
+      ),
     );
   }
 

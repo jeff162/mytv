@@ -3,12 +3,18 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// `npm run gen:shared-messages`: writes shared/messages.json, the messages the
-// server, the web app and Flutter must word the same, as Dart for Flutter,
-// which can't read a file outside its package. The server and web import
-// the JSON itself (src/lib/sharedMessages.ts). The Dart file is committed,
-// like app_metadata.dart, and clients/flutter/test/shared_messages_test.dart
-// fails when it no longer matches the JSON.
+// `npm run gen:shared-messages`: writes the text both clients must word the
+// same as Dart for Flutter, which can't read a file outside its package:
+//
+// - shared/messages.json, the messages the server, the web app and Flutter
+//   give.
+// - shared/certificate-panel.json, the certificate panel's text, which is
+//   long and the same in both apps (docs/backlog/https-setup.md).
+//
+// The server and web import the JSON itself (src/lib/sharedMessages.ts). The
+// Dart files are committed, like app_metadata.dart, and
+// clients/flutter/test/shared_messages_test.dart fails when one no longer
+// matches its JSON.
 
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -58,8 +64,93 @@ ${templates.join("\n")}
 `,
 );
 
-try {
-  execFileSync("dart", ["format", out], { stdio: "inherit" });
-} catch {
-  console.warn(`dart format failed; run it on ${out} before committing.`);
+const panel = JSON.parse(readFileSync("shared/certificate-panel.json", "utf8"));
+const panelOut = "clients/flutter/lib/src/generated/certificate_panel_text.dart";
+const { devices, ...texts } = panel;
+const stringList = (values) => `[${values.map(dartString).join(", ")}]`;
+
+writeFileSync(
+  panelOut,
+  `// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+// Generated from shared/certificate-panel.json by \`npm run gen:shared-messages\`.
+// Do not edit by hand.
+
+/// The certificate panel's text, the same in the web app and Flutter.
+abstract final class CertificatePanelText {
+${Object.entries(texts)
+  .map(([key, text]) => `  static const ${key} = ${dartString(text)};`)
+  .join("\n")}
+
+  static const devices = <CertificateDeviceText>[
+${devices
+  .map(
+    (device) => `    CertificateDeviceText(
+      id: ${dartString(device.id)},
+      name: ${dartString(device.name)},
+      steps: ${stringList(device.steps)},
+      lastStepStandsOut: ${device.lastStepStandsOut},
+      note: ${dartString(device.note)},
+      install: ${dartString(device.install)},
+      removing: ${dartString(device.removing)},
+    ),`,
+  )
+  .join("\n")}
+  ];
+
+  /// The text as shared/certificate-panel.json holds it, for the test that
+  /// checks this file against it.
+  static Map<String, Object> toJson() => {
+${Object.keys(texts)
+  .map((key) => `    '${key}': ${key},`)
+  .join("\n")}
+    'devices': [for (final device in devices) device.toJson()],
+  };
+}
+
+/// One kind of device's steps for installing the certificate.
+class CertificateDeviceText {
+  const CertificateDeviceText({
+    required this.id,
+    required this.name,
+    required this.steps,
+    required this.lastStepStandsOut,
+    required this.note,
+    required this.install,
+    required this.removing,
+  });
+
+  final String id;
+  final String name;
+  final List<String> steps;
+
+  /// The last step is easy to miss, so it is shown apart from the rest.
+  final bool lastStepStandsOut;
+
+  /// Shown after the steps; empty for none.
+  final String note;
+
+  /// How to install MyTV once the certificate is trusted.
+  final String install;
+  final String removing;
+
+  Map<String, Object> toJson() => {
+    'id': id,
+    'name': name,
+    'steps': steps,
+    'lastStepStandsOut': lastStepStandsOut,
+    'note': note,
+    'install': install,
+    'removing': removing,
+  };
+}
+`,
+);
+
+for (const file of [out, panelOut]) {
+  try {
+    execFileSync("dart", ["format", file], { stdio: "inherit" });
+  } catch {
+    console.warn(`dart format failed; run it on ${file} before committing.`);
+  }
 }

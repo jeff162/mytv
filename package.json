@@ -16,6 +16,7 @@
     "caddyfile": "node --import tsx server.ts --caddyfile",
     "systemd-unit": "node --import tsx server.ts --systemd-unit",
     "certificate-fingerprint": "node --import tsx server.ts --certificate-fingerprint",
+    "check-certificate": "node --import tsx server.ts --check-certificate",
     "preview": "vite preview",
     "clean": "rm -rf dist dist-electron",
     "lint": "tsc --noEmit",

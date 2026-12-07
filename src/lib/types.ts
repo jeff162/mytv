@@ -621,6 +621,22 @@ export interface AppConfig {
   backupFormat?: number;
 }
 
+// `GET /api/https` (server/routes/https.ts): the certificate of the server's Caddy, which devices
+// install, and the Flutter build's HTTPS address. `certificate` is null when Caddy has no
+// certificate authority.
+export interface ServerCertificate {
+  name: string;
+  sha256: string;
+  sha1: string;
+  // ISO 8601.
+  expires: string;
+}
+
+export interface HttpsInfo {
+  certificate: ServerCertificate | null;
+  flutterWebAddress: string | null;
+}
+
 // --- Account-level settings ---
 
 // Persisted server-side in `account_settings` (key/value, scoped by

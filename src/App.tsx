@@ -21,9 +21,10 @@ import PageHeader from "./components/PageHeader";
 import NeedsServer from "./components/NeedsServer";
 import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
+import CertificatePanel from "./components/CertificatePanel";
 import { api } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
-import type { AccountSettings } from "./lib/types";
+import type { AccountSettings, ServerCertificate } from "./lib/types";
 import {
   Tv,
   Settings as SettingsIcon,
@@ -42,6 +43,7 @@ import {
   Info,
   ExternalLink,
   Home,
+  ShieldCheck,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -197,8 +199,23 @@ function Settings({
   const [isSourceManagerOpen, setIsSourceManagerOpen] = useState(false);
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isCertificateOpen, setIsCertificateOpen] = useState(false);
+  // The certificate of the server's Caddy; null hides Server Certificate (no Caddy authority, or
+  // the server could not be reached when Settings opened).
+  const [certificate, setCertificate] = useState<ServerCertificate | null>(null);
   const [householdConfirm, setHouseholdConfirm] = useState<null | "enable" | "disable">(null);
   const [householdSaving, setHouseholdSaving] = useState(false);
+
+  useEffect(() => {
+    let current = true;
+    api
+      .getHttps()
+      .then((info) => current && setCertificate(info.certificate))
+      .catch(() => current && setCertificate(null));
+    return () => {
+      current = false;
+    };
+  }, []);
 
   const handleManualRefresh = async () => {
     if (!navigator.onLine) {
@@ -327,6 +344,16 @@ function Settings({
           <Database size={20} />
           Manage Data
         </button>
+
+        {certificate && (
+          <button
+            onClick={() => setIsCertificateOpen(true)}
+            className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <ShieldCheck size={20} />
+            Server Certificate
+          </button>
+        )}
       </div>
 
       <div className="mt-12 flex justify-center">
@@ -401,6 +428,15 @@ function Settings({
         {isDataManagerOpen && (
           <Portal>
             <DataManager onClose={() => setIsDataManagerOpen(false)} />
+          </Portal>
+        )}
+
+        {isCertificateOpen && certificate && (
+          <Portal>
+            <CertificatePanel
+              certificate={certificate}
+              onClose={() => setIsCertificateOpen(false)}
+            />
           </Portal>
         )}
 

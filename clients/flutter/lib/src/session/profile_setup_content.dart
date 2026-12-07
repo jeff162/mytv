@@ -4,6 +4,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../discovery/server_discovery_service.dart';
+import '../generated/certificate_panel_text.dart';
 import '../server/manual_server_dialog.dart';
 import 'session_models.dart';
 
@@ -21,6 +22,7 @@ class ProfileSetupContent extends StatelessWidget {
     required this.onServerSelected,
     required this.onRefreshServers,
     required this.onConnectToServer,
+    this.onOpenCertificatePanel,
   });
 
   final SessionBootstrapResult session;
@@ -34,6 +36,10 @@ class ProfileSetupContent extends StatelessWidget {
   final ValueChanged<DiscoveredServer> onServerSelected;
   final VoidCallback onRefreshServers;
   final VoidCallback onConnectToServer;
+
+  /// Opens the panel for installing the server's certificate, before the
+  /// web build is installed from its HTTPS address. Null hides the link.
+  final VoidCallback? onOpenCertificatePanel;
 
   // A profile is chosen or created only once the device has a name, because
   // the name is what tells this device apart in the household's list and on
@@ -71,6 +77,23 @@ class ProfileSetupContent extends StatelessWidget {
                 context,
               ).textTheme.headlineMedium?.copyWith(fontWeight: FontWeight.bold),
             ),
+            // A quiet link, since it is used once per device and should not
+            // compete with choosing a profile, but near the top, where a
+            // phone shows it without scrolling: a web build installed before
+            // the certificate is trusted has no icon on an iPhone.
+            if (onOpenCertificatePanel case final onOpenCertificatePanel?)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Center(
+                  child: TextButton(
+                    onPressed: onOpenCertificatePanel,
+                    child: const Text(
+                      CertificatePanelText.link,
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                ),
+              ),
             const SizedBox(height: 24),
             TextField(
               controller: deviceNameController,

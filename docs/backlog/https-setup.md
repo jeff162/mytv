@@ -29,10 +29,12 @@ done.
    ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, the Windows
    firewall prompt and the admin port on Windows. Done before the device steps so that they are built
    and tested against the setup most households will have.
-2. **The certificate panel** ([installing the certificate](#installing-the-certificate)): the link on
-   the Flutter build's first screen, the panel with steps for each kind of device, and the same panel in
-   both apps' Settings. Then check on an iPhone that trusting the certificate before Add to Home Screen
-   gives the installed app MyTV's icon, and that Caddy's certificate for the `.local` name works.
+2. **Check the certificate panel on devices** ([installing the certificate](#installing-the-certificate)).
+   The panel is built ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
+   Check on an iPhone that trusting the certificate before Add to Home Screen gives the installed app
+   MyTV's icon, and that Caddy's certificate for the `.local` name works. Check each device's steps
+   where a device is at hand, the install steps above all, which were written for the panel rather than
+   tested. Then decide whether guarding the order is worth building.
 3. **Native Android trusts the certificate** ([native Flutter](#native-flutter)): the app opts in to
    user-installed certificates. Small, and tested on the same Android device as step 2.
 4. **The QR code** in the desktop app's window and in Settings on the server's own machine.
@@ -105,91 +107,27 @@ not resolve `.local` names, so such a phone needs the DNS record.
 
 ### Installing the certificate
 
-- **A link on the Flutter build's first screen**, shown when it is loaded over HTTPS and the
-  [certificate route](../architecture.md#local-app-hosting-household-instance) says Caddy's
-  authority is available: a text link such as "Browser warning about this server? Install its
-  certificate", since it is used once per device and should not compete with the screen's own purpose. It opens the certificate panel, titled "Install this
-  server's certificate".
+The panel and its links are built
+([architecture.md](../architecture.md#local-app-hosting-household-instance)), with their text in
+`shared/certificate-panel.json`. Not built:
+
 - **Guarding the order.** Chrome refuses to register a service worker on a page with a certificate
   error, so a failed registration on an HTTPS page can make the link a prominent notice instead, before
   the user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the
   install opened offline), so this does not catch an iPhone, where the cost of the wrong order is the
   icon.
-- **The panel**, in order:
-  - what the certificate is and what trusting it means ([wording](#the-panels-wording));
-  - a "Download the certificate" button (`GET /api/https/caddy-root-certificate`);
-  - the steps for the device, chosen from the browser and changeable, for iPhone, Android, Windows, Mac
-    and Linux, since a computer may install the Flutter build too. On iPhone the last step is easy to
-    miss, so it stands out. Android warns that the network may be monitored, which the steps should say
-    to expect;
-  - "Close and reopen the browser afterwards", then the Add to Home Screen steps;
-  - how to remove the certificate later, under a disclosure ("Removing it later"), with the name the
-    certificate is listed under.
-- **Show the certificate's fingerprint.** On a first visit the panel arrives over the connection in
-  question, so a certificate swapped on the way could come with a matching page. The risk is small at
-  home, and the fingerprint lets a careful user compare it with one read on the server's machine:
-  `--certificate-fingerprint`, which reads it from Caddy's admin interface without going through a
-  browser, or the desktop app's window. Show SHA-256 and SHA-1, because Windows shows only SHA-1 (as
-  *Thumbprint*), and the name and expiry date beneath them.
+- **The fingerprint in the desktop app's window**, beside the QR code, as a second place to read it on
+  the server's machine besides `--certificate-fingerprint`. On a first visit the panel arrives over the
+  connection in question, so a certificate swapped on the way could come with a matching page; the
+  fingerprint read on the server is what a careful user compares.
 
-#### The panel's wording
-
-Wording already tested on real devices, to start from. The device list is a select rather than a row of
-options, which five names outgrow on a phone.
-
-- **What it is:** "The connection to this server is encrypted with a certificate the server issued for
-  itself. A browser warns about it until the certificate is installed on the device, once."
-- **What trusting it means:** "Installing it trusts this server's certificate authority, which could
-  then vouch for any website to that device. It belongs only on devices whose owner trusts whoever runs
-  this server, and is worth removing once the server is no longer used."
-- **iPhone and iPad:**
-  1. Download the certificate in Safari and allow the configuration profile.
-  2. In Settings, open General, then VPN & Device Management, and install the downloaded profile.
-  3. In Settings, open General, then About, then Certificate Trust Settings, and turn on full trust for
-     the certificate.
-
-  Removing it: in Settings, open General, then VPN & Device Management; select the certificate's
-  profile and choose Remove Profile.
-- **Android:**
-  1. Download the certificate.
-  2. In Settings, search for "CA certificate" (usually under Security, then Encryption & credentials,
-     then Install a certificate).
-  3. Choose CA certificate, confirm the warning, and pick the downloaded file.
-
-  Removing it: in Settings, search for "Trusted credentials" (usually under Security, then Encryption &
-  credentials); on the User tab, select the certificate and choose Remove.
-- **Windows:**
-  1. Download the certificate.
-  2. In File Explorer, open the Downloads folder and double-click root-certificate.crt. If Windows asks
-     which app to use, choose Crypto Shell Extensions.
-  3. Choose Install Certificate, then Current User.
-  4. Choose "Place all certificates in the following store", then Browse, and select Trusted Root
-     Certification Authorities. Any other store appears to work and does not.
-  5. Accept the security warning.
-
-  Note: "The browser's own certificate manager can import the file as well; the store to choose is the
-  same." Removing it: press Windows+R and run certmgr.msc; open Trusted Root Certification Authorities,
-  then Certificates; select the certificate and delete it.
-- **Mac:**
-  1. Download the certificate and open the file, which adds it to Keychain Access.
-  2. In Keychain Access, open the certificate and expand Trust.
-  3. Set "When using this certificate" to Always Trust.
-
-  Removing it: open Keychain Access and search for the certificate by name; select it and delete it.
-- **Linux:**
-  1. Download the certificate.
-  2. In the browser's settings, open the certificate manager and its Authorities list.
-  3. Import the downloaded file and trust it for identifying websites.
-
-  Removing it: in the browser's settings, open the certificate manager and its Authorities list; select
-  the certificate and delete it.
-- **Checking the fingerprint:** "To be sure the certificate came from this server, compare its SHA-256
-  fingerprint on the device with this one, read from the server itself: Settings on a device that
-  already trusts it, or the server's `--certificate-fingerprint` command." Where the page can be
-  believed (Settings, on the server or a device that already trusts it), a box can take the fingerprint
-  another device shows: "Matches this server's certificate." or "It does not match. That is a different
-  certificate and should not be trusted." Not on a first visit, where a match announced by the page
-  would mean nothing.
+Decided against: **a box in the apps for comparing a fingerprint.** A page served over the connection
+in question can announce a match whatever it is given, and a device cannot check its own certificate
+with pages that certificate vouches for. A box only on a device already checked would need the app to
+know that it was, which it cannot: the check is the user's comparison, and nothing in MyTV sees it.
+Every household also starts with no checked device. The check is `--check-certificate` on the server,
+with the fingerprint copied from the device's own certificate details (an iPhone can copy it from VPN
+& Device Management).
 
 ### The download installs as is
 
@@ -227,13 +165,6 @@ to find out why, so the place to notice is the server.
   switch to the bundled Caddy, an installed Flutter web app kept opening its saved files, showed no
   server and no update, and gave no clue why. About's Reload app already says the certificate may not
   be trusted when the server cannot be reached; the app's other "offline" states say nothing yet.
-
-### Downloading it again later
-
-A device that already uses the app may need the certificate again (a reset phone, a new browser), and a
-computer may want it for the web app's optional HTTPS address. The React app's Settings and the Flutter
-app's settings offer the same certificate panel when the route says the authority is available. With
-the Tailscale setup (no Caddy authority) there is none.
 
 ### Native Flutter
 
