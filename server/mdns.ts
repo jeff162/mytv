@@ -10,11 +10,12 @@
 // Two independent pieces, so one failing can't take the other down:
 // - Hostname: we answer mDNS A queries for `<MDNS_NAME>.local` ourselves via
 //   `multicast-dns`, with this machine's address on the asking device's
-//   subnet (`server/lanAddress.ts`). Bonjour's auto-respond was unreliable
-//   around mixed-case hostnames and trailing dots across iOS / Android /
-//   Linux resolvers, and Bonjour answers with every
-//   interface's address, including Docker bridges and VPNs other devices
-//   can't reach. MDNS_NAME must be unique on the network; two hosts answering
+//   subnet (`server/lanAddress.ts`), and also by unicast to an asker that
+//   is not a full mDNS client, such as Android (`server/mdnsHostname.ts`).
+//   Bonjour's auto-respond was unreliable around mixed-case hostnames and
+//   trailing dots across iOS / Android / Linux resolvers, and Bonjour
+//   answers with every interface's address, including Docker bridges and
+//   VPNs other devices can't reach. MDNS_NAME must be unique on the network; two hosts answering
 //   for the same name is a real conflict.
 // - Service: Bonjour announces `<name>._mytv._tcp.local` with the server's
 //   display name in TXT. MYTV_SERVER_NAME need not be unique. DNS-SD instance
@@ -26,6 +27,7 @@ import { Bonjour, type Service } from "bonjour-service";
 import mdns from "multicast-dns";
 import { getInstanceId, getMdnsName, getServerName } from "./instance";
 import { addressForPeer, lanAddresses } from "./lanAddress";
+import { hostnameReplies } from "./mdnsHostname";
 
 // How long to listen for other MyTV servers before choosing a service
 // instance name. Servers answer a browse query within a second.
@@ -62,30 +64,16 @@ function startHostnameResponder(mdnsName: string, fullHost: string) {
   // (`addressForPeer`). Pinning one adapter once left the responder deaf on
   // Windows, where it was Tailscale's while Tailscale was disconnected.
   const m = mdns({ bind: "0.0.0.0" });
-  const namesToMatch = [fullHost, `${fullHost}.`, mdnsName, `${mdnsName}.`].map((n) =>
-    n.toLowerCase(),
-  );
+  const namesToMatch = [fullHost, `${fullHost}.`, mdnsName, `${mdnsName}.`];
 
+  // No address on the asker's subnet means it is on a network this machine
+  // is not on (a query relayed or looped back through a VPN), and any address
+  // we gave could be one it cannot reach, so `addressForPeer` gives none and
+  // nothing is sent.
   m.on("query", (query, rinfo) => {
-    const matchedQuestion = query.questions.find((q) =>
-      namesToMatch.includes(q.name.toLowerCase()),
-    );
-    if (!matchedQuestion) return;
-    // No address on the asker's subnet means it is on a network this
-    // machine is not on (a query relayed or looped back through a VPN), and
-    // any address we gave could be one it cannot reach.
-    const ip = addressForPeer(rinfo.address);
-    if (!ip) return;
-    m.respond({
-      answers: [
-        {
-          name: matchedQuestion.name,
-          type: "A",
-          ttl: 120,
-          data: ip,
-        },
-      ],
-    });
+    for (const reply of hostnameReplies(query, rinfo, namesToMatch, addressForPeer)) {
+      m.respond(reply.packet, reply.to);
+    }
   });
   m.on("error", (err) => console.warn("[mdns] Hostname responder error:", err));
 }
