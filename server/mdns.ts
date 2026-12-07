@@ -9,9 +9,10 @@
 //
 // Two independent pieces, so one failing can't take the other down:
 // - Hostname: we answer mDNS A queries for `<MDNS_NAME>.local` ourselves via
-//   `multicast-dns`, with the primary interface's address. Bonjour's
-//   auto-respond was unreliable around mixed-case hostnames and trailing dots
-//   across iOS / Android / Linux resolvers, and Bonjour answers with every
+//   `multicast-dns`, with this machine's address on the asking device's
+//   subnet (`server/lanAddress.ts`). Bonjour's auto-respond was unreliable
+//   around mixed-case hostnames and trailing dots across iOS / Android /
+//   Linux resolvers, and Bonjour answers with every
 //   interface's address, including Docker bridges and VPNs other devices
 //   can't reach. MDNS_NAME must be unique on the network; two hosts answering
 //   for the same name is a real conflict.
@@ -23,22 +24,8 @@
 
 import { Bonjour, type Service } from "bonjour-service";
 import mdns from "multicast-dns";
-import os from "os";
 import { getInstanceId, getMdnsName, getServerName } from "./instance";
-
-export function getLocalIp() {
-  const interfaces = os.networkInterfaces();
-  for (const name of Object.keys(interfaces)) {
-    const ifaces = interfaces[name];
-    if (!ifaces) continue;
-    for (const iface of ifaces) {
-      if (iface.family === "IPv4" && !iface.internal) {
-        return iface.address;
-      }
-    }
-  }
-  return "127.0.0.1";
-}
+import { addressForPeer, lanAddresses } from "./lanAddress";
 
 // How long to listen for other MyTV servers before choosing a service
 // instance name. Servers answer a browse query within a second.
@@ -66,32 +53,39 @@ function pickFreeServiceName(
   });
 }
 
-function startHostnameResponder(mdnsName: string, fullHost: string, ip: string) {
-  // Bind to 0.0.0.0, not the interface address: on Linux a socket bound to a
+function startHostnameResponder(mdnsName: string, fullHost: string) {
+  // Bind to 0.0.0.0, not an interface address: on Linux a socket bound to a
   // unicast address never receives queries sent to the 224.0.0.251 multicast
-  // group, so the responder would sit silent. `interface` still selects which
-  // interface joins the group and sends our answers.
-  const m = mdns({ interface: ip, bind: "0.0.0.0" });
+  // group, so the responder would sit silent. No `interface` either, so the
+  // socket joins the group on every adapter (and on adapters that come up
+  // later); each answer carries the address on the asking device's subnet
+  // (`addressForPeer`). Pinning one adapter once left the responder deaf on
+  // Windows, where it was Tailscale's while Tailscale was disconnected.
+  const m = mdns({ bind: "0.0.0.0" });
   const namesToMatch = [fullHost, `${fullHost}.`, mdnsName, `${mdnsName}.`].map((n) =>
     n.toLowerCase(),
   );
 
-  m.on("query", (query) => {
+  m.on("query", (query, rinfo) => {
     const matchedQuestion = query.questions.find((q) =>
       namesToMatch.includes(q.name.toLowerCase()),
     );
-    if (matchedQuestion) {
-      m.respond({
-        answers: [
-          {
-            name: matchedQuestion.name,
-            type: "A",
-            ttl: 120,
-            data: ip,
-          },
-        ],
-      });
-    }
+    if (!matchedQuestion) return;
+    // No address on the asker's subnet means it is on a network this
+    // machine is not on (a query relayed or looped back through a VPN), and
+    // any address we gave could be one it cannot reach.
+    const ip = addressForPeer(rinfo.address);
+    if (!ip) return;
+    m.respond({
+      answers: [
+        {
+          name: matchedQuestion.name,
+          type: "A",
+          ttl: 120,
+          data: ip,
+        },
+      ],
+    });
   });
   m.on("error", (err) => console.warn("[mdns] Hostname responder error:", err));
 }
@@ -131,7 +125,7 @@ async function announceService(
     });
     // Bonjour would add an A/AAAA record for every interface (Docker bridges,
     // VPNs), and clients may pick an address they can't reach. Leave address
-    // answers to the hostname responder, which gives only the LAN address;
+    // answers to the hostname responder, which gives the asker's subnet's address;
     // clients resolve the SRV target with their own A query.
     const allRecords = service.records.bind(service);
     service.records = () =>
@@ -164,12 +158,11 @@ export function startMdnsAdvertising(port: number) {
   const serverName = getServerName();
 
   try {
-    const ip = getLocalIp();
-    startHostnameResponder(mdnsName, fullHost, ip);
+    startHostnameResponder(mdnsName, fullHost);
 
     console.log(`📡 Local network discovery active:`);
     console.log(`   - Hostname: http://${fullHost}:${port}`);
-    console.log(`   - IP Address: http://${ip}:${port}`);
+    for (const ip of lanAddresses()) console.log(`   - IP Address: http://${ip}:${port}`);
 
     announceService(port, fullHost, mdnsName, serverName).catch((e) => {
       console.warn("Could not announce the MyTV service over mDNS:", e);
