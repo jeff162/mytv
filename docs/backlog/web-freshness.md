@@ -43,9 +43,8 @@ most of its size, so an unchanged answer saves real transfer over a remote conne
   `RecsContext`).
 - **Check when:** on switching pages, and when the tab becomes visible (`visibilitychange`). A refresh
   must not replace an edit open in a dialog; the dialog keeps its own working copy.
-- **Service worker.** The `/api/` GET route is network-first and caches only `200` replies
-  (`src/sw.ts`), so a `304` leaves the offline copy alone. Confirm the offline copy kept by
-  `saveOfflineCopy` is also left alone on a `304`.
+- **Offline copy.** Confirm the copy kept by `saveOfflineCopy` is left alone on a `304`. (The web app
+  has no service worker to cache replies.)
 
 ## Fetch the show when its dialog opens
 

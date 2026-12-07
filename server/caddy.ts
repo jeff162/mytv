@@ -26,11 +26,11 @@ import { DEFAULT_FLUTTER_WEB_PORT } from "./flutterWeb";
 // which only Caddy connects to.
 //
 // The web app has no HTTPS port unless HTTPS_PORT sets one. Desktops use it
-// in a browser over plain HTTP, which loses only the service worker (opening
-// while the server is unreachable, installing it as an app); a computer that
-// wants those installs the Flutter build, as a phone does. A household may
-// still give the web app HTTPS, and then has to trust Caddy's certificate on
-// each computer that uses it.
+// in a browser over plain HTTP, and it works the same over HTTPS, since it
+// has no service worker; a computer that wants MyTV without the server
+// installs the Flutter build, as a phone does. A household may still give the
+// web app HTTPS, and then has to trust Caddy's certificate on each computer
+// that uses it.
 export const DEFAULT_PORT = 3000;
 export const DEFAULT_FLUTTER_WEB_HTTPS_PORT = 3001;
 

@@ -3,7 +3,6 @@ import react from "@vitejs/plugin-react";
 import path from "path";
 import { fileURLToPath } from "url";
 import { defineConfig, loadEnv } from "vite";
-import { VitePWA } from "vite-plugin-pwa";
 import electron from "vite-plugin-electron/simple";
 import { createRequire } from "module";
 import { describeBuild } from "./scripts/build-stamp.js";
@@ -23,8 +22,8 @@ export default defineConfig(({ mode }) => {
     hosts.push(`${mdns}.local`);
   }
   // The licenses of the packages each bundle carries, which minification would otherwise strip.
-  // The app and its service worker are separate builds into the same folder, so they share one
-  // file; scripts/packageNotices.js folds both files into the Electron package's notices.
+  // scripts/packageNotices.js folds this file and the main process's into the Electron package's
+  // notices.
   const webNotices = createNotices({ title: "Third-party software in the MyTV web app." });
   // The version and build stamp, for the web app's About and for the server bundled into the main
   // process, which logs which build it is (server/buildInfo.ts). The stamp is read once when Vite
@@ -66,21 +65,6 @@ export default defineConfig(({ mode }) => {
             },
           },
         },
-      }),
-      VitePWA({
-        strategies: "injectManifest",
-        srcDir: "src",
-        filename: "sw.ts",
-        registerType: "autoUpdate",
-        manifestFilename: "manifest.json",
-        injectManifest: {
-          plugins: [webNotices()],
-        },
-        devOptions: {
-          enabled: false,
-          type: "module",
-        },
-        manifest: false,
       }),
     ],
     define: {

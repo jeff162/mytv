@@ -6,7 +6,7 @@
 // The license text of every third-party package MyTV ships. Most of those licenses (MIT, BSD, ISC,
 // Apache) require their notice to travel with every copy, and each build is a copy.
 //
-// - Bundled code (the web app, its service worker, the Electron main process): `createNotices` makes
+// - Bundled code (the web app, the Electron main process): `createNotices` makes
 //   a Vite plugin that writes `third-party-licenses.txt` into the build, listing the packages whose
 //   modules actually reached the bundle. It works from the bundle rather than package.json because
 //   what is conveyed decides the obligation: a dev dependency never reaches a user, and a bundled
@@ -144,9 +144,9 @@ export function renderNotices(title, entries) {
 }
 
 /**
- * Notices for one output directory. Call the returned function once per build that writes into it
- * (vite-plugin-pwa's service worker build needs its own plugin instance): each build adds the
- * packages it bundled and rewrites the file, so whichever build runs last writes all of them.
+ * Notices for one output directory. Call the returned function once per build that writes into it:
+ * each build adds the packages it bundled and rewrites the file, so whichever build runs last writes
+ * all of them.
  *
  * @param {{ title: string, fileName?: string }} options
  * @returns {() => import("vite").Plugin}

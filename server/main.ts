@@ -41,12 +41,13 @@ import syncRoutes from "./routes/sync";
 // migrations and any first-request work have a chance to settle.
 setTimeout(runCacheSweep, 5000);
 
-// Served as /sw.js in dev (see where it is served for why).
-const DEV_SERVICE_WORKER = `
+// Served as /sw.js (see where it is served for why).
+const SELF_REMOVING_SERVICE_WORKER = `
 self.addEventListener("install", () => self.skipWaiting());
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
+      for (const name of await caches.keys()) await caches.delete(name);
       await self.registration.unregister();
       const windows = await self.clients.matchAll({ type: "window" });
       for (const client of windows) client.navigate(client.url);
@@ -116,6 +117,18 @@ async function startServer() {
   api.use(syncRoutes);
   app.use(api);
 
+  // The web app has no service worker, so it behaves the same over HTTP and HTTPS (src/main.tsx).
+  // Builds before 2026-12-07 installed one, which answers every page load from its saved bundle, so
+  // neither a new build nor dev changes would show. The browser checks /sw.js for an update on each
+  // load, and would otherwise get the app page, so the old worker could never be replaced. Answer
+  // with a worker that deletes its caches, removes itself and reloads the pages it was serving.
+  app.get("/sw.js", (_req, res) => {
+    res
+      .type("application/javascript")
+      .set("Cache-Control", "no-store")
+      .send(SELF_REMOVING_SERVICE_WORKER);
+  });
+
   // Vite/Static Setup
   const rootPath = process.env.APP_ROOT_PATH || process.cwd();
   const isPackagedElectron = process.env.MYTV_ELECTRON_RUNTIME === "packaged";
@@ -134,15 +147,6 @@ async function startServer() {
       server: { middlewareMode: true },
       appType: "spa",
       configFile: path.resolve(rootPath, "vite.config.ts"),
-    });
-    // A service worker left by a production build served on this address
-    // (src/sw.ts) answers every page load from its saved bundle, so dev
-    // changes never show. The browser checks /sw.js for an update on each
-    // load, and Vite would answer with the app page, so the old worker could
-    // never be replaced. Answer with a worker that removes itself and reloads
-    // the pages it was serving.
-    app.get("/sw.js", (_req, res) => {
-      res.type("application/javascript").set("Cache-Control", "no-store").send(DEV_SERVICE_WORKER);
     });
     app.use(viteServer.middlewares);
   } else {

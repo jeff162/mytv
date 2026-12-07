@@ -226,11 +226,10 @@ code-review list:
 
 After the October 2026 dependency refresh, `npm audit` reports only moderate and low findings, all in
 tools that run at build time: electron-builder's dependency tree (`@electron/asar`, `glob`, `minimatch`,
-`ejs`, `rimraf`, `temp` and others) and `workbox-build` through `vite-plugin-pwa`
-(`@rollup/plugin-node-resolve`, `deepmerge`). None of them ships in the app or runs on the server.
-`npm audit fix --force` "fixes" them by downgrading to very old electron-builder and vite-plugin-pwa
-releases, which would break packaging, so don't run it. Recheck when electron-builder or vite-plugin-pwa
-release updates, and upgrade normally then.
+`ejs`, `rimraf`, `temp` and others). None of them ships in the app or runs on the server.
+`npm audit fix --force` "fixes" them by downgrading to a very old electron-builder release, which would
+break packaging, so don't run it. Recheck when electron-builder releases updates, and upgrade normally
+then.
 
 ### AuthContext profiles fallback narrower than before
 
