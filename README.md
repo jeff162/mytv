@@ -211,7 +211,7 @@ A setting set in the system environment wins over the file, and Settings shows i
 
 #### Building the Desktop App
 
-Before packaging, make sure the Flutter web build is current (`npm run build:flutter-web`), because the package carries the build in `clients/flutter/build/web` as it is. Packaging also downloads Caddy for the package's platform. To build standalone executable packages for your operating system:
+Build the Flutter web build first (`npm run build:flutter-web`), because the package carries the build in `clients/flutter/build/web`. Packaging stops if that build is missing or older than the Flutter code, and says what to run. Packaging also downloads Caddy for the package's platform. To build standalone executable packages for your operating system:
 
 - **macOS**: `npm run pack:mac` (Creates both a `.dmg` installer and a `.zip` archive)
 - **Windows**: `npm run pack:win` (Creates both a `.exe` installer and a portable `.exe`)

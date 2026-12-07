@@ -3,14 +3,15 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// `npm run pack:server`: builds the headless Linux packages of the household server, a tarball and
-// a `.deb`, for x64 and arm64 (docs/architecture.md → "Headless Linux server packages").
+// `npm run pack:server` (through scripts/pack.js, which reads the options and checks the Flutter
+// web build first): builds the headless Linux packages of the household server, a tarball and a
+// `.deb`, for x64 and arm64 (docs/architecture.md → "Headless Linux server packages").
 //
 //   npm run pack:server                          # both architectures
 //   npm run pack:server -- --arch arm64          # only one: a Raspberry Pi's, here
 //   npm run pack:server -- --skip-build          # package the builds already in dist/ and dist-server/
 //
-// It needs the Flutter web build in clients/flutter/build/web (`npm run build:flutter-web`, or the
+// It carries the Flutter web build in clients/flutter/build/web (`npm run build:flutter-web`, or the
 // release workflow's), and builds the web app and the server bundle once, unless told not to, since
 // they are the same for every architecture.
 //
@@ -50,11 +51,6 @@ const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf
 const DEB_ARCHES = { x64: "amd64", arm64: "arm64" };
 const FLUTTER_WEB_DIR = path.join(repoRoot, "clients", "flutter", "build", "web");
 const INSTALL_DIR = "/usr/lib/mytv";
-
-function option(name) {
-  const at = process.argv.indexOf(`--${name}`);
-  return at === -1 ? undefined : process.argv[at + 1];
-}
 
 function run(command, args) {
   const result = spawnSync(command, args, { cwd: repoRoot, stdio: "inherit" });
@@ -228,12 +224,11 @@ function buildDeb(stageDir, outDir, arch, glibc) {
   return out;
 }
 
-async function main() {
-  if (process.platform !== "linux") throw new Error("Build the Linux packages on Linux.");
-  const only = option("arch");
-  if (only && !DEB_ARCHES[only]) throw new Error(`No package for ${only}; use x64 or arm64.`);
+/** `arch` packs only that architecture; `skipBuild` packages dist/ and dist-server/ as they are. */
+export async function packServer({ arch, skipBuild }) {
+  if (arch && !DEB_ARCHES[arch]) throw new Error(`No package for ${arch}; use x64 or arm64.`);
 
-  if (!process.argv.includes("--skip-build")) {
+  if (!skipBuild) {
     run("npm", ["run", "build"]);
     run("npm", ["run", "build:server"]);
   }
@@ -242,12 +237,8 @@ async function main() {
   requireFile(path.join(repoRoot, "dist", NOTICES_FILE), hint);
   requireFile(path.join(repoRoot, "dist-server", "server.js"), hint);
   requireFile(path.join(repoRoot, "dist-server", NOTICES_FILE), hint);
-  requireFile(
-    path.join(FLUTTER_WEB_DIR, "index.html"),
-    "Run `npm run build:flutter-web`, or unpack a release's mytv-flutter-web tarball into clients/flutter/build.",
-  );
 
-  for (const arch of only ? [only] : Object.keys(DEB_ARCHES)) await packArch(arch);
+  for (const each of arch ? [arch] : Object.keys(DEB_ARCHES)) await packArch(each);
 }
 
 async function packArch(arch) {
@@ -314,8 +305,3 @@ async function packArch(arch) {
   fs.rmSync(stageDir, { recursive: true, force: true });
   console.log(`Built ${path.relative(repoRoot, tarball)} and ${path.relative(repoRoot, deb)}`);
 }
-
-main().catch((err) => {
-  console.error(`❌ ${err.message}`);
-  process.exit(1);
-});

@@ -24,6 +24,18 @@ jobs:
       - name: Install Dependencies
         run: npm install
 
+      # pack:mac stops without the Flutter web build the package carries (scripts/pack.js).
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Build Flutter Web
+        run: |
+          (cd clients/flutter && flutter pub get)
+          npm run build:flutter-web
+
       - name: Build and Verify
         run: |
           npm run pack:mac

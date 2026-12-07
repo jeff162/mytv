@@ -31,15 +31,15 @@
     "gen:shared-messages": "node scripts/generate-shared-messages.js",
     "build:flutter": "node scripts/flutter-stamped.js build",
     "build:flutter-web": "npm run setup:flutter-web && node scripts/flutter-stamped.js build web --release --no-web-resources-cdn",
-    "pack:flutter-web": "node scripts/packFlutterWeb.js",
-    "pack:server": "node --import tsx scripts/packServer.js",
+    "pack:flutter-web": "node --import tsx scripts/pack.js flutter-web",
+    "pack:server": "node --import tsx scripts/pack.js server",
     "fetch:caddy": "node scripts/fetchCaddy.js",
     "gen:caddy-notices": "node scripts/generateCaddyNotices.js",
     "setup:flutter-web": "cd clients/flutter && dart run sqflite_common_ffi_web:setup",
     "run:flutter": "node scripts/flutter-stamped.js run",
-    "pack:mac": "vite build && electron-builder --mac",
-    "pack:win": "vite build && electron-builder --win",
-    "pack:linux": "vite build && electron-builder --linux"
+    "pack:mac": "node --import tsx scripts/pack.js mac",
+    "pack:win": "node --import tsx scripts/pack.js win",
+    "pack:linux": "node --import tsx scripts/pack.js linux"
   },
   "build": {
     "appId": "com.mytv.app",

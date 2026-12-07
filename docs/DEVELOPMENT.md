@@ -55,9 +55,9 @@ The app will be available at `http://localhost:3000`.
 
 MyTV uses Electron to package a standalone executable.
 
-The package carries the Flutter web build from `clients/flutter/build/web` as it is, so run
-`npm run build:flutter-web` first if the Flutter code changed (see [Web build](#web-build)). To build
-standalone packages for your operating system:
+The package carries the Flutter web build from `clients/flutter/build/web`, which packing does not
+build: run `npm run build:flutter-web` first if the Flutter code changed (see [Web build](#web-build)).
+To build standalone packages for your operating system:
 
 - **macOS**: `npm run pack:mac`
 - **Windows**: `npm run pack:win`
@@ -67,6 +67,27 @@ Built executables will be located in the `release/` directory.
 
 > **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting to ensure native bindings are correctly compiled. For Windows, run `npm install` and `npm run pack:win` in a checkout on Windows, not in WSL.
 > **Runtime Note**: Packaged Electron builds do not rely on ambient `NODE_ENV`. The launcher sets `APP_ROOT_PATH` and `MYTV_ELECTRON_RUNTIME` before importing `server.ts`, and the server uses those values to force static `dist/` serving instead of trying to start Vite middleware from inside the packaged app.
+
+### Pack options and the Flutter check
+
+Every `pack:*` command runs `scripts/pack.js`, so they take their options the same way, after `--`
+(`npm run pack:win -- --skip-build`), and one a command does not take stops it with the list of those
+it does:
+
+- `--skip-build`: package what is already built (`dist/`, `dist-electron/`, `dist-server/`, or the
+  Flutter web build for `pack:flutter-web`) without building it again.
+- `--allow-stale-flutter-web`: pack the Flutter web build even if it is behind the code.
+- `--arch x64|arm64`: `pack:server` only.
+
+Before building anything, packing checks the Flutter web build against the code
+(`scripts/flutterWebBuildCheck.js`), because a stale one runs and looks fine, and the missing change
+goes unnoticed until a phone has it. The build's `build.json` names the commit it was built from, and
+the build is stale when a later commit, or an uncommitted edit made after the build, changed
+`clients/flutter`'s `lib`, `web`, `assets` or pubspec files, or when the commit cannot be found in this
+branch's history or the build names none. (`pack:flutter-web` without `--skip-build` builds it fresh,
+so it is not checked.) A stale build stops the pack, with the command to rebuild and the one to pack anyway;
+a missing build always stops it. Packing on a machine that cannot build Flutter, with a release's
+tarball while the checkout is past that release, is the case `--allow-stale-flutter-web` is for.
 
 ### Trying the desktop app without packaging
 
@@ -120,7 +141,8 @@ npm run pack:server -- --skip-build        # package dist/ and dist-server/ as t
 ```
 
 It needs the Flutter web build in `clients/flutter/build/web` (`npm run build:flutter-web` first when the
-Flutter app has changed, since this does not build it), and `dpkg-deb` and `readelf`, and writes the
+Flutter app has changed, since this does not build it; see
+[Pack options and the Flutter check](#pack-options-and-the-flutter-check)), and `dpkg-deb` and `readelf`, and writes the
 packages to `release/`. Node and Caddy are fetched for the target into `build/`. Node's version is
 pinned in `scripts/fetchNode.js`, with each download's checksum; keep its major the one CI tests with.
 
@@ -205,7 +227,7 @@ To pack the build for a server that cannot build Flutter, such as a Raspberry Pi
 
 ```bash
 npm run pack:flutter-web                # build, then pack
-npm run pack:flutter-web -- --skip-build  # pack the build already there
+npm run pack:flutter-web -- --skip-build  # pack the build already there, if it is current
 ```
 
 This writes `release/mytv-flutter-web-<version>.tar.gz`, with MyTV's `LICENSE` and a `README.txt`
