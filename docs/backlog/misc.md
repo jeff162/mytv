@@ -222,15 +222,6 @@ code-review list:
 - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys
   console.warn path.
 
-### Remaining `npm audit` findings (build tooling only)
-
-After the October 2026 dependency refresh, `npm audit` reports only moderate and low findings, all in
-tools that run at build time: electron-builder's dependency tree (`@electron/asar`, `glob`, `minimatch`,
-`ejs`, `rimraf`, `temp` and others). None of them ships in the app or runs on the server.
-`npm audit fix --force` "fixes" them by downgrading to a very old electron-builder release, which would
-break packaging, so don't run it. Recheck when electron-builder releases updates, and upgrade normally
-then.
-
 ### AuthContext profiles fallback narrower than before
 
 Pre-code-review, `AuthContext.fetchProfiles` fell back to a private `mytv_profiles_cache` localStorage
