@@ -479,7 +479,7 @@ function createWindow() {
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
           <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
-          <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">No TMDB key is set, so show search won't work. Add one in Settings.</p>
+          <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
           <div style="display: flex; gap: 10px;">
             <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
             <button id="settings-button" onclick="togglePanel('settings')" style="${BUTTON_STYLE}">Settings</button>
