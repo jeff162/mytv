@@ -1,7 +1,7 @@
 # Project Instructions
 
 Read `AGENTS.md` first. It is the shared instruction file for every agent on this repo, and it carries
-the hard rule (a question is not a build request), the always-on rules, and the "Which doc to read" table
+the hard rule (only an explicit go starts changes), the always-on rules, and the "Which doc to read" table
 that says which doc to open for which task. This file adds only what is specific to Claude Code.
 
 - **The git status injected at session start can be stale.** The user commits between and during

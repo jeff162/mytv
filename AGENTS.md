@@ -4,12 +4,16 @@ This file is the entry point for AI assistants working on MyTV. It is loaded eve
 short: the few rules that always apply, then pointers to the docs that hold the detail. Read a doc when
 the task calls for it rather than all of them up front, which keeps context focused on the task.
 
-## Hard rule: a question is not a build request
+## Hard rule: only an explicit go starts changes
 
-When the user asks a question, reports what the app did, asks "is this right?", or thinks out loud about
-a direction, answer and, if useful, propose. Do not edit files. Start changing things only on an
-explicit go ("go ahead", "do it", "fix it", "add it"). Answering a design question, or the user picking
-among offered options, is not a go.
+Edit files only on an explicit go ("go ahead", "do it", "make the change", "add it"). Everything else is
+discussion: answer and, if useful, propose, but do not edit. That includes the user:
+
+- asking a question, reporting what the app did, or asking "is this right?";
+- thinking out loud about a direction, or answering a design question;
+- picking among offered options;
+- revising proposed wording or a proposed plan. Corrections to a draft are part of the discussion, not
+  approval to apply it; show the revised version and wait.
 
 This is deliberately firm because it is the rule most easily talked out of "just this once": if a
 situation feels like an exception, that feeling is the rule firing. Unrequested edits cost the user
