@@ -25,7 +25,7 @@ import os from "os";
 import path from "path";
 import readline from "readline/promises";
 
-import { caddyAdminAddress } from "./bundledCaddy";
+import { caddyLink } from "./bundledCaddy";
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
 import { fingerprintMatches, readRootCertificate, type RootCertificate } from "./caddyLink";
 import { systemdUnitForThisProcess } from "./systemdUnit";
@@ -33,15 +33,17 @@ import { systemdUnitForThisProcess } from "./systemdUnit";
 // As server/db.ts works it out, which this module runs before.
 const dataDir = path.dirname(path.resolve(process.env.DB_NAME || "mytv.db"));
 
-// Read from Caddy's admin interface rather than a browser, which would show whatever certificate
-// reached it.
+// Read from Caddy rather than a browser, which would show whatever certificate reached it.
 async function caddyRootCertificate(): Promise<RootCertificate> {
-  const admin = caddyAdminAddress(dataDir);
-  const certificate = await readRootCertificate(admin);
+  const link = caddyLink(dataDir);
+  const certificate = await readRootCertificate(link);
   if (!certificate) {
-    const where = "socketPath" in admin ? admin.socketPath : admin.host;
+    const where =
+      "storageDir" in link
+        ? `its data folder, ${link.storageDir}`
+        : `its admin interface, ${"socketPath" in link.admin ? link.admin.socketPath : link.admin.host}`;
     throw new Error(
-      `Caddy's certificate authority could not be read from its admin interface (${where}). Caddy may not be running, or may not have issued a certificate yet.`,
+      `Caddy's certificate authority could not be read from ${where}. Caddy may not be running, or may not have issued a certificate yet.`,
     );
   }
   return certificate;

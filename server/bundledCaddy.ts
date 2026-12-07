@@ -16,11 +16,16 @@
 // - RUN_BUNDLED_CADDY=false turns it off, for a household whose own Caddy serves MyTV's sites
 //   (`--caddyfile`).
 // - Each installation's Caddy has its own admin interface (`bundledAdmin`: a socket in its data
-//   folder, or on Windows a port chosen from that folder's path), so several installations on one
-//   machine each run theirs. A Caddy answering there with this installation's data folder is its
-//   own, left over from a run that was killed before it could stop it, and it is stopped and
-//   replaced, so it runs the current settings and is a child that stops with the server again.
-//   Anything else answering there is left alone, and Caddy is not started.
+//   folder that only the server's user can reach), so several installations on one machine each
+//   run theirs. A Caddy answering there with this installation's data folder is its own, left over
+//   from a run that was killed before it could stop it, and it is stopped and replaced, so it runs
+//   the current settings and is a child that stops with the server again. Anything else answering
+//   there is left alone, and Caddy is not started.
+// - On Windows the bundled Caddy has no admin interface, since Node cannot reach Caddy's socket
+//   there and a port would be open to every program on the machine. Its process id is kept in its
+//   data folder instead, and a Caddy left running is found by that id and this installation's
+//   Caddy executable, and ended. Without an admin interface to ask, Caddy counts as up once it
+//   listens on its ports.
 // - A household's own Caddy (on CADDY_ADMIN_ADDRESS) is no obstacle unless it holds MyTV's ports.
 //   The log mentions it, since the household may rather serve MyTV from it (`--caddyfile`).
 // - What Caddy reports goes to the server's log, so a Caddy that will not start (a port already
@@ -29,7 +34,7 @@
 // - On Windows `kill()` ends Caddy at once rather than asking it to stop. Nothing of Caddy's is lost
 //   by that: its certificates are written when issued.
 
-import { spawn, type ChildProcess } from "child_process";
+import { execFile, spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import net from "net";
 import path from "path";
@@ -43,6 +48,7 @@ import {
   readHttpsSettings,
   type BundledAdmin,
   type CaddyAdminAddress,
+  type CaddyLink,
   type HttpsSettings,
 } from "./caddy";
 
@@ -77,15 +83,100 @@ function bundledCaddyStorage(dataDir: string): string {
   return path.join(dataDir, "caddy");
 }
 
+// Where the bundled Caddy's process id is kept while it has no admin interface (Windows).
+function pidFileIn(storageDir: string): string {
+  return path.join(storageDir, "caddy.pid");
+}
+
 /**
- * Where the Caddy serving this server's sites is asked: the bundled one when this installation
+ * How to learn about the Caddy serving this server's sites: the bundled one when this installation
  * runs it, and the household's own otherwise. Throws when the bundled one's admin interface cannot
  * be placed, in which case it is not started either.
  */
-export function caddyAdminAddress(dataDir: string): CaddyAdminAddress {
+export function caddyLink(dataDir: string): CaddyLink {
   const found = findBundledCaddy();
-  if (!found || "error" in found || bundledCaddyTurnedOff()) return { host: CADDY_ADMIN_ADDRESS };
-  return bundledAdmin(bundledCaddyStorage(dataDir)).address;
+  if (!found || "error" in found || bundledCaddyTurnedOff()) {
+    return { admin: { host: CADDY_ADMIN_ADDRESS } };
+  }
+  const storageDir = bundledCaddyStorage(dataDir);
+  const admin = bundledAdmin(storageDir);
+  return admin ? { admin: admin.address } : { storageDir };
+}
+
+// The executable a process runs, or null when there is no such process or it cannot be told.
+function executableOf(pid: number): Promise<string | null> {
+  if (process.platform === "linux") {
+    try {
+      return Promise.resolve(fs.readlinkSync(`/proc/${pid}/exe`));
+    } catch {
+      return Promise.resolve(null);
+    }
+  }
+  if (process.platform !== "win32") return Promise.resolve(null);
+  return new Promise((resolve) =>
+    execFile(
+      "powershell.exe",
+      [
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).Path`,
+      ],
+      { timeout: 10_000, windowsHide: true },
+      (err, stdout) => resolve(err ? null : stdout.trim() || null),
+    ),
+  );
+}
+
+function samePath(a: string, b: string): boolean {
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return path.resolve(file);
+    }
+  };
+  const [x, y] = [real(a), real(b)];
+  return process.platform === "win32" ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code === "EPERM";
+  }
+}
+
+/**
+ * Ends the Caddy a killed run of this server left running, found by the process id it kept in
+ * `pidFile` and checked to be running `executable`, so a process that has since been given the
+ * same id is left alone. False when one is running and would not stop.
+ */
+export async function stopLeftOverCaddy(pidFile: string, executable: string): Promise<boolean> {
+  let pid: number;
+  try {
+    pid = Number(fs.readFileSync(pidFile, "utf8").trim());
+  } catch {
+    return true;
+  }
+  if (!Number.isInteger(pid) || pid <= 0) return true;
+  const running = await executableOf(pid);
+  if (!running || !samePath(running, executable)) return true;
+  console.log("🔒 Stopping a Caddy left running by an earlier start of this server.");
+  try {
+    process.kill(pid);
+  } catch {
+    // Gone in the meantime.
+  }
+  if (!(await waitFor(async () => !isAlive(pid), STOP_TIMEOUT_MS))) {
+    console.error(
+      `❌ The Caddy left running (process ${pid}) did not stop, so Caddy is not started.`,
+    );
+    return false;
+  }
+  return true;
 }
 
 // What an admin interface answers for /config/: undefined when nothing answers, and null when
@@ -179,7 +270,7 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
   }
 
   let settings: HttpsSettings;
-  let admin: BundledAdmin;
+  let admin: BundledAdmin | null;
   const storageDir = bundledCaddyStorage(dataDir);
   const configFile = path.join(storageDir, "Caddyfile");
   try {
@@ -192,8 +283,11 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
     return;
   }
 
-  const leftOver = await runningConfig(admin.address);
-  if (leftOver !== undefined) {
+  const pidFile = pidFileIn(storageDir);
+  const leftOver = admin ? await runningConfig(admin.address) : undefined;
+  if (!admin) {
+    if (!(await stopLeftOverCaddy(pidFile, found.file))) return;
+  } else if (leftOver !== undefined) {
     const storage = (leftOver as { storage?: { root?: unknown } } | null)?.storage;
     if (storage?.root !== storageDir) {
       console.error(
@@ -203,12 +297,10 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
     }
     console.log("🔒 Stopping a Caddy left running by an earlier start of this server.");
     // Whether it stopped is checked next, since it may close the connection as it stops.
-    await caddyAdmin("POST", "/stop", admin.address);
+    const address = admin.address;
+    await caddyAdmin("POST", "/stop", address);
     if (
-      !(await waitFor(
-        async () => (await runningConfig(admin.address)) === undefined,
-        STOP_TIMEOUT_MS,
-      ))
+      !(await waitFor(async () => (await runningConfig(address)) === undefined, STOP_TIMEOUT_MS))
     ) {
       console.error(`❌ The Caddy left running did not stop, so Caddy is not started.`);
       return;
@@ -257,6 +349,15 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
       stdio: ["ignore", "pipe", "pipe"],
     });
     child = proc;
+    if (!admin && proc.pid) {
+      try {
+        fs.writeFileSync(pidFile, String(proc.pid));
+      } catch (err) {
+        console.error(
+          `❌ Caddy's process id could not be kept in ${pidFile}: ${(err as Error).message}`,
+        );
+      }
+    }
     logCaddyOutput(proc.stdout!);
     logCaddyOutput(proc.stderr!);
     let exited = false;
@@ -271,13 +372,15 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
       if (stopping) return;
       retry(`Caddy stopped (${signal ?? `exit code ${code}`})`, performance.now() - startedAt);
     });
-    void waitFor(
-      async () => exited || (await runningConfig(admin.address)) !== undefined,
-      STARTUP_TIMEOUT_MS,
-    ).then((answered) => {
+    // Up once its admin interface answers, or with none, once it listens on all its ports.
+    const up = admin
+      ? async () => (await runningConfig(admin.address)) !== undefined
+      : async () => (await portsInUse(httpsPorts(settings))).length === httpsPorts(settings).length;
+    void waitFor(async () => exited || (await up()), STARTUP_TIMEOUT_MS).then((answered) => {
       if (exited) return;
       if (answered) console.log(`🔒 Caddy is serving ${describeAddresses(settings)}`);
-      else console.error(`❌ Caddy started but its admin interface has not answered.`);
+      else if (admin) console.error(`❌ Caddy started but its admin interface has not answered.`);
+      else console.error(`❌ Caddy started but is not listening on its ports.`);
     });
   };
   void start();

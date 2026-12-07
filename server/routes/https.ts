@@ -4,29 +4,29 @@
  */
 
 // Caddy's root certificate and the Flutter build's HTTPS address, for setting up devices
-// (server/caddyLink.ts). The browser cannot reach Caddy's admin interface, so the server asks it
-// and passes the answers on.
+// (server/caddyLink.ts). The browser cannot reach Caddy's admin interface or data, so the server
+// reads them and passes the answers on.
 
 import { Router } from "express";
 
-import { caddyAdminAddress } from "../bundledCaddy";
-import { readHttpsSettings, type CaddyAdminAddress } from "../caddy";
+import { caddyLink } from "../bundledCaddy";
+import { readHttpsSettings, type CaddyLink } from "../caddy";
 import { flutterWebUrl, readRootCertificate } from "../caddyLink";
 import { DATA_DIR } from "../db";
 
 const router = Router();
 
 // Null when the bundled Caddy's admin interface cannot be placed, in which case it was not started.
-function admin(): CaddyAdminAddress | null {
+function link(): CaddyLink | null {
   try {
-    return caddyAdminAddress(DATA_DIR);
+    return caddyLink(DATA_DIR);
   } catch {
     return null;
   }
 }
 
 // Null when a setting is malformed, which the log already reports where Caddy is started.
-async function flutterWebAddress(address: CaddyAdminAddress): Promise<string | null> {
+async function flutterWebAddress(address: CaddyLink): Promise<string | null> {
   try {
     return await flutterWebUrl(address, readHttpsSettings());
   } catch {
@@ -35,7 +35,7 @@ async function flutterWebAddress(address: CaddyAdminAddress): Promise<string | n
 }
 
 router.get("/api/https", async (_req, res) => {
-  const address = admin();
+  const address = link();
   const [certificate, flutterWeb] = address
     ? await Promise.all([readRootCertificate(address), flutterWebAddress(address)])
     : [null, null];
@@ -51,7 +51,7 @@ router.get("/api/https", async (_req, res) => {
 });
 
 router.get("/api/https/caddy-root-certificate", async (_req, res) => {
-  const address = admin();
+  const address = link();
   const certificate = address && (await readRootCertificate(address));
   if (!certificate) {
     return res.status(404).json({ error: "This server's Caddy has no certificate authority." });

@@ -14,9 +14,11 @@
 
 import crypto from "crypto";
 import dns from "dns";
+import fs from "fs";
 import os from "os";
+import path from "path";
 
-import { isHostName, type CaddyAdminAddress, type HttpsSettings } from "./caddy";
+import { isHostName, type CaddyLink, type HttpsSettings } from "./caddy";
 import { caddyAdmin } from "./caddyAdmin";
 
 // A DNS server that does not answer leaves a lookup waiting far longer than a page should.
@@ -33,21 +35,37 @@ export type RootCertificate = {
   expires: Date;
 };
 
+// Where Caddy's file storage keeps the root certificate of its built-in authority, `local`.
+const ROOT_CERTIFICATE_FILE = path.join("pki", "authorities", "local", "root.crt");
+
 /**
  * The root certificate of Caddy's built-in authority (`tls internal`), or null when Caddy does not
- * answer or has no such authority yet (it makes one when a site first uses it).
- *
- * Only a self-signed CA certificate is returned, since it is handed to devices to trust: anything
- * else the admin interface answers is refused rather than passed on.
+ * answer or has no such authority yet (it makes one when a site first uses it). Asked of Caddy's
+ * admin interface, or read from its data folder for the bundled Caddy on Windows, which has none.
  */
-export async function readRootCertificate(
-  admin: CaddyAdminAddress,
-): Promise<RootCertificate | null> {
-  const answer = await caddyAdmin("GET", "/pki/ca/local", admin);
+export async function readRootCertificate(link: CaddyLink): Promise<RootCertificate | null> {
+  if ("storageDir" in link) {
+    try {
+      const file = path.join(link.storageDir, ROOT_CERTIFICATE_FILE);
+      return parseRootCertificate(await fs.promises.readFile(file, "utf8"));
+    } catch {
+      return null;
+    }
+  }
+  const answer = await caddyAdmin("GET", "/pki/ca/local", link.admin);
   if (answer?.status !== 200) return null;
   try {
     const { root_certificate: pem } = JSON.parse(answer.body) as { root_certificate?: unknown };
-    if (typeof pem !== "string") return null;
+    return typeof pem === "string" ? parseRootCertificate(pem) : null;
+  } catch {
+    return null;
+  }
+}
+
+// Only a self-signed CA certificate is returned, since it is handed to devices to trust: anything
+// else is refused rather than passed on.
+function parseRootCertificate(pem: string): RootCertificate | null {
+  try {
     const certificate = new crypto.X509Certificate(pem);
     if (
       !certificate.ca ||
@@ -160,16 +178,16 @@ export function siteForwardingTo(config: unknown, upstreamPort: number): HttpsSi
 }
 
 /**
- * The Flutter build's HTTPS site, from the config Caddy is running. When Caddy's admin interface
- * does not answer (turned off, or Caddy in a container that does not expose it), the site in
- * `settings`, from which `--caddyfile` builds Caddy's config. Null when Caddy answers and none of
- * its sites forwards to the Flutter build.
+ * The Flutter build's HTTPS site, from the config Caddy is running. When Caddy has no admin
+ * interface or it does not answer (turned off, or Caddy in a container that does not expose it),
+ * the site in `settings`, from which `--caddyfile` and the bundled Caddy's config are built. Null
+ * when Caddy answers and none of its sites forwards to the Flutter build.
  */
 export async function flutterWebSite(
-  admin: CaddyAdminAddress,
+  link: CaddyLink,
   settings: HttpsSettings,
 ): Promise<HttpsSite | null> {
-  const answer = await caddyAdmin("GET", "/config/", admin);
+  const answer = "admin" in link ? await caddyAdmin("GET", "/config/", link.admin) : undefined;
   if (!answer) return { names: settings.names, port: settings.flutterWebHttpsPort };
   if (answer.status !== 200) return null;
   let config: unknown;
@@ -230,10 +248,10 @@ export async function nameForDevices(
 
 /** The address devices are given for the Flutter build, or null when Caddy serves it nowhere. */
 export async function flutterWebUrl(
-  admin: CaddyAdminAddress,
+  link: CaddyLink,
   settings: HttpsSettings,
 ): Promise<string | null> {
-  const site = await flutterWebSite(admin, settings);
+  const site = await flutterWebSite(link, settings);
   const name = site && (await nameForDevices(site.names));
   if (!site || !name) return null;
   return site.port === 443 ? `https://${name}` : `https://${name}:${site.port}`;

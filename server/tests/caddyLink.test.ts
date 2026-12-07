@@ -109,7 +109,7 @@ test("only a self-signed CA certificate is passed on from the admin interface", 
   const close = await fakeAdmin(socketPath, answers);
   try {
     answers["/pki/ca/local"] = caAnswer(ROOT);
-    const root = await readRootCertificate({ socketPath });
+    const root = await readRootCertificate({ admin: { socketPath } });
     assert.equal(root?.sha256, ROOT_SHA256);
     assert.equal(root?.name, "Test Local Authority - ECC Root");
     assert.equal(root?.expires.toISOString().slice(0, 10), "2126-11-12");
@@ -117,17 +117,38 @@ test("only a self-signed CA certificate is passed on from the admin interface", 
 
     for (const refused of [SITE, INTERMEDIATE, "not a certificate"]) {
       answers["/pki/ca/local"] = caAnswer(refused);
-      assert.equal(await readRootCertificate({ socketPath }), null);
+      assert.equal(await readRootCertificate({ admin: { socketPath } }), null);
     }
     answers["/pki/ca/local"] = {
       status: 404,
       body: '{"error":"no certificate authority configured with id: local"}',
     };
-    assert.equal(await readRootCertificate({ socketPath }), null);
+    assert.equal(await readRootCertificate({ admin: { socketPath } }), null);
   } finally {
     await close();
   }
-  assert.equal(await readRootCertificate({ socketPath }), null);
+  assert.equal(await readRootCertificate({ admin: { socketPath } }), null);
+});
+
+// The bundled Caddy on Windows has no admin interface, so its certificate is read from its data
+// folder, where Caddy's file storage keeps it, and checked the same way.
+test("without an admin interface the root certificate is read from Caddy's data folder", async () => {
+  const storageDir = path.join(tempDir, "storage");
+  const file = path.join(storageDir, "pki", "authorities", "local", "root.crt");
+  assert.equal(await readRootCertificate({ storageDir }), null);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, ROOT);
+  assert.equal((await readRootCertificate({ storageDir }))?.sha256, ROOT_SHA256);
+  fs.writeFileSync(file, INTERMEDIATE);
+  assert.equal(await readRootCertificate({ storageDir }), null);
+});
+
+test("without an admin interface the Flutter build's site is the one in the settings", async () => {
+  const settings = readHttpsSettings({ MDNS_NAME: "tv", FLUTTER_WEB_HTTPS_PORT: "3001" });
+  assert.deepEqual(await flutterWebSite({ storageDir: tempDir }, settings), {
+    names: settings.names,
+    port: 3001,
+  });
 });
 
 test("the Flutter build's site is the HTTPS one forwarding to its port on this machine", () => {
@@ -196,7 +217,7 @@ test("the Flutter build's site is the HTTPS one forwarding to its port on this m
 test("the site comes from .env when Caddy's admin interface does not answer, and from Caddy when it does", async () => {
   const settings = readHttpsSettings({ MDNS_NAME: "mytv", FLUTTER_WEB_HTTPS_PORT: "4001" });
   const socketPath = path.join(tempDir, "config.sock");
-  assert.deepEqual(await flutterWebSite({ socketPath }, settings), {
+  assert.deepEqual(await flutterWebSite({ admin: { socketPath } }, settings), {
     names: ["mytv.local", "mytv.home.arpa"],
     port: 4001,
   });
@@ -212,12 +233,12 @@ test("the site comes from .env when Caddy's admin interface does not answer, and
   };
   const close = await fakeAdmin(socketPath, answers);
   try {
-    assert.deepEqual(await flutterWebSite({ socketPath }, settings), {
+    assert.deepEqual(await flutterWebSite({ admin: { socketPath } }, settings), {
       names: ["tv.home.arpa"],
       port: 443,
     });
     answers["/config/"].body = "null";
-    assert.equal(await flutterWebSite({ socketPath }, settings), null);
+    assert.equal(await flutterWebSite({ admin: { socketPath } }, settings), null);
   } finally {
     await close();
   }
