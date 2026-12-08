@@ -56,7 +56,7 @@ Your home network needs to be a private one too. In **Settings → Network & int
 
 2. If using the `.dmg`, mount it and drag MyTV to your Applications folder.
 
-3. Run MyTV.
+3. Run MyTV. The first time, macOS says it could not verify MyTV. Click **Done**, then in **System Settings → Privacy & Security** click **Open Anyway** next to the message about MyTV.
 
 4. In the MyTV server window, click the **Open Data Directory** button.
 

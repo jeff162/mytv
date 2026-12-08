@@ -76,6 +76,8 @@
     ],
     "icon": "build/icon.png",
     "mac": {
+      "identity": "-",
+      "hardenedRuntime": false,
       "target": [
         "dmg",
         "zip"
