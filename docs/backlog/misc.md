@@ -122,8 +122,8 @@ palette in `mytv_palette.dart` and pick it in `buildMyTvDarkTheme`.
 
 Android apps ignore user-installed certificates unless the app opts in, so a native Android install
 cannot reach the Caddy address even after the phone trusts Caddy's certificate. The fix is a
-`network_security_config.xml` in the Android build that trusts user certificates
-([https-setup.md](https-setup.md#native-flutter)). Not scheduled: the native Android app has to be
+`network_security_config.xml` in the Android build that trusts user certificates. On iOS a fully
+trusted root also covers apps, so a native iOS install needs nothing more. Not scheduled: the native Android app has to be
 sideloaded, while the Flutter web build installs from Chrome once the certificate is trusted (tested),
 so phones use that. Build it when a native Android install is wanted, for example for
 [guest connections](guest-connections.md), which need a native app.

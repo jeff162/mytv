@@ -37,7 +37,7 @@ before it is built.
     the firewall on, whether Caddy may accept incoming connections. Both need Allow, or phones cannot
     find MyTV by name or reach the HTTPS address; the user guide says so. The bundled Caddy starts with
     the app and stops when it quits. An Android phone reached the app from the desktop app's QR code,
-    tapping past the certificate warning as [setting up a device](https-setup.md#setting-up-a-device)
+    tapping past the certificate warning as [setting up a device](../architecture.md#local-app-hosting-household-instance)
     expects.
 
 ## Questions to settle

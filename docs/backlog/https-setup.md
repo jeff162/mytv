@@ -1,14 +1,16 @@
 # HTTPS Setup Help
 
 Help a household serve the Flutter web build that phones install ([flutter-web.md](flutter-web.md))
-over HTTPS, which an installed web app needs to open without a connection: a setup guide, and help in
-the app for getting each device to trust Caddy's certificate before it installs the app. The React web
-app needs no HTTPS ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
+over HTTPS, which an installed web app needs to open without a connection. The React web app needs no
+HTTPS ([architecture.md](../architecture.md#local-app-hosting-household-instance)).
 
 Caddy is part of a household's setup ([ADR-023](../decisions.md)): the desktop app
 ([architecture.md](../architecture.md#desktop-app-electron)) and the headless Linux packages
-([architecture.md](../architecture.md#headless-linux-server-packages)) bundle it and run it. This file covers what every
-setup shares: choosing an address, and getting each device to trust Caddy's certificate.
+([architecture.md](../architecture.md#headless-linux-server-packages)) bundle it and run it. Setting up
+a device is built: the QR code for the Flutter build's HTTPS address, the certificate panel, and the
+server's link to Caddy, with the reasons for the flow
+([architecture.md](../architecture.md#local-app-hosting-household-instance)). What remains is a notice
+when Caddy's certificate changes and the written guide.
 
 The owner's own setup already works, so this is for making it repeatable for others. The owner's
 working notes are in `notes/config-notes.md`, which is kept out of the repository (`notes/` is in
@@ -16,14 +18,7 @@ working notes are in `notes/config-notes.md`, which is kept out of the repositor
 
 ## Build order
 
-This work is spread over two files: this one for what every setup shares, and
-[laptop-provisioning.md](laptop-provisioning.md) for the desktop app. This is the order to build it in,
-and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
-`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Both
-steps build on the server's link to Caddy and the QR code, which are already built (the root
-certificate, its fingerprint, the address devices are given and the code for it;
-[architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a
-step when it is done.
+Remove a step when it is done.
 
 1. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice, the hint in the unreachable message, and `--certificate-fingerprint` saying
@@ -33,7 +28,14 @@ step when it is done.
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 
-## The two setups that work
+## Setup guide
+
+Write a "HTTPS with Caddy" guide (README or `DEVELOPMENT.md`) from the notes: choosing between the two
+setups below, the DNS record and how to find the router's setting, `--caddyfile` for a household
+running its own Caddy, and setting up each device from the QR code. The notes' Caddy section is not
+written yet.
+
+### The two setups that work
 
 From those notes, both tested with an iPhone installing the PWA from Safari (Share → Add to Home
 Screen):
@@ -45,82 +47,13 @@ Screen):
 2. **Local DNS and Caddy.** One name, `<host>.home.arpa`, resolves to the server's fixed LAN address on
    the home network and over Tailscale, so the phone has a single install that works on Wi-Fi without
    Tailscale and remotely with it. Without a DNS record, the server's own `.local` name works instead,
-   on the home network only. It needs a local DNS record (router "host override" or a service
-   such as Pi-hole), and Caddy in front of MyTV issuing the certificate from its built-in authority
-   (`tls internal`). No public authority issues certificates for `home.arpa`, so each device must
-   install and trust Caddy's root certificate. This is the hard part, and what
-   [setting up a device](#setting-up-a-device) is for.
+   on the home network only (and not on Android before 12). It needs a local DNS record (router "host
+   override" or a service such as Pi-hole), and Caddy in front of MyTV issuing the certificate from its
+   built-in authority (`tls internal`). No public authority issues certificates for `home.arpa`, so
+   each device must install and trust Caddy's root certificate, which the certificate panel walks
+   through.
 
-## Setup guide
-
-Write a "HTTPS with Caddy" guide (README or `DEVELOPMENT.md`) from the notes: choosing between the two
-setups, the DNS record and how to find the router's setting, the Caddyfile, and installing the
-certificate. The notes' Caddy section is not written yet.
-
-An idea from the notes for later: Set Up Another Device in Settings, beside the QR code, could show the
-exact DNS record needed and a link to a web search for the user's router model with terms such as "custom local DNS
-record", which covers the hardest step without the app knowing how any router works.
-
-## Setting up a device
-
-The order is what matters: a device must trust Caddy's certificate **before** it installs the app from
-the HTTPS address, or the install is made from an address the browser does not trust. On an iPhone
-such an install opens offline, keeps changes made offline and syncs them, but has a letter in place of
-MyTV's icon.
-
-Found with a probe page on real phones:
-
-- Safari on an iPhone resolves the server's `.local` name; Chrome on Android 10 does not resolve
-  `.local` names at all. With a DNS record, both reach the `.home.arpa` name.
-- Once the warning has been tapped past, Chrome and Safari both let a page's `fetch` to that address
-  succeed without the certificate being trusted, so a fetch cannot tell whether a device trusts it.
-- Safari offers Add to Home Screen on a page whose certificate was tapped past.
-
-The flow: the phone opens the Flutter build's HTTPS address, taps past the browser's warning once, and
-the app's first screen links to the certificate and the steps for installing it. After the browser is
-closed and reopened the warning is gone, and that is the check: nothing has to be probed. An earlier
-design put a setup page on the plain-HTTP port that probed the HTTPS address with `fetch` to find out
-whether the device trusted the certificate. It was dropped as more machinery for the same result:
-tapping past one warning is no more work than reaching a separate page, and the warning going away is a
-check the user can see.
-
-### Getting to the app: a QR code
-
-Built ([architecture.md](../architecture.md#local-app-hosting-household-instance)): Set Up Another
-Device in Settings in both apps, on any device, and the desktop app's window show a QR code for the
-Flutter build's HTTPS address, and `--qr-code` prints it. Android before 12 does not resolve `.local`
-names, so such a phone needs the DNS record.
-
-### Installing the certificate
-
-The panel and its links are built
-([architecture.md](../architecture.md#local-app-hosting-household-instance)), with their text in
-`shared/certificate-panel.json`. Its steps were checked on devices and worked as written: on an
-iPhone, trusting the certificate before Add to Home Screen gives the installed app MyTV's icon, and
-Caddy's certificate for the `.local` name works. On Android, once the certificate is installed and
-the page reloaded, Chrome offers to install the app, and the install runs from the Home Screen.
-
-Not scheduled: **guarding the order.** Chrome refuses to register a service worker on a page with a
-certificate error, so a failed registration on an HTTPS page could make the link a prominent notice
-before the user adds the app to the Home Screen. Safari on an iPhone registered it on such a page (the
-install opened offline), so this cannot catch an iPhone, where the cost of the wrong order is the
-icon, and the panel's steps worked as written. Worth building only if Android installs made in the
-wrong order turn up.
-
-Decided against: **a box in the apps for comparing a fingerprint.** A page served over the connection
-in question can announce a match whatever it is given, and a device cannot check its own certificate
-with pages that certificate vouches for. A box only on a device already checked would need the app to
-know that it was, which it cannot: the check is the user's comparison, and nothing in MyTV sees it.
-Every household also starts with no checked device. The check is `--check-certificate` on the server,
-with the fingerprint copied from the device's own certificate details (an iPhone can copy it from VPN
-& Device Management).
-
-### The download installs as is
-
-Tested: the plain `.crt` installs on an iPhone and, once trusted, does what it should; no Apple
-profile (`.mobileconfig`) is needed.
-
-### When Caddy's certificate changes
+## When Caddy's certificate changes
 
 Devices trust Caddy's root certificate, not the certificates it issues from it, so Caddy's routine
 renewals change nothing on a device. The root changes only when Caddy makes a new authority: its data
@@ -152,16 +85,15 @@ to find out why, so the place to notice is the server.
   server and no update, and gave no clue why. About's Reload app already says the certificate may not
   be trusted when the server cannot be reached; the app's other "offline" states say nothing yet.
 
-### Native Flutter
+## Not scheduled
 
-On iOS, a fully trusted root also covers apps, so a native install needs nothing more. Android apps
-ignore user-installed certificates unless the app opts in, so the Android build adds a
-`network_security_config.xml` that trusts user certificates; without it a native install on Android
-cannot reach the Caddy address even after the certificate is installed. That is not scheduled
-([misc.md](misc.md#native-android-app-trusting-caddys-certificate)), since the native app has to be
-sideloaded. Chrome on Android trusts user certificates already, so the Flutter web build there needs
-only the certificate, as tested on a phone.
-
-History: the May HTTPS work (`4f8b4e4`) had the server make its own authority and serve it as an Apple
-profile (`/api/https/ca`); it was removed with the server's own HTTPS in `0275ae0`. With Caddy owning
-HTTPS, MyTV only needs to pass Caddy's certificate on.
+- **Showing the DNS record.** An idea from the notes: Set Up Another Device in Settings, beside the QR
+  code, could show the exact DNS record needed and a link to a web search for the user's router model
+  with terms such as "custom local DNS record", which covers the hardest step without the app knowing
+  how any router works.
+- **Guarding the install order.** Chrome refuses to register a service worker on a page with a
+  certificate error, so a failed registration on an HTTPS page could make the certificate panel's link
+  a prominent notice before the user adds the app to the Home Screen. Safari on an iPhone registered it
+  on such a page (the install opened offline), so this cannot catch an iPhone, where the cost of the
+  wrong order is the icon, and the panel's steps worked as written. Worth building only if Android
+  installs made in the wrong order turn up.
