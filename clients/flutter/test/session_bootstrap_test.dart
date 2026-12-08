@@ -487,9 +487,7 @@ void main() {
             allowServerIdentityChange: true,
           );
 
-          expect(session.profilesRemovedFromServer.map((p) => p.id), [
-            'fiona',
-          ]);
+          expect(session.profilesRemovedFromServer.map((p) => p.id), ['fiona']);
           expect(session.deviceOnlyProfileIds, {'fiona'});
           expect(session.profiles.map((p) => p.id), ['fiona', 'jamie']);
         },

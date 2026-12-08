@@ -210,7 +210,9 @@ function buildVersion19Database() {
   db.pragma("user_version = 19");
   const insert = (sql: string, ...values: unknown[]) => db.prepare(sql).run(...values);
 
-  insert("INSERT INTO profiles (id, name, createdAt) VALUES ('p1', 'Jamie', '2026-05-02 00:38:04')");
+  insert(
+    "INSERT INTO profiles (id, name, createdAt) VALUES ('p1', 'Jamie', '2026-05-02 00:38:04')",
+  );
   insert(
     `INSERT INTO shows (id, userId, profileId, title, tmdbData, lastAiredDate, lastWatchedAt, createdAt, updatedAt)
      VALUES ('s1', 'local', 'p1', 'Below Deck', ?, '2026-10-26', '2026-10-31T23:48:13.198Z', '2026-04-30 17:34:15', '2026-10-31T23:50:34.357662Z')`,

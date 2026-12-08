@@ -356,7 +356,7 @@ void main() {
     final recommendedBy = find.widgetWithText(TextField, 'Recommended by');
     await tester.ensureVisible(recommendedBy);
     await tester.tap(recommendedBy);
-    await tester.enterText(recommendedBy, 'sa');
+    await tester.enterText(recommendedBy, 'si');
     await tester.pump();
     final sid = find.widgetWithText(ListTile, 'Sid');
     await tester.ensureVisible(sid);
