@@ -23,6 +23,14 @@ $(git diff --name-only "$remote_sha...$local_sha")"
   fi
 done
 
+# Stops at the first failure, since the checks are slow, and says so last.
+abort() {
+  echo ""
+  echo "pre-push: push aborted. Fix the issues and push again:
+  - $1"
+  exit 1
+}
+
 # Shared fixtures in test/fixtures are read by both test suites.
 server=false
 flutter=false
@@ -40,14 +48,15 @@ fi
 
 if [ "$server" = true ]; then
   echo "pre-push: typecheck and server tests..."
-  npm run --silent lint || exit 1
-  npm test --silent || exit 1
+  npm run --silent lint || abort "fix the type errors npm run lint lists above"
+  npm test --silent || abort "fix the server tests that fail above (npm test)"
 fi
 
 if [ "$flutter" = true ]; then
   if command -v flutter >/dev/null 2>&1; then
     echo "pre-push: Flutter tests..."
-    (cd clients/flutter && flutter test --no-pub) || exit 1
+    (cd clients/flutter && flutter test --no-pub) ||
+      abort "fix the Flutter tests that fail above (flutter test in clients/flutter)"
   else
     echo "pre-push: Flutter is not installed, so Flutter tests are skipped."
   fi

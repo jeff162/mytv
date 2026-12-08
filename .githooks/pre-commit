@@ -16,7 +16,6 @@ cd "$(git rev-parse --show-toplevel)" || exit 1
 # every directory.
 set -f
 
-status=0
 bin=node_modules/.bin
 
 # True when files matching the pathspecs are staged (added, copied, modified
@@ -33,9 +32,12 @@ on_staged() {
   git diff --cached --name-only -z --diff-filter=ACMR -- $pathspecs | xargs -0 "$@"
 }
 
+# Every check runs, so one attempt shows all the problems; each failure adds
+# a line to the summary printed last, which says how to fix it.
+fixes=""
 fail() {
-  echo "pre-commit: $1"
-  status=1
+  fixes="$fixes
+  - $1"
 }
 
 if [ -x "$bin/prettier" ]; then
@@ -43,7 +45,7 @@ if [ -x "$bin/prettier" ]; then
   # and file types it does not know.
   if staged .; then
     on_staged . "$bin/prettier" --check --ignore-unknown --log-level warn ||
-      fail "formatting is off; run npm run format."
+      fail "use npm run format to run prettier to fix formatting problems"
   fi
 else
   echo "pre-commit: node_modules is missing, so Prettier and markdownlint are skipped (run npm install)."
@@ -51,7 +53,7 @@ fi
 
 if [ -x "$bin/markdownlint-cli2" ] && staged '*.md'; then
   on_staged '*.md' "$bin/markdownlint-cli2" --no-globs ||
-    fail "Markdown issues above; npm run lint:md -- --fix fixes most."
+    fail "use npm run lint:md -- --fix to fix most Markdown problems"
 fi
 
 dart_specs='clients/flutter/lib/*.dart clients/flutter/test/*.dart clients/flutter/cross_client/*.dart'
@@ -59,14 +61,19 @@ dart_specs='clients/flutter/lib/*.dart clients/flutter/test/*.dart clients/flutt
 if staged $dart_specs; then
   if command -v flutter >/dev/null 2>&1; then
     on_staged "$dart_specs" dart format --output=none --set-exit-if-changed ||
-      fail "Dart formatting is off; run dart format lib test cross_client in clients/flutter."
+      fail "use dart format lib test cross_client in clients/flutter to fix Dart formatting"
     # Analysis looks at the whole project, since a change in one file can
     # break another.
     (cd clients/flutter && flutter analyze --no-pub) ||
-      fail "flutter analyze found issues."
+      fail "fix the problems flutter analyze lists above"
   else
     echo "pre-commit: Flutter is not installed, so Dart checks are skipped."
   fi
 fi
 
-exit $status
+if [ -n "$fixes" ]; then
+  echo ""
+  echo "pre-commit: commit aborted. Fix the issues and commit again:$fixes"
+  exit 1
+fi
+exit 0
