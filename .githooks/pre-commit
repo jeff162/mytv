@@ -54,12 +54,12 @@ if [ -x "$bin/markdownlint-cli2" ] && staged '*.md'; then
     fail "Markdown issues above; npm run lint:md -- --fix fixes most."
 fi
 
-dart_specs='clients/flutter/lib/*.dart clients/flutter/test/*.dart'
+dart_specs='clients/flutter/lib/*.dart clients/flutter/test/*.dart clients/flutter/cross_client/*.dart'
 # shellcheck disable=SC2086
 if staged $dart_specs; then
   if command -v flutter >/dev/null 2>&1; then
     on_staged "$dart_specs" dart format --output=none --set-exit-if-changed ||
-      fail "Dart formatting is off; run dart format lib test in clients/flutter."
+      fail "Dart formatting is off; run dart format lib test cross_client in clients/flutter."
     # Analysis looks at the whole project, since a change in one file can
     # break another.
     (cd clients/flutter && flutter analyze --no-pub) ||

@@ -61,7 +61,7 @@ jobs:
         run: flutter pub get
 
       - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test cross_client
 
       - name: Analyze
         run: flutter analyze
@@ -74,3 +74,32 @@ jobs:
       # prove the browser build still compiles.
       - name: Web build
         run: flutter build web --no-web-resources-cdn
+
+  # Both at once: the real server API, and Flutter's sync against it
+  # (scripts/crossClientTest.ts).
+  cross-client:
+    name: Cross-client sync
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install Dependencies
+        run: |
+          npm ci
+          cd clients/flutter && flutter pub get
+
+      - name: Cross-client sync test
+        run: npm run test:cross-client

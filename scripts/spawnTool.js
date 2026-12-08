@@ -8,12 +8,20 @@
 // DEP0190), so on Windows the command line is built here with each argument quoted. Elsewhere the args
 // go straight to the program with no shell. A real executable such as tar needs plain spawnSync.
 
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 export function spawnTool(command, args, options = {}) {
   if (process.platform !== "win32") return spawnSync(command, args, options);
   const line = [command, ...args].map(quoteForCmd).join(" ");
   return spawnSync(line, { ...options, shell: true });
+}
+
+// The same, without blocking: for a caller that has to keep answering requests meanwhile, such as a
+// server the tool talks to.
+export function spawnToolAsync(command, args, options = {}) {
+  if (process.platform !== "win32") return spawn(command, args, options);
+  const line = [command, ...args].map(quoteForCmd).join(" ");
+  return spawn(line, { ...options, shell: true });
 }
 
 function quoteForCmd(arg) {

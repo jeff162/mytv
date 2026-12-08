@@ -262,7 +262,7 @@ Flutter change, use:
 
 ```bash
 cd clients/flutter
-dart format lib test
+dart format lib test cross_client
 flutter analyze
 flutter test
 ```
@@ -291,6 +291,14 @@ npm test
 `npm test` runs `server/tests/*.test.ts`. `npm run test:flutter` runs the
 Flutter suite from the repository root.
 
+`npm run test:cross-client` checks that changes made in one client reach the
+other: it starts the server's API on a throwaway database and runs
+`clients/flutter/cross_client/` against it, with Flutter's own sync code.
+Run it after changing sync, or what the server stores or sends for a show or
+recommendation. It needs both Node and Flutter, so it stays out of the hooks;
+CI runs it on every push. Arguments go on to `flutter test`, for example
+`npm run test:cross-client -- --name "Flutter to web"`.
+
 Markdown is checked with markdownlint (`.markdownlint-cli2.jsonc`):
 
 ```bash
@@ -300,7 +308,8 @@ npm run lint:md -- --fix   # fixes most findings
 
 The same checks run in GitHub Actions (`.github/workflows/test.yml`) on every
 push and pull request: Prettier formatting, Markdown, typecheck and server
-tests, plus Flutter formatting, analysis, and tests. The release workflow runs
+tests, plus Flutter formatting, analysis, and tests, and the cross-client sync
+test. The release workflow runs
 them before packaging.
 
 Git hooks in `.githooks/` run the same checks earlier, so a failure shows up

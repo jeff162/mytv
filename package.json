@@ -23,6 +23,7 @@
     "lint": "tsc --noEmit",
     "test": "node --import tsx --test server/tests/*.test.ts",
     "test:flutter": "cd clients/flutter && flutter test",
+    "test:cross-client": "node --import tsx scripts/crossClientTest.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint:md": "markdownlint-cli2",

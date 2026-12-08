@@ -13,29 +13,13 @@ import fs from "fs";
 import path from "path";
 
 import { DATA_DIR, PIDFILE_PATH, writePidfile } from "./db"; // schema bootstrap + migrations
-import { CACHE_DIR, runCacheSweep } from "./imageCache";
+import { runCacheSweep } from "./imageCache";
 import { startMdnsAdvertising } from "./mdns";
 import { startFlutterWebServer } from "./flutterWeb";
 import { startBundledCaddy } from "./bundledCaddy";
 import { DEFAULT_PORT } from "./caddy";
-import { refuseOtherServer } from "./instance";
 import { describeServerBuild } from "./buildInfo";
-
-import configRoutes from "./routes/config";
-import httpsRoutes from "./routes/https";
-import profilesRoutes from "./routes/profiles";
-import sourcesRoutes from "./routes/sources";
-import showsRoutes from "./routes/shows";
-import recommendationsRoutes from "./routes/recommendations";
-import contactsRoutes from "./routes/contacts";
-import recommendersRoutes from "./routes/recommenders";
-import shareRoutes from "./routes/share";
-import searchRoutes from "./routes/search";
-import tmdbRoutes from "./routes/tmdb";
-import imageProxyRoutes from "./routes/imageProxy";
-import dataIORoutes from "./routes/dataIO";
-import accountSettingsRoutes from "./routes/accountSettings";
-import syncRoutes from "./routes/sync";
+import { buildApi } from "./api";
 
 // Run the orphaned-image sweep a few seconds after startup so the
 // migrations and any first-request work have a chance to settle.
@@ -82,39 +66,9 @@ async function startServer() {
     );
   }
 
-  // Everything but the web app's own files, shared with the Flutter web
-  // build's port (server/flutterWeb.ts) so both addresses answer the same API.
-  const api = express.Router();
-  api.use(express.json({ limit: "50mb" }));
-  // Express 5 leaves req.body undefined when a request has no JSON body,
-  // where Express 4 gave {}. Route handlers destructure req.body directly,
-  // so without this default a bodiless request crashes the handler (500)
-  // instead of reaching its validation (400).
-  api.use((req, _res, next) => {
-    req.body ??= {};
-    next();
-  });
-  api.use(refuseOtherServer);
-  api.use("/cache", express.static(CACHE_DIR));
-
-  // Order matters for the auth middleware: routes that don't
-  // require an authenticated profile are mounted first so the
-  // express trie matches them before the protected resources.
-  api.use(imageProxyRoutes);
-  api.use(configRoutes);
-  api.use(httpsRoutes);
-  api.use(profilesRoutes);
-  api.use(sourcesRoutes);
-  api.use(showsRoutes);
-  api.use(recommendationsRoutes);
-  api.use(contactsRoutes);
-  api.use(recommendersRoutes);
-  api.use(shareRoutes);
-  api.use(searchRoutes);
-  api.use(tmdbRoutes);
-  api.use(dataIORoutes);
-  api.use(accountSettingsRoutes);
-  api.use(syncRoutes);
+  // Shared with the Flutter web build's port (server/flutterWeb.ts) so both
+  // addresses answer the same API.
+  const api = buildApi();
   app.use(api);
 
   // The web app has no service worker, so it behaves the same over HTTP and HTTPS (src/main.tsx).
