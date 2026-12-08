@@ -67,6 +67,24 @@ Caddy issues the certificate itself, so no device trusts it at first, and each d
 
 Trust the certificate before installing: on an iPhone, an app added before the certificate is trusted shows a letter in place of MyTV's icon.
 
+## Getting Started
+
+Put the app on your phone with the steps in [Installing the App on a Device](#installing-the-app-on-a-device). Once it's there:
+
+**Getting a TMDB key onto the phone.** The app searches for shows and checks for new episodes on its own, so it needs its own TMDB key. The easiest way is to let the server share its key: set `PROVIDE_TMDB_KEY_TO_CLIENTS=true` in the server's `.env` and restart it. The first time a phone connects, it copies the key and says *TMDB API key copied from server*. To fetch it later, or to replace an old key after you change the server's, use the download button beside the key in **Settings > Local Configuration**. Without a server key to share, paste your own into the same field and tap **Save Settings** ([getting a key](./docs/USER_GUIDE.md#getting-a-tmdb-api-key)).
+
+**Do I need to keep the server running?** No. The server is needed to install the app, and after that the app works on its own: it keeps its own copy of your shows and runs without a connection. The server matters for three things: syncing between devices, backing up the phones' data, and delivering updates. A laptop that runs the desktop app now and then is fine. Each phone catches up whenever both are on the same network.
+
+**What if my server is only on sometimes?** Changes made on different devices meet when each one syncs. A phone that never connects again is on its own, so its data is its only copy (see [Backups](#data-storage-locations--backups)).
+
+**Can I use it away from home?** The app works anywhere. It syncs when it can reach the server, either at home or over a VPN like [Tailscale](https://tailscale.com/).
+
+**How do I get updates?** Update the server and the phones follow. Download the new version from [Releases](https://github.com/jeff162/mytv/releases/latest) and install it over the old one. Your data stays where it is. For the Linux server package, `sudo apt install ./mytv-server_<version>_<arch>.deb` updates the `.deb`, and replacing the unpacked folder updates the tarball. Each phone picks up the new version at its next launch while it can reach the server. If it doesn't, a banner offers **Tap to reload**, and **Settings > About** shows that a new version is waiting.
+
+**How do I find out about new versions?** MyTV doesn't check for you. On GitHub, choose **Watch > Custom > Releases** on the MyTV repository to get an email for each release.
+
+**Moving the server to another machine:** keep the same MyTV name (`MDNS_NAME`) and ports, and the phones keep their data. Each device then needs to trust the new server's certificate. Move the server's data with **Export Data** and **Import Data**, or by copying its data folder.
+
 ## The Flutter Client
 
 The MyTV app is the Flutter client in [clients/flutter](./clients/flutter). It runs on its own SQLite database, discovers or connects to a household server, and syncs shows, sources, recommendations, and contacts with it.
@@ -131,6 +149,7 @@ Show data lives in the `mytv.db` SQLite file and posters are cached in `cache/`.
 - **Export Data**: The "Export Data" button in Settings > Manage Data creates backups of your library. You can choose a **Complete Backup** (migrating to a new system or restoring all data including profiles and sources) or a **Shows-Only Backup** (useful if two systems which use different sources might want to just share show data).
 - **Import Data**: Data exported from another MyTV instance can be imported here safely. Unlike copying/replacing `mytv.db`, importing a backup does a merge with the existing database so rename or delete `mytv.db` first if you want to start with a clean slate.
 - **Images**: TMDB posters are cached in the `cache/` folder. This folder does not need to be backed up. Missing images are automatically downloaded.
+- **The MyTV app on a phone or tablet**: The app keeps its data on the device, inside the browser that installed it, and nowhere else until it connects to a server. A household server is the easy backup: once the app syncs with it, a new or reset phone gets everything back by connecting, even if the server is only switched on now and then ([Getting Started](#getting-started)). Without one, use **Export Data** in the app's **Settings > Manage Data** to save a backup file, and **Import Data** to load it on another device. Deleting the app from an iPhone's Home Screen, or clearing Chrome's data for its address on Android, erases the app's copy.
 
 ### Running Multiple Instances
 
@@ -261,7 +280,6 @@ This product uses the **[TMDB](https://www.themoviedb.org/) API** but is not end
 
 ### Deployment Tips
 
-- **Reverse Proxy**: If hosting publicly, use Nginx or similar as a reverse proxy for SSL and security.
 - **Permissions**: Ensure the process has write permissions for `mytv.db` and the `cache/` folder.
 
 ## Configuration
