@@ -24,9 +24,6 @@ item when it is done.
 
 Nothing is scheduled.
 
-What the user has not yet tried of the Watch Now and Library rework is in
-[watch-now-library.md](backlog/watch-now-library.md#not-yet-tried-by-the-user).
-
 Not yet scheduled: the open questions in [sharing-design.md](backlog/sharing-design.md#questions-to-settle),
 and [guest connections](backlog/guest-connections.md), which needs a native app.
 

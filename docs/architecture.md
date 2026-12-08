@@ -517,6 +517,34 @@ again. Watch Later carries the progress version its device last saw and is refus
 moved on, and its user is told. A progress edit takes a Want to Watch show to watching, whichever clock is
 later, unless it says Want to Watch itself (an undo, a restored backup). Neither loses the position.
 
+### Watch Now and Library
+
+Watch Now lists the shows being watched, whether or not an episode is out, and Library holds every title,
+so "what am I watching?" and "where is that show?" each have one answer. The statuses are under
+[Show status](#show-status); this is how the two pages list them, in both clients.
+
+- **Watch Now has one row of tabs, Available | Caught Up | Movies**, because a second row would be one too
+  many on a phone. Available is the watching shows with an aired episode left, however many have aired: a
+  caught-up show comes back by itself when something airs, with the NEW badge and without Start Watching,
+  because the user already follows it. Caught Up is the rest, grouped as **Coming** (next air date first),
+  **No date yet** and **Ended**; an ended show offers Archive, so they do not pile up.
+- **New Releases sits above Available, only for shows not being watched**: archived as completed, or on a
+  paused source ([Notification System](#notification-system-new-content)). A new season of a watched show
+  therefore arrives without asking first, and Watch Later is the answer for a season the user does not want
+  yet.
+- **Library's state filter is All | Want to Watch | Watching | Suspended | Archive**, with Suspended offered
+  only while a show is suspended. It starts on Want to Watch and is remembered, which keeps the page about
+  what to watch next without hiding the rest. It is pinned with the search and sort, because tabs that
+  scrolled away left a sort on screen without the tab it belongs to.
+- **Suspended is not a status.** It comes from the show's source and covers the status beneath it, so
+  turning the source on puts the show back where it was. A watching show on a paused source leaves Watch
+  Now, since it cannot be watched, and is listed under Suspended; a Want to Watch one stays under Want to
+  Watch with a paused badge, so pausing a source does not take its shows out of the list of things to
+  watch next.
+- **Watch Later is on the Watch Now card and on every watching show's Library card**, or a caught-up or
+  suspended show could not be put aside.
+- **Update Progress changes only the position**, with a shortcut to the latest aired episode.
+
 ### Episode marks
 
 A show's position (`currentSeason`/`currentEpisode`) says every regular episode up to it was watched and
