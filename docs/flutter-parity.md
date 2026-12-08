@@ -22,10 +22,7 @@ Every row below is closed. This is the work left, in the order it is planned, an
 current work order, so a new session can pick up the next item here. Not all of it is parity; remove an
 item when it is done.
 
-1. The second pass of the cross-client sync test, which covers the last open
-   [logic case](#logic-cases-to-verify): sources, with household sources off and on, and contacts. The
-   first pass, shows and recommendations, is built; what is left is in
-   [cross-client-sync-test.md](backlog/cross-client-sync-test.md).
+Nothing is scheduled.
 
 What the user has not yet tried of the Watch Now and Library rework is in
 [watch-now-library.md](backlog/watch-now-library.md#not-yet-tried-by-the-user).
@@ -295,9 +292,9 @@ These cases should drive tests and manual comparison:
   `clients/flutter/test/service_suggestions_test.dart`).
 - Current profile changes made on the server version appear in Flutter after
   sync, and Flutter changes appear in the server version after sync (covered
-  for shows and recommendations by `npm run test:cross-client`, which runs
-  `clients/flutter/cross_client/sync_test.dart` against the real server API;
-  sources and contacts are not covered yet).
+  by `npm run test:cross-client`, which runs `clients/flutter/cross_client/`
+  against the real server API: joining, shows, recommendations, sources with
+  household sources off and on, and friends).
 
 ## Implementation Notes
 

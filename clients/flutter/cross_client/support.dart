@@ -1,0 +1,560 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+// The two clients for the cross-client sync tests, which check that a change
+// made in one client appears in the other after sync, against the real
+// server rather than hand-written replies. The unit tests on each side test
+// sync only against their own idea of the other, so a change in what the
+// server sends or reads would pass them and fail on a device.
+//
+// - Run by `npm run test:cross-client` (scripts/crossClientTest.ts), which
+//   starts the server's API on a throwaway database and passes its address
+//   in MYTV_CROSS_CLIENT_URL. Without it the tests skip, so a plain
+//   `flutter test` passes them by. The files run one at a time, because the
+//   household sources setting is the server's, not a profile's.
+// - [WebClient] makes the web app's REST calls (src/lib/api.ts) directly;
+//   [Device] is the app's own connect, join, mutation and sync services,
+//   with only the widgets left out.
+// - Each test makes its own profiles, so the tests share the server without
+//   seeing each other's data.
+// - Both clients are checked against what the test made, by what they show,
+//   not only against each other: a field the server drops is missing from
+//   both, and the two would still agree. What they show is compared rather
+//   than their rows, which store some of it differently.
+// - A sync pulls the server's changes and then refreshes from its snapshot,
+//   so a field lost from only one of the two is often put back by the
+//   other, on a device as here. Joining reads the snapshot alone, so the
+//   join test is the one that catches a snapshot break.
+// - Live rather than recorded replies: a recording has to be regenerated
+//   whenever what the server sends changes, which is the drift these tests
+//   are for.
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:uuid/uuid.dart';
+
+import 'package:mytv_flutter/src/auth/auth_service.dart';
+import 'package:mytv_flutter/src/config/client_config.dart';
+import 'package:mytv_flutter/src/contacts/contact_mutation_service.dart';
+import 'package:mytv_flutter/src/home/home_snapshot_service.dart';
+import 'package:mytv_flutter/src/local/local_database.dart';
+import 'package:mytv_flutter/src/local/local_models.dart';
+import 'package:mytv_flutter/src/recommendations/recommendation_mutation_service.dart';
+import 'package:mytv_flutter/src/server/server_connection_service.dart';
+import 'package:mytv_flutter/src/session/session_bootstrap.dart';
+import 'package:mytv_flutter/src/shows/show_mutation_service.dart';
+import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
+import 'package:mytv_flutter/src/sources/source_mutation_service.dart';
+import 'package:mytv_flutter/src/sync/sync_orchestrator.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
+
+import '../test/support/test_database.dart';
+
+const _serverUrl = String.fromEnvironment('MYTV_CROSS_CLIENT_URL');
+
+/// For a test group's `skip`.
+final String? skipWithoutServer = _serverUrl.isEmpty
+    ? 'Needs a server: run it with `npm run test:cross-client` from the '
+          'repository root.'
+    : null;
+
+/// What a client shows, by title or name: the tests use each once.
+typedef ByName = Map<String, Map<String, Object?>>;
+
+/// Opens the device's database, emptied before each test. Call it first in
+/// `main`.
+LocalDatabase Function() setUpCrossClient() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late LocalDatabase database;
+  setUpAll(() async {
+    database = await initializeTestDatabase();
+    // The binding answers every real request with an error, for the unit
+    // tests' sake; these tests are the ones that talk to a server.
+    HttpOverrides.global = null;
+  });
+  setUp(() async {
+    await database.resetAllData();
+  });
+  return () => database;
+}
+
+/// One Flutter device, wired as the app wires it (lib/main.dart) but
+/// without the widgets.
+class Device {
+  Device._(this.database, this.profileId);
+
+  final LocalDatabase database;
+  final String profileId;
+  final String _deviceId = const Uuid().v4();
+  late final AuthService _auth = AuthService(database: database);
+  late final ServerConnectionService _connection = ServerConnectionService(
+    database: database,
+    authState: () => _auth.currentState,
+  );
+  late final SessionBootstrapService _bootstrap = SessionBootstrapService(
+    database: database,
+    authState: _auth.currentState,
+    serverConnectionService: _connection,
+  );
+  late final SyncOrchestrator _sync = SyncOrchestrator(
+    database: database,
+    authService: _auth,
+    deviceIdProvider: () async => _deviceId,
+    profileIdProvider: () async => profileId,
+    serverConnectionService: _connection,
+  );
+  late final ShowMutationService showEdits = ShowMutationService(
+    database: database,
+    tmdbService: TmdbService(database: database),
+    profileIdProvider: () async => profileId,
+  );
+  late final RecommendationMutationService recommendationEdits =
+      RecommendationMutationService(
+        database: database,
+        profileIdProvider: () async => profileId,
+      );
+  late final SourceMutationService sourceEdits = SourceMutationService(
+    database: database,
+    profileIdProvider: () async => profileId,
+  );
+  late final ContactMutationService contactEdits = ContactMutationService(
+    database: database,
+    profileIdProvider: () async => profileId,
+  );
+
+  /// Connects to the server and joins [profileId], as choosing a server
+  /// and then a profile on it does (`_joinProfile` in lib/main.dart).
+  static Future<Device> joined(LocalDatabase database, String profileId) async {
+    final device = Device._(database, profileId);
+    await device._auth.initialize();
+    await database.saveClientConfig(
+      const ClientAppConfig(serverBaseUrl: _serverUrl, useMdnsDiscovery: false),
+    );
+    await device.reconnect();
+    await device._sync.joinProfile(profileId);
+    await device._bootstrap.setActiveProfileId(profileId);
+    return device;
+  }
+
+  /// Connects again, as the app does when it starts or comes back to the
+  /// foreground, which is when it learns the server's settings.
+  Future<void> reconnect() => _bootstrap.connectToConfiguredServer();
+
+  Future<void> sync() => _sync.synchronizeNow();
+
+  /// Turns on Use household sources, as the Settings switch does
+  /// (`_setUseHouseholdSources` in lib/main.dart).
+  Future<void> useHouseholdSources() async {
+    await _sync.mergeHouseholdSourcesOnOptIn();
+    await database.setSetting(
+      key: HomeSnapshotService.useHouseholdSourcesKey,
+      value: 'true',
+    );
+  }
+
+  Future<LocalShow> show(String title) async => (await database.getShows(
+    profileId: profileId,
+  )).singleWhere((show) => show.title == title);
+
+  Future<LocalRecommendation> recommendation(String title) async =>
+      (await database.getRecommendations(
+        profileId: profileId,
+      )).singleWhere((recommendation) => recommendation.title == title);
+
+  Future<LocalSource> source(String name) async => (await database.getSources(
+    profileId: profileId,
+  )).singleWhere((source) => source.name == name);
+
+  Future<LocalContact> contact(String name) async =>
+      (await database.getContacts(
+        profileId: profileId,
+      )).singleWhere((contact) => contact.name == name);
+
+  Future<ByName> shows() async {
+    final shows = await database.getShows(profileId: profileId);
+    return {
+      for (final show in shows)
+        show.title: _shown(
+          ShowPayloadHelper.decodeObjectMap(show.rawJson),
+          status: show.status,
+          isArchived: show.isArchived,
+        ),
+    };
+  }
+
+  Future<ByName> recommendations() async {
+    final recommendations = await database.getRecommendations(
+      profileId: profileId,
+    );
+    return {
+      for (final recommendation in recommendations)
+        recommendation.title: _recommended(
+          ShowPayloadHelper.decodeObjectMap(recommendation.rawJson),
+          notes: recommendation.notes,
+          service: recommendation.service,
+        ),
+    };
+  }
+
+  Future<ByName> sources() async {
+    final sources = await database.getSources(profileId: profileId);
+    final names = {for (final source in sources) source.id: source.name};
+    return {
+      for (final source in sources)
+        source.name: {
+          'type': source.type,
+          'isActive': source.isActive,
+          'suspended': source.suspendedAt != null,
+          'aliasFor': names[source.aliasForSourceId],
+          'providedBy': names[source.providedBySourceId],
+        },
+    };
+  }
+
+  Future<ByName> contacts() async {
+    final contacts = await database.getContacts(profileId: profileId);
+    return {
+      for (final contact in contacts)
+        contact.name: {'friendProfileId': contact.friendProfileId},
+    };
+  }
+}
+
+/// The web app's calls to the server, as `src/lib/api.ts` makes them.
+class WebClient {
+  // Made on first use, once the binding's HTTP block is lifted (see
+  // [setUpCrossClient]).
+  late final http.Client _client = http.Client();
+
+  Future<Object?> _send(
+    String method,
+    String path, {
+    String? profileId,
+    Object? body,
+  }) async {
+    final request = http.Request(method, Uri.parse('$_serverUrl$path'));
+    request.headers['content-type'] = 'application/json';
+    if (profileId != null) request.headers['x-profile-id'] = profileId;
+    if (body != null) request.body = jsonEncode(body);
+    final response = await http.Response.fromStream(
+      await _client.send(request),
+    );
+    if (response.statusCode != 200) {
+      fail('$method $path: ${response.statusCode} ${response.body}');
+    }
+    return response.body.isEmpty ? null : jsonDecode(response.body);
+  }
+
+  Future<String> createProfile(String name) async {
+    final profile = await _send('POST', '/api/profiles', body: {'name': name});
+    return (profile as Map)['id'] as String;
+  }
+
+  /// Settings → Household sources. Turning it on copies [profileId]'s
+  /// sources to the household list.
+  Future<void> setHouseholdSources(String profileId, bool on) => _send(
+    'PUT',
+    '/api/account-settings',
+    profileId: profileId,
+    body: {'householdSources': on},
+  );
+
+  Future<String> addShow(
+    String profileId, {
+    required String title,
+    required String status,
+    MediaType mediaType = MediaType.tv,
+    int currentSeason = 1,
+    int currentEpisode = 0,
+    Map<String, Object?> extra = const {},
+  }) async {
+    final id = const Uuid().v4();
+    await _send(
+      'POST',
+      '/api/shows',
+      profileId: profileId,
+      body: {
+        'id': id,
+        'title': title,
+        'mediaType': mediaType.name,
+        'status': status,
+        'currentSeason': currentSeason,
+        'currentEpisode': currentEpisode,
+        ...extra,
+      },
+    );
+    return id;
+  }
+
+  /// With [progress], sends the progress version this page last saw, as
+  /// the web app does with a change of position.
+  Future<void> updateShow(
+    String profileId,
+    String id,
+    Map<String, Object?> updates, {
+    bool progress = false,
+  }) async {
+    final rows = await _send('GET', '/api/shows', profileId: profileId);
+    final row = (rows as List).cast<Map>().singleWhere(
+      (row) => row['id'] == id,
+    );
+    await _send(
+      'PATCH',
+      '/api/shows/$id',
+      profileId: profileId,
+      body: {
+        ...updates,
+        if (progress) 'baseVersions': {'progress': row['progressVersion']},
+      },
+    );
+  }
+
+  Future<void> deleteShow(String profileId, String id) =>
+      _send('DELETE', '/api/shows/$id', profileId: profileId);
+
+  Future<String> addRecommendation(
+    String profileId, {
+    required String title,
+    String? notes,
+    String? service,
+    MediaType mediaType = MediaType.tv,
+  }) async {
+    final id = const Uuid().v4();
+    await _send(
+      'POST',
+      '/api/recommendations',
+      profileId: profileId,
+      body: {
+        'id': id,
+        'title': title,
+        'notes': notes,
+        'service': service,
+        'mediaType': mediaType.name,
+      },
+    );
+    return id;
+  }
+
+  Future<void> acceptRecommendation(String profileId, String id) => _send(
+    'POST',
+    '/api/recommendations/$id/accept',
+    profileId: profileId,
+    body: const {'service': null},
+  );
+
+  Future<void> deleteRecommendation(String profileId, String id) =>
+      _send('DELETE', '/api/recommendations/$id', profileId: profileId);
+
+  Future<String> addSource(
+    String profileId, {
+    required String name,
+    String type = 'streaming',
+    String? aliasForSourceId,
+    String? providedBySourceId,
+  }) async {
+    final id = const Uuid().v4();
+    await _send(
+      'POST',
+      '/api/sources',
+      profileId: profileId,
+      body: {
+        'id': id,
+        'name': name,
+        'type': type,
+        'isActive': 1,
+        'networkName': null,
+        'aliasForSourceId': ?aliasForSourceId,
+        'providedBySourceId': ?providedBySourceId,
+      },
+    );
+    return id;
+  }
+
+  Future<void> updateSource(
+    String profileId,
+    String id,
+    Map<String, Object?> updates,
+  ) => _send('PATCH', '/api/sources/$id', profileId: profileId, body: updates);
+
+  /// Pausing a source on the Sources page, which also switches it off.
+  Future<void> pauseSource(String profileId, String id) => updateSource(
+    profileId,
+    id,
+    {'isActive': 0, 'suspendedAt': DateTime.now().millisecondsSinceEpoch},
+  );
+
+  Future<void> resumeSource(String profileId, String id) =>
+      updateSource(profileId, id, {'isActive': 1, 'suspendedAt': null});
+
+  Future<void> deleteSource(String profileId, String id) =>
+      _send('DELETE', '/api/sources/$id', profileId: profileId);
+
+  Future<String> addContact(
+    String profileId, {
+    required String name,
+    String? friendProfileId,
+  }) async {
+    final id = const Uuid().v4();
+    await _send(
+      'POST',
+      '/api/contacts',
+      profileId: profileId,
+      body: {'id': id, 'name': name, 'friendProfileId': friendProfileId},
+    );
+    return id;
+  }
+
+  Future<void> renameContact(String profileId, String id, String name) => _send(
+    'PATCH',
+    '/api/contacts/$id',
+    profileId: profileId,
+    body: {'name': name},
+  );
+
+  Future<void> deleteContact(String profileId, String id) =>
+      _send('DELETE', '/api/contacts/$id', profileId: profileId);
+
+  Future<ByName> shows(String profileId) async {
+    final rows = await _send('GET', '/api/shows', profileId: profileId);
+    return {
+      for (final row in (rows as List).cast<Map<String, Object?>>())
+        row['title'] as String: _shown(
+          row,
+          status: row['status'] as String,
+          isArchived: row['isArchived'] == 1,
+        ),
+    };
+  }
+
+  Future<ByName> recommendations(String profileId) async {
+    final rows = await _send(
+      'GET',
+      '/api/recommendations',
+      profileId: profileId,
+    );
+    return {
+      for (final row in (rows as List).cast<Map<String, Object?>>())
+        row['title'] as String: _recommended(
+          row,
+          notes: row['notes'] as String?,
+          service: row['service'] as String?,
+        ),
+    };
+  }
+
+  /// The profile's sources, or the household's while household sources
+  /// are on.
+  Future<ByName> sources(String profileId) async {
+    final rows =
+        (await _send('GET', '/api/sources', profileId: profileId) as List)
+            .cast<Map<String, Object?>>();
+    final names = {for (final row in rows) row['id']: row['name']};
+    return {
+      for (final row in rows)
+        row['name'] as String: {
+          'type': row['type'],
+          'isActive': row['isActive'] == 1,
+          'suspended': row['suspendedAt'] != null,
+          'aliasFor': names[row['aliasForSourceId']],
+          'providedBy': names[row['providedBySourceId']],
+        },
+    };
+  }
+
+  Future<String> sourceId(String profileId, String name) async {
+    final rows = await _send('GET', '/api/sources', profileId: profileId);
+    return (rows as List).cast<Map>().singleWhere(
+          (row) => row['name'] == name,
+        )['id']
+        as String;
+  }
+
+  Future<ByName> contacts(String profileId) async {
+    final rows = await _send('GET', '/api/contacts', profileId: profileId);
+    return {
+      for (final row in (rows as List).cast<Map<String, Object?>>())
+        row['name'] as String: {'friendProfileId': row['friendProfileId']},
+    };
+  }
+}
+
+/// What a show's card and details show, from a show's fields as either
+/// client holds them.
+Map<String, Object?> _shown(
+  Map<String, Object?> fields, {
+  required String status,
+  required bool isArchived,
+}) => {
+  'status': status,
+  'isArchived': isArchived,
+  'mediaType': ShowPayloadHelper.mediaTypeOf(fields).name,
+  'currentSeason': ShowPayloadHelper.asIntValue(fields['currentSeason']),
+  'currentEpisode': ShowPayloadHelper.asIntValue(fields['currentEpisode']),
+  'comments': _text(fields['comments']),
+  'rating': ShowPayloadHelper.asIntValue(fields['rating']),
+};
+
+/// What a show made by the test should show, in the shape the clients'
+/// `shows()` give.
+Map<String, Object?> expectedShow({
+  required String status,
+  MediaType mediaType = MediaType.tv,
+  int season = 1,
+  int episode = 0,
+  String? comments,
+  int? rating,
+  bool archived = false,
+}) => {
+  'status': status,
+  'isArchived': archived,
+  'mediaType': mediaType.name,
+  'currentSeason': season,
+  'currentEpisode': episode,
+  'comments': comments,
+  'rating': rating,
+};
+
+Map<String, Object?> _recommended(
+  Map<String, Object?> fields, {
+  required String? notes,
+  required String? service,
+}) => {
+  'notes': _text(notes),
+  'service': _text(service),
+  'mediaType': ShowPayloadHelper.mediaTypeOf(fields).name,
+};
+
+Map<String, Object?> expectedRecommendation({
+  String? notes,
+  String? service,
+  MediaType mediaType = MediaType.tv,
+}) => {'notes': notes, 'service': service, 'mediaType': mediaType.name};
+
+/// What a source made by the test should show: its links by the other
+/// source's name.
+Map<String, Object?> expectedSource({
+  String type = 'streaming',
+  bool paused = false,
+  String? aliasFor,
+  String? providedBy,
+}) => {
+  'type': type,
+  'isActive': !paused,
+  'suspended': paused,
+  'aliasFor': aliasFor,
+  'providedBy': providedBy,
+};
+
+Map<String, Object?> expectedContact({String? friendProfileId}) => {
+  'friendProfileId': friendProfileId,
+};
+
+/// Empty text shows as nothing in both clients.
+String? _text(Object? value) {
+  final text = ShowPayloadHelper.asStringValue(value)?.trim();
+  return text == null || text.isEmpty ? null : text;
+}

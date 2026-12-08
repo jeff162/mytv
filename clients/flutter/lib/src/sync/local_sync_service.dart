@@ -1627,8 +1627,8 @@ class LocalSyncService {
           _asString(payload['title']) ??
           _asString(existing?['title']) ??
           'Unknown',
-      notes: _asString(payload['notes']) ?? _asString(existing?['notes']),
-      service: _asString(payload['service']) ?? _asString(existing?['service']),
+      notes: _nullableStringField(payload, existing, 'notes'),
+      service: _nullableStringField(payload, existing, 'service'),
       updatedAt: incomingUpdatedAt,
       rawJson: jsonEncode(payload),
     );
@@ -1670,9 +1670,11 @@ class LocalSyncService {
           _asString(payload['name']) ??
           _asString(existing?['name']) ??
           'Unknown',
-      friendProfileId:
-          _asString(payload['friendProfileId']) ??
-          _asString(existing?['friendProfileId']),
+      friendProfileId: _nullableStringField(
+        payload,
+        existing,
+        'friendProfileId',
+      ),
       updatedAt: incomingUpdatedAt,
       rawJson: jsonEncode(payload),
     );

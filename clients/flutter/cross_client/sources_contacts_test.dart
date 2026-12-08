@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+
+// Sources and friends (contacts) made in one client appear in the other
+// after sync, with household sources off and on. How these tests work is in
+// support.dart.
+
+import 'package:flutter_test/flutter_test.dart';
+
+import 'package:mytv_flutter/src/shows/show_status.dart';
+import 'package:mytv_flutter/src/shows/title_identity.dart';
+
+import 'support.dart';
+
+void main() {
+  final database = setUpCrossClient();
+  final web = WebClient();
+
+  /// Syncs [device], then checks both clients against [sources].
+  Future<void> syncAndCheckSources(
+    Device device,
+    String profileId,
+    ByName sources,
+  ) async {
+    await device.sync();
+    expect(await device.sources(), sources, reason: 'Flutter sources');
+    expect(await web.sources(profileId), sources, reason: 'web sources');
+  }
+
+  Future<void> syncAndCheckContacts(
+    Device device,
+    String profileId,
+    ByName contacts,
+  ) async {
+    await device.sync();
+    expect(await device.contacts(), contacts, reason: 'Flutter friends');
+    expect(await web.contacts(profileId), contacts, reason: 'web friends');
+  }
+
+  group('cross-client sync', skip: skipWithoutServer, () {
+    test(
+      'web to Flutter: each source edit arrives, household sources off',
+      () async {
+        final profileId = await web.createProfile('Web sources');
+        await web.setHouseholdSources(profileId, false);
+        final device = await Device.joined(database(), profileId);
+        final sources = <String, Map<String, Object?>>{};
+        Future<void> syncAndCheck() =>
+            syncAndCheckSources(device, profileId, sources);
+
+        final netflix = await web.addSource(profileId, name: 'Netflix');
+        final max = await web.addSource(profileId, name: 'Max');
+        await web.addSource(profileId, name: 'Antenna', type: 'ota');
+        sources['Netflix'] = expectedSource();
+        sources['Max'] = expectedSource();
+        sources['Antenna'] = expectedSource(type: 'ota');
+        await syncAndCheck();
+
+        await web.updateSource(profileId, max, {'name': 'HBO Max'});
+        sources['HBO Max'] = sources.remove('Max')!;
+        await syncAndCheck();
+
+        await web.pauseSource(profileId, netflix);
+        sources['Netflix'] = expectedSource(paused: true);
+        await syncAndCheck();
+
+        await web.resumeSource(profileId, netflix);
+        sources['Netflix'] = expectedSource();
+        await syncAndCheck();
+
+        await web.addSource(
+          profileId,
+          name: 'Netflix Standard',
+          aliasForSourceId: netflix,
+        );
+        await web.addSource(
+          profileId,
+          name: 'Cinemax',
+          providedBySourceId: max,
+        );
+        sources['Netflix Standard'] = expectedSource(aliasFor: 'Netflix');
+        sources['Cinemax'] = expectedSource(providedBy: 'HBO Max');
+        await syncAndCheck();
+
+        // Deleting a source unlinks what pointed at it.
+        await web.deleteSource(profileId, netflix);
+        sources.remove('Netflix');
+        sources['Netflix Standard'] = expectedSource();
+        await syncAndCheck();
+      },
+    );
+
+    test(
+      'Flutter to web: each source edit arrives, household sources off',
+      () async {
+        final profileId = await web.createProfile('Flutter sources');
+        await web.setHouseholdSources(profileId, false);
+        final device = await Device.joined(database(), profileId);
+        final edits = device.sourceEdits;
+        final sources = <String, Map<String, Object?>>{};
+        Future<void> syncAndCheck() =>
+            syncAndCheckSources(device, profileId, sources);
+        Future<void> create(
+          String name, {
+          String type = 'streaming',
+          String? aliasFor,
+          String? providedBy,
+        }) async => edits.createSource(
+          name: name,
+          type: type,
+          networkName: null,
+          aliasForSourceId: aliasFor == null
+              ? null
+              : (await device.source(aliasFor)).id,
+          providedBySourceId: providedBy == null
+              ? null
+              : (await device.source(providedBy)).id,
+          suspendedAt: null,
+        );
+        // Changes [name]'s fields given, keeping the rest, as the source
+        // dialog and the Sources page's pause do.
+        Future<void> update(String name, {String? rename, bool? paused}) async {
+          final source = await device.source(name);
+          await edits.updateSource(
+            source,
+            name: rename ?? source.name,
+            type: source.type,
+            networkName: source.networkName,
+            aliasForSourceId: source.aliasForSourceId,
+            providedBySourceId: source.providedBySourceId,
+            suspendedAt: paused == null
+                ? source.suspendedAt
+                : paused
+                ? DateTime.now().millisecondsSinceEpoch
+                : null,
+            isActive: paused == null ? source.isActive : !paused,
+          );
+        }
+
+        await create('Netflix');
+        await create('Max');
+        await create('Antenna', type: 'ota');
+        sources['Netflix'] = expectedSource();
+        sources['Max'] = expectedSource();
+        sources['Antenna'] = expectedSource(type: 'ota');
+        await syncAndCheck();
+
+        await update('Max', rename: 'HBO Max');
+        sources['HBO Max'] = sources.remove('Max')!;
+        await syncAndCheck();
+
+        await update('Netflix', paused: true);
+        sources['Netflix'] = expectedSource(paused: true);
+        await syncAndCheck();
+
+        await update('Netflix', paused: false);
+        sources['Netflix'] = expectedSource();
+        await syncAndCheck();
+
+        await create('Netflix Standard', aliasFor: 'Netflix');
+        await create('Cinemax', providedBy: 'HBO Max');
+        sources['Netflix Standard'] = expectedSource(aliasFor: 'Netflix');
+        sources['Cinemax'] = expectedSource(providedBy: 'HBO Max');
+        await syncAndCheck();
+
+        // Deleting a source unlinks what pointed at it.
+        await edits.deleteSource(await device.source('Netflix'));
+        sources.remove('Netflix');
+        sources['Netflix Standard'] = expectedSource();
+        await syncAndCheck();
+      },
+    );
+
+    // Scenario 12 in docs/sync-scenarios.md.
+    test(
+      'household sources stay apart until the device opts in, then are shared',
+      () async {
+        final otherId = await web.createProfile('Household other');
+        final profileId = await web.createProfile('Household device');
+        await web.setHouseholdSources(otherId, false);
+        await web.addSource(otherId, name: 'Netflix');
+        await web.addSource(otherId, name: 'Max');
+        // From the other profile's list.
+        await web.setHouseholdSources(otherId, true);
+        final household = <String, Map<String, Object?>>{
+          'Netflix': expectedSource(),
+          'Max': expectedSource(),
+        };
+
+        final device = await Device.joined(database(), profileId);
+        final edits = device.sourceEdits;
+        for (final (name, type) in [
+          ('Netflix', 'streaming'),
+          ('Antenna', 'ota'),
+        ]) {
+          await edits.createSource(
+            name: name,
+            type: type,
+            networkName: null,
+            aliasForSourceId: null,
+            providedBySourceId: null,
+            suspendedAt: null,
+          );
+        }
+        await device.showEdits.createShow(
+          title: 'Severance',
+          service: null,
+          status: ShowStatus.watching,
+          mediaType: MediaType.tv,
+          payloadUpdates: const {'currentSeason': 1, 'currentEpisode': 0},
+        );
+        await device.sync();
+
+        // Shows sync, but the device's sources are its own.
+        expect((await web.shows(profileId)).keys, ['Severance']);
+        expect(await device.sources(), {
+          'Netflix': expectedSource(),
+          'Antenna': expectedSource(type: 'ota'),
+        }, reason: 'Flutter sources before opting in');
+        expect(
+          await web.sources(profileId),
+          household,
+          reason: 'household sources before the device opts in',
+        );
+
+        // Same-name sources become the household's, the household's others
+        // come down, and the device's own go up.
+        await device.useHouseholdSources();
+        await device.sync();
+        household['Antenna'] = expectedSource(type: 'ota');
+        expect(await device.sources(), household, reason: 'Flutter sources');
+        expect(await web.sources(otherId), household, reason: 'web sources');
+        expect(
+          (await device.source('Netflix')).id,
+          await web.sourceId(otherId, 'Netflix'),
+        );
+
+        // Shared both ways with the other profile.
+        await web.addSource(otherId, name: 'Hulu');
+        household['Hulu'] = expectedSource();
+        await device.sync();
+        expect(await device.sources(), household, reason: 'Flutter sources');
+
+        final max = await device.source('Max');
+        await edits.updateSource(
+          max,
+          name: max.name,
+          type: max.type,
+          networkName: max.networkName,
+          aliasForSourceId: max.aliasForSourceId,
+          providedBySourceId: max.providedBySourceId,
+          suspendedAt: DateTime.now().millisecondsSinceEpoch,
+          isActive: false,
+        );
+        household['Max'] = expectedSource(paused: true);
+        await device.sync();
+        expect(await web.sources(otherId), household, reason: 'web sources');
+        expect(await device.sources(), household, reason: 'Flutter sources');
+      },
+    );
+
+    test('web to Flutter: each friend edit arrives on the next sync', () async {
+      final friendId = await web.createProfile('Web friend');
+      final profileId = await web.createProfile('Web friends');
+      final device = await Device.joined(database(), profileId);
+      final contacts = <String, Map<String, Object?>>{};
+      Future<void> syncAndCheck() =>
+          syncAndCheckContacts(device, profileId, contacts);
+
+      final sid = await web.addContact(profileId, name: 'Sid');
+      await web.addContact(profileId, name: 'Pat', friendProfileId: friendId);
+      contacts['Sid'] = expectedContact();
+      contacts['Pat'] = expectedContact(friendProfileId: friendId);
+      await syncAndCheck();
+
+      await web.renameContact(profileId, sid, 'Sidonie');
+      contacts['Sidonie'] = contacts.remove('Sid')!;
+      await syncAndCheck();
+
+      await web.deleteContact(profileId, sid);
+      contacts.remove('Sidonie');
+      await syncAndCheck();
+    });
+
+    test('Flutter to web: each friend edit arrives on the next sync', () async {
+      final friendId = await web.createProfile('Flutter friend');
+      final profileId = await web.createProfile('Flutter friends');
+      final device = await Device.joined(database(), profileId);
+      final edits = device.contactEdits;
+      final contacts = <String, Map<String, Object?>>{};
+      Future<void> syncAndCheck() =>
+          syncAndCheckContacts(device, profileId, contacts);
+
+      await edits.createContact(name: 'Sid', friendProfileId: null);
+      await edits.createContact(name: 'Pat', friendProfileId: friendId);
+      contacts['Sid'] = expectedContact();
+      contacts['Pat'] = expectedContact(friendProfileId: friendId);
+      await syncAndCheck();
+
+      await edits.updateContact(
+        await device.contact('Sid'),
+        name: 'Sidonie',
+        friendProfileId: null,
+      );
+      contacts['Sidonie'] = contacts.remove('Sid')!;
+      await syncAndCheck();
+
+      await edits.updateContact(
+        await device.contact('Pat'),
+        name: 'Pat',
+        friendProfileId: null,
+      );
+      contacts['Pat'] = expectedContact();
+      await syncAndCheck();
+
+      await edits.deleteContact(await device.contact('Sidonie'));
+      contacts.remove('Sidonie');
+      await syncAndCheck();
+    });
+  });
+}

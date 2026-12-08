@@ -165,6 +165,96 @@ void main() {
       expect(row['updatedAt'], localUpdatedAt);
     });
 
+    // Another device unlinked the friend and cleared the notes and service.
+    // The server sends the whole row, so null means cleared, not unknown.
+    test('a field the server sends as null is cleared here', () async {
+      final suffix = '${DateTime.now().microsecondsSinceEpoch}-cleared';
+      final profileId = 'profile-$suffix';
+      final contactId = 'contact-$suffix';
+      final recommendationId = 'rec-$suffix';
+      const localUpdatedAt = 1782036000000;
+      const remoteUpdatedAt = 1782043200000;
+
+      await database.upsertContact(
+        LocalContact(
+          id: contactId,
+          profileId: profileId,
+          name: 'Pat',
+          friendProfileId: 'friend-profile',
+          updatedAt: localUpdatedAt,
+        ),
+      );
+      await database.upsertRecommendation(
+        LocalRecommendation(
+          id: recommendationId,
+          profileId: profileId,
+          title: 'Slow Horses',
+          notes: 'From Sid',
+          service: 'Apple TV+',
+          updatedAt: localUpdatedAt,
+        ),
+      );
+
+      Map<String, Object?> update(
+        int sequence,
+        String entityType,
+        String entityId,
+        Map<String, Object?> payload,
+      ) => {
+        'operationId': 'update-$entityId',
+        'deviceId': 'remote-device',
+        'profileId': profileId,
+        'entityType': entityType,
+        'entityId': entityId,
+        'action': 'update',
+        'createdAt': remoteUpdatedAt,
+        'receivedAt': remoteUpdatedAt,
+        'sequence': sequence,
+        'payload': {
+          'id': entityId,
+          'profileId': profileId,
+          'updatedAt': remoteUpdatedAt,
+          ...payload,
+        },
+      };
+      final service = LocalSyncService(
+        database: database,
+        cursor: 0,
+        profileId: profileId,
+        syncClient: _buildSyncClient(
+          profileId: profileId,
+          responseBody: {
+            'success': true,
+            'cursor': 2,
+            'latestSequence': 2,
+            'hasMore': false,
+            'operations': [
+              update(1, 'contact', contactId, {
+                'name': 'Pat',
+                'friendProfileId': null,
+              }),
+              update(2, 'recommendation', recommendationId, {
+                'title': 'Slow Horses',
+                'mediaType': 'tv',
+                'notes': null,
+                'service': null,
+              }),
+            ],
+          },
+        ),
+      );
+
+      await service.pullAndApply();
+
+      final contact = (await database.getContacts(profileId: profileId)).single;
+      expect(contact.friendProfileId, isNull);
+      final recommendation = (await database.getRecommendations(
+        profileId: profileId,
+      )).single;
+      expect(recommendation.notes, isNull);
+      expect(recommendation.service, isNull);
+    });
+
     test(
       'pull result reports when server requires snapshot recovery',
       () async {

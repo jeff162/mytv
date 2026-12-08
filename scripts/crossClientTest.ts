@@ -58,6 +58,9 @@ const flutter = spawnToolAsync(
   [
     "test",
     "cross_client",
+    // One file at a time: the household sources setting is the server's,
+    // and a test changes it.
+    "--concurrency=1",
     `--dart-define=MYTV_CROSS_CLIENT_URL=${baseUrl}`,
     ...process.argv.slice(2),
   ],

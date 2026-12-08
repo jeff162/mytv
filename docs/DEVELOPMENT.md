@@ -294,8 +294,8 @@ Flutter suite from the repository root.
 `npm run test:cross-client` checks that changes made in one client reach the
 other: it starts the server's API on a throwaway database and runs
 `clients/flutter/cross_client/` against it, with Flutter's own sync code.
-Run it after changing sync, or what the server stores or sends for a show or
-recommendation. It needs both Node and Flutter, so it stays out of the hooks;
+Run it after changing sync, or what the server stores or sends for a show,
+recommendation, source or friend. It needs both Node and Flutter, so it stays out of the hooks;
 CI runs it on every push. Arguments go on to `flutter test`, for example
 `npm run test:cross-client -- --name "Flutter to web"`.
 
