@@ -19,21 +19,17 @@ working notes are in `notes/config-notes.md`, which is kept out of the repositor
 This work is spread over two files: this one for what every setup shares, and
 [laptop-provisioning.md](laptop-provisioning.md) for the desktop app. This is the order to build it in,
 and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
-`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1
-checks the desktop app's Caddy; 2 and 3 set up devices, on the server's link to Caddy and the QR code
-that are already built (the root certificate, its fingerprint, the address devices are given and the
-code for it; [architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a
+`--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Both
+steps build on the server's link to Caddy and the QR code, which are already built (the root
+certificate, its fingerprint, the address devices are given and the code for it;
+[architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a
 step when it is done.
 
-1. **Check the desktop app's Caddy on a Mac**
-   ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, and Caddy
-   starting and stopping with the app. Windows is checked. Done before the device steps so that they
-   are built and tested against the setup most households will have.
-2. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+1. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice, the hint in the unreachable message, and `--certificate-fingerprint` saying
-   whether the fingerprint matches the one the server remembers. Last of the device steps because it
-   matters only once devices rely on the ones before.
-3. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+   whether the fingerprint matches the one the server remembers. Comes before the guide because it
+   matters only once devices rely on the setup already built.
+2. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 

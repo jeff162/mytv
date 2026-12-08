@@ -10,9 +10,9 @@ This is the Windows and Mac household setup in [ADR-023](../decisions.md), wheth
 laptop or one that stays on. The headless Linux equivalent is built
 ([architecture.md](../architecture.md#headless-linux-server-packages)).
 
-Checking the bundled Caddy on a Mac is scheduled as part of the HTTPS work (Windows is checked), in the order in
-[https-setup.md → Build order](https-setup.md#build-order). The rest came up while deciding to keep the
-native builds and is not scheduled: the questions below need a design discussion before it is built.
+The bundled Caddy is checked on Windows and Mac ([below](#what-it-needs)). The rest came up while
+deciding to keep the native builds and is not scheduled: the questions below need a design discussion
+before it is built.
 
 ## What it needs
 
@@ -22,7 +22,7 @@ native builds and is not scheduled: the questions below need a design discussion
   bound to the laptop itself, so phones reach it only through HTTPS.
 - **The desktop package provides HTTPS by bundling Caddy**, which the server runs with the code the
   headless Linux packages use ([architecture.md](../architecture.md#desktop-app-electron)). Checked on
-  Windows:
+  Windows and Mac:
   - Caddy's `tls internal` tries to add its root certificate to the machine's trust store on first run,
     which needs administrator rights. The phones are what need to trust it, not the laptop, so the
     bundled config sets `skip_install_trust`, and no prompt appears.
@@ -32,8 +32,13 @@ native builds and is not scheduled: the questions below need a design discussion
   - The bundled Caddy has no admin interface on Windows (`admin off`); it starts with the app and stops
     when the app quits.
 
-  Still to check on a Mac, since WSL cannot: that no trust-store prompt appears, and that Caddy starts
-  with the app and stops when it quits.
+  - On a Mac, macOS also asks twice the first time, with different questions: whether MyTV may find
+    and connect to devices on the local network, which announcing its `.local` name needs, and, with
+    the firewall on, whether Caddy may accept incoming connections. Both need Allow, or phones cannot
+    find MyTV by name or reach the HTTPS address; the user guide says so. The bundled Caddy starts with
+    the app and stops when it quits. An Android phone reached the app from the desktop app's QR code,
+    tapping past the certificate warning as [setting up a device](https-setup.md#setting-up-a-device)
+    expects.
 
 ## Questions to settle
 

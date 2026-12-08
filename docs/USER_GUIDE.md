@@ -62,6 +62,10 @@ Your home network needs to be a private one too. In **Settings → Network & int
 
 5. Create a `.env` file in the opened directory (`~/Library/Application Support/MyTV`) (see [Configuration](#configuration)).
 
+### macOS Network Access
+
+The first time MyTV starts, macOS asks whether MyTV may find and connect to devices on your local network. Click **Allow**, so your phones can find MyTV by name. If the macOS firewall is on, it also asks whether Caddy, which gives phones the secure address they install the app from, may accept incoming network connections. Click **Allow** there too.
+
 ## Linux
 
 ## 1. Get an API key from TMDB
