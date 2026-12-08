@@ -55,6 +55,19 @@ class LocalConfigurationPage extends StatelessWidget {
   final VoidCallback onFetchTmdbKeyFromServer;
   final VoidCallback onManualSync;
 
+  /// Whether a Configuration field differs from the stored value, compared
+  /// the way Save stores it: trimmed, and an empty region saved as US.
+  bool _configChanged() {
+    String region(String value) {
+      final trimmed = value.trim().toUpperCase();
+      return trimmed.isEmpty ? 'US' : trimmed;
+    }
+
+    return deviceNameController.text.trim() != data.deviceName.trim() ||
+        tmdbApiKeyController.text.trim() != data.tmdbApiKey.trim() ||
+        region(tmdbWatchRegionController.text) != region(data.tmdbWatchRegion);
+  }
+
   @override
   Widget build(BuildContext context) {
     final session = data.session;
@@ -107,11 +120,24 @@ class LocalConfigurationPage extends StatelessWidget {
               decoration: myTvInputDecoration(context, hint: 'US'),
             ),
             const SizedBox(height: 24),
-            WideButton(
-              label: savingConfig ? 'Saving...' : 'Save Settings',
-              primary: true,
-              busy: savingConfig,
-              onPressed: savingConfig ? null : onSaveConfig,
+            // Enabled only while a field differs from what is stored, so it
+            // shows whether anything is waiting to be saved. Fetching or
+            // removing the key stores it at once and needs no save.
+            ListenableBuilder(
+              listenable: Listenable.merge([
+                deviceNameController,
+                tmdbApiKeyController,
+                tmdbWatchRegionController,
+              ]),
+              builder: (context, _) {
+                final changed = _configChanged();
+                return WideButton(
+                  label: savingConfig ? 'Saving...' : 'Save Settings',
+                  primary: true,
+                  busy: savingConfig,
+                  onPressed: savingConfig || !changed ? null : onSaveConfig,
+                );
+              },
             ),
           ],
         ),

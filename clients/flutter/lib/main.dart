@@ -2080,6 +2080,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         tmdbWatchRegion: tmdbWatchRegion,
       );
       _refreshSnapshot();
+      // Saving lasts until the page has the stored values, so Save
+      // Settings does not light up between the write and the reload.
+      await _snapshotFuture.then((_) {}, onError: (_) {});
       _showMessage('Device settings saved locally.');
     } finally {
       if (mounted) {
@@ -2252,6 +2255,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         final key = await _secureSettingsService.readTmdbApiKey();
         _tmdbApiKeyController.text = key ?? '';
         _refreshSnapshot();
+        // As in _saveConfig: the key is stored, so Save Settings stays off.
+        await _snapshotFuture.then((_) {}, onError: (_) {});
         _showMessage('TMDB API key copied from server.');
       } else if (result == TmdbKeyProvisioningResult.unavailable) {
         _showMessage('This server is not providing a TMDB API key.');
@@ -2276,8 +2281,12 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     await _deviceSettingsService.clearTmdbApiKey();
 
-    _tmdbApiKeyController.clear();
+    // The field empties once the page has the stored (empty) key, so Save
+    // Settings does not light up in between.
     _refreshSnapshot();
+    await _snapshotFuture.then((_) {}, onError: (_) {});
+    if (!mounted) return;
+    _tmdbApiKeyController.clear();
     _showMessage('TMDB API key removed from this device.');
   }
 

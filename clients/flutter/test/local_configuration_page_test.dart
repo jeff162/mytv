@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/home/home_snapshot.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
 import 'package:mytv_flutter/src/session/session_models.dart';
 import 'package:mytv_flutter/src/settings/local_configuration_page.dart';
+import 'package:mytv_flutter/src/theme/web_widgets.dart';
 
 void main() {
   testWidgets('local configuration shows household source mode from server', (
@@ -276,7 +277,57 @@ void main() {
     expect(find.text('Server per-profile sources'), findsOneWidget);
     expect(find.text('MyTV'), findsOneWidget);
   });
+
+  testWidgets('Save Settings is enabled only while a field differs from what '
+      'is stored', (tester) async {
+    _useLargeTestView(tester);
+    final deviceName = TextEditingController(text: 'Kitchen tablet');
+    final apiKey = TextEditingController(text: 'stored-key');
+    final region = TextEditingController(text: 'US');
+
+    await tester.pumpWidget(
+      _pageHarness(
+        tmdbApiKey: 'stored-key',
+        deviceNameController: deviceName,
+        tmdbApiKeyController: apiKey,
+        tmdbWatchRegionController: region,
+      ),
+    );
+    await _scrollToInPage(tester, find.text('Save Settings'));
+    expect(_saveEnabled(tester), isFalse);
+
+    deviceName.text = 'Den tablet';
+    await tester.pump();
+    expect(_saveEnabled(tester), isTrue);
+
+    // Back to the stored value: nothing to save again.
+    deviceName.text = ' Kitchen tablet ';
+    await tester.pump();
+    expect(_saveEnabled(tester), isFalse);
+
+    apiKey.text = 'typed-key';
+    await tester.pump();
+    expect(_saveEnabled(tester), isTrue);
+    apiKey.text = 'stored-key';
+
+    // Save upper-cases the region and stores an empty one as US.
+    region.text = 'us';
+    await tester.pump();
+    expect(_saveEnabled(tester), isFalse);
+    region.text = '';
+    await tester.pump();
+    expect(_saveEnabled(tester), isFalse);
+    region.text = 'CA';
+    await tester.pump();
+    expect(_saveEnabled(tester), isTrue);
+  });
 }
+
+bool _saveEnabled(WidgetTester tester) =>
+    tester
+        .widget<WideButton>(find.widgetWithText(WideButton, 'Save Settings'))
+        .onPressed !=
+    null;
 
 /// The TMDB key field is the only one on the page with buttons inside it.
 final _tmdbApiKeyField = find.byWidgetPredicate(
@@ -334,6 +385,9 @@ Widget _pageHarness({
   ValueChanged<DiscoveredServer>? onServerSelected,
   VoidCallback? onFetchTmdbKeyFromServer,
   TextEditingController? serverUrlController,
+  TextEditingController? deviceNameController,
+  TextEditingController? tmdbApiKeyController,
+  TextEditingController? tmdbWatchRegionController,
   VoidCallback? onConnectToServer,
 }) {
   return MaterialApp(
@@ -351,7 +405,7 @@ Widget _pageHarness({
         recommendations: const [],
         contacts: const [],
         config: ClientAppConfig.defaults,
-        tmdbApiKey: '',
+        tmdbApiKey: tmdbApiKey,
         tmdbWatchRegion: 'US',
         deviceName: 'Kitchen tablet',
         session: SessionBootstrapResult(
@@ -369,9 +423,12 @@ Widget _pageHarness({
       ),
       serverUrlController:
           serverUrlController ?? TextEditingController(text: serverBaseUrl),
-      deviceNameController: TextEditingController(text: 'Kitchen tablet'),
-      tmdbApiKeyController: TextEditingController(text: tmdbApiKey),
-      tmdbWatchRegionController: TextEditingController(),
+      deviceNameController:
+          deviceNameController ?? TextEditingController(text: 'Kitchen tablet'),
+      tmdbApiKeyController:
+          tmdbApiKeyController ?? TextEditingController(text: tmdbApiKey),
+      tmdbWatchRegionController:
+          tmdbWatchRegionController ?? TextEditingController(),
       discoveredServers: discoveredServers,
       discoveringServers: false,
       savingConfig: false,
