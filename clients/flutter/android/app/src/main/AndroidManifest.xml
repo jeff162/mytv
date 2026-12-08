@@ -1,8 +1,14 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Auto Backup stays on, since without a household server it is the
+         only automatic copy of the data. The rules leave out only the
+         encrypted TMDB key, which a restore could not read (see
+         res/xml/backup_rules.xml). -->
     <application
         android:label="mytv_flutter"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

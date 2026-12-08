@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Auto Backup on Android 11 and earlier (android:fullBackupContent). Everything is backed up
+     except flutter_secure_storage's files: they hold the TMDB key encrypted with an Android
+     Keystore key, which backups never include, so a restored copy could not be read. After a
+     restore the key is fetched from the server or entered again. data_extraction_rules.xml has
+     the same exclusions for Android 12 and later. -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="FlutterSecureStorage.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration.xml" />
+    <exclude domain="sharedpref" path="FlutterSecureStorageConfiguration:FlutterSecureStorage.xml" />
+</full-backup-content>
