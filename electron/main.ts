@@ -24,6 +24,8 @@ import {
   portClaim,
   type InstanceOwnership,
 } from "../shared/instanceLock";
+import messages from "../shared/messages.json";
+import { qrCodeSvg } from "../shared/qrCode";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -42,6 +44,7 @@ let mainWindow: BrowserWindow | null = null;
 let startupViewReady = false;
 let pendingStartupLogs: Array<{ message: string; type: string }> = [];
 let currentPort: number | null = null;
+let serverStarted = false;
 let releaseInstance = () => {};
 let pendingWindowState: {
   heading?: string;
@@ -202,6 +205,11 @@ async function getPort(): Promise<number> {
   });
 }
 
+// For text placed in the window's markup.
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
 function createWindow() {
   startupViewReady = false;
   pendingStartupLogs = [];
@@ -278,7 +286,31 @@ function createWindow() {
             settings.style.display = opening && name === 'settings' ? 'block' : 'none';
             log.style.display = opening && name === 'log' ? 'flex' : 'none';
             document.getElementById('log-button').textContent = log.style.display === 'none' ? 'Show Debug Log' : 'Hide Debug Log';
+            showDeviceSetup();
           }
+
+          // The QR code another device scans to open MyTV, from the server's GET /api/https. Asked for
+          // again on focus and every half minute, since Caddy may start, or make its certificate,
+          // after the window first asks. Hidden while Settings or the log is open, which need the room.
+          let deviceSetup = null;
+          function showDeviceSetup() {
+            const panelOpen = document.getElementById('settings-container').style.display !== 'none'
+              || document.getElementById('log-container').style.display !== 'none';
+            document.getElementById('device-setup').style.display = deviceSetup && !panelOpen ? 'flex' : 'none';
+          }
+          async function refreshDeviceSetup() {
+            deviceSetup = await ipcRenderer.invoke('device-setup');
+            if (deviceSetup) {
+              // The SVG is drawn in the main process from the address alone.
+              document.getElementById('device-setup-code').innerHTML = deviceSetup.svg;
+              document.getElementById('device-setup-address').textContent = deviceSetup.address;
+              document.getElementById('device-setup-sha256').textContent = deviceSetup.sha256 || '';
+              document.getElementById('device-setup-fingerprint').style.display = deviceSetup.sha256 ? 'block' : 'none';
+            }
+            showDeviceSetup();
+          }
+          window.addEventListener('focus', refreshDeviceSetup);
+          setInterval(refreshDeviceSetup, 30000);
 
           let loadedValues = {};
           let settingsByKey = {};
@@ -468,6 +500,7 @@ function createWindow() {
                   detailLink.onclick = null;
                 }
               }
+              if (payload.detailUrl) refreshDeviceSetup();
             });
             const state = await ipcRenderer.invoke('settings-load');
             renderSettings(state);
@@ -479,6 +512,18 @@ function createWindow() {
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
           <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
+          <div id="device-setup" style="display: none; margin: 0 0 16px 0; gap: 16px; align-items: center; text-align: left; max-width: 560px; user-select: text;">
+            <div id="device-setup-code" style="width: 132px; height: 132px; flex: 0 0 auto; border-radius: 6px; overflow: hidden;"></div>
+            <div style="font-size: 12px; color: #a1a1aa; line-height: 1.45;">
+              <div style="font-size: 13px; font-weight: 600; color: #fafafa; margin-bottom: 2px;">${escapeHtml(messages.deviceSetupTitle)}</div>
+              <div>${escapeHtml(messages.deviceSetupScan)}</div>
+              <div id="device-setup-address" style="margin-top: 4px; color: #fafafa; font-family: monospace; font-size: 13px; word-break: break-all;"></div>
+              <div id="device-setup-fingerprint" style="display: none; margin-top: 8px;">
+                Certificate fingerprint, to compare with the one a device shows for the certificate it installed:
+                <div id="device-setup-sha256" style="font-family: monospace; font-size: 11px; color: #d4d4d8; word-break: break-all;"></div>
+              </div>
+            </div>
+          </div>
           <p id="tmdb-missing" style="display: none; margin: 0 0 14px 0; font-size: 13px; color: #fbbf24;">Add TMDB key to enable searching for shows and movies.</p>
           <div style="display: flex; gap: 10px;">
             <button onclick="require('electron').ipcRenderer.send('open-data-dir')" style="${BUTTON_STYLE}">Open Data Directory</button>
@@ -611,6 +656,31 @@ ipcMain.on("restart-app", () => {
   app.exit(0);
 });
 
+// What the window shows for setting up another device: the server's `GET /api/https`, asked over
+// loopback like any other client, with the QR code drawn here. Null until the server has started,
+// and when it gives no address for the Flutter build.
+ipcMain.handle("device-setup", async () => {
+  if (!serverStarted || currentPort === null) return null;
+  try {
+    const response = await fetch(`http://127.0.0.1:${currentPort}/api/https`, {
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!response.ok) return null;
+    const info = (await response.json()) as {
+      certificate: { sha256: string } | null;
+      flutterWebAddress: string | null;
+    };
+    if (!info.flutterWebAddress) return null;
+    return {
+      address: info.flutterWebAddress,
+      svg: qrCodeSvg(info.flutterWebAddress),
+      sha256: info.certificate?.sha256 ?? null,
+    };
+  } catch {
+    return null;
+  }
+});
+
 ipcMain.on("open-external-url", (_event, url: string) => {
   if (typeof url === "string" && url.startsWith("http")) {
     shell.openExternal(url).catch(() => {});
@@ -688,6 +758,7 @@ async function startApp() {
       // helper that reaches db.ts through its imports) runs before startApp, and opened `mytv.db` in
       // whatever folder the app was started from instead of the data folder.
       await import("../server");
+      serverStarted = true;
       const mdnsUrl = `http://${getMdnsHost()}:${PORT}`;
       sendWindowState({
         heading: "MyTV running",

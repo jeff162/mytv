@@ -7,6 +7,7 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../generated/app_metadata.dart';
+import '../generated/shared_messages.dart';
 import '../home/home_snapshot.dart';
 import '../home/page_header.dart';
 import '../legal/mytv_legal.dart';
@@ -34,6 +35,7 @@ class SettingsTab extends StatelessWidget {
     required this.webBuildUpdate,
     this.onOpenStorageRisk,
     this.onOpenCertificatePanel,
+    this.onOpenDeviceSetup,
     this.profileButton,
   });
 
@@ -78,6 +80,10 @@ class SettingsTab extends StatelessWidget {
   /// Opens the panel for installing the server's certificate. Null when the
   /// server's Caddy has none, which hides the button.
   final VoidCallback? onOpenCertificatePanel;
+
+  /// Opens the QR code another device scans to open MyTV; null hides it, when
+  /// the server gives no HTTPS address for the web build.
+  final VoidCallback? onOpenDeviceSetup;
   final Widget? profileButton;
 
   @override
@@ -170,6 +176,14 @@ class SettingsTab extends StatelessWidget {
             icon: Icons.verified_user_outlined,
             label: 'Server Certificate',
             onPressed: onOpenCertificatePanel,
+          ),
+        ],
+        if (onOpenDeviceSetup case final onOpenDeviceSetup?) ...[
+          const SizedBox(height: 12),
+          WideButton(
+            icon: Icons.qr_code_2,
+            label: SharedMessages.deviceSetupTitle,
+            onPressed: onOpenDeviceSetup,
           ),
         ],
         const SizedBox(height: 48),

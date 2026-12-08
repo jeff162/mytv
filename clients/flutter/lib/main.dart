@@ -22,6 +22,7 @@ import 'src/device/native_share.dart';
 import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
 import 'src/https/certificate_panel_page.dart';
+import 'src/https/device_setup_dialog.dart';
 import 'src/https/server_certificate.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
@@ -204,10 +205,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   // Whether the browser promised to keep the web build's storage; always
   // true natively, and null until the browser answers.
   bool? _storageKept;
-  // The certificate of the configured server's Caddy, which the certificate
-  // panel offers, and the address it was asked of. Null when there is none.
+  // What the configured server says about its HTTPS (`_checkServerHttps`),
+  // and the server address it was asked of: its Caddy's certificate, which
+  // the certificate panel offers, and the web build's HTTPS address, which
+  // Settings shows as a QR code. Each is null when there is none.
   ServerCertificate? _serverCertificate;
-  String? _certificateAskedOf;
+  String? _deviceSetupAddress;
+  String? _httpsAskedOf;
   bool _refreshingShowData = false;
   bool _exporting = false;
   bool _importing = false;
@@ -370,7 +374,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       // A Home Screen app is mostly resumed rather than started, so a new
       // build is looked for here too.
       unawaited(_webBuildUpdate.check());
-      _certificateAskedOf = null;
+      _httpsAskedOf = null;
     }
   }
 
@@ -2722,7 +2726,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
         final data = snapshot.data!;
         _lastSnapshot = data;
-        _checkServerCertificate(data.config.serverBaseUrl);
+        _checkServerHttps(data.config.serverBaseUrl);
         _signalHomeRebuilt();
         // While a reload runs, the builder still has the previous snapshot,
         // whose settings may be out of date (a just-changed server address).
@@ -2809,6 +2813,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
             onDestinationSelected: (index) {
               setState(() {
                 _selectedTabIndex = index;
+                // Opening Settings asks the server about its HTTPS again, as
+                // the web's Settings does, so an answer missed at launch
+                // (the server was unreachable) does not hide its entries
+                // until the next resume.
+                if (index == _settingsTabIndex) _httpsAskedOf = null;
                 // Share mode belongs to the Library page, as on the web.
                 _libraryShareSelection = null;
                 _search = (profileId: null, text: '');
@@ -3489,6 +3498,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   static const _recsTabIndex = 2;
+  static const _settingsTabIndex = 3;
 
   void _onHouseholdInboxChanged() {
     if (mounted) setState(() {});
@@ -3784,31 +3794,53 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onOpenCertificatePanel: _serverCertificate == null
           ? null
           : () => _openCertificatePanel(forInstall: false),
+      onOpenDeviceSetup: _deviceSetupAddress == null ? null : _openDeviceSetup,
     );
   }
 
-  /// Asks the configured server for its Caddy's certificate, once for each
-  /// address and again when the app is resumed, since the server may have
-  /// a new one. Called while building; the answer comes with a rebuild.
-  void _checkServerCertificate(String serverBaseUrl) {
-    if (serverBaseUrl == _certificateAskedOf) return;
-    _certificateAskedOf = serverBaseUrl;
+  /// Asks the configured server for its Caddy's certificate and the web
+  /// build's HTTPS address, once for each server address and again when the
+  /// app is resumed or Settings is opened, since the server may have a new
+  /// certificate or have been unreachable before. Called while building; the
+  /// answer comes with a rebuild.
+  void _checkServerHttps(String serverBaseUrl) {
+    if (serverBaseUrl == _httpsAskedOf) return;
+    _httpsAskedOf = serverBaseUrl;
     if (serverBaseUrl.trim().isEmpty) {
       _serverCertificate = null;
+      _deviceSetupAddress = null;
       return;
     }
     unawaited(() async {
-      ServerCertificate? found;
+      ServerHttps? found;
       try {
-        found = await ServerCertificate.fetch(
+        found = await ServerHttps.fetch(
           await _serverConnectionService.settledClient(),
         );
       } catch (error) {
-        debugPrint('Reading the server certificate failed: $error');
+        debugPrint('Reading the server\'s HTTPS failed: $error');
       }
-      if (!mounted || _certificateAskedOf != serverBaseUrl) return;
-      setState(() => _serverCertificate = found);
+      if (!mounted || _httpsAskedOf != serverBaseUrl) return;
+      setState(() {
+        _serverCertificate = found?.certificate;
+        _deviceSetupAddress = found?.flutterWebAddress;
+      });
     }());
+  }
+
+  void _openDeviceSetup() {
+    final address = _deviceSetupAddress;
+    if (address == null) return;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierColor: Colors.black38,
+        builder: (context) => DeviceSetupDialog(
+          address: address,
+          hasCertificate: _serverCertificate != null,
+        ),
+      ),
+    );
   }
 
   /// The first screen links to the certificate panel only in a browser on

@@ -25,9 +25,15 @@ import os from "os";
 import path from "path";
 import readline from "readline/promises";
 
+import { qrCodeForTerminal } from "../shared/qrCode";
 import { caddyLink } from "./bundledCaddy";
 import { buildCaddyfile, readHttpsSettings } from "./caddy";
-import { fingerprintMatches, readRootCertificate, type RootCertificate } from "./caddyLink";
+import {
+  fingerprintMatches,
+  flutterWebUrl,
+  readRootCertificate,
+  type RootCertificate,
+} from "./caddyLink";
 import { systemdUnitForThisProcess } from "./systemdUnit";
 
 // As server/db.ts works it out, which this module runs before.
@@ -93,25 +99,39 @@ async function askForFingerprint(): Promise<string> {
   }
 }
 
+// The code a phone scans to open the Flutter build, the same address `GET /api/https` gives, for a
+// server with no screen or browser nearby.
+async function qrCode(): Promise<string> {
+  const address = await flutterWebUrl(caddyLink(dataDir), readHttpsSettings());
+  if (!address) {
+    throw new Error(
+      "Caddy is not serving the phone app over HTTPS, so there is no address to give phones. `--caddyfile` prints the sites it needs.",
+    );
+  }
+  return `${qrCodeForTerminal(address)}\n${address}\n`;
+}
+
 const CHECK_CERTIFICATE = "--check-certificate";
 
 const OPTIONS: Record<string, () => string | Promise<string>> = {
   "--caddyfile": () => buildCaddyfile(readHttpsSettings()),
   "--certificate-fingerprint": certificateFingerprint,
   [CHECK_CERTIFICATE]: checkCertificate,
+  "--qr-code": qrCode,
   "--systemd-unit": systemdUnitForThisProcess,
 };
 
 function usage(): string {
   const command = process.env.MYTV_COMMAND ? "mytv" : "node server.ts";
   return [
-    `Usage: ${command} [--server | --caddyfile | --certificate-fingerprint | --check-certificate [fingerprint] | --systemd-unit | --help]`,
+    `Usage: ${command} [--server | --caddyfile | --certificate-fingerprint | --check-certificate [fingerprint] | --qr-code | --systemd-unit | --help]`,
     "",
     "  --server                   start the server",
     "  --caddyfile                print the Caddyfile for a Caddy of your own",
     "  --certificate-fingerprint  print the fingerprint of Caddy's root certificate",
     "  --check-certificate        say whether a fingerprint copied from a device is that",
     "                             certificate's (asked for when not given)",
+    "  --qr-code                  print the code a phone scans to open the phone app",
     "  --systemd-unit             print a systemd unit that starts the server at boot",
     "  --help                     show this",
     "",

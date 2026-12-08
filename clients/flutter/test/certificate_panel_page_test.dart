@@ -52,6 +52,37 @@ void main() {
     );
   });
 
+  test('the web build\'s address is read beside the certificate', () {
+    final both = ServerHttps.parse({
+      'certificate': {
+        'name': 'Caddy Local Authority - 2026 ECC Root',
+        'sha256': 'AB:CD',
+        'sha1': '12:34',
+        'expires': '2036-10-14T03:30:30.000Z',
+      },
+      'flutterWebAddress': 'https://tv.home.arpa:3001',
+    }, downloadUrl: _downloadUrl);
+    expect(both?.certificate?.sha256, 'AB:CD');
+    expect(both?.flutterWebAddress, 'https://tv.home.arpa:3001');
+    // An address with no certificate: a Caddy whose certificates devices
+    // already trust.
+    final addressOnly = ServerHttps.parse({
+      'certificate': null,
+      'flutterWebAddress': 'https://tv.home.arpa:3001',
+    }, downloadUrl: _downloadUrl);
+    expect(addressOnly?.certificate, isNull);
+    expect(addressOnly?.flutterWebAddress, 'https://tv.home.arpa:3001');
+    final neither = ServerHttps.parse({
+      'certificate': null,
+      'flutterWebAddress': null,
+    }, downloadUrl: _downloadUrl);
+    expect(neither?.flutterWebAddress, isNull);
+    expect(
+      ServerHttps.parse('not an answer', downloadUrl: _downloadUrl),
+      isNull,
+    );
+  });
+
   test('each kind of device starts at its own steps', () {
     expect(defaultCertificateDeviceId(TargetPlatform.iOS), 'iphone');
     expect(defaultCertificateDeviceId(TargetPlatform.android), 'android');

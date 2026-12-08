@@ -14,5 +14,9 @@
   "backupHashMissing": "Backup is missing its integrity hash — the file may have been modified.",
   "backupHashMismatch": "Backup integrity check failed — the file may be corrupt or modified.",
   "backupUnreadableTitle": "This backup holds a title MyTV can't read.",
-  "backupRatingInvalid": "This backup can't be restored: rating must be a whole number from 0 to {maxRating}."
+  "backupRatingInvalid": "This backup can't be restored: rating must be a whole number from 0 to {maxRating}.",
+  "deviceSetupTitle": "Set Up Another Device",
+  "deviceSetupScan": "Scan this code and follow the link to install the app.",
+  "deviceSetupWarning": "The browser will warn about this server. Continue past the warning to the page: MyTV has instructions on how to install the certificate.",
+  "deviceSetupAddress": "Server's address:"
 }

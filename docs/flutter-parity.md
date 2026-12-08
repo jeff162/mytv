@@ -193,6 +193,8 @@ Primary Flutter surfaces:
 | Local Configuration | The web has no equivalent. | intentional | Device name, server connection, TMDB key and sync controls belong to the installed app. The page follows the web's Manage Data layout (`UtilityPage` in `lib/src/theme/web_widgets.dart`). |
 | Manage Sources | Opens the Sources page. | matched | The same page as Library's button; its own rows are under Sources Page. |
 | Manage Data | Opens the import/export manager. | matched | Opens Flutter's Manage Data page; its own rows are under Manage Data Page. |
+| Server Certificate | Shown when the server's Caddy has a certificate; opens the certificate panel. | matched | `CertificatePanelPage`, with the web's text from `shared/certificate-panel.json` (see [architecture](architecture.md#local-app-hosting-household-instance)). |
+| Set Up Another Device | Shown when the server gives an HTTPS address for the Flutter build; opens a dialog with the QR code for it, the address as text, and the note about the browser's warning when there is a certificate. | matched | `DeviceSetupDialog`, with the web's text from `shared/messages.json`. Shown on a phone too, so a device already set up can set up the next. |
 | About | A grey About pill at the foot of the page opens the About dialog: app icon, server name and host, name, version and build, copyright and license, the TMDB notice with a link, View on GitHub, Close. | intentional | Ported, showing the server name only while connected and the configured server's host where the web shows its own. Links open in the device's browser (`url_launcher`), with a message if none can. Intentional difference: a View licenses button under View on GitHub, because Flutter must show its bundled packages' licenses. |
 
 ## Sources Page

@@ -22,8 +22,10 @@ import NeedsServer from "./components/NeedsServer";
 import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
 import CertificatePanel from "./components/CertificatePanel";
+import DeviceSetupPanel from "./components/DeviceSetupPanel";
 import { api } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
+import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { AccountSettings, ServerCertificate } from "./lib/types";
 import {
   Tv,
@@ -44,6 +46,7 @@ import {
   ExternalLink,
   Home,
   ShieldCheck,
+  QrCode,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 
@@ -200,9 +203,12 @@ function Settings({
   const [isDataManagerOpen, setIsDataManagerOpen] = useState(false);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isCertificateOpen, setIsCertificateOpen] = useState(false);
+  const [isDeviceSetupOpen, setIsDeviceSetupOpen] = useState(false);
   // The certificate of the server's Caddy; null hides Server Certificate (no Caddy authority, or
   // the server could not be reached when Settings opened).
   const [certificate, setCertificate] = useState<ServerCertificate | null>(null);
+  // The Flutter build's HTTPS address; null hides Set Up Another Device, for the same reasons.
+  const [deviceSetupAddress, setDeviceSetupAddress] = useState<string | null>(null);
   const [householdConfirm, setHouseholdConfirm] = useState<null | "enable" | "disable">(null);
   const [householdSaving, setHouseholdSaving] = useState(false);
 
@@ -210,8 +216,16 @@ function Settings({
     let current = true;
     api
       .getHttps()
-      .then((info) => current && setCertificate(info.certificate))
-      .catch(() => current && setCertificate(null));
+      .then((info) => {
+        if (!current) return;
+        setCertificate(info.certificate);
+        setDeviceSetupAddress(info.flutterWebAddress);
+      })
+      .catch(() => {
+        if (!current) return;
+        setCertificate(null);
+        setDeviceSetupAddress(null);
+      });
     return () => {
       current = false;
     };
@@ -354,6 +368,16 @@ function Settings({
             Server Certificate
           </button>
         )}
+
+        {deviceSetupAddress && (
+          <button
+            onClick={() => setIsDeviceSetupOpen(true)}
+            className="w-full flex items-center justify-center gap-3 bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 py-4 rounded-2xl font-bold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+          >
+            <QrCode size={20} />
+            {SHARED_MESSAGES.deviceSetupTitle}
+          </button>
+        )}
       </div>
 
       <div className="mt-12 flex justify-center">
@@ -436,6 +460,16 @@ function Settings({
             <CertificatePanel
               certificate={certificate}
               onClose={() => setIsCertificateOpen(false)}
+            />
+          </Portal>
+        )}
+
+        {isDeviceSetupOpen && deviceSetupAddress && (
+          <Portal>
+            <DeviceSetupPanel
+              address={deviceSetupAddress}
+              hasCertificate={certificate !== null}
+              onClose={() => setIsDeviceSetupOpen(false)}
             />
           </Portal>
         )}

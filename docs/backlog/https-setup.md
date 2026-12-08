@@ -20,21 +20,20 @@ This work is spread over two files: this one for what every setup shares, and
 [laptop-provisioning.md](laptop-provisioning.md) for the desktop app. This is the order to build it in,
 and the reason each step is where it is. Caddy's config already comes from `.env`, printed by
 `--caddyfile` ([architecture.md](../architecture.md#local-app-hosting-household-instance)). Step 1
-checks the desktop app's Caddy; 2 to 4 set up devices, on the server's link to Caddy that is already
-built (the root certificate, its fingerprint and the address devices are given;
-[architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a step when it is
-done.
+checks the desktop app's Caddy; 2 and 3 set up devices, on the server's link to Caddy and the QR code
+that are already built (the root certificate, its fingerprint, the address devices are given and the
+code for it; [architecture.md](../architecture.md#local-app-hosting-household-instance)). Remove a
+step when it is done.
 
 1. **Check the desktop app's Caddy on a Mac**
    ([laptop-provisioning.md](laptop-provisioning.md#what-it-needs)): `skip_install_trust`, and Caddy
    starting and stopping with the app. Windows is checked. Done before the device steps so that they
    are built and tested against the setup most households will have.
-2. **The QR code** in the desktop app's window and in Settings on the server's own machine.
-3. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
+2. **When Caddy's certificate changes** ([below](#when-caddys-certificate-changes)): remember the
    fingerprint, the notice, the hint in the unreachable message, and `--certificate-fingerprint` saying
    whether the fingerprint matches the one the server remembers. Last of the device steps because it
    matters only once devices rely on the ones before.
-4. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
+3. **The written guide** ([setup guide](#setup-guide)). Written last because by then much of it is
    "run `--caddyfile`" and "scan the QR code", and the rest is DNS and the choice between the two
    setups.
 
@@ -62,7 +61,7 @@ Write a "HTTPS with Caddy" guide (README or `DEVELOPMENT.md`) from the notes: ch
 setups, the DNS record and how to find the router's setting, the Caddyfile, and installing the
 certificate. The notes' Caddy section is not written yet.
 
-An idea from the notes for later: Settings on the server's machine, beside the QR code, could show the
+An idea from the notes for later: Set Up Another Device in Settings, beside the QR code, could show the
 exact DNS record needed and a link to a web search for the user's router model with terms such as "custom local DNS
 record", which covers the hardest step without the app knowing how any router works.
 
@@ -91,16 +90,10 @@ check the user can see.
 
 ### Getting to the app: a QR code
 
-The desktop app's window, and the React app's Settings on the server's own machine, show a QR code for
-the Flutter build's HTTPS address, so a phone scans it rather than typing an address. It is generated
-each time it is shown, from the address `GET /api/https` gives
-([architecture.md](../architecture.md#local-app-hosting-household-instance)). Android before 12 does
-not resolve `.local` names, so such a phone needs the DNS record.
-
-The address is also printed as text under the code, for a phone that cannot scan it and so the owner
-can see where the code points. A separate HTTPS address line in the desktop app's window was
-considered and dropped in favor of this: the text and the code show the same address from the same
-place.
+Built ([architecture.md](../architecture.md#local-app-hosting-household-instance)): Set Up Another
+Device in Settings in both apps, on any device, and the desktop app's window show a QR code for the
+Flutter build's HTTPS address, and `--qr-code` prints it. Android before 12 does not resolve `.local`
+names, so such a phone needs the DNS record.
 
 ### Installing the certificate
 
@@ -109,13 +102,7 @@ The panel and its links are built
 `shared/certificate-panel.json`. Its steps were checked on devices and worked as written: on an
 iPhone, trusting the certificate before Add to Home Screen gives the installed app MyTV's icon, and
 Caddy's certificate for the `.local` name works. On Android, once the certificate is installed and
-the page reloaded, Chrome offers to install the app, and the install runs from the Home Screen. Not
-built:
-
-- **The fingerprint in the desktop app's window**, beside the QR code, as a second place to read it on
-  the server's machine besides `--certificate-fingerprint`. On a first visit the panel arrives over the
-  connection in question, so a certificate swapped on the way could come with a matching page; the
-  fingerprint read on the server is what a careful user compares.
+the page reloaded, Chrome offers to install the app, and the install runs from the Home Screen.
 
 Not scheduled: **guarding the order.** Chrome refuses to register a service worker on a page with a
 certificate error, so a failed registration on an HTTPS page could make the link a prominent notice

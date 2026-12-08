@@ -7,6 +7,55 @@ import 'package:flutter/foundation.dart';
 
 import '../server/server_connection_service.dart';
 
+/// What `GET /api/https` (server/routes/https.ts) says about the household
+/// server's HTTPS: its Caddy's certificate, and the web build's HTTPS address,
+/// which Settings shows as a QR code for setting up another device.
+@immutable
+class ServerHttps {
+  const ServerHttps({this.certificate, this.flutterWebAddress});
+
+  /// Null when the server's Caddy has no certificate authority (the Tailscale
+  /// setup, or no Caddy).
+  final ServerCertificate? certificate;
+
+  /// Null when Caddy serves the web build at no HTTPS address.
+  final String? flutterWebAddress;
+
+  /// What the server says through [client], or null when it cannot be reached
+  /// or the answer is not that shape.
+  static Future<ServerHttps?> fetch(ServerClient client) async {
+    try {
+      final response = await client.httpClient
+          .get(client.uri('/api/https'))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) return null;
+      return parse(
+        jsonDecode(response.body),
+        downloadUrl: client.uri('/api/https/caddy-root-certificate'),
+      );
+    } catch (error) {
+      debugPrint('Reading the server\'s HTTPS failed: $error');
+      return null;
+    }
+  }
+
+  /// Null unless [json] is the answer of `GET /api/https`.
+  @visibleForTesting
+  static ServerHttps? parse(Object? json, {required Uri downloadUrl}) {
+    if (json is! Map) return null;
+    final address = json['flutterWebAddress'];
+    return ServerHttps(
+      certificate: ServerCertificate.parse(
+        json['certificate'],
+        downloadUrl: downloadUrl,
+      ),
+      flutterWebAddress: address is String && address.isNotEmpty
+          ? address
+          : null,
+    );
+  }
+}
+
 /// The root certificate of the Caddy serving the household server's HTTPS
 /// address, which each device installs and trusts before it installs the web
 /// build from that address (docs/backlog/https-setup.md). The server reads it
@@ -27,27 +76,6 @@ class ServerCertificate {
   final String sha1;
   final DateTime expires;
   final Uri downloadUrl;
-
-  /// What `GET /api/https` says through [client], or null when the server's
-  /// Caddy has no certificate authority (the Tailscale setup, or no Caddy),
-  /// the server cannot be reached, or the answer is not that shape.
-  static Future<ServerCertificate?> fetch(ServerClient client) async {
-    try {
-      final response = await client.httpClient
-          .get(client.uri('/api/https'))
-          .timeout(const Duration(seconds: 5));
-      if (response.statusCode != 200) return null;
-      final json = jsonDecode(response.body);
-      if (json is! Map) return null;
-      return parse(
-        json['certificate'],
-        downloadUrl: client.uri('/api/https/caddy-root-certificate'),
-      );
-    } catch (error) {
-      debugPrint('Reading the server certificate failed: $error');
-      return null;
-    }
-  }
 
   /// Null unless [certificate] is the `certificate` of `GET /api/https`.
   @visibleForTesting

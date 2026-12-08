@@ -26,6 +26,7 @@ dependencies:
   sqflite_common_ffi_web: ^1.2.0
   web: ^1.1.2
   material_ui: ^1.11.0
+  qr: ^4.0.1
 
 dev_dependencies:
   flutter_test:
