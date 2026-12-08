@@ -786,3 +786,37 @@ test("a full Replace from another system makes this server a new system", async 
     assert.notEqual(renewed, "another-install");
   });
 });
+
+test("a full Replace brings the Caddy root its devices trust; a Merge keeps this server's", async () => {
+  await withApp(async (baseUrl) => {
+    const { rememberCaddyRoot, rememberedCaddyRoot } = await import("../caddyRootChange");
+    const oldMachine =
+      "9C:04:6C:1D:F0:0B:52:74:51:63:51:B6:67:75:28:02:31:06:D5:3F:2D:89:26:6A:01:75:B3:CE:6B:0B:88:60";
+    const freshInstall =
+      "2E:4D:56:AA:CF:38:C1:1B:95:62:E5:DC:57:FB:E3:93:B3:6D:66:49:87:D1:7B:C6:7C:52:40:E2:EF:E6:43:18";
+    const profileId = await createProfileWithShow(baseUrl);
+    rememberCaddyRoot(oldMachine);
+    const exportResponse = await fetch(`${baseUrl}/api/export?type=full`, {
+      headers: { "x-profile-id": profileId },
+    });
+    const { integrityHash: _, ...exported } = await exportResponse.json();
+    assert.equal(exported.caddyRootSha256, oldMachine);
+    const signed = (payload: object) => ({
+      ...payload,
+      integrityHash: computeIntegrityHash(payload),
+    });
+    const restore = async (backup: unknown, strategy: string) => {
+      const response = await importBackup(baseUrl, profileId, { backup, strategy });
+      assert.equal(response.status, 200, await response.clone().text());
+    };
+
+    // The backup restored on a fresh install, whose Caddy made its own authority.
+    rememberCaddyRoot(freshInstall);
+    await restore(signed(exported), "additive");
+    assert.equal(rememberedCaddyRoot(), freshInstall);
+    await restore(signed({ ...exported, caddyRootSha256: null }), "replace");
+    assert.equal(rememberedCaddyRoot(), freshInstall);
+    await restore(signed(exported), "replace");
+    assert.equal(rememberedCaddyRoot(), oldMachine);
+  });
+});

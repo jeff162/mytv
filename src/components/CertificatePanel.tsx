@@ -3,11 +3,10 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// How to install and trust the server's certificate on each kind of device
-// (docs/backlog/https-setup.md → "Installing the certificate"). The same panel as Flutter's
-// `CertificatePanelPage`, with its text from shared/certificate-panel.json. Opened from Settings,
-// where MyTV is already in use, so it stops at trusting the certificate rather than going on to
-// installing MyTV.
+// How to install and trust the server's certificate on each kind of device. The same panel as
+// Flutter's `CertificatePanelPage`, with its text from shared/certificate-panel.json. Opened from
+// Settings, where MyTV is already in use, so it stops at trusting the certificate rather than going
+// on to installing MyTV.
 
 import React, { useState } from "react";
 import { ChevronLeft, Download } from "lucide-react";
@@ -66,6 +65,14 @@ export default function CertificatePanel({
 
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-lg mx-auto p-6 space-y-6">
+          {certificate.changed && (
+            <p
+              role="note"
+              className="text-sm leading-relaxed font-semibold rounded-2xl p-4 bg-amber-50 text-amber-800 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:border-amber-900"
+            >
+              {panel.changedNote}
+            </p>
+          )}
           <p className={body}>{panel.whatItIs}</p>
           <p className="text-sm leading-relaxed rounded-2xl p-4 bg-amber-50 text-amber-700 border border-amber-100 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-900">
             {panel.whatTrustingMeans}

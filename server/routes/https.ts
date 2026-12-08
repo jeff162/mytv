@@ -5,13 +5,15 @@
 
 // Caddy's root certificate and the Flutter build's HTTPS address, for setting up devices
 // (server/caddyLink.ts). The browser cannot reach Caddy's admin interface or data, so the server
-// reads them and passes the answers on.
+// reads them and passes the answers on. `changed` says the certificate is not the one devices were
+// given, until the user acknowledges it (server/caddyRootChange.ts).
 
 import { Router } from "express";
 
 import { caddyLink } from "../bundledCaddy";
 import { readHttpsSettings, type CaddyLink } from "../caddy";
-import { flutterWebUrl, readRootCertificate } from "../caddyLink";
+import { flutterWebUrl } from "../caddyLink";
+import { readCaddyRoot, rememberCaddyRoot } from "../caddyRootChange";
 import { DATA_DIR } from "../db";
 
 const router = Router();
@@ -26,7 +28,9 @@ function link(): CaddyLink | null {
 }
 
 // Null when a setting is malformed, which the log already reports where Caddy is started.
-async function flutterWebAddress(address: CaddyLink): Promise<string | null> {
+async function flutterWebAddress(): Promise<string | null> {
+  const address = link();
+  if (!address) return null;
   try {
     return await flutterWebUrl(address, readHttpsSettings());
   } catch {
@@ -34,33 +38,54 @@ async function flutterWebAddress(address: CaddyLink): Promise<string | null> {
   }
 }
 
-router.get("/api/https", async (_req, res) => {
-  const address = link();
-  const [certificate, flutterWeb] = address
-    ? await Promise.all([readRootCertificate(address), flutterWebAddress(address)])
-    : [null, null];
-  res.set("Cache-Control", "no-store").json({
-    certificate: certificate && {
-      name: certificate.name,
-      sha256: certificate.sha256,
-      sha1: certificate.sha1,
-      expires: certificate.expires.toISOString(),
+async function httpsAnswer() {
+  const [root, flutterWeb] = await Promise.all([readCaddyRoot(), flutterWebAddress()]);
+  return {
+    certificate: root && {
+      name: root.certificate.name,
+      sha256: root.certificate.sha256,
+      sha1: root.certificate.sha1,
+      expires: root.certificate.expires.toISOString(),
+      changed: root.changed,
     },
     flutterWebAddress: flutterWeb,
-  });
+  };
+}
+
+router.get("/api/https", async (_req, res) => {
+  res.set("Cache-Control", "no-store").json(await httpsAnswer());
+});
+
+// Names the fingerprint being acknowledged, so a second change since the notice was shown is not
+// acknowledged unseen.
+router.post("/api/https/acknowledge-certificate", async (req, res) => {
+  const { sha256 } = req.body as { sha256?: unknown };
+  if (typeof sha256 !== "string") {
+    return res.status(400).json({ error: "Name the certificate's SHA-256 fingerprint." });
+  }
+  const root = await readCaddyRoot();
+  if (!root) {
+    return res.status(404).json({ error: "This server's Caddy has no certificate authority." });
+  }
+  if (root.certificate.sha256 !== sha256) {
+    return res.status(409).json({
+      error: "The certificate has changed again since the notice was shown. Read it again.",
+    });
+  }
+  rememberCaddyRoot(sha256);
+  res.set("Cache-Control", "no-store").json(await httpsAnswer());
 });
 
 router.get("/api/https/caddy-root-certificate", async (_req, res) => {
-  const address = link();
-  const certificate = address && (await readRootCertificate(address));
-  if (!certificate) {
+  const root = await readCaddyRoot();
+  if (!root) {
     return res.status(404).json({ error: "This server's Caddy has no certificate authority." });
   }
   res
     .set("Cache-Control", "no-store")
     .attachment("root-certificate.crt")
     .type("application/x-x509-ca-cert")
-    .send(Buffer.from(certificate.pem));
+    .send(Buffer.from(root.certificate.pem));
 });
 
 export default router;

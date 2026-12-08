@@ -46,6 +46,10 @@ abstract final class SharedMessages {
   static const deviceSetupWarning =
       "The browser will warn about this server. Continue past the warning to the page: MyTV has instructions on how to install the certificate.";
   static const deviceSetupAddress = "Server's address:";
+  static const certificateChangedTitle = "Certificate changed";
+  static const certificateChangedBody =
+      "The server's certificate has changed and the new certificate needs to be installed to connect with the server again. If this is unexpected, investigate before installing the new certificate.";
+  static const certificateChangedAcknowledge = "Dismiss";
 
   /// Every message as written in shared/messages.json, for the test that
   /// checks this file against it.
@@ -70,5 +74,8 @@ abstract final class SharedMessages {
     'deviceSetupScan': deviceSetupScan,
     'deviceSetupWarning': deviceSetupWarning,
     'deviceSetupAddress': deviceSetupAddress,
+    'certificateChangedTitle': certificateChangedTitle,
+    'certificateChangedBody': certificateChangedBody,
+    'certificateChangedAcknowledge': certificateChangedAcknowledge,
   };
 }

@@ -3,12 +3,11 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-// The QR code for the Flutter build's HTTPS address, so a phone scans it rather than typing it
-// (docs/backlog/https-setup.md → "Getting to the app: a QR code"). One encoding for the web app's
-// Settings, the desktop app's window and the server's `--qr-code`; Flutter draws its own with
-// Dart's `qr` package (clients/flutter/lib/src/https/qr_code_view.dart). Here rather than under
-// server/ because the desktop app's main process draws it too, and must not load server modules
-// before the server starts (electron/main.ts → `startApp`).
+// The QR code for the Flutter build's HTTPS address, so a phone scans it rather than typing it.
+// One encoding for the web app's Settings, the desktop app's window and the server's `--qr-code`;
+// Flutter draws its own with Dart's `qr` package (clients/flutter/lib/src/https/qr_code_view.dart).
+// Here rather than under server/ because the desktop app's main process draws it too, and must not
+// load server modules before the server starts (electron/main.ts → `startApp`).
 
 import qrcode from "qrcode-generator";
 

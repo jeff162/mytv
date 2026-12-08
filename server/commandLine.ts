@@ -70,7 +70,7 @@ async function certificateFingerprint(): Promise<string> {
 // Whether the fingerprint copied off a device (from the certificate's details there, which no page
 // can alter) is Caddy's root certificate's. The one check a device cannot do for itself: a page
 // served over the connection in question could announce a match whatever it was given, so the
-// apps have no box for this (docs/backlog/https-setup.md → "Installing the certificate").
+// apps have no box for this.
 //
 // The fingerprint is everything after the option, so a pasted one with spaces works unquoted, and
 // it is asked for when there is none.

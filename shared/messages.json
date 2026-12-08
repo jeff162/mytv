@@ -18,5 +18,8 @@
   "deviceSetupTitle": "Set Up Another Device",
   "deviceSetupScan": "Scan this code and follow the link to install the app.",
   "deviceSetupWarning": "The browser will warn about this server. Continue past the warning to the page: MyTV has instructions on how to install the certificate.",
-  "deviceSetupAddress": "Server's address:"
+  "deviceSetupAddress": "Server's address:",
+  "certificateChangedTitle": "Certificate changed",
+  "certificateChangedBody": "The server's certificate has changed and the new certificate needs to be installed to connect with the server again. If this is unexpected, investigate before installing the new certificate.",
+  "certificateChangedAcknowledge": "Dismiss"
 }

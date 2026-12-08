@@ -58,8 +58,8 @@ class ServerHttps {
 
 /// The root certificate of the Caddy serving the household server's HTTPS
 /// address, which each device installs and trusts before it installs the web
-/// build from that address (docs/backlog/https-setup.md). The server reads it
-/// from Caddy (`GET /api/https`, server/routes/https.ts).
+/// build from that address. The server reads it from Caddy (`GET /api/https`,
+/// server/routes/https.ts).
 @immutable
 class ServerCertificate {
   const ServerCertificate({
@@ -68,6 +68,7 @@ class ServerCertificate {
     required this.sha1,
     required this.expires,
     required this.downloadUrl,
+    this.changed = false,
   });
 
   /// The name devices list it under.
@@ -76,6 +77,10 @@ class ServerCertificate {
   final String sha1;
   final DateTime expires;
   final Uri downloadUrl;
+
+  /// Whether it differs from the certificate devices were given before
+  /// (server/caddyRootChange.ts), until that is dismissed on the server.
+  final bool changed;
 
   /// Null unless [certificate] is the `certificate` of `GET /api/https`.
   @visibleForTesting
@@ -96,6 +101,7 @@ class ServerCertificate {
       sha1: sha1,
       expires: expires,
       downloadUrl: downloadUrl,
+      changed: certificate['changed'] == true,
     );
   }
 }

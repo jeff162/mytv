@@ -21,6 +21,7 @@ import 'src/device/device_identity_service.dart';
 import 'src/device/native_share.dart';
 import 'src/discovery/server_discovery_service.dart';
 import 'src/home/home_snapshot.dart';
+import 'src/https/certificate_hint.dart';
 import 'src/https/certificate_panel_page.dart';
 import 'src/https/device_setup_dialog.dart';
 import 'src/https/server_certificate.dart';
@@ -2693,7 +2694,11 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       _refreshSnapshot();
       _showMessage('Sync completed successfully.');
     } catch (e) {
-      _showMessage('Sync failed: $e');
+      _showMessage(
+        TaskErrorPolicy.isLikelyOfflineError(e)
+            ? withCertificateHint("Couldn't reach the server.")
+            : 'Sync failed: $e',
+      );
     } finally {
       if (mounted) {
         setState(() {

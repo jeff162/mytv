@@ -4,8 +4,8 @@
  */
 
 // The QR code for the Flutter build's HTTPS address, which another device scans to open MyTV and
-// install it (docs/backlog/https-setup.md → "Getting to the app: a QR code"). The same panel as
-// Flutter's `DeviceSetupPage`, with its text from shared/messages.json. Opened from Settings.
+// install it. The same panel as Flutter's `DeviceSetupDialog`, with its text from
+// shared/messages.json. Opened from Settings.
 
 import React from "react";
 import { motion } from "motion/react";

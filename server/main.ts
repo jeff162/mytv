@@ -17,6 +17,7 @@ import { runCacheSweep } from "./imageCache";
 import { startMdnsAdvertising } from "./mdns";
 import { startFlutterWebServer } from "./flutterWeb";
 import { startBundledCaddy } from "./bundledCaddy";
+import { watchCaddyRoot } from "./caddyRootChange";
 import { DEFAULT_PORT } from "./caddy";
 import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
@@ -128,6 +129,7 @@ async function startServer() {
     startMdnsAdvertising(PORT);
     startFlutterWebServer(api, rootPath);
     void startBundledCaddy(DATA_DIR);
+    watchCaddyRoot();
   });
 
   server.on("error", (err: NodeJS.ErrnoException) => {

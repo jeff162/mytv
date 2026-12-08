@@ -630,6 +630,8 @@ export interface ServerCertificate {
   sha1: string;
   // ISO 8601.
   expires: string;
+  // Not the certificate devices were given, until the user acknowledges it (server/caddyRootChange.ts).
+  changed: boolean;
 }
 
 export interface HttpsInfo {

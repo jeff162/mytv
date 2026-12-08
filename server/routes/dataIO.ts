@@ -62,6 +62,7 @@ import { raiseSyncGeneration } from "../services/syncGenerations";
 import { deleteProfileRows } from "../services/profileDeletion";
 import { getAccountSetting, getSourceScopeId, HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
 import { getInstanceId, getMdnsName, getServerName, setInstanceId } from "../instance";
+import { isCaddyRootFingerprint, rememberCaddyRoot, rememberedCaddyRoot } from "../caddyRootChange";
 import { refreshMdnsAnnouncement } from "../mdns";
 import type { ContactRow, ProfileRow, RecommendationRow, ShowRow, SourceRow } from "../db/types";
 import { recordFieldEdits } from "../services/fieldEdits";
@@ -187,6 +188,8 @@ router.get("/api/export", authMiddleware, (req: AuthedRequest, res) => {
         instanceId,
         serverName: getServerName(),
         mdnsName: getMdnsName(),
+        // Lets a restore on a fresh install see that devices trust another root.
+        caddyRootSha256: rememberedCaddyRoot(),
         ...snapshot,
       };
       res.json({ ...payload, integrityHash: computeIntegrityHash(payload) });
@@ -417,6 +420,12 @@ router.post("/api/import", authMiddleware, (req: AuthedRequest, res) => {
       if (newSystem) {
         setInstanceId(crypto.randomUUID());
         refreshMdnsAnnouncement();
+      }
+      // The devices that used the restored data trust the root it names, from this system or
+      // another; this server's Caddy having a different one is then a change to report
+      // (server/caddyRootChange.ts). A Merge does not move the household here, so keeps this one.
+      if (strategy === "replace" && isCaddyRootFingerprint(backup.caddyRootSha256)) {
+        rememberCaddyRoot(backup.caddyRootSha256);
       }
       return res.json({ success: true, ...result, instanceChanged: newSystem });
     } catch (e: any) {

@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import React, { useState, useEffect, useRef, useMemo } from "react";
+import React, { useState, useEffect, useRef, useMemo, useCallback } from "react";
 import { AuthProvider, useAuth } from "./lib/AuthContext";
 import { LibraryProvider, useLibrary } from "./lib/LibraryContext";
 import { RecsProvider, useRecs } from "./lib/RecsContext";
@@ -22,11 +22,12 @@ import NeedsServer from "./components/NeedsServer";
 import SourceManager from "./components/SourceManager";
 import DataManager from "./components/DataManager";
 import CertificatePanel from "./components/CertificatePanel";
+import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
 import { api } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
-import type { AccountSettings, ServerCertificate } from "./lib/types";
+import type { AccountSettings, HttpsInfo, ServerCertificate } from "./lib/types";
 import {
   Tv,
   Settings as SettingsIcon,
@@ -212,24 +213,25 @@ function Settings({
   const [householdConfirm, setHouseholdConfirm] = useState<null | "enable" | "disable">(null);
   const [householdSaving, setHouseholdSaving] = useState(false);
 
+  const showHttps = useCallback((info: HttpsInfo | null) => {
+    setCertificate(info?.certificate ?? null);
+    setDeviceSetupAddress(info?.flutterWebAddress ?? null);
+  }, []);
+  const loadHttps = useCallback(
+    async (isCurrent: () => boolean = () => true) => {
+      const info = await api.getHttps().catch(() => null);
+      if (isCurrent()) showHttps(info);
+    },
+    [showHttps],
+  );
+
   useEffect(() => {
     let current = true;
-    api
-      .getHttps()
-      .then((info) => {
-        if (!current) return;
-        setCertificate(info.certificate);
-        setDeviceSetupAddress(info.flutterWebAddress);
-      })
-      .catch(() => {
-        if (!current) return;
-        setCertificate(null);
-        setDeviceSetupAddress(null);
-      });
+    void loadHttps(() => current);
     return () => {
       current = false;
     };
-  }, []);
+  }, [loadHttps]);
 
   const handleManualRefresh = async () => {
     if (!navigator.onLine) {
@@ -288,6 +290,14 @@ function Settings({
           </button>
         }
       />
+
+      {certificate?.changed && (
+        <CertificateChangedNotice
+          certificate={certificate}
+          onSetUpDevice={deviceSetupAddress ? () => setIsDeviceSetupOpen(true) : null}
+          onAnswer={(info) => (info ? showHttps(info) : void loadHttps())}
+        />
+      )}
 
       <div className="mb-8">
         <h2 className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-4 px-1">

@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 45;
+export const LATEST_SCHEMA_VERSION = 46;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -269,7 +269,8 @@ export function buildBaseSchema(db: Database.Database): void {
     CREATE TABLE IF NOT EXISTS instance (
       singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
       instanceId TEXT NOT NULL,
-      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+      createdAt INTEGER NOT NULL DEFAULT ${NOW_MS},
+      caddyRootSha256 TEXT
     );
 
     CREATE TABLE IF NOT EXISTS sync_operations (
@@ -1844,6 +1845,12 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // again. Flutter's local database version 20 clears its copies.
       console.log("[DB] Migration v45: Name-only friends saved as yourself");
       db.exec("UPDATE contacts SET friendProfileId = NULL WHERE friendProfileId = profileId");
+    },
+    46: (db) => {
+      // The fingerprint of the Caddy root certificate devices were given, so
+      // a new one is noticed (server/caddyRootChange.ts). Server only.
+      console.log("[DB] Migration v46: Remembered Caddy root certificate");
+      addColumnIfMissing(db, "instance", "caddyRootSha256", "TEXT");
     },
   };
 

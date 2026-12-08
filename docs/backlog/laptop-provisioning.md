@@ -44,10 +44,10 @@ before it is built.
 
 - **The address must not change.** The browser keeps an installed web app's database under the address
   it was installed from, and the web build cannot switch servers (Change Manually is native-only). A
-  raw IP address changes when DHCP hands out a new one; a name does not. Two names work: a `home.arpa` name
-  with a DNS record, which also works over a tailnet and is the owner's preference, and the laptop's
-  own `.local` name, which it announces over mDNS. `.local` works, with Caddy's certificate for it, on
-  an iPhone, an iPad, an Android phone and in a Chromium browser.
+  raw IP address changes when DHCP hands out a new one; a name does not. Two names work: a `home.arpa`
+  name with a DNS record, which also works over a tailnet, so one install works at home and away, and
+  the laptop's own `.local` name, which it announces over mDNS. `.local` works, with Caddy's
+  certificate for it, on an iPhone, an iPad, an Android phone and in a Chromium browser.
 - **Replacing the laptop under a new name strands every install.** Keeping the same name avoids it.
   Installing again from a new address makes a new device with an empty database, and its data comes
   back only through the new server (a backup restore, or a profile that synced) or an export. Decide what moving to a new laptop looks like.

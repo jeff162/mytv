@@ -9,6 +9,8 @@ abstract final class CertificatePanelText {
   static const subtitle = "Install on this device";
   static const link =
       "Browser warning about this server? Install its certificate";
+  static const changedNote =
+      "This certificate replaces the server's previous one. If this device has the old one, remove it (see Removing it later). An installed MyTV app works again once the new certificate is trusted, with no need to reinstall it.";
   static const whatItIs =
       "The connection to this server is encrypted with a certificate issued by the server. Installing MyTV as a web app requires a trusted certificate. Until the certificate is installed and marked as trusted, the browser keeps warning about this server.";
   static const whatTrustingMeans =
@@ -116,6 +118,7 @@ abstract final class CertificatePanelText {
     'title': title,
     'subtitle': subtitle,
     'link': link,
+    'changedNote': changedNote,
     'whatItIs': whatItIs,
     'whatTrustingMeans': whatTrustingMeans,
     'download': download,

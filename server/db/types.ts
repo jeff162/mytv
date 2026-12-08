@@ -126,10 +126,13 @@ export interface AccountSettingRow {
 // constraint enforces single-rowness). Populated lazily by
 // `server/instance.ts:getInstanceId()`. Surfaced via /api/config
 // and embedded in every backup so cross-system restores can warn.
+// caddyRootSha256 is the Caddy root certificate devices trust, null until
+// one is seen (server/caddyRootChange.ts).
 export interface InstanceRow {
   singleton: 1;
   instanceId: string;
   createdAt: number;
+  caddyRootSha256: string | null;
 }
 
 export interface SyncOperationRow {

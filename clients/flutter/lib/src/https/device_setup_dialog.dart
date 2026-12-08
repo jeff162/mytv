@@ -9,8 +9,8 @@ import '../theme/web_widgets.dart';
 import 'qr_code_view.dart';
 
 /// The QR code for the web build's HTTPS address, which another device scans
-/// to open MyTV and install it (docs/backlog/https-setup.md → "Getting to the
-/// app: a QR code"), so a phone already set up can set up the next. The same
+/// to open MyTV and install it, so a phone already set up can set up the
+/// next. The same
 /// panel as the web app's `DeviceSetupPanel`, with its text from
 /// shared/messages.json. Opened from Settings.
 class DeviceSetupDialog extends StatelessWidget {

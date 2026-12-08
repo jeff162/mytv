@@ -2,6 +2,7 @@
   "title": "Server Certificate",
   "subtitle": "Install on this device",
   "link": "Browser warning about this server? Install its certificate",
+  "changedNote": "This certificate replaces the server's previous one. If this device has the old one, remove it (see Removing it later). An installed MyTV app works again once the new certificate is trusted, with no need to reinstall it.",
   "whatItIs": "The connection to this server is encrypted with a certificate issued by the server. Installing MyTV as a web app requires a trusted certificate. Until the certificate is installed and marked as trusted, the browser keeps warning about this server.",
   "whatTrustingMeans": "Installing the certificate tells this device to trust anything this server vouches for, and that could be any website, not just MyTV. Best practice is to remove this if it is no longer needed.",
   "download": "Download the certificate",

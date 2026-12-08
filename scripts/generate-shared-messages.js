@@ -9,7 +9,7 @@
 // - shared/messages.json, the messages the server, the web app and Flutter
 //   give.
 // - shared/certificate-panel.json, the certificate panel's text, which is
-//   long and the same in both apps (docs/backlog/https-setup.md).
+//   long and the same in both apps.
 //
 // The server and web import the JSON itself (src/lib/sharedMessages.ts). The
 // Dart files are committed, like app_metadata.dart, and

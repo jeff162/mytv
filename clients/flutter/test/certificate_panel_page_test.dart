@@ -21,7 +21,11 @@ CertificateDeviceText _device(String id) =>
     CertificatePanelText.devices.firstWhere((device) => device.id == id);
 
 void main() {
-  Future<void> pumpPanel(WidgetTester tester, {required bool forInstall}) {
+  Future<void> pumpPanel(
+    WidgetTester tester, {
+    required bool forInstall,
+    ServerCertificate? certificate,
+  }) {
     // Tall enough for the whole page, so nothing is left unbuilt below.
     tester.view.physicalSize = const Size(800, 4000);
     tester.view.devicePixelRatio = 1;
@@ -29,7 +33,7 @@ void main() {
     return tester.pumpWidget(
       MaterialApp(
         home: CertificatePanelPage(
-          certificate: _certificate,
+          certificate: certificate ?? _certificate,
           forInstall: forInstall,
         ),
       ),
@@ -44,6 +48,15 @@ void main() {
       'expires': '2036-10-14T03:30:30.000Z',
     }, downloadUrl: _downloadUrl);
     expect(parsed?.expires, DateTime.utc(2036, 10, 14, 3, 30, 30));
+    expect(parsed?.changed, isFalse);
+    final changed = ServerCertificate.parse({
+      'name': 'Caddy Local Authority - 2026 ECC Root',
+      'sha256': 'AB:CD',
+      'sha1': '12:34',
+      'expires': '2036-10-14T03:30:30.000Z',
+      'changed': true,
+    }, downloadUrl: _downloadUrl);
+    expect(changed?.changed, isTrue);
     // No Caddy authority, or not that shape.
     expect(ServerCertificate.parse(null, downloadUrl: _downloadUrl), isNull);
     expect(
@@ -125,5 +138,24 @@ void main() {
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
+  });
+
+  testWidgets('the panel says the certificate is new only while the server '
+      'reports a change', (tester) async {
+    await pumpPanel(tester, forInstall: true);
+    expect(find.text(CertificatePanelText.changedNote), findsNothing);
+    await pumpPanel(
+      tester,
+      forInstall: true,
+      certificate: ServerCertificate(
+        name: _certificate.name,
+        sha256: _certificate.sha256,
+        sha1: _certificate.sha1,
+        expires: _certificate.expires,
+        downloadUrl: _downloadUrl,
+        changed: true,
+      ),
+    );
+    expect(find.text(CertificatePanelText.changedNote), findsOneWidget);
   });
 }

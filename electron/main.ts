@@ -26,6 +26,7 @@ import {
 } from "../shared/instanceLock";
 import messages from "../shared/messages.json";
 import { qrCodeSvg } from "../shared/qrCode";
+import type { HttpsInfo } from "../src/lib/types";
 
 const require = createRequire(import.meta.url);
 const __filename = fileURLToPath(import.meta.url);
@@ -292,22 +293,32 @@ function createWindow() {
           // The QR code another device scans to open MyTV, from the server's GET /api/https. Asked for
           // again on focus and every half minute, since Caddy may start, or make its certificate,
           // after the window first asks. Hidden while Settings or the log is open, which need the room.
+          // The notice that the certificate changed (server/caddyRootChange.ts) stays in view.
           let deviceSetup = null;
           function showDeviceSetup() {
             const panelOpen = document.getElementById('settings-container').style.display !== 'none'
               || document.getElementById('log-container').style.display !== 'none';
-            document.getElementById('device-setup').style.display = deviceSetup && !panelOpen ? 'flex' : 'none';
+            document.getElementById('device-setup').style.display = deviceSetup?.address && !panelOpen ? 'flex' : 'none';
+            document.getElementById('certificate-changed').style.display = deviceSetup?.changed ? 'block' : 'none';
           }
           async function refreshDeviceSetup() {
             deviceSetup = await ipcRenderer.invoke('device-setup');
-            if (deviceSetup) {
+            if (deviceSetup?.address) {
               // The SVG is drawn in the main process from the address alone.
               document.getElementById('device-setup-code').innerHTML = deviceSetup.svg;
               document.getElementById('device-setup-address').textContent = deviceSetup.address;
-              document.getElementById('device-setup-sha256').textContent = deviceSetup.sha256 || '';
-              document.getElementById('device-setup-fingerprint').style.display = deviceSetup.sha256 ? 'block' : 'none';
             }
+            document.getElementById('device-setup-sha256').textContent = deviceSetup?.sha256 || '';
+            document.getElementById('device-setup-fingerprint').style.display = deviceSetup?.sha256 ? 'block' : 'none';
             showDeviceSetup();
+          }
+          async function acknowledgeCertificate() {
+            const button = document.getElementById('certificate-changed-acknowledge');
+            const error = document.getElementById('certificate-changed-error');
+            button.disabled = true;
+            error.textContent = await ipcRenderer.invoke('acknowledge-certificate', deviceSetup?.sha256);
+            button.disabled = false;
+            await refreshDeviceSetup();
           }
           window.addEventListener('focus', refreshDeviceSetup);
           setInterval(refreshDeviceSetup, 30000);
@@ -512,6 +523,12 @@ function createWindow() {
           <h2 id="heading" style="margin: 0 0 12px 0; font-size: 24px; font-weight: 600;">MyTV starting...</h2>
           <p id="subtitle" style="margin: 0 0 10px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;">Data folder:<br/><span style="color: #fafafa;">Loading data directory...</span></p>
           <p style="margin: 0 0 14px 0; font-size: 14px; color: #a1a1aa; line-height: 1.45;"><span id="detail-label">Accessible from:</span><br/><a id="detail-link" href="#" style="color: #93c5fd; text-decoration: underline; cursor: pointer;">Starting server...</a></p>
+          <div id="certificate-changed" role="alert" style="display: none; margin: 0 0 16px 0; padding: 12px 14px; max-width: 560px; text-align: left; font-size: 12px; line-height: 1.45; color: #fde68a; background: #2a1d05; border: 1px solid #92400e; border-radius: 6px; user-select: text;">
+            <div style="font-size: 13px; font-weight: 600; color: #fef3c7; margin-bottom: 4px;">${escapeHtml(messages.certificateChangedTitle)}</div>
+            <div style="margin-bottom: 10px;">${escapeHtml(messages.certificateChangedBody)}</div>
+            <button id="certificate-changed-acknowledge" onclick="acknowledgeCertificate()" style="${PRIMARY_BUTTON_STYLE}">${escapeHtml(messages.certificateChangedAcknowledge)}</button>
+            <span id="certificate-changed-error" style="margin-left: 8px; color: #f87171;"></span>
+          </div>
           <div id="device-setup" style="display: none; margin: 0 0 16px 0; gap: 16px; align-items: center; text-align: left; max-width: 560px; user-select: text;">
             <div id="device-setup-code" style="width: 132px; height: 132px; flex: 0 0 auto; border-radius: 6px; overflow: hidden;"></div>
             <div style="font-size: 12px; color: #a1a1aa; line-height: 1.45;">
@@ -657,8 +674,8 @@ ipcMain.on("restart-app", () => {
 });
 
 // What the window shows for setting up another device: the server's `GET /api/https`, asked over
-// loopback like any other client, with the QR code drawn here. Null until the server has started,
-// and when it gives no address for the Flutter build.
+// loopback like any other client, with the QR code drawn here. Null until the server has started;
+// `address` is null when it gives no address for the Flutter build.
 ipcMain.handle("device-setup", async () => {
   if (!serverStarted || currentPort === null) return null;
   try {
@@ -666,18 +683,36 @@ ipcMain.handle("device-setup", async () => {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return null;
-    const info = (await response.json()) as {
-      certificate: { sha256: string } | null;
-      flutterWebAddress: string | null;
-    };
-    if (!info.flutterWebAddress) return null;
+    const info = (await response.json()) as HttpsInfo;
     return {
       address: info.flutterWebAddress,
-      svg: qrCodeSvg(info.flutterWebAddress),
+      svg: info.flutterWebAddress ? qrCodeSvg(info.flutterWebAddress) : null,
       sha256: info.certificate?.sha256 ?? null,
+      changed: info.certificate?.changed ?? false,
     };
   } catch {
     return null;
+  }
+});
+
+// The window's Dismiss (server/caddyRootChange.ts), for the certificate it showed.
+// Answers what to show beside the button: nothing, or why it did not work.
+ipcMain.handle("acknowledge-certificate", async (_event, sha256: unknown) => {
+  if (typeof sha256 !== "string" || currentPort === null) return "";
+  try {
+    const response = await fetch(
+      `http://127.0.0.1:${currentPort}/api/https/acknowledge-certificate`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ sha256 }),
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (response.ok) return "";
+    return ((await response.json()) as { error?: string }).error ?? "The server refused it.";
+  } catch {
+    return "The server did not answer. Try again.";
   }
 });
 

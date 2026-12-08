@@ -37,7 +37,7 @@ class ChoosableSync extends ProfileSyncSetting {
 
 /// The profile is on the server. Making it private again would reach the
 /// household's other devices, each left with its own copy, so the switch
-/// is shown off and cannot be changed (docs/backlog/profiles.md).
+/// is shown off and cannot be changed.
 class OnServerSync extends ProfileSyncSetting {
   const OnServerSync({required this.serverName});
 

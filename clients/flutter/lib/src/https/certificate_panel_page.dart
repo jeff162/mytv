@@ -21,9 +21,8 @@ String defaultCertificateDeviceId([TargetPlatform? platform]) =>
       _ => 'linux',
     };
 
-/// How to install and trust the server's certificate on each kind of device
-/// (docs/backlog/https-setup.md → "Installing the certificate"). The same
-/// panel as the web app's `CertificatePanel`, with its text from
+/// How to install and trust the server's certificate on each kind of device.
+/// The same panel as the web app's `CertificatePanel`, with its text from
 /// shared/certificate-panel.json.
 class CertificatePanelPage extends StatefulWidget {
   const CertificatePanelPage({
@@ -89,6 +88,8 @@ class _CertificatePanelPageState extends State<CertificatePanelPage> {
       subtitle: CertificatePanelText.subtitle,
       spacing: 24,
       children: [
+        if (certificate.changed)
+          _Callout(text: CertificatePanelText.changedNote, bold: true),
         Text(CertificatePanelText.whatItIs, style: body),
         _Callout(text: CertificatePanelText.whatTrustingMeans),
         WideButton(
@@ -186,9 +187,10 @@ class _Heading extends StatelessWidget {
 }
 
 class _Callout extends StatelessWidget {
-  const _Callout({required this.text});
+  const _Callout({required this.text, this.bold = false});
 
   final String text;
+  final bool bold;
 
   @override
   Widget build(BuildContext context) {
@@ -209,6 +211,7 @@ class _Callout extends StatelessWidget {
             fontSize: 14,
             height: 1.625,
             color: warning.foreground,
+            fontWeight: bold ? FontWeight.w600 : null,
           ),
         ),
       ),

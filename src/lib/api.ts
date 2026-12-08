@@ -695,6 +695,15 @@ export const api = {
   async getHttps(): Promise<HttpsInfo> {
     return fetchWithAuth("/api/https", {}, { onlineOnly: true });
   },
+  // Dismisses the notice that the certificate changed (server/caddyRootChange.ts). Refused with a 409
+  // when the server's certificate is no longer `sha256`.
+  async acknowledgeCertificate(sha256: string): Promise<HttpsInfo> {
+    return fetchWithAuth(
+      "/api/https/acknowledge-certificate",
+      { method: "POST", body: JSON.stringify({ sha256 }) },
+      { onlineOnly: true },
+    );
+  },
   async getProfiles(): Promise<Profile[]> {
     return fetchWithAuth("/api/profiles");
   },

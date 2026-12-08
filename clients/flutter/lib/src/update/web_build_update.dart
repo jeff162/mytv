@@ -5,6 +5,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../https/certificate_hint.dart';
+
 /// The id `npm run build:flutter-web` gives each web build (see
 /// scripts/flutter-stamped.js). Empty for native builds and for a plain
 /// `flutter run`, which then never look for an update.
@@ -159,17 +161,16 @@ class WebBuildDownloadError implements Exception {
 /// What to tell the user when a reload failed, with [serverHost] being the
 /// address the app came from.
 ///
-/// A browser reports a certificate it does not trust exactly as it reports
-/// a server that is down, so an unreachable server mentions both: an
-/// installed app opens from its saved files either way, and a new
-/// certificate otherwise leaves no clue (docs/backlog/https-setup.md, "When
-/// Caddy's certificate changes").
+/// An unreachable server always gets the certificate hint, since a reload
+/// happens only in the web build.
 String describeReloadFailure(Object error, String serverHost) {
   if (error is WebBuildDownloadError) {
     final status = error.status;
     if (status == null) {
-      return "Couldn't reach the server at $serverHost. If it's running, "
-          "this device may not trust the server's certificate.";
+      return withCertificateHint(
+        "Couldn't reach the server at $serverHost.",
+        onHttps: true,
+      );
     }
     final file = Uri.tryParse(error.url)?.pathSegments.lastOrNull;
     final name = file == null || file.isEmpty ? 'the app' : file;
