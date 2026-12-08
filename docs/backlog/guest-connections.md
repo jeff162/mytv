@@ -33,7 +33,7 @@ a second home.
 ## What it allows
 
 - **Household sends** between your profile and the host's, accepted on the device as for private
-  profiles ([profiles.md](profiles.md#plan)). The guest is registered on the host by identity the same
+  profiles ([profiles.md](profiles.md#where-things-stand)). The guest is registered on the host by identity the same
   way, marked so the host's household can see it is a visitor, perhaps with the device's name as a
   decoration. Sends carry their shows (title, TMDB id, service, poster) rather than show ids, because
   show ids belong to one server's profiles; matching by TMDB id, and by title for shows without one,

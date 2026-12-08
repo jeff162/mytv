@@ -6,7 +6,8 @@ because that is where updates come from and how shows are shared with people in 
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
 
-Nothing here is scheduled; what is left is the open questions at the end.
+Nothing here is scheduled. What is left is [the profiles a device holds](#the-profiles-a-device-holds), which
+is settled but not built, and the open questions at the end.
 
 ## Where things stand
 
@@ -22,8 +23,8 @@ Nothing here is scheduled; what is left is the open questions at the end.
   on the next sync that reaches the server; the chooser marks private and waiting profiles
   ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Device only
   off and cannot be changed: making it private reaches the household's other devices, each of which
-  would be left with its own copy, so it is really "remove from server" and needs its own design, left
-  out until there is a need. Its name and picture are synced like any other edit, so they can be
+  would be left with its own copy, so it is really "remove from server", part of
+  [removing a profile from the server](#questions-to-settle). Its name and picture are synced like any other edit, so they can be
   changed offline. A device's copy kept after a reset stays a recovery state with its own banner.
 - **Private profiles take part in household sends.** Each is registered on the server by identity
   (name, picture and the device's name), so the household can send to it and it can send, and it
@@ -34,6 +35,30 @@ Nothing here is scheduled; what is left is the open questions at the end.
   a server profile from a device needs its own design: when a profile disappears from the server, the
   devices that used it keep their data as a device-only copy rather than lose it, so this device would
   be left holding one too.
+
+## The profiles a device holds
+
+Settled, not built. A device lists its own profiles, not every profile on the server, so switching
+profiles is switching between the people who use this device. Today the chooser lists every server
+profile, though only one someone picks has data on the device.
+
+- **The chooser lists this device's profiles**: the server profiles added to it, and its Device only and
+  waiting profiles. The device keeps the list of server profiles added to it.
+- **First run stays as it is.** After the device is named, the screen lists the server's profiles beside
+  Create Profile. Picking one adds it to the device, and so does creating one. The Device only switch is
+  on Create Profile, so first run asks nothing more.
+- **Add Profile → Connect to existing profile** lists the server profiles not yet on this device. A shared
+  device, such as a TV, adds each person's this way.
+- **Remove** in the profile editor deletes a Device only or waiting profile, as Delete does today. For a
+  server profile it takes the profile off this device and deletes this device's copy of its data; the
+  server and other devices keep theirs. Changes not yet sent are sent first when the server can be
+  reached, and dropped when it cannot.
+- **Removing the active profile** returns to the chooser, or to the first-run screen if it was the
+  device's only profile.
+- **Devices set up before this** keep the server profiles they have used, the active one or one with data
+  here (`_usedHere` in `session_bootstrap.dart`). The rest leave the chooser and can be added back.
+- **Unchanged:** the web app (React) lists every profile, being the server's own page; a send lists the
+  whole household; deleting a profile from the server stays in the web app.
 
 ## Settling the server
 
@@ -52,13 +77,8 @@ opening negotiation when they are built:
   the profile that made them, and the server refuses sync for a profile it does not have. A private
   profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
   (shared by definition, so not private data) and how the server limits it to that.
-- **Which server profiles a device lists.** Today a device's profile chooser lists every profile on the
-  server, though only a profile someone picks has its data on the device, and only the active one
-  syncs. A device usually belongs to one person, so it could list only its own profiles, with adding a
-  household profile to the device an explicit step that lists what the server has; a shared device,
-  such as a TV, would take that step for each person. Since profiles not picked hold nothing on the
-  device, listing them all may not matter much; worth looking at before it is built.
-- **First run.** A device's first start could ask whether this device's profile will be a household
-  profile or private, which is the same choice as the editor's Device only switch, with the storage risk
-  said up front for a private profile on an iPhone
-  ([laptop-provisioning.md](laptop-provisioning.md#questions-to-settle)).
+- **Removing a profile from the server.** Three things that need the server to know which devices use a
+  profile, which it does not track today: deleting a server profile from a device, offered only once no
+  other device uses it or with a warning naming the ones that do; turning Device only on for a server
+  profile, which is removing it from the server and keeping it here; and Add Profile showing which
+  devices already use each profile, which would help pick the right one of two with the same name.
