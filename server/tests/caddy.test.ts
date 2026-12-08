@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -123,13 +124,24 @@ test("--caddyfile with a malformed setting exits with an error and prints no fil
 // DB_NAME as it loads, so `.env` must be loaded before then.
 // AUTHORIZATION_REQUIRED makes the server refuse to start once its modules
 // have loaded, before it listens or announces itself on the network.
-test("the server reads .env before its modules load, so DB_NAME there picks the database", () => {
+// Its own port and mDNS name, so a MyTV already running on this machine does not stop it at the
+// instance lock before it gets that far.
+test("the server reads .env before its modules load, so DB_NAME there picks the database", async () => {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise((resolve) => probe.close(resolve));
   const dir = fs.mkdtempSync(path.join(tempDir, "env-"));
   fs.writeFileSync(
     path.join(dir, ".env"),
     `DB_NAME=from-env.db\nCACHE_DIR=${path.join(dir, "cache")}\n`,
   );
-  const env: NodeJS.ProcessEnv = { ...process.env, AUTHORIZATION_REQUIRED: "true" };
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    AUTHORIZATION_REQUIRED: "true",
+    PORT: String(port),
+    MDNS_NAME: `mytv-env-test-${port}`,
+  };
   delete env.DB_NAME;
   delete env.CACHE_DIR;
   const result = spawnSync(
