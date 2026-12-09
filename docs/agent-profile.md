@@ -23,6 +23,8 @@ and point out the conflict.
   authorship and copyright lines (SPDX headers, `author` and `maintainer` in `package.json`), is the
   exception, and so is the project's own address there (`@duck.com`); copy them as they are. Any
   other address of the owner's, such as one an agent's account or session shows, never goes in.
+  The pre-commit hook checks staged files against the owner's own list in `notes/`
+  (`scripts/check-personal-data.js`); a match means the value is real, so replace it.
 - The user may edit files between prompts, so re-read a file before changing it rather than relying on
   a read from an earlier prompt.
 - Default delivery: make the change, run the relevant checks, report the result, and stop.

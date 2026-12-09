@@ -317,12 +317,26 @@ before CI. `npm install` turns them on (`scripts/install-hooks.js` sets
 `core.hooksPath`), unless the clone already has its own hooks.
 
 - **pre-commit**, a few seconds: Prettier, markdownlint, `dart format` and
-  `flutter analyze`, each only when its kind of file is staged.
+  `flutter analyze`, each only when its kind of file is staged, and the
+  personal-data check on every staged file.
 - **pre-push**, about a minute: typecheck and server tests when the pushed
   commits touch anything outside `clients/` and the docs, and Flutter tests
   when they touch `clients/flutter/` or the shared `test/fixtures/`.
 
 `--no-verify` on `git commit` or `git push` skips them.
+
+The personal-data check (`scripts/check-personal-data.js`) keeps the owner's
+names, email addresses, host names and home paths out of tracked files. Its
+terms are in `notes/personal-data-terms.txt`, one per line, and are not in the
+repository, since a committed list would publish what it protects; without
+that file the check does nothing. `notes/personal-data-allow.txt` lists the
+authorship phrases where the owner's name belongs, such as
+`SPDX-FileCopyrightText: 2026 Jeffrey Orlin`. Run it with no arguments to check
+every tracked file:
+
+```bash
+node scripts/check-personal-data.js
+```
 
 Static TypeScript checking is available through:
 

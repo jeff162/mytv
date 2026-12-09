@@ -40,6 +40,14 @@ fail() {
   - $1"
 }
 
+# Every staged file, not only source: a real name leaks the same from a
+# fixture, a comment or a doc. Does nothing without the owner's term list in
+# notes/ (see the script for why the list is not in the repository).
+if staged .; then
+  on_staged . node scripts/check-personal-data.js ||
+    fail "replace the personal details listed above with made-up values"
+fi
+
 if [ -x "$bin/prettier" ]; then
   # Prettier skips what .prettierignore lists (the Flutter client, Markdown)
   # and file types it does not know.
