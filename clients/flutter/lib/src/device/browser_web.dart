@@ -40,3 +40,31 @@ Future<bool> requestPersistentStorage() async {
     return false;
   }
 }
+
+/// Ends Clear Device Data in the web build by reloading, so the page starts
+/// again from nothing. In a browser tab the service worker and its saved
+/// copies of the app's files go first, so nothing of MyTV is left and the
+/// reload is a first visit. The installed app keeps them: they hold only the
+/// app's own files, and without them it could not open offline until it next
+/// reached the server; removing the app removes them.
+Future<void> reloadAfterClearingDevice() async {
+  if (!runningAsInstalledApp) {
+    final window = web.window;
+    if ((window.navigator as JSObject).has('serviceWorker')) {
+      final registrations = await window.navigator.serviceWorker
+          .getRegistrations()
+          .toDart;
+      for (final registration in registrations.toDart) {
+        await registration.unregister().toDart;
+      }
+    }
+    // `caches` exists only on a secure page.
+    if ((window as JSObject).has('caches')) {
+      final storage = window.caches;
+      for (final name in (await storage.keys().toDart).toDart) {
+        await storage.delete(name.toDart).toDart;
+      }
+    }
+  }
+  web.window.location.reload();
+}

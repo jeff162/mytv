@@ -10,3 +10,7 @@ bool get runningAsInstalledApp => true;
 /// Whether this device keeps the app's storage until the user removes it.
 /// A native app's storage is its own, so always.
 Future<bool> requestPersistentStorage() async => true;
+
+/// A native build has no page to reload; Clear Device Data is complete
+/// without it.
+Future<void> reloadAfterClearingDevice() async {}

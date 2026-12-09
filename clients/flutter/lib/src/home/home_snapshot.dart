@@ -23,6 +23,7 @@ class HomeSnapshot {
     this.rejectedSyncReport,
     this.keptOnDevice = false,
     this.collisionsToDecide = 0,
+    this.usingBrowserTab = false,
   });
 
   final LocalEntityCounts counts;
@@ -41,6 +42,10 @@ class HomeSnapshot {
   final bool useHouseholdSources;
   final bool searchForMatchesWhenAddingShows;
   final RejectedSyncReport? rejectedSyncReport;
+
+  /// The web build in a browser tab was told to stay there (Use MyTV in this
+  /// browser instead), so it opens MyTV rather than the install checklist.
+  final bool usingBrowserTab;
 
   /// The user kept this device's copy of the active profile after a reset,
   /// so it is not syncing with the server.

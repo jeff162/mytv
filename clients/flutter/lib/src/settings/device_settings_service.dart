@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // SPDX-FileCopyrightText: 2026 Jeffrey Orlin
 
+import 'package:flutter/foundation.dart';
+
 import '../auth/auth_service.dart';
 import '../config/client_config.dart';
 import '../device/device_identity_service.dart';
@@ -8,6 +10,7 @@ import '../local/local_database.dart';
 import '../scheduler/scheduler_service.dart';
 import '../security/secure_settings_service.dart';
 import '../server/server_connection_service.dart';
+import '../shows/poster_image.dart';
 
 class DeviceSettingsService {
   DeviceSettingsService({
@@ -57,5 +60,11 @@ class DeviceSettingsService {
     await authService.clearAuth();
     await authService.initialize();
     await schedulerService.ensureStandardTasks();
+    try {
+      await posterCacheManager.emptyCache();
+    } catch (error) {
+      // Posters are fetched again, so a cache that will not empty is left.
+      debugPrint('Emptying the poster cache failed: $error');
+    }
   }
 }

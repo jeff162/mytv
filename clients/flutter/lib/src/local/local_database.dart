@@ -20,6 +20,7 @@ class LocalDatabase {
 
   static final LocalDatabase instance = LocalDatabase._();
   static const int schemaVersion = 20;
+  static const String _fileName = 'mytv_flutter_local.db';
   Database? _db;
   Future<void>? _initializing;
 
@@ -40,7 +41,7 @@ class LocalDatabase {
   Future<void> _initialize() async {
     if (_db != null) return;
 
-    final path = await prepareDatabasePath('mytv_flutter_local.db');
+    final path = await prepareDatabasePath(_fileName);
     _db = await openDatabase(
       path,
       version: schemaVersion,
@@ -2082,6 +2083,17 @@ class LocalDatabase {
       key: 'discovery.useMdns',
       value: config.useMdnsDiscovery ? 'true' : 'false',
     );
+  }
+
+  /// Closes the database and deletes it, for Clear Device Data in the web
+  /// build, where the browser would otherwise keep the emptied file in its
+  /// storage. The page reloads straight after; anything that opens the
+  /// database meanwhile makes a new, empty one.
+  Future<void> deleteFromDevice() async {
+    final db = _db;
+    _db = null;
+    await db?.close();
+    await deleteDatabase(await prepareDatabasePath(_fileName));
   }
 
   Future<void> resetAllData() async {

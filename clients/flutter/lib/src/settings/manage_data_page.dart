@@ -3,7 +3,10 @@
 
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../device/browser.dart';
 
 import '../theme/mytv_theme.dart';
 import '../theme/web_widgets.dart';
@@ -138,6 +141,14 @@ class ManageDataPage extends StatelessWidget {
               'Clear everything MyTV keeps on this device, including changes not yet synced. The household server is not affected.',
               style: _descriptionStyle(context),
             ),
+            // The installed web app cannot remove itself; the device does.
+            if (kIsWeb && runningAsInstalledApp) ...[
+              const SizedBox(height: 8),
+              Text(
+                'To remove the app as well, press and hold its icon and remove it, or on a computer choose Uninstall in its menu.',
+                style: _descriptionStyle(context),
+              ),
+            ],
             const SizedBox(height: 16),
             _TapTwiceButton(
               label: 'Clear Device Data',

@@ -219,9 +219,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   // checklist waits for an answer rather than showing its steps without the
   // certificate's, then adding them.
   String? _httpsAnsweredFor;
-  // Use MyTV in this browser instead, chosen on the install checklist. Kept
-  // only until the tab is reloaded: once a profile is chosen the checklist
-  // no longer shows anyway.
+  // Use MyTV in this browser instead, chosen on the install checklist, until
+  // the snapshot that remembers it arrives.
   bool _usingBrowserTab = false;
   bool _refreshingShowData = false;
   bool _exporting = false;
@@ -2309,6 +2308,13 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     try {
       await _deviceSettingsService.resetDeviceData();
+      // The web build also deletes the emptied database from the browser's
+      // storage and starts again by reloading (reloadAfterClearingDevice).
+      if (kIsWeb) {
+        await LocalDatabase.instance.deleteFromDevice();
+        await reloadAfterClearingDevice();
+        return;
+      }
 
       _bootstrapService = SessionBootstrapService(
         database: LocalDatabase.instance,
@@ -2837,7 +2843,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           needsSetup = _showingProfileSetup;
         }
         _showingProfileSetup = needsSetup;
-        if (needsSetup && _installChecklistDue) {
+        if (_installChecklistDue(data)) {
           // Blank for the moment the server takes to say whether there is a
           // certificate to install.
           if (_httpsAnsweredFor != data.config.serverBaseUrl) {
@@ -2849,7 +2855,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                 certificate: _serverCertificate,
                 onOpenCertificatePanel: () =>
                     _openCertificatePanel(forInstall: false),
-                onUseInBrowser: () => setState(() => _usingBrowserTab = true),
+                onUseInBrowser: () => unawaited(_useBrowserTab()),
               ),
             ),
           );
@@ -3955,14 +3961,27 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  /// A browser tab on the HTTPS address, where a device is about to install
-  /// the web build, starts at the install checklist rather than profile
-  /// setup, unless the user chose to use MyTV in the tab.
-  bool get _installChecklistDue =>
+  /// A browser tab on the HTTPS address starts at the install checklist,
+  /// with or without a profile, until the user chooses to use MyTV in the
+  /// tab. With a profile it is most often a phone back for a new
+  /// certificate whose browser shares the installed app's storage (Android),
+  /// which the checklist sends back to the installed app. The choice is
+  /// remembered in the app's settings, which Clear Device Data empties.
+  bool _installChecklistDue(HomeSnapshot data) =>
       kIsWeb &&
       Uri.base.scheme == 'https' &&
       !runningAsInstalledApp &&
-      !_usingBrowserTab;
+      !_usingBrowserTab &&
+      !data.usingBrowserTab;
+
+  Future<void> _useBrowserTab() async {
+    setState(() => _usingBrowserTab = true);
+    await LocalDatabase.instance.setSetting(
+      key: HomeSnapshotService.usingBrowserTabKey,
+      value: 'true',
+    );
+    _refreshSnapshot();
+  }
 
   /// The first screen links to the certificate panel only in a browser on
   /// the HTTPS address, where a device is about to install the web build,

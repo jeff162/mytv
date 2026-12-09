@@ -10,7 +10,7 @@ import 'certificate_panel_page.dart';
 import 'server_certificate.dart';
 
 /// The first screen of the web build in a browser tab on its HTTPS address,
-/// in place of profile setup: the steps that put MyTV on the device, in the
+/// with or without a profile: the steps that put MyTV on the device, in the
 /// order that works.
 ///
 /// - Profile setup waits for the installed app, because on an iPhone a Home
@@ -26,7 +26,7 @@ import 'server_certificate.dart';
 ///   (shared/certificate-panel.json). With no certificate to install (one the
 ///   device already trusts), the list starts at installing MyTV.
 /// - Using MyTV in the tab instead stays possible, for someone who does not
-///   want to install it.
+///   want to install it, and is asked once (main.dart remembers it).
 class InstallChecklist extends StatelessWidget {
   const InstallChecklist({
     super.key,

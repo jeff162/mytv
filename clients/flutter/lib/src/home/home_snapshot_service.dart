@@ -22,6 +22,7 @@ class HomeSnapshotService {
   static const String useHouseholdSourcesKey = 'sources.useHouseholdSources';
   static const String searchForMatchesWhenAddingShowsKey =
       'shows.searchForMatchesWhenAddingShows';
+  static const String usingBrowserTabKey = 'web.usingBrowserTab';
 
   /// Loads without contacting the server; see
   /// [SessionBootstrapService.offlineSession].
@@ -68,6 +69,7 @@ class HomeSnapshotService {
     final collisionsToDecide = await database.countHeldRows(
       profileId: effectiveProfileId,
     );
+    final usingBrowserTab = await _readBoolSetting(usingBrowserTabKey);
 
     return HomeSnapshot(
       counts: counts,
@@ -86,6 +88,7 @@ class HomeSnapshotService {
       rejectedSyncReport: rejectedSyncReport,
       keptOnDevice: keptOnDevice,
       collisionsToDecide: collisionsToDecide,
+      usingBrowserTab: usingBrowserTab,
     );
   }
 
