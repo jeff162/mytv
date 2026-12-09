@@ -289,8 +289,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       onProfileJoinRefused: (profile, serverName, reason) {
         _showMessage(
           "Couldn't add ${profile.name} to $serverName: $reason. It's kept "
-          'on this device only. To change this, edit the profile and turn off '
-          'Device only.',
+          'on this device only. To change this, edit the profile and choose '
+          'Sync with server.',
         );
         _refreshSnapshot();
       },
@@ -642,7 +642,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   void _announceProfileKeptOnDevice(AppProfile profile, String serverName) {
     _showMessage(
       "${profile.name} isn't on $serverName, so it's kept on this device "
-      'only. To change this, edit the profile and turn off Device only.',
+      'only. To change this, edit the profile and choose Sync with server.',
     );
   }
 
@@ -2435,7 +2435,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// What the profile editor's Device only switch offers for [profile], or for
+  /// What the profile editor's sync choice offers for [profile], or for
   /// a new profile when it is null.
   ProfileSyncSetting _profileSyncSetting(
     SessionBootstrapResult session,
@@ -2508,8 +2508,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   }
 
   /// The editor for an existing profile. A profile only on this device is
-  /// saved here, and with Device only off it waits to join the server; a
-  /// profile on the server is saved here too and its change synced.
+  /// saved here, and with Sync with server chosen it waits to join the
+  /// server; a profile on the server is saved here too and its change
+  /// synced.
   Future<void> _showEditProfileDialog(
     SessionBootstrapResult session,
     AppProfile profile,
@@ -2600,8 +2601,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     }
   }
 
-  /// Runs the sync that joins [profile], saved with Device only off, so the
-  /// user hears at once whether it got there. The join and its messages
+  /// Runs the sync that joins [profile], saved with Sync with server
+  /// chosen, so the user hears at once whether it got there. The join and its messages
   /// are [SyncOrchestrator.joinWaitingProfiles]'s; this adds the message
   /// for a server that cannot be reached, then makes the profile active
   /// once it has joined and syncs it.
@@ -2754,7 +2755,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           )).any((profile) => profile.id == activeProfileId)) {
         _showMessage(
           "This profile is device-only, so it isn't on the server. To change "
-          'this, edit the profile and turn off Device only.',
+          'this, edit the profile and choose Sync with server.',
         );
         return;
       }

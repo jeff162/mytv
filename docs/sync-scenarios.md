@@ -52,20 +52,20 @@ discovered IP address.
 ### 3. Device-created profile becomes server-visible
 
 **Setup:** Create two profiles and data while Flutter cannot reach the
-household server: one with **Device only** off, one with it on.
+household server: one with **Sync with server**, one with **Local to device**.
 
 **Action:** Let the server answer (any sync: a change, a tab switch, the app
-coming back). Then edit the private profile, turn off **Device only** and
+coming back). Then edit the private profile, choose **Sync with server** and
 save.
 
-**Expected:** Until it is reached, the profile with Device only off waits to join:
+**Expected:** Until it is reached, the profile made with Sync with server waits to join:
 the chooser marks it "Waiting to join", and it is not synced. On the first sync
 that reaches the server it last synced with, it is added by itself, active or
 not, and the user is told. The private profile stays on the device: Flutter
 does not sync it, and the server refuses sync for a profile it does not have,
-so none of its data reaches the server, until Device only is turned off. Only its
+so none of its data reaches the server, until Sync with server is chosen. Only its
 name, picture and the device's name are registered there, so household sends
-reach it; turning Device only off ends the registration and keeps its waiting sends. Either
+reach it; choosing Sync with server ends the registration and keeps its waiting sends. Either
 way, the same stable profile ID is on the server with device-origin metadata,
 with everything queued while it was on the
 device alone, all in one step. The web and other devices then see the profile

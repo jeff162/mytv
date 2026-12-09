@@ -65,7 +65,7 @@ before it is built.
   it was exported. Whether the browser keeps the storage is less clear: the app asks it to, Safari is
   expected to agree for a Home Screen app, and a phone that never runs short of space should be fine,
   but one that keeps running out may lose it. So the risk is said once, plainly, where the choice is
-  made: the Device only note in the profile editor says the profile is kept on this device only and
+  made: the Local to device note in the profile editor says the profile is kept on this device only and
   points to Export Data, and Settings' Keeping Your Data note (`StorageRiskPage`) appears only if the
   browser refused. Nothing more is asked at first run. How the initial data reaches the phone, and
   whether that makes it a synced device for a moment, is part of the same discussion.

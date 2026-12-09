@@ -55,7 +55,7 @@ class StorageRiskPage extends StatelessWidget {
       UnsyncedReason.privateProfile =>
         '$profileName is device-only, so its data is not on the server. To '
             'change this, tap the profile circle at the top of a page, edit '
-            '$profileName, turn off Device only, and save.',
+            '$profileName, choose Sync with server, and save.',
       UnsyncedReason.waitingToJoin =>
         '$profileName will be copied to the server the next time this '
             "device reaches it. Until then its data isn't on the server.",

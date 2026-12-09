@@ -17,9 +17,9 @@ Nothing here is scheduled; what is left is the open questions at the end.
   and synced, or private, kept on the device with its data never sent (only its identity is
   registered, for household sends; see below); "Public" was rejected as the
   opposite word, because a household profile is visible only to the household. The code and API call
-  it private, but the UI says "Device only": "Private" suggests hidden from the household, which it is
-  not once it can take household sends, and "Local" is jargon that the code already uses for every
-  profile a device holds. What sets it apart is that it lives on one device, so the label says that. A household profile
+  it private, but the UI says where it is kept: "Local to device" in the editor, "Device only" in the
+  chooser. "Private" suggests hidden from the household, which it is not once it can take household
+  sends. What sets it apart is that it lives on one device, so the labels say that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
   ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Sync with
@@ -57,6 +57,6 @@ opening negotiation when they are built:
   (shared by definition, so not private data) and how the server limits it to that.
 - **Removing a profile from the server.** Three things that need the server to know which devices use a
   profile, which it does not track today: deleting a server profile from a device, offered only once no
-  other device uses it or with a warning naming the ones that do; turning Device only on for a server
-  profile, which is removing it from the server and keeping it here; and Add Profile showing which
+  other device uses it or with a warning naming the ones that do; making a server profile Local to
+  device, which is removing it from the server and keeping it here; and Add Profile showing which
   devices already use each profile, which would help pick the right one of two with the same name.

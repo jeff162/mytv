@@ -138,8 +138,8 @@ class SyncOrchestrator {
   ///   profiles waiting, and the error goes to the caller like any sync's,
   ///   so the retry gap applies.
   /// - A refusal (a 4xx answer) would only repeat, so the profile is made
-  ///   private and the user told; turning Device only off tries again. Any
-  ///   other failure leaves it waiting for the next sync.
+  ///   private and the user told; choosing Sync with server in the editor
+  ///   tries again. Any other failure leaves it waiting for the next sync.
   Future<void> joinWaitingProfiles() async {
     final waiting = await SessionBootstrapService.waitingToJoinProfiles(
       database,
