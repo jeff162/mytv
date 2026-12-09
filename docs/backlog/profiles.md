@@ -42,21 +42,34 @@ Nothing here is scheduled; what is left is the open questions at the end.
 
 Every request to the server takes its address from one gate, which settles the server first: whether
 this is the server the device knows or a different one, the switch question
-([architecture](../architecture.md#cross-system-backup-warnings)). Two more questions belong in the same
-opening negotiation when they are built:
-
-- whether this device is home or a guest ([guest-connections.md](guest-connections.md#joining-as-a-guest));
-- whether the server's state looks right, for example restored from an older or newer backup. Today the
-  sync generations catch that per profile, inside a sync; some of it may belong here.
+([architecture](../architecture.md#cross-system-backup-warnings)). A database put back from an older copy
+is noticed when a device reads the sync generations, by the run of the server it last synced during and
+how far into the log it has seen ([architecture](../architecture.md#local-first-sync-model)). One more
+question belongs in the same opening negotiation if guest connections are built: whether this device is
+home or a guest ([guest-connections.md](guest-connections.md#joining-as-a-guest)), which needs a native
+app.
 
 ## Questions to settle
 
 - **Household sources and private profiles.** Household source changes are logged on the server under
   the profile that made them, and the server refuses sync for a profile it does not have. A private
   profile is registered by identity, not as a profile, so it is refused too. Decide whether it may sync the household source list
-  (shared by definition, so not private data) and how the server limits it to that.
-- **Removing a profile from the server.** Three things that need the server to know which devices use a
+  (shared by definition, so not private data) and how the server limits it to that. This waits on a
+  clearer picture of the use case for device-only profiles; until then one keeps its own source list
+  on the device.
+- **Removing a profile from the server.** Two things need the server to know which devices use a
   profile, which it does not track today: deleting a server profile from a device, offered only once no
-  other device uses it or with a warning naming the ones that do; making a server profile Local to
-  device, which is removing it from the server and keeping it here; and Add Profile showing which
-  devices already use each profile, which would help pick the right one of two with the same name.
+  other device uses it or with a warning naming the ones that do; and Add Profile showing which devices
+  already use each profile, which would help pick the right one of two with the same name.
+
+  Making a server profile Local to device, which is removing it from the server and keeping it here,
+  is settled in outline. Only the device that created the profile may do it: the server already
+  records that device on the profile (`originKind`, `originDeviceId`), the option stays greyed out on
+  every other device, and a profile made in the web app is never taken local, because no device has
+  a copy to fall back to. A device that is reset or replaced gets a new id, so its profiles stay on
+  the server. The server records the profile as taken local by its device rather than just gone, so
+  the other devices that added it drop their copy instead of keeping it as private, which they do for
+  a profile that disappears, in case that was a mistake. A warning naming those devices would help
+  but is not required, so this does not wait for the tracking above. Still open: what happens to
+  changes one of those devices had not yet sent. The simplest answer is the one Remove gives, lost,
+  with a message saying so.

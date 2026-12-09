@@ -18,6 +18,7 @@ const profilesRoutes = (await import("../routes/profiles")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 const { computeIntegrityHash } = await import("../routes/dataIO");
 const { BACKUP_FORMAT_VERSION } = await import("../backupFormat");
+const { resetServerStartForTesting } = await import("../serverStarts");
 
 test.after(() => {
   db.close();
@@ -26,11 +27,13 @@ test.after(() => {
 
 test.beforeEach(() => {
   db.exec(
-    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings;",
+    "DELETE FROM shows; DELETE FROM profiles; DELETE FROM sources; DELETE FROM recommendations; DELETE FROM contacts; DELETE FROM sync_operations; DELETE FROM sync_devices; DELETE FROM sync_generations; DELETE FROM account_settings; DELETE FROM server_starts;",
   );
+  resetServerStartForTesting();
 });
 
 type Generations = { profile: number; householdSources: number };
+type ServerStart = { number: number; id: string };
 
 function setHouseholdSources(on: boolean) {
   db.prepare(
@@ -171,6 +174,27 @@ class Api {
     });
     assert.equal(response.status, 200);
     return (await response.json()).generations;
+  }
+
+  /** A device's generations read, with what it last synced against. */
+  async checkIn(
+    profileId: string,
+    known: { profileGeneration?: number; cursor?: number; start?: ServerStart },
+  ): Promise<{ generations: Generations; serverStart: ServerStart }> {
+    const query = new URLSearchParams();
+    if (known.profileGeneration !== undefined) {
+      query.set("profileGeneration", String(known.profileGeneration));
+    }
+    if (known.cursor !== undefined) query.set("cursor", String(known.cursor));
+    if (known.start) {
+      query.set("startNumber", String(known.start.number));
+      query.set("startId", known.start.id);
+    }
+    const response = await fetch(`${this.baseUrl}/api/sync/generations?${query}`, {
+      headers: { "x-profile-id": profileId },
+    });
+    assert.equal(response.status, 200);
+    return await response.json();
   }
 
   async push(
@@ -413,5 +437,146 @@ test("reading the generations does not mark a device as seen", async () => {
     };
     assert.equal(seen.lastSeenAt, 1000);
     assert.deepEqual((await response.json()).generations, await api.generations(profileId));
+  });
+});
+
+// A database file put back from an older copy (docs/sync-scenarios.md
+// scenario 15).
+
+/** Puts back the server's runs as a copy taken during run [number] has them. */
+function restoreRunsTo(number: number) {
+  db.prepare("DELETE FROM server_starts WHERE number > ?").run(number);
+  resetServerStartForTesting();
+}
+
+test("the generations read gives this run of the server, the same each time", async () => {
+  await withApp(async (api) => {
+    const profileId = await api.createProfile("Jo");
+    const first = await api.checkIn(profileId, {});
+    const second = await api.checkIn(profileId, {});
+    assert.ok(first.serverStart.number > 0);
+    assert.ok(first.serverStart.id);
+    assert.deepEqual(second.serverStart, first.serverStart);
+  });
+});
+
+test("a device that synced during a run the server no longer has marks every profile restored", async () => {
+  await withApp(async (api) => {
+    setHouseholdSources(true);
+    const jo = await api.createProfile("Jo");
+    const sid = await api.createProfile("Sid");
+    const copied = await api.checkIn(jo, {});
+    // The server restarts after the copy, and the device syncs during that run.
+    resetServerStartForTesting();
+    const seen = await api.checkIn(jo, {});
+    assert.equal(seen.serverStart.number, copied.serverStart.number + 1);
+    const sidBefore = (await api.checkIn(sid, {})).generations;
+
+    restoreRunsTo(copied.serverStart.number);
+    const after = await api.checkIn(jo, {
+      profileGeneration: seen.generations.profile,
+      start: seen.serverStart,
+    });
+
+    // The run after the restore takes the same number, with a new id.
+    assert.equal(after.serverStart.number, seen.serverStart.number);
+    assert.notEqual(after.serverStart.id, seen.serverStart.id);
+    assert.equal(after.generations.profile, seen.generations.profile + 1);
+    assert.equal(after.generations.householdSources, seen.generations.householdSources + 1);
+    const sidAfter = (await api.checkIn(sid, {})).generations;
+    assert.equal(sidAfter.profile, sidBefore.profile + 1);
+
+    // Another device holding the same old run is asked anyway, so nothing
+    // is raised again.
+    const again = await api.checkIn(sid, {
+      profileGeneration: sidBefore.profile,
+      start: seen.serverStart,
+    });
+    assert.deepEqual(again.generations, sidAfter);
+  });
+});
+
+test("a run numbered past the server's last is lost too", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    const now = await api.checkIn(jo, {});
+
+    const after = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile,
+      start: { number: now.serverStart.number + 3, id: "gone" },
+    });
+
+    assert.equal(after.generations.profile, now.generations.profile + 1);
+  });
+});
+
+test("a device whose cursor is past the end of the log marks every profile restored", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    const now = await api.checkIn(jo, {});
+    await api.push(jo, now.generations, "show");
+    const latest = (
+      db
+        .prepare("SELECT MAX(sequence) AS latest FROM sync_operations WHERE profileId = ?")
+        .get(jo) as { latest: number }
+    ).latest;
+
+    const within = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile,
+      cursor: latest,
+      start: now.serverStart,
+    });
+    assert.deepEqual(within.generations, now.generations);
+
+    const past = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile,
+      cursor: latest + 5,
+      start: now.serverStart,
+    });
+    assert.equal(past.generations.profile, now.generations.profile + 1);
+  });
+});
+
+test("a run older than those kept says nothing, and the cursor decides", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    for (const number of [1, 2, 3]) {
+      db.prepare("INSERT INTO server_starts (number, id) VALUES (?, ?)").run(
+        number,
+        `run-${number}`,
+      );
+    }
+    const now = await api.checkIn(jo, {});
+    assert.equal(now.serverStart.number, 4);
+    db.prepare("DELETE FROM server_starts WHERE number < 4").run();
+
+    const old = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile,
+      cursor: 0,
+      start: { number: 2, id: "not-run-2" },
+    });
+    assert.deepEqual(old.generations, now.generations);
+
+    const oldAndAhead = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile,
+      cursor: 1_000_000,
+      start: { number: 2, id: "not-run-2" },
+    });
+    assert.equal(oldAndAhead.generations.profile, now.generations.profile + 1);
+  });
+});
+
+test("a device whose generation already differs raises nothing", async () => {
+  await withApp(async (api) => {
+    const jo = await api.createProfile("Jo");
+    const now = await api.checkIn(jo, {});
+
+    const after = await api.checkIn(jo, {
+      profileGeneration: now.generations.profile + 1,
+      cursor: 1_000_000,
+      start: { number: now.serverStart.number + 1, id: "gone" },
+    });
+
+    assert.deepEqual(after.generations, now.generations);
   });
 });

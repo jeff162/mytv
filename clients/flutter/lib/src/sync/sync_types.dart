@@ -138,6 +138,25 @@ class SyncGenerations {
   }
 }
 
+/// One run of the server (`server/serverStarts.ts`): its number among the
+/// server's runs and a random id. A device keeps the run it last synced
+/// during, and a server that no longer has it was put back from an older
+/// copy of its database.
+class ServerStart {
+  const ServerStart({required this.number, required this.id});
+
+  final int number;
+  final String id;
+
+  static ServerStart? fromJson(Object? json) {
+    if (json is! Map) return null;
+    final number = json['number'];
+    final id = json['id'];
+    if (number is! num || id is! String || id.isEmpty) return null;
+    return ServerStart(number: number.toInt(), id: id);
+  }
+}
+
 /// A profile's current rows on the server, with the cursor and generations
 /// they match, read together (`GET /api/sync/snapshot`) so a device that
 /// joins the profile starts from a consistent copy.

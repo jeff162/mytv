@@ -295,9 +295,15 @@ drops its unsynced edits (the prompt counts them), or keep its copy, which
 stops syncing that profile on this device until the user reloads it from the
 banner or Sync. The online device asks too. The second profile's device is
 asked only about household sources, and its show edits keep syncing while it
-decides; keeping its list turns household sources off on that device. A
-restored database file older than the device's last sync is asked about the
-same way.
+decides; keeping its list turns household sources off on that device.
+
+A database file put back from an older copy (an SD card image, or the file
+copied with the server stopped or running) is asked about the same way, for
+every profile and for household sources, once any device syncs: the server no
+longer has the run it last synced during, or the device has seen further into
+a profile's log than the server now goes. Try it by copying the database with
+the server stopped, syncing a change from a device, stopping the server and
+putting the copy back.
 
 ### 16. A server restored from another system becomes a new system
 

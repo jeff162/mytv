@@ -11,8 +11,11 @@ import { applySyncOperation } from "../services/syncApplier";
 import {
   generationScopeForOperation,
   getSyncGenerations,
+  raiseSyncGeneration,
   type SyncGenerations,
 } from "../services/syncGenerations";
+import { HOUSEHOLD_SOURCE_SCOPE_ID } from "../sourceScope";
+import { checkServerStart, currentServerStart } from "../serverStarts";
 import { insertProfile, PUBLIC_PROFILE_COLUMNS } from "../services/profileCreation";
 import { listEpisodeMarks } from "../services/episodeMarks";
 import { pruneFieldEdits } from "../services/fieldEdits";
@@ -140,13 +143,79 @@ router.patch("/api/sync/devices/:deviceId/cursor", authMiddleware, (req: AuthedR
 
 // The profile's current sync generations, read before a device pushes or
 // pulls so it can tell whether the server's data was replaced since its
-// last sync.
+// last sync, and this run of the server (server/serverStarts.ts).
+//
+// It also notices a database file put back from an older copy (an SD card
+// image, a copied database), which nothing in the file records. A device
+// sends the profile generation, cursor and server run it last synced
+// against, and with the generation unchanged either of these gives it away:
+//
+//   - the server no longer has that run, so it was put back from before it.
+//     This catches any copy taken while the server was stopped.
+//   - the cursor is past the end of the profile's log, so the device has seen
+//     changes the server no longer has. This catches a copy taken while the
+//     server ran, until changes logged since the restore pass the cursor.
+//
+// Left alone, devices would ask for changes after a point the server has not
+// reached and miss the new ones logged below it, and the changes the server
+// lost would never be sent again. So the whole server is treated as
+// restored: every profile's generation and the household list's are raised,
+// and each device asks its user to reload or keep its copy, as after any
+// restore. A device whose generation already differs is asked anyway, so it
+// raises nothing, and one restore is noticed once.
 router.get("/api/sync/generations", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {
     return res.status(400).json({ error: "A profile must be selected before syncing." });
   }
-  return res.json({ success: true, generations: getSyncGenerations(req.accountId, req.profileId) });
+  const accountId = req.accountId;
+  const profileId = req.profileId;
+  const knownGeneration = parseNonNegativeInt(req.query.profileGeneration, -1);
+  if (
+    knownGeneration >= 0 &&
+    knownGeneration === getSyncGenerations(accountId, profileId).profile &&
+    restoredFromOlderCopy(accountId, profileId, req.query)
+  ) {
+    console.warn(
+      `[sync] A device syncing profile ${profileId} has synced against data this server no longer ` +
+        "has; the database looks put back from an older copy, so every profile is marked restored.",
+    );
+    markRestoredFromOlderCopy(accountId);
+  }
+  return res.json({
+    success: true,
+    generations: getSyncGenerations(accountId, profileId),
+    serverStart: currentServerStart(),
+  });
 });
+
+function restoredFromOlderCopy(
+  accountId: string,
+  profileId: string,
+  query: AuthedRequest["query"],
+): boolean {
+  const startNumber = parseNonNegativeInt(query.startNumber, -1);
+  const startId = typeof query.startId === "string" ? query.startId : "";
+  if (
+    startNumber > 0 &&
+    startId &&
+    checkServerStart({ number: startNumber, id: startId }) === "lost"
+  ) {
+    return true;
+  }
+  const cursor = parseNonNegativeInt(query.cursor, -1);
+  return cursor > getLatestSequence(accountId, profileId);
+}
+
+/** Raises every profile's generation and the household list's, at once. */
+function markRestoredFromOlderCopy(accountId: string): void {
+  db.transaction(() => {
+    const profiles = db
+      .prepare("SELECT id FROM profiles WHERE accountId = ?")
+      .all(accountId) as Array<{ id: string }>;
+    for (const { id } of profiles) raiseSyncGeneration(accountId, id);
+    raiseSyncGeneration(accountId, HOUSEHOLD_SOURCE_SCOPE_ID);
+  })();
+}
 
 router.post("/api/sync/push", authMiddleware, (req: AuthedRequest, res) => {
   if (!req.accountId || !req.profileId) {

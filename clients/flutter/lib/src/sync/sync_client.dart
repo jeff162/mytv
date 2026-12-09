@@ -189,10 +189,29 @@ class SyncClient {
     return added;
   }
 
-  /// The profile's current sync generations.
-  Future<SyncGenerations> fetchGenerations() async {
+  /// The profile's current sync generations, and the server's current run
+  /// (null from a server from before runs were recorded).
+  ///
+  /// [profileGeneration], [cursor] and [start] are what this device last
+  /// synced against. With them the server notices a database put back from
+  /// an older copy, and raises every generation so this device and the
+  /// others ask about it as after a restore.
+  Future<({SyncGenerations generations, ServerStart? serverStart})>
+  fetchGenerations({
+    int? profileGeneration,
+    int? cursor,
+    ServerStart? start,
+  }) async {
     final response = await _httpClient.get(
-      _uri('/api/sync/generations'),
+      _uri('/api/sync/generations', {
+        if (profileGeneration != null)
+          'profileGeneration': '$profileGeneration',
+        if (cursor != null) 'cursor': '$cursor',
+        if (start != null) ...{
+          'startNumber': '${start.number}',
+          'startId': start.id,
+        },
+      }),
       headers: await _headers(),
     );
     final payload = _expectSuccess(response);
@@ -203,7 +222,10 @@ class SyncClient {
         response.statusCode,
       );
     }
-    return generations;
+    return (
+      generations: generations,
+      serverStart: ServerStart.fromJson(payload['serverStart']),
+    );
   }
 
   /// [profileGeneration] and [householdSourcesGeneration] are the

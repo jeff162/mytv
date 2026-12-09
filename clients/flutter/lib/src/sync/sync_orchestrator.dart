@@ -211,8 +211,20 @@ class SyncOrchestrator {
   Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
     final syncClient = await _buildSyncClient(profileId: profileId);
     final shared = await _sharesHouseholdSources();
-    final server = await syncClient.fetchGenerations();
     final known = await _resetStore.profileGeneration(profileId);
+    // What this device last synced against goes with the read, so the
+    // server can notice a database put back from an older copy, which it
+    // answers by raising the generations compared below.
+    final reading = await syncClient.fetchGenerations(
+      profileGeneration: known,
+      cursor: known == null ? null : await _storedCursor(profileId),
+      start: known == null ? null : await _resetStore.serverStart(),
+    );
+    final server = reading.generations;
+    // This device has now seen this run, whatever the answer below.
+    if (reading.serverStart case final start?) {
+      await _resetStore.setServerStart(start);
+    }
     if (known != null && known != server.profile) {
       throw const SyncResetPending(SyncResetKind.profileRestored);
     }
@@ -323,7 +335,7 @@ class SyncOrchestrator {
     final profileId = await _activeProfileId();
     final syncClient = await _buildSyncClient();
     final shared = await _sharesHouseholdSources();
-    final server = await syncClient.fetchGenerations();
+    final server = (await syncClient.fetchGenerations()).generations;
     final cursorKey = await _cursorKey(profileId);
     final cursorInt = await _storedCursor(profileId);
     final syncService = LocalSyncService(
@@ -404,7 +416,7 @@ class SyncOrchestrator {
   Future<void> reloadHouseholdSourcesFromServer() async {
     final profileId = await _activeProfileId();
     final syncClient = await _buildSyncClient();
-    final server = await syncClient.fetchGenerations();
+    final server = (await syncClient.fetchGenerations()).generations;
     final syncService = LocalSyncService(
       database: database,
       syncClient: syncClient,

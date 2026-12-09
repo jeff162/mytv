@@ -29,6 +29,7 @@ const TABLES_WITHOUT_OWNER: Record<string, "linked" | "not per profile" | "kept"
   // removal (services/privateProfiles.ts).
   private_profiles: "not per profile",
   instance: "not per profile",
+  server_starts: "not per profile",
   // Generations only go up, so a deleted profile's is kept.
   sync_generations: "kept",
 };

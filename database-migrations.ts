@@ -30,7 +30,7 @@ import { convertAcceptNotes, splitRecommenderNames } from "./src/lib/recommender
  * a split, a change of meaning or units), bump that version and add
  * an upgrade step there. Adding a column usually needs neither.
  */
-export const LATEST_SCHEMA_VERSION = 46;
+export const LATEST_SCHEMA_VERSION = 47;
 
 /**
  * Instants are stored as INTEGER UTC epoch milliseconds (see
@@ -326,6 +326,12 @@ export function buildBaseSchema(db: Database.Database): void {
       purgedThroughSequence INTEGER NOT NULL,
       updatedAt INTEGER NOT NULL DEFAULT ${NOW_MS},
       PRIMARY KEY (accountId, profileId)
+    );
+
+    CREATE TABLE IF NOT EXISTS server_starts (
+      number INTEGER PRIMARY KEY,
+      id TEXT NOT NULL,
+      startedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
     );
 
     CREATE TABLE IF NOT EXISTS sync_field_edits (
@@ -1851,6 +1857,19 @@ export function applyMigrations(db: Database.Database, targetVersion?: number) {
       // a new one is noticed (server/caddyRootChange.ts). Server only.
       console.log("[DB] Migration v46: Remembered Caddy root certificate");
       addColumnIfMissing(db, "instance", "caddyRootSha256", "TEXT");
+    },
+    47: (db) => {
+      // Each start of the server, numbered, so a device can tell when the
+      // database was put back from a copy older than a run it synced
+      // during (server/serverStarts.ts).
+      console.log("[DB] Migration v47: Server starts");
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS server_starts (
+          number INTEGER PRIMARY KEY,
+          id TEXT NOT NULL,
+          startedAt INTEGER NOT NULL DEFAULT ${NOW_MS}
+        )
+      `);
     },
   };
 

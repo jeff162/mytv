@@ -40,6 +40,15 @@ class _FakeServer {
   /// while this device was syncing.
   bool resetDuringNextPush = false;
 
+  /// This run of the server, and the runs its database remembers. A device
+  /// that synced during a run not remembered marks the profile restored, as
+  /// the real server does for a database put back from an older copy.
+  var run = {'number': 2, 'id': 'run-2'};
+  var runsKept = {'run-1', 'run-2'};
+
+  /// The query of each `GET /api/sync/generations`.
+  final generationReads = <Map<String, String>>[];
+
   /// What `POST /api/import` was sent.
   final imports = <Map<String, Object?>>[];
   int dataDeletes = 0;
@@ -75,7 +84,20 @@ class _FakeServer {
       case '/api/config':
         return json({'instanceId': 'server-1', 'serverName': 'Den'});
       case '/api/sync/generations':
-        return json({'success': true, 'generations': _generations});
+        final query = request.url.queryParameters;
+        generationReads.add(query);
+        final startId = query['startId'];
+        if (query['profileGeneration'] == '$profileGeneration' &&
+            startId != null &&
+            !runsKept.contains(startId)) {
+          profileGeneration++;
+          householdSourcesGeneration++;
+        }
+        return json({
+          'success': true,
+          'generations': _generations,
+          'serverStart': run,
+        });
       case '/api/sync/push':
         return json(_push(jsonDecode(request.body) as Map<String, Object?>));
       case '/api/sync/pull':
@@ -294,6 +316,42 @@ void main() {
 
     expect(prompts, isEmpty);
     expect(await store().profileGeneration(_profileId), 3);
+  });
+
+  group('a database put back from an older copy', () {
+    test(
+      'a sync sends what it last synced against and keeps the run',
+      () async {
+        await orchestrator().synchronizeNow();
+        expect(server.generationReads.single, isEmpty);
+        final start = await store().serverStart();
+        expect(start?.number, 2);
+        expect(start?.id, 'run-2');
+
+        await orchestrator().synchronizeNow();
+        expect(server.generationReads.last, {
+          'profileGeneration': '0',
+          'cursor': '10',
+          'startNumber': '2',
+          'startId': 'run-2',
+        });
+        expect(prompts, isEmpty);
+      },
+    );
+
+    test('asks as after a restore when the server has lost the run', () async {
+      await orchestrator().synchronizeNow();
+      await addLocalShow('offline-edit');
+      // Put back from a copy taken before run 2, then started again.
+      server.run = {'number': 2, 'id': 'run-2-again'};
+      server.runsKept = {'run-1', 'run-2-again'};
+
+      await orchestrator().synchronizeNow();
+
+      expect(prompts.single.kind, SyncResetKind.profileRestored);
+      expect(await queued(), 1);
+      expect((await store().serverStart())?.id, 'run-2-again');
+    });
   });
 
   group('a profile reset', () {

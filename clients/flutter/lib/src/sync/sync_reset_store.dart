@@ -3,6 +3,7 @@
 
 import '../local/local_database.dart';
 import '../server/server_connection_service.dart';
+import 'sync_types.dart';
 
 /// What this device remembers about server resets, per server and profile:
 /// the sync generations it last synced against (see `SyncGenerations`),
@@ -54,6 +55,27 @@ class SyncResetStore {
 
   Future<String> householdSourcesGenerationKey(String profileId) async =>
       'sync.generation.householdSources.${await _scope(profileId)}';
+
+  /// The run of this server (`ServerStart`) this device last synced
+  /// during, kept per server rather than per profile, or null before its
+  /// first sync with a server that records runs.
+  Future<ServerStart?> serverStart() async {
+    final raw = await database.getSetting(await _serverStartKey());
+    final separator = raw?.indexOf(':') ?? -1;
+    if (raw == null || separator <= 0) return null;
+    final number = int.tryParse(raw.substring(0, separator));
+    final id = raw.substring(separator + 1);
+    if (number == null || id.isEmpty) return null;
+    return ServerStart(number: number, id: id);
+  }
+
+  Future<void> setServerStart(ServerStart start) async => database.setSetting(
+    key: await _serverStartKey(),
+    value: '${start.number}:${start.id}',
+  );
+
+  Future<String> _serverStartKey() async =>
+      'sync.serverStart.${await database.getSetting(ServerConnectionService.serverInstanceIdKey) ?? 'local'}';
 
   /// Makes the next sync of [profileId] with this server ask, as after a
   /// reset, whether to reload it or keep this device's copy: used when this
