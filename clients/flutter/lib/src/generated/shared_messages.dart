@@ -48,7 +48,7 @@ abstract final class SharedMessages {
   static const deviceSetupAddress = "Server's address:";
   static const certificateChangedTitle = "Certificate changed";
   static const certificateChangedBody =
-      "The server's certificate has changed and the new certificate needs to be installed to connect with the server again. If this is unexpected, investigate before installing the new certificate.";
+      "The server has a new certificate. Phones and other devices will not connect until they install the new certificate: use the QR code from Set Up Another Device to get them to connect so the new certificate can be loaded. In the unlikely case this is unexpected, investigate the cause before installing a new certificate.";
   static const certificateChangedAcknowledge = "Dismiss";
 
   /// Every message as written in shared/messages.json, for the test that
