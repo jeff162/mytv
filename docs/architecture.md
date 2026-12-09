@@ -249,6 +249,45 @@ MyTV is designed to run 24/7 on a home network as a multi-user tracker:
 - **Why a device is set up this way**: the flow uses the browser's own warning rather than a setup page. The phone opens the Flutter build's HTTPS address from the QR code, taps past the warning once, and the first screen links to the certificate panel; after the browser is closed and reopened the warning is gone, which is a check the user can see. An earlier design put a setup page on the plain-HTTP port that probed the HTTPS address with `fetch`; it was dropped because once a warning has been tapped past, Chrome and Safari both let a page's `fetch` to that address succeed without the certificate being trusted, so a probe cannot tell whether a device trusts it, and reaching such a page is no less work than tapping past one warning. The panel's steps were checked on devices: on an iPhone, trusting the certificate before Add to Home Screen gives the installed app MyTV's icon, and Caddy's certificate for the `.local` name works; on Android, once the certificate is installed and the page reloaded, Chrome offers to install the app. The wrong order costs little on an iPhone (Safari offers Add to Home Screen on a page whose certificate was tapped past, and that install opens offline, keeps changes and syncs them, with a letter in place of the icon). The download is Caddy's plain `.crt`, which an iPhone installs and trusts as it is, so no Apple profile (`.mobileconfig`) is made. There is no box in the apps for comparing a fingerprint: a page vouched for by the certificate in question cannot check it, and a box only on a device already checked would need the app to know it was, which only the user's comparison sees; every household also starts with no checked device. Chrome on Android 10 resolves no `.local` names, so Android before 12 needs the household's DNS record.
 - **When Caddy's certificate changes** (`server/caddyRootChange.ts`): devices trust Caddy's root certificate, not the certificates it issues, so renewals change nothing on a device, but a new authority (Caddy's data lost or wiped, Caddy reinstalled, the server moved to another machine, a switch between a household's own Caddy and the bundled one) leaves every installed app unable to reach the server, and on the device that looks like the server being off. An HTTPS page cannot find out why: a browser reports an untrusted certificate exactly as it reports a server that is down, and its request to an `http://` address is blocked as mixed content before it is sent, so the place to notice is the server. It remembers the first root fingerprint it sees in the `instance` row (`caddyRootSha256`), stored quietly, and compares on each `GET /api/https` and every minute in the background, since Caddy may make its authority after the server starts and a household's own Caddy can lose its data while MyTV runs. A full Replace takes the backup's fingerprint (see the backup formats), because a fresh install restored from a backup has a new authority while the household's devices trust the old one; moving the data folder moves the bundled Caddy's authority with it. A different fingerprint shows a short notice in the desktop app's window and the React app's Settings, beside the QR code, and a warning in the log at each startup while it stands. It stays until dismissed, since each device has to be visited and that may take days, and it does not clear by itself because the server cannot tell when every device has the new certificate. Dismiss (`POST /api/https/acknowledge-certificate`) stores the new fingerprint and changes nothing else; it names the fingerprint the notice showed and is refused if Caddy's has changed again since, so a second change is not dismissed unseen. Flutter's Settings has no notice: a Flutter app that still reaches the server already trusts the new root or runs on the server's machine. While the change stands the certificate panel in both apps says the certificate replaces the previous one, to remove the old one, and that an installed app works again once the new one is trusted without a reinstall (which follows from trust living in the device's settings and is not yet checked on a device). In the Flutter web build on an HTTPS address, Settings' Sync and About's Reload app add to their "can't reach the server" message that the certificate may have changed and to scan the code from Set Up Another Device (`withCertificateHint`); only those two, where someone goes to find out why the app is not connecting, because being offline is normal for the installed app. Seen in practice before this was built: after a switch to the bundled Caddy, an installed Flutter web app kept opening its saved files, showed no server and no update, and gave no clue why. `--certificate-fingerprint` does not report the remembered fingerprint, since the log and the React app's Settings already show a change on a headless server.
 
+### What is stored where
+
+Every server keeps its state in one **data folder**: the folder holding the database (`DB_NAME`).
+Beside the database go its pidfile and, when the server runs its own Caddy, Caddy's folder (`caddy/`:
+its certificate authority, certificates, config and admin socket). Caddy's folder follows the database
+wherever `DB_NAME` puts it, because devices trust its authority, so the two have to move and be backed
+up together: a database restored without it leaves every device having to install a new certificate.
+The poster cache (`CACHE_DIR`) is `cache/` in the folder the server starts in. The Linux server
+packages start the server in their data folder and the desktop app sets `CACHE_DIR` to its own, so in
+every packaged install the cache is in the data folder too. It can be deleted at any time, since
+posters are fetched again.
+
+| Install | Data folder | Settings |
+| --- | --- | --- |
+| Desktop app, Windows | `%APPDATA%\MyTV` | `.env` in the data folder |
+| Desktop app, Windows portable | `mytv-data` beside the executable | `.env` in the data folder; one beside the executable is read too, and the data folder's wins |
+| Desktop app, Mac | `~/Library/Application Support/MyTV` | `.env` in the data folder |
+| Desktop app, Linux | `~/.config/MyTV` | `.env` in the data folder |
+| Server `.deb` | `/var/lib/mytv` | `/etc/mytv/mytv.env` |
+| Server tarball | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`), or `MYTV_DATA_DIR` | `.env` in the data folder |
+| Git checkout (`npm start`, PM2) | the folder it starts in, usually the checkout | `.env` in the folder it starts in, or `MYTV_ENV_FILE` |
+
+- The desktop app also writes its log, `debug.log`, to its data folder. The Linux server packages log
+  to the journal.
+- A checkout runs no Caddy unless `MYTV_CADDY` names one, and keeps `cache/` in the folder it starts
+  in even when `DB_NAME` puts the database elsewhere.
+
+What each client keeps on its own device:
+
+- **The web app (React)** keeps no copy of the library. Under the server's address in the browser's
+  local storage it keeps the chosen profile, saved answers for reading offline and queued writes (see
+  [Progressive Web App (PWA) & Offline Availability](#progressive-web-app-pwa--offline-availability)).
+- **The Flutter app, native builds** keep a SQLite database in the platform's databases folder
+  (`database_location_io.dart`), which holds the library, the sync queue and the app's settings; the
+  TMDB key in the platform's secure storage (`secure_settings_service.dart`); and library posters in a
+  disk cache (`posterCacheManager`).
+- **The Flutter app, web build** keeps the same database in the browser's storage for its address (see
+  [Flutter web build](#flutter-web-build)), which the browser may clear.
+
 ### Local-First Sync Model
 
 The intended local-first model keeps the household UX simple when a server exists: a new phone, tablet, desktop app, or browser client discovers the household server, sees the available local profile names, and either joins one of them or creates a new profile. That flow is a convenience, not a requirement. A single-device install can create local profiles and run without any server at all. Security remains deliberately lightweight for household-LAN use; the server is trusted as a local coordination point, not as an internet-facing multi-tenant service.
@@ -382,11 +421,11 @@ four files to each release. The Electron AppImage and `.deb` stay for Linux desk
   than taking 443, which every other HTTPS service on the machine wants; moving MyTV off it later
   would strand every install, since an install belongs to the address it was made from.
 
+Where each keeps its data and settings is under [What is stored where](#what-is-stored-where).
+
 | | `.deb` | Tarball |
 | --- | --- | --- |
 | Program | `/usr/lib/mytv`, with `/usr/bin/mytv` | the unpacked folder |
-| Data (`mytv.db`, `cache/`, Caddy's data) | `/var/lib/mytv` | `$XDG_DATA_HOME/mytv` (`~/.local/share/mytv`), or `MYTV_DATA_DIR` |
-| Settings | `/etc/mytv/mytv.env` | `.env` in the data folder |
 | Runs as | a `mytv` system user the package creates | the user who printed the unit |
 | Starts at boot | a unit the package installs and enables | the unit `--systemd-unit` prints |
 

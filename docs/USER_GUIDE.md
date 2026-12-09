@@ -209,6 +209,8 @@ By default, this is located at:
 
 **To Back up the data:** Just copy this folder! (Note: The `cache` directory does not need to be backed-up. While the app tries to keep this clean, it can safely be deleted anytime if it seems bloated.)
 
+When MyTV runs its own Caddy, the folder also holds a `caddy` folder with the certificate your devices trust. Back it up along with `mytv.db`: if it is lost, every device has to install a new certificate.
+
 ### Uninstalling
 
 1. Note where the [data folder](#where-is-my-data) lives
