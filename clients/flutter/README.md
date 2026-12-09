@@ -1,21 +1,12 @@
 # MyTV Flutter Client
 
-The Flutter client is MyTV's installed app on every platform: native builds for
-Android, Windows, Linux and, where it can be installed, iOS, and a web build
-served by the household server for iPhone (ADR-020 in
-[docs/decisions.md](../../docs/decisions.md)). The React web app and Electron
-server wrapper remain supported alongside it.
+The Flutter client is MyTV's PWA app which can be "added to home screen" or "installed" on the various platforms: Android, Windows, iOS. It can also be accessed by a web browser on a computer instead of the web page version if disconnected access is desired (eg. the React web app). The flutter app is designed to run either connected or disconnected from the server; it has its own sqlite database for on-device storage.
 
-The app is local-first: each installation owns a SQLite database, works fully
-without a server, and queues changes as sync operations. When connected to a
-household server it syncs the selected profile with the server and any other
-devices using that profile.
+When connected to a household server the server can be used for sharing recommendations with household members, the server acts as a backup for the device and the web interface can be used from a browser to manage the profile.
 
 For current status, the sync design, and the reasoning behind it, see
 [docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Detailed sync rules
-live in [docs/architecture.md](../../docs/architecture.md), and page parity
-with the web app is tracked in
-[docs/flutter-parity.md](../../docs/flutter-parity.md).
+live in [docs/architecture.md](../../docs/architecture.md).
 
 ## Code Layout
 
