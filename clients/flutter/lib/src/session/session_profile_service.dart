@@ -112,7 +112,8 @@ class SessionProfileService {
     );
   }
 
-  Future<bool> deleteLocalProfile(AppProfile profile) async {
-    return bootstrapServiceProvider().deleteLocalProfile(profile.id);
+  /// See [SessionBootstrapService.removeProfileFromDevice].
+  Future<void> removeProfileFromDevice(AppProfile profile) {
+    return bootstrapServiceProvider().removeProfileFromDevice(profile.id);
   }
 }

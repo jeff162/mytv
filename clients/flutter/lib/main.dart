@@ -2360,7 +2360,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
 
     var unreachable = false;
     try {
-      await _syncOrchestrator.bootstrapActiveProfileFromServer();
+      await _opportunisticSyncService.runExclusive(
+        _syncOrchestrator.bootstrapActiveProfileFromServer,
+      );
     } on Object catch (error) {
       // An unreachable server is normal for the installed app: the profile
       // is switched and shows its data from this device, and the next sync
@@ -2405,8 +2407,10 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     var joined = false;
     var unreachable = false;
     try {
-      await _syncOrchestrator.joinProfile(profileId);
-      await _sessionProfileService.setActiveProfileId(profileId);
+      await _opportunisticSyncService.runExclusive(() async {
+        await _syncOrchestrator.joinProfile(profileId);
+        await _sessionProfileService.setActiveProfileId(profileId);
+      });
       joined = true;
     } on Object catch (error) {
       unreachable = TaskErrorPolicy.isLikelyOfflineError(error);
@@ -2517,7 +2521,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       context: context,
       profile: profile,
       sync: _profileSyncSetting(session, profile),
-      allowDelete: deviceOnly,
+      removeLabel: deviceOnly ? 'Delete Profile' : 'Remove from This Device',
       onSave: (edit) async {
         if (deviceOnly) {
           final saved = await _sessionProfileService.updateLocalProfile(
@@ -2544,8 +2548,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       },
     );
     if (!mounted || outcome == null) return;
-    if (outcome == ProfileEditorOutcome.deleteRequested) {
-      await _confirmDeleteLocalProfile(session, profileOverride: profile);
+    if (outcome == ProfileEditorOutcome.removeRequested) {
+      await _removeProfile(session, profile);
       return;
     }
     // A profile already waiting, edited offline, joins on a later sync as
@@ -2586,7 +2590,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         await _onActiveProfileChanged(profile.id);
         break;
       case ProfileChooserActionType.add:
-        await _showAddProfileDialog(session);
+        await _showAddProfileChoice(session);
         break;
       case ProfileChooserActionType.edit:
         final profile = action.profile;
@@ -2641,35 +2645,94 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _confirmDeleteLocalProfile(
-    SessionBootstrapResult session, {
-    AppProfile? profileOverride,
-  }) async {
-    final activeProfile =
-        profileOverride ??
-        _sessionProfileService.activeProfileFor(session, _activeProfileId);
-    if (activeProfile == null) {
+  /// Add Profile from the chooser: create a profile, or add one of the
+  /// server's that this device does not hold yet. Without a server there is
+  /// nothing to add, so it goes straight to creating one.
+  Future<void> _showAddProfileChoice(SessionBootstrapResult session) async {
+    final hasServer =
+        _lastSnapshot?.config.serverBaseUrl.trim().isNotEmpty ?? false;
+    if (!hasServer) {
+      await _showAddProfileDialog(session);
       return;
     }
-
-    final confirmed = await confirmDeleteLocalProfileDialog(
+    final onDevice = {for (final profile in session.profiles) profile.id};
+    final choice = await showServerProfileAddDialog(
       context: context,
-      profileName: activeProfile.name,
+      profiles: [
+        for (final profile in session.serverProfiles)
+          if (!onDevice.contains(profile.id)) profile,
+      ],
+      serverName: _serverLabel(session),
+      connected: session.instanceId.isNotEmpty,
     );
-
-    if (!confirmed) return;
-    final deleted = await _sessionProfileService.deleteLocalProfile(
-      activeProfile,
-    );
-    if (deleted && activeProfile.private) {
-      unawaited(_syncOrchestrator.unregisterPrivateProfile(activeProfile.id));
+    if (choice == null || !mounted) return;
+    switch (choice.type) {
+      case ProfileAddChoiceType.createNew:
+        await _showAddProfileDialog(session);
+      case ProfileAddChoiceType.connectExisting:
+        final profile = choice.profile;
+        // Choosing it loads it from the server and makes it active, which
+        // adds it to this device.
+        if (profile != null) await _onActiveProfileChanged(profile.id);
     }
+  }
 
-    _refreshSnapshot();
+  /// Takes [profile] off this device after a confirm. A profile only on
+  /// this device is deleted. A server profile's unsent changes are sent
+  /// first if the server can be reached, and dropped if not; the profile
+  /// stays on the server. Removing the active profile goes back to choosing
+  /// one, which is first run when no profile is left.
+  Future<void> _removeProfile(
+    SessionBootstrapResult session,
+    AppProfile profile,
+  ) async {
+    final deviceOnly = session.deviceOnlyProfileIds.contains(profile.id);
+    final unsent = deviceOnly
+        ? 0
+        : await LocalDatabase.instance.countQueuedOperations(
+            profileId: profile.id,
+          );
+    if (!mounted) return;
+    final confirmed = await confirmRemoveProfileDialog(
+      context: context,
+      profileName: profile.name,
+      serverName: deviceOnly ? null : _serverLabel(session),
+      unsentChanges: unsent,
+    );
+    if (!confirmed || !mounted) return;
+
+    // No sync may land between sending and deleting, or one of this
+    // profile would write its rows back after they were deleted.
+    if (!deviceOnly && unsent > 0) setState(() => _isSyncing = true);
+    final sent = await _opportunisticSyncService.runExclusive(() async {
+      final sent =
+          deviceOnly ||
+          unsent == 0 ||
+          await _syncOrchestrator.sendBeforeRemoving(profile.id);
+      await _sessionProfileService.removeProfileFromDevice(profile);
+      return sent;
+    });
+    if (mounted && !deviceOnly && unsent > 0) {
+      setState(() => _isSyncing = false);
+    }
+    if (deviceOnly && profile.private) {
+      unawaited(_syncOrchestrator.unregisterPrivateProfile(profile.id));
+    }
+    if (!mounted) return;
+    final wasActive =
+        (_activeProfileId ?? session.activeProfileId) == profile.id;
+    _refreshSnapshot(
+      updateState: () {
+        if (wasActive) _activeProfileId = null;
+      },
+    );
     _showMessage(
-      deleted
-          ? 'Local profile deleted.'
-          : 'At least one local profile must remain.',
+      deviceOnly
+          ? '${profile.name} was deleted.'
+          : sent
+          ? '${profile.name} was removed from this device.'
+          : "${profile.name} was removed from this device. Changes that "
+                "couldn't be sent were lost.",
     );
   }
 
@@ -2779,6 +2842,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
                   unawaited(_selectProfileFromSetup(profileId));
                 },
                 onCreateProfile: () => _showAddProfileDialog(data.session),
+                onAddProfile: () => _showAddProfileChoice(data.session),
                 onServerSelected: _connectToDiscoveredServer,
                 onRefreshServers: _refreshDiscoveredServers,
                 onConnectToServer: _connectToServerFromSetup,

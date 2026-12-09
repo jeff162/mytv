@@ -280,4 +280,71 @@ void main() {
       expect(sent.map((request) => request.$1), ['/api/config']);
     },
   );
+
+  group('sending before a profile is removed', () {
+    LocalSyncQueueItem queued(String profileId) => LocalSyncQueueItem(
+      operationId: 'op-$profileId',
+      profileId: profileId,
+      entityType: 'show',
+      entityId: 'show-1',
+      action: 'update',
+      createdAt: 1000,
+    );
+
+    test('a profile with nothing to send needs no server', () async {
+      await saveProfiles(local: [], server: ['ana']);
+
+      expect(await orchestratorFor('ana').sendBeforeRemoving('ana'), isTrue);
+    });
+
+    test('a device-only profile has nothing to send', () async {
+      await saveProfiles(local: ['ana'], server: []);
+      await database.enqueueOperation(queued('ana'));
+
+      expect(await orchestratorFor('ana').sendBeforeRemoving('ana'), isTrue);
+    });
+
+    test('a server that cannot be reached leaves the changes unsent, '
+        'without failing', () async {
+      await saveProfiles(local: [], server: ['ana']);
+      await database.enqueueOperation(queued('ana'));
+
+      expect(await orchestratorFor('ana').sendBeforeRemoving('ana'), isFalse);
+    });
+
+    test('a profile that is not active syncs as itself', () async {
+      await saveProfiles(local: [], server: ['ana', 'ben']);
+      await database.setSetting(
+        key: ServerConnectionService.serverInstanceIdKey,
+        value: 'home',
+      );
+      await database.enqueueOperation(queued('ben'));
+      final profiles = <String?>[];
+      final client = MockClient((request) async {
+        if (request.url.path == '/api/config') {
+          return http.Response(
+            jsonEncode({'instanceId': 'home', 'serverName': 'Den'}),
+            200,
+          );
+        }
+        profiles.add(request.headers['x-profile-id']);
+        return http.Response('unavailable', 503);
+      });
+      final orchestrator = SyncOrchestrator(
+        database: database,
+        authService: AuthService(database: database),
+        deviceIdProvider: () async => 'device-1',
+        profileIdProvider: () async => 'ana',
+        serverConnectionService: ServerConnectionService(
+          database: database,
+          httpClient: client,
+        ),
+        httpClient: client,
+      );
+
+      expect(await orchestrator.sendBeforeRemoving('ben'), isFalse);
+      expect(profiles, isNotEmpty);
+      expect(profiles.toSet(), {'ben'});
+    });
+  });
 }

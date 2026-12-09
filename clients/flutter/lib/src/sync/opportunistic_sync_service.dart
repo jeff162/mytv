@@ -34,6 +34,10 @@ class OpportunisticSyncService {
 
   Timer? _timer;
   bool _isRunning = false;
+
+  /// Completes when the run or [runExclusive] work under way ends; null when
+  /// nothing is running.
+  Future<void>? _running;
   bool _requestPendingAfterCurrentRun = false;
 
   /// The gap is measured on a monotonic clock, because the wall clock can
@@ -98,16 +102,24 @@ class OpportunisticSyncService {
     }
   }
 
+  /// Runs a sync now. One asked for while a run or [runExclusive] work is
+  /// under way waits for it to end and then runs, rather than being
+  /// dropped: the run under way may have started before the change this one
+  /// is for, and the caller may be waiting on its outcome.
   Future<void> runNow({
     bool bypassRetryGap = false,
     bool suppressOfflineErrors = true,
   }) async {
-    if (_isRunning) return;
+    for (var running = _running; running != null; running = _running) {
+      await running;
+    }
     if (!bypassRetryGap && !_canAttemptNow()) return;
 
     _timer?.cancel();
     _timer = null;
     _isRunning = true;
+    final done = Completer<void>();
+    _running = done.future;
     try {
       await _synchronize();
       _gapEndsAt = null;
@@ -121,12 +133,42 @@ class OpportunisticSyncService {
       }
       rethrow;
     } finally {
-      _isRunning = false;
-      final shouldScheduleFollowUp = _requestPendingAfterCurrentRun;
-      _requestPendingAfterCurrentRun = false;
-      // After a failed run this waits for the gap to end.
-      if (shouldScheduleFollowUp) requestSync();
+      _finishRun(done);
     }
+  }
+
+  /// Runs [work] with no sync under way: it waits for a run in progress to
+  /// end, and holds back runs until [work] is done, when a request made
+  /// meanwhile, or one that was waiting on its timer, runs. For work that
+  /// would be undone by a sync landing in the middle, such as removing a
+  /// profile, whose rows a sync of it would write back.
+  Future<T> runExclusive<T>(Future<T> Function() work) async {
+    for (var running = _running; running != null; running = _running) {
+      await running;
+    }
+    if (_timer != null) {
+      _timer!.cancel();
+      _timer = null;
+      _requestPendingAfterCurrentRun = true;
+    }
+    _isRunning = true;
+    final done = Completer<void>();
+    _running = done.future;
+    try {
+      return await work();
+    } finally {
+      _finishRun(done);
+    }
+  }
+
+  void _finishRun(Completer<void> done) {
+    _isRunning = false;
+    _running = null;
+    done.complete();
+    final shouldScheduleFollowUp = _requestPendingAfterCurrentRun;
+    _requestPendingAfterCurrentRun = false;
+    // After a failed run this waits for the gap to end.
+    if (shouldScheduleFollowUp) requestSync();
   }
 
   void dispose() {

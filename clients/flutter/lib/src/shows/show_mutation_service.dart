@@ -60,18 +60,21 @@ class ShowMutationService {
     final sources = await database.getSources(profileId: activeProfileId);
     var updatedCount = 0;
 
-    for (final show in shows) {
-      final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(show);
+    for (final listed in shows) {
+      final tmdbId = ShowPayloadHelper.extractTmdbIdFromShow(listed);
       if (tmdbId == null) continue;
 
-      final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
       final TmdbShowBundle bundle;
       try {
         bundle = await tmdbService.fetchTitleBundle(
-          ShowPayloadHelper.extractMediaTypeFromShow(show),
+          ShowPayloadHelper.extractMediaTypeFromShow(listed),
           tmdbId,
           currentSeason:
-              ShowPayloadHelper.asIntValue(existingPayload['currentSeason']) ??
+              ShowPayloadHelper.asIntValue(
+                ShowPayloadHelper.decodeObjectMap(
+                  listed.rawJson,
+                )['currentSeason'],
+              ) ??
               1,
         );
       } catch (error) {
@@ -80,6 +83,16 @@ class ShowMutationService {
         if (TmdbServiceException.affectsOnlyThisTitle(error)) continue;
         rethrow;
       }
+      // Merged into the show as it is now, not as listed: an edit made while
+      // TMDB answered, such as marking an episode watched, is kept. A show
+      // deleted meanwhile, or its profile removed from this device, stays
+      // gone.
+      final show = await database.getShow(
+        profileId: listed.profileId,
+        id: listed.id,
+      );
+      if (show == null) continue;
+      final existingPayload = ShowPayloadHelper.decodeObjectMap(show.rawJson);
       final mediaType = ShowPayloadHelper.extractMediaTypeFromShow(show);
       final mergedPayload = ShowPayloadHelper.buildShowPayload(
         id: show.id,
@@ -115,7 +128,8 @@ class ShowMutationService {
         },
       );
 
-      await database.upsertShow(
+      // Still only an update, so nothing deleted is written back.
+      final stillHere = await database.updateShowIfPresent(
         LocalShow(
           id: show.id,
           profileId: show.profileId,
@@ -131,7 +145,7 @@ class ShowMutationService {
           rawJson: jsonEncode(mergedPayload),
         ),
       );
-      updatedCount++;
+      if (stillHere) updatedCount++;
     }
 
     return updatedCount;

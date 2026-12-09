@@ -1129,6 +1129,21 @@ class LocalDatabase {
     );
   }
 
+  /// Writes [show] over the stored row with its id and profile, and adds
+  /// nothing when there is none. Returns whether a row was written. For
+  /// work that read the show a while ago, such as a TMDB refresh, which
+  /// must not bring back a show deleted meanwhile.
+  Future<bool> updateShowIfPresent(LocalShow show) async {
+    final db = await _requireDb();
+    final updated = await db.update(
+      'shows',
+      _showRow(show),
+      where: 'id = ? AND profileId = ?',
+      whereArgs: [show.id, show.profileId],
+    );
+    return updated > 0;
+  }
+
   Map<String, Object?> _showRow(LocalShow show) => {
     'id': show.id,
     'profileId': show.profileId,
@@ -1837,6 +1852,39 @@ class LocalDatabase {
     }
     final db = await _requireDb();
     return db.delete(table, where: 'profileId = ?', whereArgs: [profileId]);
+  }
+
+  /// Deletes everything this device holds for [profileId]: its rows in
+  /// every profile table, its queued changes, and the settings kept for it,
+  /// whose keys end in the profile's id or have it as a segment
+  /// (`sync.lastCursor.<server>.<id>`, `pageFilter.<id>`,
+  /// `sync.lastRejectedOperations.<id>.count`).
+  Future<void> deleteAllProfileData(String profileId) async {
+    final db = await _requireDb();
+    await db.transaction((txn) async {
+      for (final table in const [
+        'shows',
+        'sources',
+        'recommendations',
+        'contacts',
+        'sync_queue',
+        'received_recommendations',
+        'sent_recommendations',
+        'recommenders',
+        'episode_marks',
+      ]) {
+        await txn.delete(table, where: 'profileId = ?', whereArgs: [profileId]);
+      }
+      final escaped = profileId
+          .replaceAll(r'\', r'\\')
+          .replaceAll('%', r'\%')
+          .replaceAll('_', r'\_');
+      await txn.delete(
+        'app_settings',
+        where: r"key LIKE ? ESCAPE '\' OR key LIKE ? ESCAPE '\'",
+        whereArgs: ['%.$escaped', '%.$escaped.%'],
+      );
+    });
   }
 
   Future<int> deleteEntitiesNotIn({

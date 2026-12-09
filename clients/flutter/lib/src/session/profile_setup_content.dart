@@ -19,6 +19,7 @@ class ProfileSetupContent extends StatelessWidget {
     required this.savingConfig,
     required this.onProfileSelected,
     required this.onCreateProfile,
+    required this.onAddProfile,
     required this.onServerSelected,
     required this.onRefreshServers,
     required this.onConnectToServer,
@@ -33,6 +34,10 @@ class ProfileSetupContent extends StatelessWidget {
   final bool savingConfig;
   final ValueChanged<String> onProfileSelected;
   final VoidCallback onCreateProfile;
+
+  /// Add Profile, for a device with profiles of its own: create one or add
+  /// one of the server's.
+  final VoidCallback onAddProfile;
   final ValueChanged<DiscoveredServer> onServerSelected;
   final VoidCallback onRefreshServers;
   final VoidCallback onConnectToServer;
@@ -55,7 +60,13 @@ class ProfileSetupContent extends StatelessWidget {
 
   Widget _build(BuildContext context, {required bool named}) {
     final connectedToServer = session.instanceId.isNotEmpty;
-    final profiles = _uniqueProfilesById(session.profiles);
+    // A device with profiles of its own lists only those, as its chooser
+    // does, and adds others through Add Profile. A device with none is
+    // being set up, and lists the server's: choosing one adds it.
+    final hasOwnProfiles = session.profiles.isNotEmpty;
+    final profiles = _uniqueProfilesById(
+      hasOwnProfiles ? session.profiles : session.serverProfiles,
+    );
     final duplicateNames = _duplicateProfileNames(profiles);
 
     return Center(
@@ -104,7 +115,9 @@ class ProfileSetupContent extends StatelessWidget {
             ),
             const SizedBox(height: 16),
             Text(
-              connectedToServer
+              hasOwnProfiles
+                  ? 'Choose a profile on this device or add another.'
+                  : connectedToServer
                   ? 'Choose an existing profile from ${session.serverName} or create a new profile.'
                   : 'Create a new profile or connect to a server to select an existing profile.',
               textAlign: TextAlign.center,
@@ -178,7 +191,7 @@ class ProfileSetupContent extends StatelessWidget {
                 label: const Text('Enter Server Address'),
               ),
             ],
-            if (connectedToServer) ...[
+            if (connectedToServer || hasOwnProfiles) ...[
               const SizedBox(height: 20),
               if (profiles.isNotEmpty) ...[
                 for (final profile in profiles)
@@ -202,11 +215,18 @@ class ProfileSetupContent extends StatelessWidget {
                 ),
             ],
             const SizedBox(height: 12),
-            FilledButton.icon(
-              onPressed: named ? onCreateProfile : null,
-              icon: const Icon(Icons.person_add_alt_1),
-              label: const Text('Create Profile'),
-            ),
+            if (hasOwnProfiles)
+              FilledButton.icon(
+                onPressed: named ? onAddProfile : null,
+                icon: const Icon(Icons.person_add_alt_1),
+                label: const Text('Add Profile'),
+              )
+            else
+              FilledButton.icon(
+                onPressed: named ? onCreateProfile : null,
+                icon: const Icon(Icons.person_add_alt_1),
+                label: const Text('Create Profile'),
+              ),
           ],
         ),
       ),

@@ -61,12 +61,13 @@ class ProfileEdit {
   final bool private;
 }
 
-enum ProfileEditorOutcome { saved, deleteRequested }
+enum ProfileEditorOutcome { saved, removeRequested }
 
 /// The profile editor, one dialog for Create and Edit, ported from the
 /// web's (`LocalProfileManager.tsx`): name, initials and color with a live
-/// preview of the picture, the Device only switch, and Delete when [onDelete]
-/// is offered.
+/// preview of the picture, the Device only switch, and a button that asks to
+/// remove the profile when [removeLabel] names it: Delete Profile for one
+/// only on this device, Remove from This Device for a server profile.
 ///
 /// [onSave] does the work and resolves to null when it is done, which
 /// closes the dialog, or to a message, which the dialog shows while
@@ -76,7 +77,7 @@ Future<ProfileEditorOutcome?> showProfileEditorDialog({
   AppProfile? profile,
   required ProfileSyncSetting sync,
   required Future<String?> Function(ProfileEdit edit) onSave,
-  bool allowDelete = false,
+  String? removeLabel,
 }) {
   return showDialog<ProfileEditorOutcome>(
     context: context,
@@ -85,7 +86,7 @@ Future<ProfileEditorOutcome?> showProfileEditorDialog({
       profile: profile,
       sync: sync,
       onSave: onSave,
-      allowDelete: allowDelete,
+      removeLabel: removeLabel,
     ),
   );
 }
@@ -95,13 +96,13 @@ class _ProfileEditorDialog extends StatefulWidget {
     required this.profile,
     required this.sync,
     required this.onSave,
-    required this.allowDelete,
+    required this.removeLabel,
   });
 
   final AppProfile? profile;
   final ProfileSyncSetting sync;
   final Future<String?> Function(ProfileEdit edit) onSave;
-  final bool allowDelete;
+  final String? removeLabel;
 
   @override
   State<_ProfileEditorDialog> createState() => _ProfileEditorDialogState();
@@ -320,19 +321,22 @@ class _ProfileEditorDialogState extends State<_ProfileEditorDialog> {
                 ),
               ],
             ),
-            if (widget.allowDelete) ...[
+            if (widget.removeLabel case final removeLabel?) ...[
               const SizedBox(height: 8),
               TextButton.icon(
                 onPressed: _saving
                     ? null
                     : () => Navigator.of(
                         context,
-                      ).pop(ProfileEditorOutcome.deleteRequested),
+                      ).pop(ProfileEditorOutcome.removeRequested),
                 style: TextButton.styleFrom(foregroundColor: palette.danger),
                 icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text(
-                  'Delete Profile',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+                label: Text(
+                  removeLabel,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
             ],
@@ -424,12 +428,12 @@ class _PrivateRow extends StatelessWidget {
       NoServerSync() => ('', false),
       ChoosableSync(:final serverName, :final connected) => (
         private
-            ? 'Kept on this device only. $serverName gets just its name and '
-                  'picture, so people in the household can send it shows. To '
-                  'keep a copy, use Export Data in Settings.'
+            ? 'Local to this device. $serverName gets the profile name and '
+                  'initials for household sharing, the shows are kept local. '
+                  'Use Export Data in Settings to save a copy.'
             : connected
-            ? 'Synced with $serverName, so other devices in the household '
-                  'can use it.'
+            ? 'Synced with $serverName. Can be managed from a web page and '
+                  'the server acts as a backup copy.'
             : 'Joins $serverName the next time this device reaches it, so '
                   "other devices in the household can use it. Until then it's "
                   'kept on this device.',

@@ -274,5 +274,125 @@ void main() {
       expect(service.waitingOutRetryGap, isTrue);
       service.dispose();
     });
+
+    test('exclusive work waits for a run under way to end', () async {
+      final runCanFinish = Completer<void>();
+      final events = <String>[];
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 5),
+        synchronize: () async {
+          events.add('sync started');
+          await runCanFinish.future;
+          events.add('sync ended');
+        },
+      );
+
+      final run = service.runNow();
+      await Future<void>.delayed(Duration.zero);
+      final work = service.runExclusive(() async => events.add('work'));
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(events, ['sync started']);
+
+      runCanFinish.complete();
+      await run;
+      await work;
+      expect(events, ['sync started', 'sync ended', 'work']);
+      service.dispose();
+    });
+
+    test('a sync asked for during exclusive work runs after it', () async {
+      final workCanFinish = Completer<void>();
+      final events = <String>[];
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 5),
+        synchronize: () async => events.add('sync'),
+      );
+
+      final work = service.runExclusive(() async {
+        events.add('work started');
+        await workCanFinish.future;
+        events.add('work ended');
+      });
+      await Future<void>.delayed(Duration.zero);
+      service.requestSync();
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(events, ['work started']);
+
+      workCanFinish.complete();
+      await work;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(events, ['work started', 'work ended', 'sync']);
+      service.dispose();
+    });
+
+    test('a sync run now during exclusive work waits and then runs', () async {
+      final workCanFinish = Completer<void>();
+      final events = <String>[];
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 5),
+        synchronize: () async => events.add('sync'),
+      );
+
+      final work = service.runExclusive(() async {
+        events.add('work started');
+        await workCanFinish.future;
+        events.add('work ended');
+      });
+      await Future<void>.delayed(Duration.zero);
+      service.requestSync();
+      var ranNow = false;
+      final now = service.runNow().then((_) => ranNow = true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(events, ['work started']);
+      expect(ranNow, isFalse);
+
+      workCanFinish.complete();
+      await work;
+      await now;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      // One sync: the run now covers the request made during the work.
+      expect(events, ['work started', 'work ended', 'sync']);
+      service.dispose();
+    });
+
+    test('a sync run now during a run waits and then runs again', () async {
+      final firstCanFinish = Completer<void>();
+      var runs = 0;
+      final service = OpportunisticSyncService(
+        synchronize: () async {
+          runs++;
+          if (runs == 1) await firstCanFinish.future;
+        },
+      );
+
+      final first = service.runNow();
+      await Future<void>.delayed(Duration.zero);
+      final second = service.runNow();
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      expect(runs, 1);
+
+      firstCanFinish.complete();
+      await first;
+      await second;
+      expect(runs, 2);
+      service.dispose();
+    });
+
+    test('a sync waiting on its timer runs after exclusive work', () async {
+      final events = <String>[];
+      final service = OpportunisticSyncService(
+        debounceDelay: const Duration(milliseconds: 20),
+        synchronize: () async => events.add('sync'),
+      );
+
+      service.requestSync();
+      await service.runExclusive(() async {
+        await Future<void>.delayed(const Duration(milliseconds: 40));
+        events.add('work');
+      });
+      await Future<void>.delayed(const Duration(milliseconds: 40));
+      expect(events, ['work', 'sync']);
+      service.dispose();
+    });
   });
 }

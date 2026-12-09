@@ -75,7 +75,9 @@ void main() {
 
       expect(session.instanceId, 'server-1');
       expect(session.serverName, 'Living Room MyTV');
-      expect(session.profiles.single.name, 'Jamie');
+      // A fresh device lists the server's profiles to add, and holds none.
+      expect(session.serverProfiles.single.name, 'Jamie');
+      expect(session.profiles, isEmpty);
       expect(session.activeProfileId, isNull);
     });
 
@@ -122,7 +124,7 @@ void main() {
 
       final session = await service.bootstrap();
 
-      final profile = session.profiles.single;
+      final profile = session.serverProfiles.single;
       expect(profile.color, 'ef6c00');
       // Fields the edit did not touch come from the server.
       expect(profile.name, 'Jamie');
@@ -169,10 +171,10 @@ void main() {
       );
 
       expect(session.activeProfileId, 'local-profile');
-      expect(
-        session.profiles.map((profile) => profile.id),
-        containsAll(['local-profile', 'server-profile']),
-      );
+      expect(session.profiles.map((profile) => profile.id), ['local-profile']);
+      expect(session.serverProfiles.map((profile) => profile.id), [
+        'server-profile',
+      ]);
     });
 
     test(
@@ -396,8 +398,10 @@ void main() {
         expect(session.profilesRemovedFromServer.map((p) => p.id), ['fiona']);
         expect(session.deviceOnlyProfileIds, {'fiona'});
         expect(session.activeProfileId, 'fiona');
-        // Sid was never used here, so there is nothing to keep.
-        expect(session.profiles.map((p) => p.id), ['fiona', 'jamie']);
+        // Sid was never used here, so there is nothing to keep, and Jamie
+        // was never added here.
+        expect(session.profiles.map((p) => p.id), ['fiona']);
+        expect(session.serverProfiles.map((p) => p.id), ['jamie']);
         final queued = await database.getQueuedOperations(profileId: 'fiona');
         expect(queued.single.entityId, 'show-1');
 
@@ -489,7 +493,7 @@ void main() {
 
           expect(session.profilesRemovedFromServer.map((p) => p.id), ['fiona']);
           expect(session.deviceOnlyProfileIds, {'fiona'});
-          expect(session.profiles.map((p) => p.id), ['fiona', 'jamie']);
+          expect(session.profiles.map((p) => p.id), ['fiona']);
         },
       );
     });
@@ -635,6 +639,147 @@ void main() {
         await database.getSetting(SessionBootstrapService.serverInstanceIdKey),
         'server-new',
       );
+    });
+
+    group('the profiles a device holds', () {
+      // The server lists Ana, Ben and Cal.
+      SessionBootstrapService household() {
+        return SessionBootstrapService(
+          database: database,
+          authState: AuthState.localUnauthenticated,
+          discoveryService: const _NoServersDiscoveryService(),
+          httpClient: MockClient((request) async {
+            switch (request.url.path) {
+              case '/api/config':
+                return http.Response(
+                  jsonEncode({'instanceId': 'server-1', 'serverName': 'Den'}),
+                  200,
+                );
+              case '/api/profiles':
+                return http.Response(
+                  jsonEncode([
+                    {'id': 'ana', 'name': 'Ana', 'originKind': 'server'},
+                    {'id': 'ben', 'name': 'Ben', 'originKind': 'server'},
+                    {'id': 'cal', 'name': 'Cal', 'originKind': 'server'},
+                  ]),
+                  200,
+                );
+              case '/api/account-settings':
+                return http.Response('{}', 200);
+            }
+            return http.Response('not found', 404);
+          }),
+        );
+      }
+
+      LocalShow show(String id, String profileId) => LocalShow(
+        id: id,
+        profileId: profileId,
+        title: 'Show $id',
+        status: 'watching',
+        updatedAt: 1782864000000,
+      );
+
+      test(
+        'a device set up before keeps the server profiles it used',
+        () async {
+          await database.setSetting(
+            key: 'session.activeProfileId',
+            value: 'ana',
+          );
+          await database.upsertShow(show('show-ben', 'ben'));
+
+          final session = await household().connectToConfiguredServer();
+
+          expect(session.profiles.map((p) => p.id), ['ana', 'ben']);
+          expect(session.serverProfiles.map((p) => p.id), [
+            'ana',
+            'ben',
+            'cal',
+          ]);
+        },
+      );
+
+      test('making a server profile active adds it to the device', () async {
+        final service = household();
+        expect((await service.connectToConfiguredServer()).profiles, isEmpty);
+
+        await service.setActiveProfileId('cal');
+
+        final session = await service.connectToConfiguredServer();
+        expect(session.profiles.map((p) => p.id), ['cal']);
+        expect(session.activeProfileId, 'cal');
+      });
+
+      test(
+        'removing a server profile drops what this device holds of it',
+        () async {
+          final service = household();
+          await service.connectToConfiguredServer();
+          await service.setActiveProfileId('ben');
+          await service.setActiveProfileId('ana');
+          await database.upsertShow(show('show-ana', 'ana'));
+          await database.upsertShow(show('show-ana-1', 'ana-1'));
+          await database.enqueueOperation(
+            const LocalSyncQueueItem(
+              operationId: 'op-ana',
+              profileId: 'ana',
+              entityType: 'show',
+              entityId: 'show-ana',
+              action: 'update',
+              createdAt: 1000,
+            ),
+          );
+          await database.setSetting(
+            key: 'sync.lastCursor.server-1.ana',
+            value: '12',
+          );
+          await database.setSetting(key: 'pageFilter.ana', value: '{}');
+          await database.setSetting(
+            key: 'sync.lastRejectedOperations.ana.count',
+            value: '1',
+          );
+          // Another profile whose id starts the same is left alone.
+          await database.setSetting(key: 'pageFilter.ana-1', value: '{}');
+
+          await service.removeProfileFromDevice('ana');
+
+          final counts = await database.getCounts(profileId: 'ana');
+          expect(counts.shows, 0);
+          expect(counts.queuedOperations, 0);
+          expect(
+            await database.getSetting('sync.lastCursor.server-1.ana'),
+            isNull,
+          );
+          expect(await database.getSetting('pageFilter.ana'), isNull);
+          expect(
+            await database.getSetting('sync.lastRejectedOperations.ana.count'),
+            isNull,
+          );
+          expect(await database.getSetting('pageFilter.ana-1'), '{}');
+          expect((await database.getCounts(profileId: 'ana-1')).shows, 1);
+
+          final session = await service.connectToConfiguredServer();
+          // The active profile went, so the device asks who is watching.
+          expect(session.activeProfileId, isNull);
+          expect(session.profiles.map((p) => p.id), ['ben']);
+          // It is still on the server, to be added back.
+          expect(session.serverProfiles.map((p) => p.id), contains('ana'));
+        },
+      );
+
+      test('the last profile on a device can be removed', () async {
+        final service = household();
+        final profile = await service.createLocalProfile(name: 'Solo');
+        await service.setActiveProfileId(profile.id);
+
+        await service.removeProfileFromDevice(profile.id);
+
+        final session = await service.connectToConfiguredServer();
+        expect(session.profiles, isEmpty);
+        expect(session.activeProfileId, isNull);
+        expect(session.deviceOnlyProfileIds, isEmpty);
+      });
     });
   });
 }

@@ -34,6 +34,7 @@ void main() {
             onCreateProfile: () {
               createTapped = true;
             },
+            onAddProfile: () {},
             onServerSelected: (_) {},
             onRefreshServers: () {},
             onConnectToServer: () {
@@ -87,7 +88,8 @@ void main() {
               instanceId: 'server-1',
               mdnsName: 'mytv',
               serverName: 'Living Room MyTV',
-              profiles: [
+              profiles: [],
+              serverProfiles: [
                 AppProfile(id: 'server-profile', name: 'Jamie'),
                 AppProfile(
                   id: 'device-profile',
@@ -109,6 +111,7 @@ void main() {
               selectedProfileId = profileId;
             },
             onCreateProfile: () {},
+            onAddProfile: () {},
             onServerSelected: (_) {},
             onRefreshServers: () {},
             onConnectToServer: () {},
@@ -159,6 +162,7 @@ void main() {
             savingConfig: false,
             onProfileSelected: (_) {},
             onCreateProfile: () {},
+            onAddProfile: () {},
             onServerSelected: (_) {},
             onRefreshServers: () {},
             onConnectToServer: () {},
@@ -206,6 +210,7 @@ void main() {
             savingConfig: false,
             onProfileSelected: (_) {},
             onCreateProfile: () {},
+            onAddProfile: () {},
             onServerSelected: (server) {
               selectedServer = server;
             },
@@ -245,7 +250,8 @@ void main() {
                 instanceId: 'server-1',
                 mdnsName: 'mytv',
                 serverName: 'Living Room MyTV',
-                profiles: [AppProfile(id: 'server-profile', name: 'Pat')],
+                profiles: [],
+                serverProfiles: [AppProfile(id: 'server-profile', name: 'Pat')],
                 activeProfileId: null,
               ),
               serverUrlController: TextEditingController(),
@@ -259,6 +265,7 @@ void main() {
               onCreateProfile: () {
                 createTapped = true;
               },
+              onAddProfile: () {},
               onServerSelected: (_) {},
               onRefreshServers: () {},
               onConnectToServer: () {},
@@ -286,6 +293,63 @@ void main() {
       await tester.pump();
       expect(selectedProfileId, 'server-profile');
       expect(createTapped, isTrue);
+    },
+  );
+
+  testWidgets(
+    "a device with profiles lists only its own, and adds through Add Profile",
+    (tester) async {
+      String? selectedProfileId;
+      var addTapped = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: ProfileSetupContent(
+              session: const SessionBootstrapResult(
+                accountId: 'local',
+                instanceId: 'server-1',
+                mdnsName: 'mytv',
+                serverName: 'Living Room MyTV',
+                profiles: [AppProfile(id: 'mine', name: 'Pat')],
+                serverProfiles: [
+                  AppProfile(id: 'mine', name: 'Pat'),
+                  AppProfile(id: 'theirs', name: 'Robin'),
+                ],
+                activeProfileId: null,
+              ),
+              serverUrlController: TextEditingController(),
+              deviceNameController: TextEditingController(text: 'Den'),
+              discoveredServers: const [],
+              discoveringServers: false,
+              savingConfig: false,
+              onProfileSelected: (profileId) {
+                selectedProfileId = profileId;
+              },
+              onCreateProfile: () {},
+              onAddProfile: () {
+                addTapped = true;
+              },
+              onServerSelected: (_) {},
+              onRefreshServers: () {},
+              onConnectToServer: () {},
+            ),
+          ),
+        ),
+      );
+
+      expect(
+        find.text('Choose a profile on this device or add another.'),
+        findsOneWidget,
+      );
+      expect(find.text('Robin'), findsNothing);
+      expect(find.text('Create Profile'), findsNothing);
+
+      await tester.tap(find.text('Pat'));
+      await tester.tap(find.text('Add Profile'));
+      await tester.pump();
+      expect(selectedProfileId, 'mine');
+      expect(addTapped, isTrue);
     },
   );
 }

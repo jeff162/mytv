@@ -6,8 +6,7 @@ because that is where updates come from and how shows are shared with people in 
 profile stays private on the device. Visiting another household's server is a separate project,
 [guest-connections.md](guest-connections.md).
 
-Nothing here is scheduled. What is left is [the profiles a device holds](#the-profiles-a-device-holds), which
-is settled but not built, and the open questions at the end.
+Nothing here is scheduled; what is left is the open questions at the end.
 
 ## Where things stand
 
@@ -31,34 +30,11 @@ is settled but not built, and the open questions at the end.
   accepts a send on its device with the share-code rules
   ([architecture](../architecture.md#sharing--import-bundles)). The web lists the registrations under
   the profile picker, so one whose device is gone can be removed.
-- **Flutter deletes only a profile that is on this device alone.** The web deletes any profile. Deleting
-  a server profile from a device needs its own design: when a profile disappears from the server, the
-  devices that used it keep their data as a device-only copy rather than lose it, so this device would
-  be left holding one too.
-
-## The profiles a device holds
-
-Settled, not built. A device lists its own profiles, not every profile on the server, so switching
-profiles is switching between the people who use this device. Today the chooser lists every server
-profile, though only one someone picks has data on the device.
-
-- **The chooser lists this device's profiles**: the server profiles added to it, and its Device only and
-  waiting profiles. The device keeps the list of server profiles added to it.
-- **First run stays as it is.** After the device is named, the screen lists the server's profiles beside
-  Create Profile. Picking one adds it to the device, and so does creating one. The Device only switch is
-  on Create Profile, so first run asks nothing more.
-- **Add Profile → Connect to existing profile** lists the server profiles not yet on this device. A shared
-  device, such as a TV, adds each person's this way.
-- **Remove** in the profile editor deletes a Device only or waiting profile, as Delete does today. For a
-  server profile it takes the profile off this device and deletes this device's copy of its data; the
-  server and other devices keep theirs. Changes not yet sent are sent first when the server can be
-  reached, and dropped when it cannot.
-- **Removing the active profile** returns to the chooser, or to the first-run screen if it was the
-  device's only profile.
-- **Devices set up before this** keep the server profiles they have used, the active one or one with data
-  here (`_usedHere` in `session_bootstrap.dart`). The rest leave the chooser and can be added back.
-- **Unchanged:** the web app (React) lists every profile, being the server's own page; a send lists the
-  whole household; deleting a profile from the server stays in the web app.
+- **A device lists its own profiles**, and Flutter's editor removes a server profile from the device
+  only, leaving it on the server ([architecture](../architecture.md#local-first-sync-model)). The web
+  deletes any profile from the server. Deleting one from a device needs its own design: when a profile
+  disappears from the server, the devices that used it keep their data as a device-only copy rather than
+  lose it, so every other device using it would be left holding one.
 
 ## Settling the server
 

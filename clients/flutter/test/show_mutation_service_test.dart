@@ -706,6 +706,93 @@ void main() {
         },
       );
 
+      test('a show deleted while TMDB answers stays deleted', () async {
+        final (_, profileId, _) = await seed(renamed);
+        final shows = await database.getShows(profileId: profileId);
+        final deleted = shows.firstWhere((show) => show.title == 'Show 2');
+        var first = true;
+        final client = MockClient((request) async {
+          if (first) {
+            first = false;
+            // Deleted here, or its profile removed from the device, after
+            // the refresh read the list.
+            await database.deleteEntity(table: 'shows', id: deleted.id);
+          }
+          return renamed(int.parse(request.url.pathSegments.last));
+        });
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(
+            httpClient: client,
+            database: database,
+            secureSettings: _KeyedSettings(database),
+          ),
+          profileIdProvider: () async => profileId,
+        );
+
+        expect(await service.refreshTmdbMetadataForActiveProfile(), 2);
+        expect(
+          await database.getShow(profileId: profileId, id: deleted.id),
+          isNull,
+        );
+        expect(
+          {
+            for (final show in await database.getShows(profileId: profileId))
+              show.title,
+          },
+          {'Show 1 (TMDB)', 'Show 3 (TMDB)'},
+        );
+      });
+
+      test('an edit made while TMDB answers is kept', () async {
+        final (_, profileId, _) = await seed(renamed);
+        final shows = await database.getShows(profileId: profileId);
+        final edited = shows.firstWhere((show) => show.title == 'Show 2');
+        var editedYet = false;
+        final client = MockClient((request) async {
+          final tmdbId = int.parse(request.url.pathSegments.last);
+          if (tmdbId == 2 && !editedYet) {
+            editedYet = true;
+            // An episode marked watched after the refresh read the list.
+            final payload = jsonDecode(edited.rawJson!) as Map<String, Object?>;
+            await database.upsertShow(
+              LocalShow(
+                id: edited.id,
+                profileId: profileId,
+                title: 'Show 2',
+                status: 'watching',
+                updatedAt: 2000,
+                rawJson: jsonEncode({
+                  ...payload,
+                  'currentEpisode': 3,
+                  'updatedAt': 2000,
+                }),
+              ),
+            );
+          }
+          return renamed(tmdbId);
+        });
+        final service = ShowMutationService(
+          database: database,
+          tmdbService: TmdbService(
+            httpClient: client,
+            database: database,
+            secureSettings: _KeyedSettings(database),
+          ),
+          profileIdProvider: () async => profileId,
+        );
+
+        expect(await service.refreshTmdbMetadataForActiveProfile(), 3);
+        final show = await database.getShow(
+          profileId: profileId,
+          id: edited.id,
+        );
+        final payload = jsonDecode(show!.rawJson!) as Map<String, Object?>;
+        expect(show.title, 'Show 2 (TMDB)');
+        expect(show.updatedAt, 2000);
+        expect(payload['currentEpisode'], 3);
+      });
+
       test(
         'a movie that has just become available on a source is marked new',
         () async {

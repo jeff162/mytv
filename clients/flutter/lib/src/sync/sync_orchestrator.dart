@@ -182,6 +182,24 @@ class SyncOrchestrator {
     }
   }
 
+  /// Sends [profileId]'s unsent changes before the profile is removed from
+  /// this device, active or not, with a sync of that profile. Returns
+  /// whether nothing is left unsent. Removing goes ahead either way, so a
+  /// server that cannot be reached, a reset waiting for the user or a
+  /// refusal leaves the changes to be dropped with the profile.
+  Future<bool> sendBeforeRemoving(String profileId) async {
+    if (!await _syncsWithServer(profileId)) return true;
+    if (await database.countQueuedOperations(profileId: profileId) == 0) {
+      return true;
+    }
+    try {
+      await _synchronize(profileId);
+    } on Object catch (error) {
+      debugPrint('Could not send $profileId before removing it: $error');
+    }
+    return await database.countQueuedOperations(profileId: profileId) == 0;
+  }
+
   /// Pulls the server's changes, compares this device's queued changes
   /// with the server's rows, sends those that do not collide, and
   /// refreshes from the server's rows. Collisions no rule settles are held
@@ -191,7 +209,7 @@ class SyncOrchestrator {
   /// [SyncGenerations]), and the user chooses what happens before anything
   /// is sent or applied.
   Future<ProfileSnapshotSeedResult> _synchronize(String profileId) async {
-    final syncClient = await _buildSyncClient();
+    final syncClient = await _buildSyncClient(profileId: profileId);
     final shared = await _sharesHouseholdSources();
     final server = await syncClient.fetchGenerations();
     final known = await _resetStore.profileGeneration(profileId);

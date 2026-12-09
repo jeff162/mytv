@@ -100,8 +100,9 @@ void main() {
                 onPressed: () async {
                   choice = await showServerProfileAddDialog(
                     context: context,
-                    activeProfileId: 'profile-1',
                     profiles: const [AppProfile(id: 'profile-1', name: 'Main')],
+                    serverName: 'Home',
+                    connected: true,
                   );
                 },
                 child: const Text('Open'),
@@ -136,9 +137,9 @@ void main() {
                 onPressed: () async {
                   choice = await showServerProfileAddDialog(
                     context: context,
-                    activeProfileId: 'profile-1',
+                    serverName: 'Home',
+                    connected: true,
                     profiles: const [
-                      AppProfile(id: 'profile-1', name: 'Main'),
                       AppProfile(id: 'profile-2', name: 'Main'),
                       AppProfile(
                         id: 'profile-3',
@@ -170,11 +171,67 @@ void main() {
     expect(choice!.profile!.id, 'profile-3');
   });
 
-  testWidgets('delete local profile dialog returns confirmation', (
+  Future<void> openAddDialog(
+    WidgetTester tester, {
+    required List<AppProfile> profiles,
+    required bool connected,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) {
+              return FilledButton(
+                onPressed: () => showServerProfileAddDialog(
+                  context: context,
+                  profiles: profiles,
+                  serverName: 'Home',
+                  connected: connected,
+                ),
+                child: const Text('Open'),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open'));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('server add profile dialog says when every profile is here', (
     tester,
   ) async {
-    bool? confirmed;
+    await openAddDialog(tester, profiles: const [], connected: true);
 
+    expect(
+      find.text('Every profile on Home is already on this device.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('server add profile dialog offers none while offline', (
+    tester,
+  ) async {
+    await openAddDialog(
+      tester,
+      profiles: const [AppProfile(id: 'profile-2', name: 'Kid')],
+      connected: false,
+    );
+
+    expect(find.textContaining("Can't reach Home right now"), findsOneWidget);
+    expect(find.text('Kid'), findsNothing);
+    expect(find.text('Create new profile'), findsOneWidget);
+  });
+
+  Future<bool?> confirmRemove(
+    WidgetTester tester, {
+    String? serverName,
+    int unsentChanges = 0,
+    required String expectedMessage,
+    required String button,
+  }) async {
+    bool? confirmed;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -182,9 +239,11 @@ void main() {
             builder: (context) {
               return FilledButton(
                 onPressed: () async {
-                  confirmed = await confirmDeleteLocalProfileDialog(
+                  confirmed = await confirmRemoveProfileDialog(
                     context: context,
                     profileName: 'Alice',
+                    serverName: serverName,
+                    unsentChanges: unsentChanges,
                   );
                 },
                 child: const Text('Open'),
@@ -197,11 +256,54 @@ void main() {
 
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
-
-    expect(find.text('Delete "Alice" from this device?'), findsOneWidget);
-
-    await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+    expect(find.text(expectedMessage), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, button));
     await tester.pumpAndSettle();
+    return confirmed;
+  }
+
+  testWidgets('removing a device-only profile asks to delete it', (
+    tester,
+  ) async {
+    final confirmed = await confirmRemove(
+      tester,
+      expectedMessage:
+          'Delete "Alice" and its shows from this device? It isn\'t on a '
+          "server, so this can't be undone.",
+      button: 'Delete',
+    );
+
+    expect(confirmed, isTrue);
+  });
+
+  testWidgets('removing a server profile says it stays on the server', (
+    tester,
+  ) async {
+    final confirmed = await confirmRemove(
+      tester,
+      serverName: 'Home',
+      expectedMessage:
+          'Remove "Alice" from this device? It stays on Home, and Add '
+          'Profile brings it back.',
+      button: 'Remove',
+    );
+
+    expect(confirmed, isTrue);
+  });
+
+  testWidgets('removing a server profile names its unsent changes', (
+    tester,
+  ) async {
+    final confirmed = await confirmRemove(
+      tester,
+      serverName: 'Home',
+      unsentChanges: 2,
+      expectedMessage:
+          'Remove "Alice" from this device? It stays on Home, and Add '
+          "Profile brings it back. 2 changes haven't been sent to Home yet. "
+          "They're sent first if Home can be reached, and lost if it can't.",
+      button: 'Remove',
+    );
 
     expect(confirmed, isTrue);
   });

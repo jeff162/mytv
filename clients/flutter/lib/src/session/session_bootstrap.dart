@@ -45,6 +45,12 @@ class SessionBootstrapService {
   static const _uuid = Uuid();
   static const String _localProfilesKey = 'session.localProfilesJson';
   static const String _serverProfilesKey = 'session.serverProfilesJson';
+
+  /// The ids of the server profiles added to this device, which are the
+  /// ones its chooser lists. It may also hold ids of profiles that were
+  /// only on this device, which is harmless: only server profiles are
+  /// filtered by it.
+  static const String _addedProfileIdsKey = 'session.addedProfileIdsJson';
   static const String serverAccountSettingsKey =
       'session.serverAccountSettingsJson';
   static const String serverInstanceIdKey =
@@ -213,7 +219,11 @@ class SessionBootstrapService {
     final localProfiles = _parseLocalProfiles(
       await database.getSetting(_localProfilesKey),
     );
-    final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
+    final added = await _addedProfileIds(database, serverProfiles);
+    final profiles = _uniqueProfiles([
+      ...localProfiles,
+      ...serverProfiles.where((profile) => added.contains(profile.id)),
+    ]);
     final deviceOnlyProfileIds = _deviceOnlyIds(localProfiles, serverProfiles);
     final waitingToJoinProfileIds = _waitingToJoinIds(
       localProfiles,
@@ -247,6 +257,7 @@ class SessionBootstrapService {
       serverName: serverName,
       canProvideTmdbKey: configJson['canProvideTmdbKey'] == true,
       profiles: profiles,
+      serverProfiles: serverProfiles,
       activeProfileId: activeProfileId,
       accountSettings: accountSettings,
       deviceOnlyProfileIds: deviceOnlyProfileIds,
@@ -274,7 +285,10 @@ class SessionBootstrapService {
     final kept = <AppProfile>[];
     for (final profile in cached) {
       if (listedIds.contains(profile.id)) continue;
-      if (!await _usedHere(profile.id, activeProfileId)) continue;
+      if (!await _usedHere(profile.id, activeProfileId)) {
+        await _forgetAddedProfile(database, profile.id);
+        continue;
+      }
       final keptProfile = await keepOnDeviceOnly(database, profile.id);
       if (keptProfile != null) kept.add(keptProfile);
     }
@@ -300,7 +314,14 @@ class SessionBootstrapService {
   }
 
   /// The active profile, or one with data here.
-  Future<bool> _usedHere(String profileId, String? activeProfileId) async {
+  Future<bool> _usedHere(String profileId, String? activeProfileId) =>
+      _usedOnDevice(database, profileId, activeProfileId);
+
+  static Future<bool> _usedOnDevice(
+    LocalDatabase database,
+    String profileId,
+    String? activeProfileId,
+  ) async {
     if (profileId == activeProfileId) return true;
     final counts = await database.getCounts(profileId: profileId);
     return counts.shows + counts.recommendations + counts.contacts > 0;
@@ -324,7 +345,11 @@ class SessionBootstrapService {
       _serverProfilesKey,
     );
     final serverProfiles = _parseProfiles(storedServerProfilesRaw);
-    final profiles = _uniqueProfiles([...localProfiles, ...serverProfiles]);
+    final added = await _addedProfileIds(database, serverProfiles);
+    final profiles = _uniqueProfiles([
+      ...localProfiles,
+      ...serverProfiles.where((profile) => added.contains(profile.id)),
+    ]);
 
     final hasActiveProfile = profiles.any(
       (profile) => profile.id == activeProfileId,
@@ -346,6 +371,7 @@ class SessionBootstrapService {
       mdnsName: null,
       serverName: 'MyTV',
       profiles: profiles,
+      serverProfiles: serverProfiles,
       activeProfileId: activeProfileId,
       deviceOnlyProfileIds: _deviceOnlyIds(localProfiles, serverProfiles),
       waitingToJoinProfileIds: _waitingToJoinIds(localProfiles, serverProfiles),
@@ -593,6 +619,70 @@ class SessionBootstrapService {
       key: _localProfilesKey,
       value: jsonEncode(localProfiles.map((p) => p.toJson()).toList()),
     );
+    await _addProfile(database, serverProfile.id);
+  }
+
+  /// The ids of the profiles added to this device. A device set up before
+  /// the list was kept starts it with the server profiles it has used (the
+  /// active one, or one with data here), so its chooser keeps the profiles
+  /// its people use and drops the rest of the household's.
+  static Future<Set<String>> _addedProfileIds(
+    LocalDatabase database,
+    List<AppProfile> serverProfiles,
+  ) async {
+    final raw = await database.getSetting(_addedProfileIdsKey);
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw);
+        if (decoded is List<dynamic>) {
+          return decoded.whereType<String>().toSet();
+        }
+      } catch (_) {
+        // Rebuilt below.
+      }
+    }
+    final activeProfileId = await database.getSetting(
+      'session.activeProfileId',
+    );
+    final added = {
+      for (final profile in serverProfiles)
+        if (await _usedOnDevice(database, profile.id, activeProfileId))
+          profile.id,
+    };
+    // Not kept until there is a server list to start from, since a device
+    // loads its stored session before reaching the server.
+    if (serverProfiles.isNotEmpty) await _saveAddedProfileIds(database, added);
+    return added;
+  }
+
+  static Future<void> _saveAddedProfileIds(
+    LocalDatabase database,
+    Set<String> ids,
+  ) => database.setSetting(
+    key: _addedProfileIdsKey,
+    value: jsonEncode(ids.toList()..sort()),
+  );
+
+  static Future<void> _addProfile(
+    LocalDatabase database,
+    String profileId,
+  ) async {
+    final added = await _addedProfileIds(
+      database,
+      _parseProfiles(await database.getSetting(_serverProfilesKey)),
+    );
+    if (added.add(profileId)) await _saveAddedProfileIds(database, added);
+  }
+
+  static Future<void> _forgetAddedProfile(
+    LocalDatabase database,
+    String profileId,
+  ) async {
+    final added = await _addedProfileIds(
+      database,
+      _parseProfiles(await database.getSetting(_serverProfilesKey)),
+    );
+    if (added.remove(profileId)) await _saveAddedProfileIds(database, added);
   }
 
   List<AppProfile> _uniqueProfiles(List<AppProfile> profiles) {
@@ -603,7 +693,10 @@ class SessionBootstrapService {
     ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
   }
 
+  /// Makes [profileId] the active profile, which adds it to this device if
+  /// it is a server profile not yet added.
   Future<void> setActiveProfileId(String profileId) async {
+    await _addProfile(database, profileId);
     await database.setSetting(key: 'session.activeProfileId', value: profileId);
   }
 
@@ -768,26 +861,22 @@ class SessionBootstrapService {
     return result;
   }
 
-  Future<bool> deleteLocalProfile(String profileId) async {
+  /// Takes [profileId] off this device with everything it holds here: its
+  /// rows, its queued changes and its sync state. A profile only on this
+  /// device is gone; a server profile stays on the server and on its other
+  /// devices, and can be added back. The active profile leaves no profile
+  /// active, so the device asks who is watching.
+  Future<void> removeProfileFromDevice(String profileId) async {
     final profiles = await _loadLocalProfilesForEditing();
-    if (profiles.length <= 1) {
-      return false;
+    if (profiles.any((profile) => profile.id == profileId)) {
+      profiles.removeWhere((profile) => profile.id == profileId);
+      await _saveLocalProfiles(profiles);
     }
-
-    profiles.removeWhere((profile) => profile.id == profileId);
-    await _saveLocalProfiles(profiles);
-
-    final activeProfileId = await database.getSetting(
-      'session.activeProfileId',
-    );
-    if (activeProfileId == profileId && profiles.isNotEmpty) {
-      await database.setSetting(
-        key: 'session.activeProfileId',
-        value: profiles.first.id,
-      );
+    await _forgetAddedProfile(database, profileId);
+    await database.deleteAllProfileData(profileId);
+    if (await database.getSetting('session.activeProfileId') == profileId) {
+      await database.deleteSetting('session.activeProfileId');
     }
-
-    return true;
   }
 
   /// The profiles saved as device-only. The active profile is not assumed

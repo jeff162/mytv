@@ -129,6 +129,7 @@ class SessionBootstrapResult {
     required this.mdnsName,
     required this.profiles,
     required this.activeProfileId,
+    this.serverProfiles = const <AppProfile>[],
     this.serverName = 'MyTV',
     this.canProvideTmdbKey = false,
     this.accountSettings = AccountSettingsSnapshot.defaults,
@@ -141,7 +142,14 @@ class SessionBootstrapResult {
   final String accountId;
   final String instanceId;
   final String? mdnsName;
+
+  /// This device's profiles: those added to it from the server, and those
+  /// only on it. The chooser lists these.
   final List<AppProfile> profiles;
+
+  /// Every profile on the server (the last one reached, when offline),
+  /// whether or not this device has added it, for choosing one to add.
+  final List<AppProfile> serverProfiles;
   final String? activeProfileId;
   final String serverName;
   final bool canProvideTmdbKey;

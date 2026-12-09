@@ -198,16 +198,18 @@ class _AddProfileCard extends StatelessWidget {
   }
 }
 
+/// Add Profile: create a new profile, or add one of the server's that this
+/// device does not hold yet. [profiles] are the server's profiles not on
+/// this device; offline ([connected] false) none can be added, since adding
+/// one loads it from the server.
 Future<ProfileAddChoice?> showServerProfileAddDialog({
   required BuildContext context,
   required List<AppProfile> profiles,
-  required String? activeProfileId,
+  required String serverName,
+  required bool connected,
 }) {
   final uniqueProfiles = _uniqueProfilesById(profiles);
   final duplicateNames = _duplicateProfileNames(uniqueProfiles);
-  final connectableProfiles = uniqueProfiles
-      .where((profile) => profile.id != activeProfileId)
-      .toList();
 
   return showDialog<ProfileAddChoice>(
     context: context,
@@ -224,30 +226,38 @@ Future<ProfileAddChoice?> showServerProfileAddDialog({
                 ListTile(
                   leading: const Icon(Icons.person_add_alt_1),
                   title: const Text('Create new profile'),
-                  subtitle: const Text(
-                    'Add a new server-visible profile from this device.',
-                  ),
                   onTap: () => Navigator.of(
                     context,
                   ).pop(const ProfileAddChoice.createNew()),
                 ),
                 const Divider(),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 8, 16, 4),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
                   child: Text(
-                    'Connect to existing profile',
-                    style: TextStyle(fontWeight: FontWeight.bold),
+                    'Add a profile from $serverName',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
                   ),
                 ),
-                if (connectableProfiles.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.all(16),
-                    child: Text('No other server profiles are available.'),
+                if (!connected)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      "Can't reach $serverName right now. Try again when "
+                      "it's available.",
+                    ),
+                  )
+                else if (uniqueProfiles.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Text(
+                      "Every profile on $serverName is already on this "
+                      'device.',
+                    ),
                   )
                 else
-                  for (final profile in connectableProfiles)
+                  for (final profile in uniqueProfiles)
                     ListTile(
-                      leading: const Icon(Icons.person_outline),
+                      leading: ProfileAvatar(profile: profile, size: 32),
                       title: Text(_profileLabel(profile, duplicateNames)),
                       onTap: () => Navigator.of(
                         context,
@@ -268,16 +278,37 @@ Future<ProfileAddChoice?> showServerProfileAddDialog({
   );
 }
 
-Future<bool> confirmDeleteLocalProfileDialog({
+/// Confirms removing [profileName] from this device. [serverName] is null
+/// for a profile only on this device, which removing deletes; otherwise
+/// its data stays on the server. [unsentChanges] are changes not yet sent
+/// to the server, which are sent first if it can be reached.
+Future<bool> confirmRemoveProfileDialog({
   required BuildContext context,
   required String profileName,
+  String? serverName,
+  int unsentChanges = 0,
 }) async {
+  final String message;
+  if (serverName == null) {
+    message =
+        'Delete "$profileName" and its shows from this device? It isn\'t on '
+        "a server, so this can't be undone.";
+  } else {
+    final unsent = unsentChanges == 0
+        ? ''
+        : ' ${unsentChanges == 1 ? '1 change' : '$unsentChanges changes'} '
+              "haven't been sent to $serverName yet. They're sent first if "
+              "$serverName can be reached, and lost if it can't.";
+    message =
+        'Remove "$profileName" from this device? It stays on $serverName, '
+        'and Add Profile brings it back.$unsent';
+  }
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (context) {
       return AlertDialog(
-        title: const Text('Delete Local Profile'),
-        content: Text('Delete "$profileName" from this device?'),
+        title: Text(serverName == null ? 'Delete Profile' : 'Remove Profile'),
+        content: Text(message),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
@@ -285,7 +316,7 @@ Future<bool> confirmDeleteLocalProfileDialog({
           ),
           FilledButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('Delete'),
+            child: Text(serverName == null ? 'Delete' : 'Remove'),
           ),
         ],
       );

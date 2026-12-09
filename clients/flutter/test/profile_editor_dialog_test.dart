@@ -17,7 +17,7 @@ void main() {
     WidgetTester tester, {
     AppProfile? profile,
     required ProfileSyncSetting sync,
-    bool allowDelete = false,
+    String? removeLabel,
   }) async {
     closed = false;
     outcome = null;
@@ -31,7 +31,7 @@ void main() {
                   context: context,
                   profile: profile,
                   sync: sync,
-                  allowDelete: allowDelete,
+                  removeLabel: removeLabel,
                   onSave: (edit) async {
                     saves.add(edit);
                     return saveResults.isEmpty ? null : saveResults.removeAt(0);
@@ -153,7 +153,7 @@ void main() {
     },
   );
 
-  testWidgets('Delete is offered only when allowed, and saves nothing', (
+  testWidgets('Remove is offered when named, and saves nothing', (
     tester,
   ) async {
     const profile = AppProfile(id: 'p', name: 'Jo');
@@ -163,6 +163,7 @@ void main() {
       sync: const OnServerSync(serverName: 'Den'),
     );
     expect(find.text('Delete Profile'), findsNothing);
+    expect(find.text('Remove from This Device'), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(outcome, isNull);
@@ -175,13 +176,13 @@ void main() {
         private: true,
         connected: true,
       ),
-      allowDelete: true,
+      removeLabel: 'Delete Profile',
     );
     await tester.ensureVisible(find.text('Delete Profile'));
     await tester.tap(find.text('Delete Profile'));
     await tester.pumpAndSettle();
 
-    expect(outcome, ProfileEditorOutcome.deleteRequested);
+    expect(outcome, ProfileEditorOutcome.removeRequested);
     expect(saves, isEmpty);
   });
 
