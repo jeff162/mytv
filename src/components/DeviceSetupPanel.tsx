@@ -16,10 +16,16 @@ import { SHARED_MESSAGES } from "../lib/sharedMessages";
 
 export default function DeviceSetupPanel({
   address,
+  serverName,
+  serverBuild,
   hasCertificate,
   onClose,
 }: {
   address: string;
+  // Which server the code is for, so a household with more than one can tell, and which MyTV it
+  // runs. Either is left out when not known.
+  serverName: string | null;
+  serverBuild: string | null;
   // Whether the server's Caddy has a certificate to install, and so whether the device's browser
   // will warn about the address.
   hasCertificate: boolean;
@@ -73,6 +79,14 @@ export default function DeviceSetupPanel({
           <p className="mt-1 text-sm font-mono font-bold text-zinc-800 dark:text-zinc-200 break-all select-all">
             {address}
           </p>
+          {serverName && (
+            <p className="mt-3 text-sm font-semibold text-zinc-700 dark:text-zinc-300">
+              {serverName}
+            </p>
+          )}
+          {serverBuild && (
+            <p className="mt-0.5 text-xs text-zinc-400 dark:text-zinc-500">{serverBuild}</p>
+          )}
           <button
             onClick={onClose}
             className="block mx-auto mt-6 text-[10px] font-black text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 uppercase tracking-widest"

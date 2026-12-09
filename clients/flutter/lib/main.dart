@@ -213,6 +213,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   // Settings shows as a QR code. Each is null when there is none.
   ServerCertificate? _serverCertificate;
   String? _deviceSetupAddress;
+  String? _serverBuild;
   String? _httpsAskedOf;
   // The server address the two above are the answer for, so the install
   // checklist waits for an answer rather than showing its steps without the
@@ -3914,6 +3915,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (serverBaseUrl.trim().isEmpty) {
       _serverCertificate = null;
       _deviceSetupAddress = null;
+      _serverBuild = null;
       _httpsAnsweredFor = serverBaseUrl;
       return;
     }
@@ -3930,6 +3932,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       setState(() {
         _serverCertificate = found?.certificate;
         _deviceSetupAddress = found?.flutterWebAddress;
+        _serverBuild = found?.serverBuild;
         _httpsAnsweredFor = serverBaseUrl;
       });
     }());
@@ -3944,6 +3947,8 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         barrierColor: Colors.black38,
         builder: (context) => DeviceSetupDialog(
           address: address,
+          serverName: _lastSnapshot?.session.serverName,
+          serverBuild: _serverBuild,
           hasCertificate: _serverCertificate != null,
         ),
       ),

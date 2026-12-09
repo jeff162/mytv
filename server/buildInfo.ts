@@ -30,13 +30,21 @@ async function fromCheckout(): Promise<{ version: string; build: string }> {
   return { version, build: describeBuild() };
 }
 
-/** "MyTV 0.6.0, build v0.6.0-14-ga1b2c3d", leaving out whatever is not known. */
-export async function describeServerBuild(): Promise<string> {
-  const { version, build } =
-    typeof __APP_VERSION__ === "string"
-      ? { version: __APP_VERSION__, build: __APP_BUILD__ }
-      : await fromCheckout();
-  return ["MyTV" + (version ? ` ${version}` : ""), build && `build ${build}`]
-    .filter(Boolean)
-    .join(", ");
+let described: Promise<string> | undefined;
+
+/**
+ * "MyTV 0.6.0, build v0.6.0-14-ga1b2c3d", leaving out whatever is not known. Worked out once, since
+ * a checkout reads git for it, and the server's log and `GET /api/https` both ask.
+ */
+export function describeServerBuild(): Promise<string> {
+  described ??= (async () => {
+    const { version, build } =
+      typeof __APP_VERSION__ === "string"
+        ? { version: __APP_VERSION__, build: __APP_BUILD__ }
+        : await fromCheckout();
+    return ["MyTV" + (version ? ` ${version}` : ""), build && `build ${build}`]
+      .filter(Boolean)
+      .join(", ");
+  })();
+  return described;
 }

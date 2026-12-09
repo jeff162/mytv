@@ -17,10 +17,17 @@ class DeviceSetupDialog extends StatelessWidget {
   const DeviceSetupDialog({
     super.key,
     required this.address,
+    required this.serverName,
+    required this.serverBuild,
     required this.hasCertificate,
   });
 
   final String address;
+
+  /// Which server the code is for, so a household with more than one can
+  /// tell, and which MyTV it runs. Either is left out when not known.
+  final String? serverName;
+  final String? serverBuild;
 
   /// Whether the server's Caddy has a certificate to install, and so whether
   /// the device's browser will warn about [address].
@@ -90,6 +97,26 @@ class DeviceSetupDialog extends StatelessWidget {
               color: palette.textStrong,
             ),
           ),
+          if (serverName case final serverName?) ...[
+            const SizedBox(height: 12),
+            Text(
+              serverName,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+                color: palette.textMedium,
+              ),
+            ),
+          ],
+          if (serverBuild case final serverBuild?) ...[
+            const SizedBox(height: 2),
+            Text(
+              serverBuild,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 12, color: palette.textTertiary),
+            ),
+          ],
           const SizedBox(height: 20),
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

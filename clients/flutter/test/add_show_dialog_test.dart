@@ -7,6 +7,7 @@ import 'package:mytv_flutter/src/recommendations/recommended_by_field.dart';
 import 'package:mytv_flutter/src/shows/add_show_dialog.dart';
 import 'package:mytv_flutter/src/shows/title_identity.dart';
 import 'package:mytv_flutter/src/tmdb/tmdb_models.dart';
+import 'package:mytv_flutter/src/tmdb/tmdb_service.dart';
 
 LocalSource _source(String name) => LocalSource(
   id: name.toLowerCase(),
@@ -187,6 +188,37 @@ final _addButton = find.byWidgetPredicate(
 );
 
 void main() {
+  // A missing or refused key is something the user can put right, so each
+  // says so rather than the general failure; anything else TMDB answers
+  // stays general.
+  testWidgets('a missing or refused TMDB key is named, apart from other '
+      'failures', (tester) async {
+    Future<String> messageFor(Object error) async {
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, searchError: error);
+      await _typeAndWait(tester, 'Better');
+      final note = find.textContaining('enter the title manually');
+      expect(note, findsOneWidget);
+      return (tester.widget<Text>(note)).data!;
+    }
+
+    final missing = await messageFor(
+      TmdbServiceException('not configured', keyMissing: true),
+    );
+    final refused = await messageFor(
+      TmdbServiceException('TMDB request failed: 401', statusCode: 401),
+    );
+    final failed = await messageFor(
+      TmdbServiceException('TMDB request failed: 500', statusCode: 500),
+    );
+    final offline = await messageFor(
+      const SocketException('Failed host lookup'),
+    );
+    expect({missing, refused, failed, offline}, hasLength(4));
+    expect(missing, contains('No TMDB API key'));
+    expect(refused, contains("didn't accept"));
+  });
+
   testWidgets('without TMDB, search says so plainly and Enter opens Manual '
       'Entry, which still saves', (tester) async {
     final harness = await _open(

@@ -9,10 +9,15 @@ import '../server/server_connection_service.dart';
 
 /// What `GET /api/https` (server/routes/https.ts) says about the household
 /// server's HTTPS: its Caddy's certificate, and the web build's HTTPS address,
-/// which Settings shows as a QR code for setting up another device.
+/// which Settings shows as a QR code for setting up another device, with
+/// which MyTV the server is.
 @immutable
 class ServerHttps {
-  const ServerHttps({this.certificate, this.flutterWebAddress});
+  const ServerHttps({
+    this.certificate,
+    this.flutterWebAddress,
+    this.serverBuild,
+  });
 
   /// Null when the server's Caddy has no certificate authority (the Tailscale
   /// setup, or no Caddy).
@@ -20,6 +25,10 @@ class ServerHttps {
 
   /// Null when Caddy serves the web build at no HTTPS address.
   final String? flutterWebAddress;
+
+  /// Which MyTV the server is, as its log's first line says ("MyTV 0.6.0,
+  /// build e96440b"), or null when not given.
+  final String? serverBuild;
 
   /// What the server says through [client], or null when it cannot be reached
   /// or the answer is not that shape.
@@ -44,6 +53,7 @@ class ServerHttps {
   static ServerHttps? parse(Object? json, {required Uri downloadUrl}) {
     if (json is! Map) return null;
     final address = json['flutterWebAddress'];
+    final build = json['serverBuild'];
     return ServerHttps(
       certificate: ServerCertificate.parse(
         json['certificate'],
@@ -52,6 +62,7 @@ class ServerHttps {
       flutterWebAddress: address is String && address.isNotEmpty
           ? address
           : null,
+      serverBuild: build is String && build.isNotEmpty ? build : null,
     );
   }
 }

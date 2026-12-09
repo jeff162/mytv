@@ -637,6 +637,8 @@ export interface ServerCertificate {
 export interface HttpsInfo {
   certificate: ServerCertificate | null;
   flutterWebAddress: string | null;
+  // Which MyTV the server is, as its log's first line says: "MyTV 0.6.0, build e96440b".
+  serverBuild: string;
 }
 
 // --- Account-level settings ---

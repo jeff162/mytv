@@ -210,12 +210,14 @@ function Settings({
   const [certificate, setCertificate] = useState<ServerCertificate | null>(null);
   // The Flutter build's HTTPS address; null hides Set Up Another Device, for the same reasons.
   const [deviceSetupAddress, setDeviceSetupAddress] = useState<string | null>(null);
+  const [serverBuild, setServerBuild] = useState<string | null>(null);
   const [householdConfirm, setHouseholdConfirm] = useState<null | "enable" | "disable">(null);
   const [householdSaving, setHouseholdSaving] = useState(false);
 
   const showHttps = useCallback((info: HttpsInfo | null) => {
     setCertificate(info?.certificate ?? null);
     setDeviceSetupAddress(info?.flutterWebAddress ?? null);
+    setServerBuild(info?.serverBuild ?? null);
   }, []);
   const loadHttps = useCallback(
     async (isCurrent: () => boolean = () => true) => {
@@ -478,6 +480,8 @@ function Settings({
           <Portal>
             <DeviceSetupPanel
               address={deviceSetupAddress}
+              serverName={serverConfig?.serverName ?? null}
+              serverBuild={serverBuild}
               hasCertificate={certificate !== null}
               onClose={() => setIsDeviceSetupOpen(false)}
             />
