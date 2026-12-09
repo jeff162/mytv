@@ -12,12 +12,19 @@ import '../shows/title_identity.dart';
 import 'tmdb_models.dart';
 
 class TmdbServiceException implements Exception {
-  TmdbServiceException(this.message, {this.statusCode});
+  TmdbServiceException(
+    this.message, {
+    this.statusCode,
+    this.keyMissing = false,
+  });
 
   final String message;
 
   /// TMDB's HTTP status, when it answered with an error.
   final int? statusCode;
+
+  /// This device has no TMDB API key, so nothing was sent to TMDB.
+  final bool keyMissing;
 
   /// Whether a refresh should go on to the next title after [error]: TMDB
   /// answered about this one title, as with an id it no longer knows. A
@@ -458,6 +465,7 @@ class TmdbService {
     if (apiKey == null) {
       throw TmdbServiceException(
         'TMDB API key is not configured. Save it in Settings on this device, or provide MYTV_TMDB_API_KEY/TMDB_API_KEY in .env for development.',
+        keyMissing: true,
       );
     }
     return apiKey;

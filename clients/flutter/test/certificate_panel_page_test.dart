@@ -74,9 +74,11 @@ void main() {
         'expires': '2036-10-14T03:30:30.000Z',
       },
       'flutterWebAddress': 'https://tv.home.arpa:3001',
+      'serverBuild': 'MyTV 0.6.0, build e96440b',
     }, downloadUrl: _downloadUrl);
     expect(both?.certificate?.sha256, 'AB:CD');
     expect(both?.flutterWebAddress, 'https://tv.home.arpa:3001');
+    expect(both?.serverBuild, 'MyTV 0.6.0, build e96440b');
     // An address with no certificate: a Caddy whose certificates devices
     // already trust.
     final addressOnly = ServerHttps.parse({

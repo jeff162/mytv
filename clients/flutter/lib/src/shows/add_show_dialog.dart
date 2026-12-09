@@ -14,6 +14,7 @@ import '../sources/source_helper.dart';
 import '../theme/dashed_border.dart';
 import '../theme/mytv_theme.dart';
 import '../tmdb/tmdb_models.dart';
+import '../tmdb/tmdb_service.dart';
 import 'media_type_widgets.dart';
 import 'season_options.dart';
 import 'service_picker.dart';
@@ -332,11 +333,24 @@ class _AddShowDialogState extends State<_AddShowDialog> {
   }
 
   /// What to say when a TMDB request fails, instead of the raw error: the
-  /// show can always be entered by hand.
-  static String _searchFailureMessage(Object error) =>
-      TaskErrorPolicy.isLikelyOfflineError(error)
-      ? "Can't reach TMDB. You can still enter the title manually."
-      : 'TMDB search failed. You can still enter the title manually.';
+  /// show can always be entered by hand. A missing or refused key is said
+  /// plainly, since the user can put that right in Local Configuration.
+  static String _searchFailureMessage(Object error) {
+    if (error is TmdbServiceException) {
+      if (error.keyMissing) {
+        return 'No TMDB API key on this device. Add one in Local '
+            'Configuration to search, or enter the title manually.';
+      }
+      // TMDB answers 401 for a key it does not accept.
+      if (error.statusCode == 401) {
+        return "TMDB didn't accept this device's API key. Check it in Local "
+            'Configuration, or enter the title manually.';
+      }
+    }
+    return TaskErrorPolicy.isLikelyOfflineError(error)
+        ? "Can't reach TMDB. You can still enter the title manually."
+        : 'TMDB search failed. You can still enter the title manually.';
+  }
 
   void _goManual([String? title, String? note]) {
     _searchTimer?.cancel();
