@@ -63,13 +63,12 @@ app.
   already use each profile, which would help pick the right one of two with the same name.
 
   Making a server profile Local to device, which is removing it from the server and keeping it here,
-  is settled in outline. Only the device that created the profile may do it: the server already
+  is settled and can be built. Only the device that created the profile may do it: the server already
   records that device on the profile (`originKind`, `originDeviceId`), the option stays greyed out on
   every other device, and a profile made in the web app is never taken local, because no device has
   a copy to fall back to. A device that is reset or replaced gets a new id, so its profiles stay on
   the server. The server records the profile as taken local by its device rather than just gone, so
   the other devices that added it drop their copy instead of keeping it as private, which they do for
   a profile that disappears, in case that was a mistake. A warning naming those devices would help
-  but is not required, so this does not wait for the tracking above. Still open: what happens to
-  changes one of those devices had not yet sent. The simplest answer is the one Remove gives, lost,
-  with a message saying so.
+  but is not required, so this does not wait for the tracking above. Changes one of those devices
+  had not yet sent are dropped with its copy, as when a profile is removed from a device.
