@@ -11,7 +11,6 @@
 
 import express from "express";
 
-import { CACHE_DIR } from "./imageCache";
 import { refuseOtherServer } from "./instance";
 
 import configRoutes from "./routes/config";
@@ -42,7 +41,6 @@ export function buildApi(): express.Router {
     next();
   });
   api.use(refuseOtherServer);
-  api.use("/cache", express.static(CACHE_DIR));
 
   // Order matters for the auth middleware: routes that don't
   // require an authenticated profile are mounted first so the
