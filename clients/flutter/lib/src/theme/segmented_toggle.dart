@@ -20,7 +20,10 @@ class SegmentedToggle<T> extends StatelessWidget {
 
   /// Each choice's value and label, in order.
   final List<(T, String)> options;
-  final ValueChanged<T> onChanged;
+
+  /// Null shows the choice fixed: the chosen one stays marked and nothing
+  /// can be picked.
+  final ValueChanged<T>? onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +41,7 @@ class SegmentedToggle<T> extends StatelessWidget {
               child: _Segment(
                 label: label,
                 selected: value == option,
-                onTap: () => onChanged(option),
+                onTap: onChanged == null ? null : () => onChanged!(option),
               ),
             ),
         ],
@@ -56,7 +59,7 @@ class _Segment extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -64,6 +67,7 @@ class _Segment extends StatelessWidget {
     return Semantics(
       selected: selected,
       button: true,
+      enabled: onTap != null,
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: selected ? palette.segmentSelected : Colors.transparent,
@@ -83,7 +87,11 @@ class _Segment extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w700,
-                  color: selected ? palette.accent : palette.textSecondary,
+                  color: selected
+                      ? palette.accent
+                      : onTap == null
+                      ? palette.textTertiary
+                      : palette.textSecondary,
                 ),
               ),
             ),

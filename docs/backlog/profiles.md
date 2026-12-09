@@ -11,7 +11,9 @@ Nothing here is scheduled; what is left is the open questions at the end.
 ## Where things stand
 
 - **The profile editor is shared by Create and Edit** in both clients, with a live preview of the
-  picture. Flutter's adds the **Device only** switch. A profile is either a household profile, on the server
+  picture. Flutter's adds a choice between **Sync with server** and **Local to device**, two named
+  options rather than a switch, because a switch names only one side and its off position read as
+  disabled. A profile is either a household profile, on the server
   and synced, or private, kept on the device with its data never sent (only its identity is
   registered, for household sends; see below); "Public" was rejected as the
   opposite word, because a household profile is visible only to the household. The code and API call
@@ -20,8 +22,8 @@ Nothing here is scheduled; what is left is the open questions at the end.
   profile a device holds. What sets it apart is that it lives on one device, so the label says that. A household profile
   created while the server cannot be reached is not private but waiting to join, and joins by itself
   on the next sync that reaches the server; the chooser marks private and waiting profiles
-  ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Device only
-  off and cannot be changed: making it private reaches the household's other devices, each of which
+  ([architecture](../architecture.md#local-first-sync-model)). A profile on the server shows Sync with
+  server and cannot be changed: making it private reaches the household's other devices, each of which
   would be left with its own copy, so it is really "remove from server", part of
   [removing a profile from the server](#questions-to-settle). Its name and picture are synced like any other edit, so they can be
   changed offline. A device's copy kept after a reset stays a recovery state with its own banner.

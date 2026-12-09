@@ -51,6 +51,14 @@ void main() {
 
   Finder field(String hint) => find.widgetWithText(TextField, hint);
 
+  // The dialog scrolls, and on the test screen its buttons can sit below the
+  // fold.
+  Future<void> tapButton(WidgetTester tester, String label) async {
+    await tester.ensureVisible(find.text(label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(label));
+  }
+
   setUp(() {
     saves = [];
     saveResults = [];
@@ -71,9 +79,9 @@ void main() {
     await tester.enterText(field('Name'), 'Ann Lee');
     await tester.enterText(field('Max 2'), 'zq');
     await tester.tap(find.bySemanticsLabel('Teal'));
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.text('Local to device'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Create'));
+    await tapButton(tester, 'Create');
     await tester.pumpAndSettle();
 
     expect(saves, hasLength(1));
@@ -111,13 +119,13 @@ void main() {
     );
 
     await tester.enterText(field('Name'), 'New');
-    await tester.tap(find.text('Save'));
+    await tapButton(tester, 'Save');
     await tester.pumpAndSettle();
 
     expect(closed, isFalse);
     expect(find.text('New'), findsOneWidget);
 
-    await tester.tap(find.text('Save'));
+    await tapButton(tester, 'Save');
     await tester.pumpAndSettle();
     expect(saves.map((edit) => edit.name), ['New', 'New']);
     expect(saves.last.color, '2e7d32');
@@ -131,22 +139,23 @@ void main() {
       sync: const OnServerSync(serverName: 'Den'),
     );
 
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.text('Local to device'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Save'));
+    await tapButton(tester, 'Save');
     await tester.pumpAndSettle();
 
     expect(saves.single.private, isFalse);
   });
 
   testWidgets(
-    'without a server there is no switch and the profile is private',
+    'without a server there is no choice and the profile is private',
     (tester) async {
       await open(tester, sync: const NoServerSync());
 
-      expect(find.byType(Switch), findsNothing);
+      expect(find.text('Local to device'), findsNothing);
+      expect(find.text('Sync with server'), findsNothing);
       await tester.enterText(field('Name'), 'Solo');
-      await tester.tap(find.text('Create'));
+      await tapButton(tester, 'Create');
       await tester.pumpAndSettle();
 
       expect(saves.single.private, isTrue);
@@ -189,7 +198,7 @@ void main() {
   testWidgets('a name is required', (tester) async {
     await open(tester, sync: const NoServerSync());
 
-    await tester.tap(find.text('Create'));
+    await tapButton(tester, 'Create');
     await tester.pumpAndSettle();
 
     expect(saves, isEmpty);

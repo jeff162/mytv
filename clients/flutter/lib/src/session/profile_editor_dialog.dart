@@ -5,17 +5,18 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme/mytv_theme.dart';
+import '../theme/segmented_toggle.dart';
 import '../theme/web_widgets.dart';
 import 'profile_avatar.dart';
 import 'session_models.dart';
 
-/// What the editor's Device only switch can do for the profile being edited.
+/// What the editor's sync choice can do for the profile being edited.
 sealed class ProfileSyncSetting {
   const ProfileSyncSetting();
 }
 
 /// No household server is set up, so the profile can only be on this
-/// device and there is no switch.
+/// device and there is no choice.
 class NoServerSync extends ProfileSyncSetting {
   const NoServerSync();
 }
@@ -36,7 +37,7 @@ class ChoosableSync extends ProfileSyncSetting {
 }
 
 /// The profile is on the server. Making it private again would reach the
-/// household's other devices, each left with its own copy, so the switch
+/// household's other devices, each left with its own copy, so the choice
 /// is shown off and cannot be changed.
 class OnServerSync extends ProfileSyncSetting {
   const OnServerSync({required this.serverName});
@@ -65,7 +66,7 @@ enum ProfileEditorOutcome { saved, removeRequested }
 
 /// The profile editor, one dialog for Create and Edit, ported from the
 /// web's (`LocalProfileManager.tsx`): name, initials and color with a live
-/// preview of the picture, the Device only switch, and a button that asks to
+/// preview of the picture, the sync choice, and a button that asks to
 /// remove the profile when [removeLabel] names it: Delete Profile for one
 /// only on this device, Remove from This Device for a server profile.
 ///
@@ -397,7 +398,9 @@ class _ColorSwatch extends StatelessWidget {
   }
 }
 
-/// The Device only switch and the line under it saying what the choice means.
+/// The choice between synced with the server and this device only (Device
+/// only, the UI's name for private), and the line under it saying what the
+/// choice means.
 class _PrivateRow extends StatelessWidget {
   const _PrivateRow({
     required this.sync,
@@ -444,38 +447,23 @@ class _PrivateRow extends StatelessWidget {
         false,
       ),
     };
-    final changed = enabled ? onChanged : null;
-    return MergeSemantics(
-      child: InkWell(
-        borderRadius: BorderRadius.circular(12),
-        onTap: changed == null ? null : () => changed(!private),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Device only',
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textStrong,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(note, style: noteStyle),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Switch.adaptive(value: private, onChanged: changed),
-            ],
-          ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const FieldLabel('Profile: Server|Local'),
+        // Both sides named, so neither reads as the absence of the other.
+        // The server's name is left to the note, where a long one fits.
+        SegmentedToggle<bool>(
+          value: private,
+          options: const [
+            (false, 'Sync with server'),
+            (true, 'Local to device'),
+          ],
+          onChanged: enabled ? onChanged : null,
         ),
-      ),
+        const SizedBox(height: 8),
+        Text(note, style: noteStyle),
+      ],
     );
   }
 }
