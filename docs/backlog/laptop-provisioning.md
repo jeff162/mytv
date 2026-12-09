@@ -28,7 +28,9 @@ before it is built.
     bundled config sets `skip_install_trust`, and no prompt appears.
   - Windows asks twice the first time, once for MyTV and once for Caddy, whether to allow them on the
     network. Allowing Private networks is enough, provided the home network is set to Private, and
-    phones then reach both; the user guide says so. The answers hold when the app is started again.
+    phones then reach both. The answers hold when the app is started again. The installer now adds
+    these rules itself ([architecture.md](../architecture.md#desktop-app-electron)), so only the
+    portable build asks.
   - The bundled Caddy has no admin interface on Windows (`admin off`); it starts with the app and stops
     when the app quits.
 

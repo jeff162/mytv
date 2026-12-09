@@ -46,9 +46,11 @@ The installer version acts like a standard application and stores its data in yo
 
 ### Windows Firewall
 
-The first time MyTV starts, Windows asks twice whether to allow it on the network: once for MyTV and once for Caddy, which gives phones the secure address they install the app from. Allow both on **Private networks**.
+The installer sets up Windows Firewall for MyTV and for Caddy, which gives phones the secure address they install the app from. Both are allowed on private networks and blocked on public ones, so Windows doesn't ask. Installing needs administrator rights for this.
 
-Your home network needs to be a private one too. In **Settings → Network & internet**, open your Wi-Fi or Ethernet connection and choose **Private network**.
+The portable version can't set up the firewall, so the first time it starts, Windows asks twice whether to allow it on the network: once for MyTV and once for Caddy. Allow both on **Private networks**.
+
+Either way, your home network needs to be a private one. In **Settings → Network & internet**, open your Wi-Fi or Ethernet connection and choose **Private network**.
 
 ## macOS
 
