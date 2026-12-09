@@ -183,6 +183,7 @@ function buildDeb(stageDir, outDir, arch, glibc) {
       command: ["/usr/bin/mytv", "--server"],
       workingDirectory: "/var/lib/mytv",
       user: "mytv",
+      sandbox: { writablePaths: ["/var/lib/mytv"] },
     }),
   );
 

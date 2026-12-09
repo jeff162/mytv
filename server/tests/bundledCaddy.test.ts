@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-import { stopLeftOverCaddy } from "../bundledCaddy";
+import { bundledCaddyEnvironment, stopLeftOverCaddy } from "../bundledCaddy";
 import { buildBundledCaddyfile, buildCaddyfile, bundledAdmin, readHttpsSettings } from "../caddy";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -77,6 +77,25 @@ test(
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  },
+);
+
+// The server's account may have a home folder it cannot write (the .deb's sandbox hides /home), so
+// everything Caddy keeps goes in its storage folder in the data folder.
+test(
+  "the bundled Caddy keeps its own data and config in its storage folder, not the home folder",
+  { skip: !fs.existsSync(caddy) && "no Caddy fetched (npm run fetch:caddy)" },
+  () => {
+    const result = spawnSync(caddy, ["environ"], {
+      encoding: "utf8",
+      env: { ...bundledCaddyEnvironment(storageDir), HOME: "/nonexistent" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const environ = new Map(
+      result.stdout.split("\n").map((line) => line.split("=", 2) as [string, string]),
+    );
+    assert.equal(environ.get("caddy.AppDataDir"), storageDir);
+    assert.equal(environ.get("caddy.AppConfigDir"), storageDir);
   },
 );
 

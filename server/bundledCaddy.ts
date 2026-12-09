@@ -78,9 +78,23 @@ function bundledCaddyTurnedOff(): boolean {
   return process.env.RUN_BUNDLED_CADDY?.trim().toLowerCase() === "false";
 }
 
-// Beside the database, so its certificate authority moves with it.
+// Beside the database, so its certificate authority moves with it. Named `caddy` because that is
+// the folder Caddy keeps under XDG_DATA_HOME (`bundledCaddyEnvironment`).
 function bundledCaddyStorage(dataDir: string): string {
   return path.join(dataDir, "caddy");
+}
+
+/**
+ * The environment the bundled Caddy runs in. Caddy keeps a few files outside its storage (its
+ * instance id, and its config if it saved one) in folders it finds from the account's home folder,
+ * which the server's account may not be able to write: the `.deb`'s sandbox hides /home, and an
+ * account made before the package was installed may keep its home there. Caddy reads XDG_DATA_HOME
+ * and XDG_CONFIG_HOME on every platform, so pointing both at the data folder puts those files in
+ * the storage folder, as Caddy's own default does, whose storage is its data folder.
+ */
+export function bundledCaddyEnvironment(storageDir: string): NodeJS.ProcessEnv {
+  const parent = path.dirname(storageDir);
+  return { ...process.env, XDG_DATA_HOME: parent, XDG_CONFIG_HOME: parent };
 }
 
 // Where the bundled Caddy's process id is kept while it has no admin interface (Windows).
@@ -346,6 +360,7 @@ export async function startBundledCaddy(dataDir: string): Promise<void> {
       return;
     }
     const proc = spawn(found.file, ["run", "--config", configFile, "--adapter", "caddyfile"], {
+      env: bundledCaddyEnvironment(storageDir),
       stdio: ["ignore", "pipe", "pipe"],
     });
     child = proc;

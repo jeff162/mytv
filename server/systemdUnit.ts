@@ -20,6 +20,14 @@
 //   Vite's dev server, as `npm run dev` does.
 // - Stopping sends SIGTERM to the whole unit, Caddy included; the server closes its database on it
 //   and exits with 0, which `Restart=on-failure` leaves stopped.
+//
+// - The `.deb`'s unit is sandboxed (`sandbox`), so a flaw in the server or a library it uses reaches
+//   no more than MyTV's own data: the rest of the system is read-only, home folders and devices are
+//   hidden, and the process can gain no privileges. Writes go only to the folders named, so a
+//   DB_NAME or CACHE_DIR outside them fails. Only the `.deb` has fixed folders; a unit printed by
+//   `--systemd-unit` runs wherever its user installed it and keeps data wherever its settings say,
+//   so it is left as its user's to harden.
+// - Caddy runs inside the same sandbox. It needs no capabilities, since its ports are above 1024.
 
 import os from "os";
 
@@ -33,6 +41,8 @@ export interface SystemdUnitSettings {
   /** Where it starts, which a relative DB_NAME, CACHE_DIR or `.env` is read from. */
   workingDirectory: string;
   user: string;
+  /** Sandbox the service, letting it write only in these folders. */
+  sandbox?: { writablePaths: string[] };
 }
 
 // systemd expands `%` specifiers in both settings and `$` variables in the command line. A word
@@ -55,6 +65,36 @@ function assignment(name: string, value: string): string {
   return quoted(escapeSpecifiers(`${name}=${value}`));
 }
 
+function sandboxSettings({ writablePaths }: { writablePaths: string[] }): string[] {
+  return [
+    "NoNewPrivileges=yes",
+    "CapabilityBoundingSet=",
+    "ProtectSystem=strict",
+    `ReadWritePaths=${writablePaths.map((folder) => quoted(escapeSpecifiers(folder))).join(" ")}`,
+    "ProtectHome=yes",
+    "PrivateTmp=yes",
+    "PrivateDevices=yes",
+    "ProtectKernelTunables=yes",
+    "ProtectKernelModules=yes",
+    "ProtectKernelLogs=yes",
+    "ProtectControlGroups=yes",
+    "ProtectClock=yes",
+    "ProtectHostname=yes",
+    "ProtectProc=invisible",
+    // Netlink is how Node lists the network interfaces that mDNS answers on.
+    "RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK",
+    "RestrictNamespaces=yes",
+    "RestrictRealtime=yes",
+    "RestrictSUIDSGID=yes",
+    "LockPersonality=yes",
+    "SystemCallArchitectures=native",
+    // A refused call fails with an error the server can log, rather than killing it.
+    "SystemCallFilter=@system-service",
+    "SystemCallErrorNumber=EPERM",
+    // MemoryDenyWriteExecute is left out: V8 compiles JavaScript into memory it then runs.
+  ];
+}
+
 export function buildSystemdUnit(settings: SystemdUnitSettings): string {
   const environment = { NODE_ENV: "production", ...settings.environment };
   return [
@@ -73,6 +113,7 @@ export function buildSystemdUnit(settings: SystemdUnitSettings): string {
     `ExecStart=${settings.command.map(commandWord).join(" ")}`,
     "Restart=on-failure",
     "RestartSec=5",
+    ...(settings.sandbox ? sandboxSettings(settings.sandbox) : []),
     "",
     "[Install]",
     "WantedBy=multi-user.target",

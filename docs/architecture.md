@@ -410,6 +410,12 @@ four files to each release. The Electron AppImage and `.deb` stay for Linux desk
   only when it is missing, rather than the package shipping it, because dpkg would put a shipped file's
   owner and mode back on every upgrade. The service is enabled on the first install only, so one the
   household disabled stays disabled.
+- **The `.deb`'s service is sandboxed** (`server/systemdUnit.ts`): the system is read-only to it apart
+  from `/var/lib/mytv`, home folders and devices are hidden, and it can gain no privileges, so a flaw
+  in the server or a library reaches no more than MyTV's data. A `DB_NAME` or `CACHE_DIR` outside
+  `/var/lib/mytv` therefore cannot be written, unless a drop-in (`systemctl edit mytv`) adds it to
+  `ReadWritePaths`. The tarball's printed unit is not sandboxed, because it runs wherever its user
+  installed it and keeps data wherever its settings say, which is theirs to harden.
 - **In the `.deb`, only the `mytv` user starts the server** (`MYTV_SERVICE_USER`). Started by hand as
   anyone else it would leave files the service cannot open. The print-and-exit options work for anyone
   who can read the settings, and `--systemd-unit` refuses, since the package installed its own, made
@@ -431,7 +437,7 @@ four files to each release. The Electron AppImage and `.deb` stay for Linux desk
 ### Progressive Web App (PWA) & Offline Availability
 
 - **No service worker**: The web app registers none, so it behaves the same over HTTP and HTTPS (`HTTPS_PORT`): browsers run a service worker only over HTTPS and on `localhost`, so with one the app opened without the server there and nowhere else. A computer that wants MyTV without the server installs the Flutter build. The `localStorage` copies and queue below work over both and are kept. Builds before 2026-12-07 registered a Workbox worker, which answers every page load from its saved bundle. Two things remove it: `src/main.tsx` unregisters it and deletes its caches, reloading a page it served; and the server answers `/sw.js`, where that worker checks for an update, with one that deletes its caches, removes itself and reloads its pages (`server/main.ts`). Without the second, a browser whose old worker still served the old page would never load the new one, and with no `/sw.js` at all its update check would fail and it would keep the old worker.
-- **Local Image Proxy**: To avoid CORS issues and allow offline display, routes starting with `/api/image-proxy` fetch TMDB/JustWatch images and store them locally in a `/cache` directory.
+- **Local Image Proxy**: To avoid CORS issues and allow offline display, `/api/image-proxy` fetches TMDB images and stores them in the cache folder (`CACHE_DIR`). It fetches TMDB image addresses and nothing else, and stores only images within a size cap (`server/routes/imageProxy.ts`), because it needs no profile and anyone who can reach the server can call it: an open proxy would let them have the server fetch addresses only it can reach, such as services on its own machine, and read the replies.
 - **Offline Sync & Request Queuing**:
   - **The Context & Problem**: Mobile devices frequently encounter "lie-fi" (where the device thinks it is online via `navigator.onLine`, but the actual server is unreachable or the connection is stalled). We want to ensure a snappy UX where the user can rapid-fire update their watch states, even if they are in a dead zone or a subway with intermittent connectivity.
   - **The Approach (Read)**: Read (`GET`) requests fall back to localStorage (the system caches prior responses) so the interface remains viewable. The saved copies are kept per profile (`mytv_fallback_<profileId>:<path>`), because most lists differ by profile and a shared copy showed one profile's shows to another after switching offline; `upgradeSavedAnswers` in `storageUpgrade.ts` moved the older shared copies once.
