@@ -59,11 +59,14 @@ Caddy issues the certificate itself, so no device trusts it at first, and each d
 ### Installing the App on a Device
 
 1. Open the HTTPS address in the device's browser: Safari on an iPhone or iPad, Chrome on Android. The first time, the browser warns about the certificate; continue past the warning.
-2. On the first screen, choose **Browser warning about this server? Install its certificate** and follow the steps for that kind of device. Then close the browser and open the address again. The warning is gone.
+2. The first screen, **Install MyTV**, lists the steps. Choose **Show the Steps** and follow them for that kind of device. Then close the browser and open the address again. The warning is gone.
 3. Install the app:
    - **iPhone/iPad**: tap **Share**, then **Add to Home Screen**.
    - **Android**: in Chrome's menu, tap **Add to Home screen**, then **Install**.
    - **PC/Mac**: in Chrome or Edge, choose the install button at the right of the address bar. In Safari on a Mac, choose **File**, then **Add to Dock**.
+4. Open the installed app and choose a profile there. On an iPhone, a profile set up in Safari doesn't carry over to the installed app.
+
+If the app is already installed and the server's certificate changed, do steps 1 and 2, then go back to the installed app.
 
 Trust the certificate before installing: on an iPhone, an app added before the certificate is trusted shows a letter in place of MyTV's icon.
 

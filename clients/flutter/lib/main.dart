@@ -24,6 +24,7 @@ import 'src/home/home_snapshot.dart';
 import 'src/https/certificate_hint.dart';
 import 'src/https/certificate_panel_page.dart';
 import 'src/https/device_setup_dialog.dart';
+import 'src/https/install_checklist.dart';
 import 'src/https/server_certificate.dart';
 import 'src/home/home_snapshot_service.dart';
 import 'src/home/library_tab_content.dart';
@@ -213,6 +214,14 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   ServerCertificate? _serverCertificate;
   String? _deviceSetupAddress;
   String? _httpsAskedOf;
+  // The server address the two above are the answer for, so the install
+  // checklist waits for an answer rather than showing its steps without the
+  // certificate's, then adding them.
+  String? _httpsAnsweredFor;
+  // Use MyTV in this browser instead, chosen on the install checklist. Kept
+  // only until the tab is reloaded: once a profile is chosen the checklist
+  // no longer shows anyway.
+  bool _usingBrowserTab = false;
   bool _refreshingShowData = false;
   bool _exporting = false;
   bool _importing = false;
@@ -2827,6 +2836,23 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
           needsSetup = _showingProfileSetup;
         }
         _showingProfileSetup = needsSetup;
+        if (needsSetup && _installChecklistDue) {
+          // Blank for the moment the server takes to say whether there is a
+          // certificate to install.
+          if (_httpsAnsweredFor != data.config.serverBaseUrl) {
+            return const Scaffold();
+          }
+          return Scaffold(
+            body: SafeArea(
+              child: InstallChecklist(
+                certificate: _serverCertificate,
+                onOpenCertificatePanel: () =>
+                    _openCertificatePanel(forInstall: false),
+                onUseInBrowser: () => setState(() => _usingBrowserTab = true),
+              ),
+            ),
+          );
+        }
         if (needsSetup) {
           return Scaffold(
             appBar: AppBar(title: const Text("Who's watching?")),
@@ -3888,6 +3914,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (serverBaseUrl.trim().isEmpty) {
       _serverCertificate = null;
       _deviceSetupAddress = null;
+      _httpsAnsweredFor = serverBaseUrl;
       return;
     }
     unawaited(() async {
@@ -3903,6 +3930,7 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       setState(() {
         _serverCertificate = found?.certificate;
         _deviceSetupAddress = found?.flutterWebAddress;
+        _httpsAnsweredFor = serverBaseUrl;
       });
     }());
   }
@@ -3921,6 +3949,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       ),
     );
   }
+
+  /// A browser tab on the HTTPS address, where a device is about to install
+  /// the web build, starts at the install checklist rather than profile
+  /// setup, unless the user chose to use MyTV in the tab.
+  bool get _installChecklistDue =>
+      kIsWeb &&
+      Uri.base.scheme == 'https' &&
+      !runningAsInstalledApp &&
+      !_usingBrowserTab;
 
   /// The first screen links to the certificate panel only in a browser on
   /// the HTTPS address, where a device is about to install the web build,
