@@ -19,9 +19,10 @@
 // `/api/search`; the other routes 400 out.
 
 import type { MediaType } from "../../src/lib/titleIdentity";
+import { TMDB_IMAGE_BASE } from "../../src/lib/posterUrl";
 
+export { TMDB_IMAGE_BASE };
 export const TMDB_BASE = "https://api.themoviedb.org/3";
-export const TMDB_IMAGE_BASE = "https://image.tmdb.org/t/p";
 
 export function tmdbApiKey(): string | undefined {
   return process.env.TMDB_API_KEY;

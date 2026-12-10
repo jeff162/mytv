@@ -22,6 +22,7 @@ import {
   tmdbApiKey,
   TMDB_IMAGE_BASE,
 } from "../services/tmdb";
+import { readPosterUrl } from "../../src/lib/posterUrl";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
 const router = apiRouter();
@@ -34,7 +35,7 @@ router.post("/api/search", authMiddleware, async (req, res) => {
     try {
       const response = await ai.models.generateContent({
         model: "gemini-3-flash-preview",
-        contents: `Find details for the TV show "${title}". Provide its official title, primary streaming service, a reliable poster image URL (from a CDN like TMDB or similar), and the release date of the next episode if it is currently airing or has an upcoming season announced. If not known, leave that field empty.`,
+        contents: `Find details for the TV show "${title}". Provide its official title, primary streaming service, its TMDB poster image URL (https://image.tmdb.org/t/p/w500/...), and the release date of the next episode if it is currently airing or has an upcoming season announced. If not known, leave that field empty.`,
         config: {
           responseMimeType: "application/json",
           responseSchema: {
@@ -50,8 +51,15 @@ router.post("/api/search", authMiddleware, async (req, res) => {
           },
         },
       });
-      // The AI fallback finds TV only; a movie is entered by hand.
-      return res.json({ ...JSON.parse(response.text!), mediaType: "tv", source: "ai" });
+      // The AI fallback finds TV only; a movie is entered by hand. The poster address is whatever
+      // the model wrote, so it is kept only when the clients would load it (src/lib/posterUrl.ts).
+      const found = JSON.parse(response.text!);
+      return res.json({
+        ...found,
+        posterUrl: readPosterUrl(found.posterUrl) ?? "",
+        mediaType: "tv",
+        source: "ai",
+      });
     } catch (error) {
       console.error(error);
       return res.status(500).json({ error: "Failed to fetch show details via AI" });

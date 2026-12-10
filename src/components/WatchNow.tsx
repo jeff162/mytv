@@ -46,6 +46,7 @@ import WatchNowShowCard from "./WatchNowShowCard";
 import { LetterStrip, ListControls, SearchEmptyState } from "./ListControls";
 import { matchesSearch, SORT_CHOICES, sortTitles } from "../lib/listControls";
 import { useListSort } from "../lib/useListSort";
+import { PosterImage } from "./PosterImage";
 
 const VIEWS = [
   { key: "available", label: "Available" },
@@ -290,13 +291,10 @@ export default function WatchNow({ onAddClick }: { onAddClick: () => void }) {
                         className="bg-indigo-50/30 dark:bg-indigo-900/10 rounded-2xl p-3 border border-indigo-100 dark:border-indigo-900/50 flex gap-4"
                       >
                         <div className="w-12 h-16 bg-indigo-100 dark:bg-indigo-900 rounded-lg overflow-hidden flex-shrink-0 relative">
-                          {show.posterUrl && (
-                            <img
-                              src={show.posterUrl}
-                              className="w-full h-full object-cover"
-                              referrerPolicy="no-referrer"
-                            />
-                          )}
+                          <PosterImage
+                            url={show.posterUrl}
+                            className="w-full h-full object-cover"
+                          />
                         </div>
                         <div className="flex-1 min-w-0">
                           <div className="flex justify-between items-start">

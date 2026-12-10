@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:mytv_flutter/src/shows/show_payload_helper.dart';
@@ -46,14 +49,23 @@ void main() {
           ),
           'https://image.tmdb.org/t/p/w342/fallback.jpg',
         );
-        expect(
-          ShowPayloadHelper.posterUrl(
-            {'posterUrl': 'https://example.com/poster.jpg'},
-            tmdbUrl,
-            tmdbSize: 'w342',
-          ),
+      });
+
+      test('loads no address but a TMDB image', () {
+        for (final stored in [
           'https://example.com/poster.jpg',
-        );
+          'http://192.168.1.1/poster.jpg',
+          '/api/image-proxy?url=http%3A%2F%2F192.168.1.1%2Fposter.jpg',
+        ]) {
+          expect(
+            ShowPayloadHelper.posterUrl({
+              'posterUrl': stored,
+              'tmdbData': {'poster_path': '/fallback.jpg'},
+            }, tmdbUrl),
+            'https://image.tmdb.org/t/p/w500/fallback.jpg',
+            reason: stored,
+          );
+        }
       });
 
       test('uses a full address as-is', () {
@@ -63,6 +75,20 @@ void main() {
         }, tmdbUrl);
         expect(url, 'https://image.tmdb.org/t/p/w500/direct.jpg');
       });
+    });
+
+    group('readPosterUrl follows the shared fixture', () {
+      final fixture = _loadPosterFixture();
+      for (final address in (fixture['loaded'] as List).cast<String>()) {
+        test('keeps $address', () {
+          expect(ShowPayloadHelper.readPosterUrl(address), address);
+        });
+      }
+      for (final address in (fixture['refused'] as List).cast<String>()) {
+        test('drops $address', () {
+          expect(ShowPayloadHelper.readPosterUrl(address), isNull);
+        });
+      }
     });
 
     test('next episode label points one episode past stored progress', () {
@@ -359,4 +385,19 @@ void main() {
       expect(updates['status'], 'watching');
     });
   });
+}
+
+Map<String, dynamic> _loadPosterFixture() {
+  var directory = Directory.current;
+  while (true) {
+    final file = File('${directory.path}/test/fixtures/poster-addresses.json');
+    if (file.existsSync()) {
+      return jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    }
+    final parent = directory.parent;
+    if (parent.path == directory.path) {
+      throw StateError('Unable to find test/fixtures/poster-addresses.json');
+    }
+    directory = parent;
+  }
 }

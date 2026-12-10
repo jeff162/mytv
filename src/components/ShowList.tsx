@@ -79,6 +79,7 @@ import { useWatchLater } from "../lib/useWatchLater";
 import { useHeldLayout } from "../lib/useHeldLayout";
 import { useScrollToTop } from "../lib/useScrollToTop";
 import { usePageFilter } from "../lib/usePageFilter";
+import { PosterImage } from "./PosterImage";
 
 type LibraryState = "all" | LibraryBucket;
 
@@ -178,14 +179,11 @@ const ShowCard = memo(
         )}
       >
         <div className="w-20 flex-shrink-0 bg-zinc-100 dark:bg-zinc-700 relative">
-          {show.posterUrl && (
-            <img
-              src={show.posterUrl}
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-              alt={show.title}
-            />
-          )}
+          <PosterImage
+            url={show.posterUrl}
+            alt={show.title}
+            className="w-full h-full object-cover"
+          />
           {!!show.isArchived && (
             <div className="absolute inset-0 bg-zinc-900/40 backdrop-blur-[2px] flex items-center justify-center">
               <div className="flex gap-0.5">

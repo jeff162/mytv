@@ -54,6 +54,7 @@ import type { Recommendation, Source, TmdbSearchSuggestion } from "../lib/types"
 import { isSameTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
 import { offerToAddSender } from "../lib/unknownSender";
+import { PosterImage } from "./PosterImage";
 
 // A source's name as a card shows it, marked when it is paused.
 function sourceLabel(name: string, sources: Source[]): string {
@@ -241,15 +242,11 @@ function RecCard({
       )}
     >
       <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-800 rounded-lg overflow-hidden shrink-0 flex items-center justify-center">
-        {rec.posterUrl ? (
-          <img
-            src={rec.posterUrl}
-            className="w-full h-full object-cover"
-            referrerPolicy="no-referrer"
-          />
-        ) : (
-          <MessageSquare className="text-zinc-300" size={24} />
-        )}
+        <PosterImage
+          url={rec.posterUrl}
+          className="w-full h-full object-cover"
+          fallback={<MessageSquare className="text-zinc-300" size={24} />}
+        />
       </div>
 
       <div className="flex-1 min-w-0 flex flex-col justify-center">
@@ -548,11 +545,11 @@ function PendingShowList({
             show.existing && "opacity-60",
           )}
         >
-          {show.posterUrl ? (
-            <img src={show.posterUrl} alt="" className="w-6 h-8 rounded object-cover shrink-0" />
-          ) : (
-            <div className="w-6 h-8 rounded bg-zinc-200 dark:bg-zinc-700 shrink-0" />
-          )}
+          <PosterImage
+            url={show.posterUrl}
+            className="w-6 h-8 rounded object-cover shrink-0"
+            fallback={<div className="w-6 h-8 rounded bg-zinc-200 dark:bg-zinc-700 shrink-0" />}
+          />
           <div className="flex-1 min-w-0 text-xs font-medium text-zinc-900 dark:text-zinc-100 truncate">
             {show.title}
           </div>
@@ -996,13 +993,7 @@ export default function RecList() {
                           className="w-full flex items-center gap-3 p-3 transition-colors text-left hover:bg-zinc-50 dark:hover:bg-zinc-700/50 cursor-pointer border-b border-zinc-50 dark:border-zinc-700 last:border-0"
                         >
                           <div className="w-8 h-12 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                            {s.posterUrl && (
-                              <img
-                                src={s.posterUrl}
-                                className="w-full h-full object-cover"
-                                referrerPolicy="no-referrer"
-                              />
-                            )}
+                            <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
                           </div>
                           <div className="flex-1 min-w-0">
                             <p className="font-bold text-zinc-900 dark:text-zinc-100 truncate text-sm">

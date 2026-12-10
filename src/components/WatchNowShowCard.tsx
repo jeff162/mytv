@@ -30,6 +30,7 @@ import {
 } from "../lib/utils";
 import { upcomingText } from "../lib/upcoming";
 import { caughtUpGroup, isAvailableNow, isWaiting } from "../lib/watchNowSections";
+import { PosterImage } from "./PosterImage";
 
 interface WatchNowShowCardProps {
   show: AnnotatedShow;
@@ -106,18 +107,16 @@ const WatchNowShowCard = forwardRef<HTMLDivElement, WatchNowShowCardProps>(
         className="scroll-mt-14 bg-white dark:bg-zinc-800 rounded-2xl p-3 shadow-sm border border-zinc-100 dark:border-zinc-700 flex gap-4 overflow-hidden"
       >
         <div className="w-16 h-24 bg-zinc-100 dark:bg-zinc-700 rounded-xl overflow-hidden flex-shrink-0 relative shadow-inner">
-          {show.posterUrl ? (
-            <img
-              src={show.posterUrl}
-              alt={show.title}
-              className="w-full h-full object-cover"
-              referrerPolicy="no-referrer"
-            />
-          ) : (
-            <div className="flex items-center justify-center h-full text-zinc-400 font-bold text-[10px] p-2 text-center">
-              {show.title}
-            </div>
-          )}
+          <PosterImage
+            url={show.posterUrl}
+            alt={show.title}
+            className="w-full h-full object-cover"
+            fallback={
+              <div className="flex items-center justify-center h-full text-zinc-400 font-bold text-[10px] p-2 text-center">
+                {show.title}
+              </div>
+            }
+          />
           {isNew && (
             <div className="absolute top-0 left-0 right-0 bg-indigo-600 text-white text-[8px] font-black uppercase py-0.5 text-center tracking-widest shadow-sm z-10">
               New

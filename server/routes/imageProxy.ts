@@ -8,10 +8,10 @@
 // 302-redirects to the original URL as a graceful fallback, so a TMDB outage doesn't blank every
 // poster.
 //
-// - Only TMDB image addresses are fetched (`proxiedImageUrl`). The route needs no profile, and
-//   anyone who can reach the server can call it, so an open proxy would let them have the server
-//   fetch addresses only it can reach, such as services on its own machine, and read the replies.
-//   Every poster address the clients store is built from TMDB_IMAGE_BASE.
+// - Only TMDB image addresses are fetched (`tmdbImageExtension`, src/lib/posterUrl.ts). The route
+//   needs no profile, and anyone who can reach the server can call it, so an open proxy would let
+//   them have the server fetch addresses only it can reach, such as services on its own machine,
+//   and read the replies.
 // - The address has no query, port or credentials, so each cached file is one TMDB image: distinct
 //   query strings on the same image would each be stored again.
 // - A response is stored only when it is an image within MAX_IMAGE_BYTES and came without a
@@ -25,36 +25,12 @@ import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { CACHE_DIR } from "../imageCache";
-import { TMDB_IMAGE_BASE } from "../services/tmdb";
+import { tmdbImageExtension } from "../../src/lib/posterUrl";
 
 const router = apiRouter();
 
 // Well above TMDB's largest original-size images, so the cap only stops something that isn't one.
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;
-
-const TMDB_IMAGE_ORIGIN = new URL(TMDB_IMAGE_BASE).origin;
-// `/t/p/<size>/<file>.<ext>`, as TMDB_IMAGE_BASE plus a size and a `poster_path`.
-const TMDB_IMAGE_PATH = new RegExp(
-  `^${new URL(TMDB_IMAGE_BASE).pathname}/[a-z0-9_]+/[A-Za-z0-9_-]+\\.(jpe?g|png|webp|svg)$`,
-);
-
-/** The URL and the cache file's extension, or null when the URL isn't a TMDB image. */
-function proxiedImageUrl(raw: string): { url: string; ext: string } | null {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw);
-  } catch {
-    return null;
-  }
-  const match = TMDB_IMAGE_PATH.exec(parsed.pathname);
-  // `origin` leaves out credentials, and the path leaves out the query and fragment.
-  const extra = parsed.username || parsed.password || parsed.search || parsed.hash;
-  if (parsed.origin !== TMDB_IMAGE_ORIGIN || extra || !match) return null;
-  // `URL` normalizes a default port and dot segments away, so an address that differs from its
-  // parsed form is not the image the checks above saw.
-  if (parsed.href !== raw) return null;
-  return { url: raw, ext: match[1] };
-}
 
 async function readImage(response: Response): Promise<Buffer> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
@@ -89,10 +65,11 @@ function sendCached(res: ExpressResponse, fileName: string) {
 }
 
 router.get("/api/image-proxy", async (req, res) => {
-  const { url: raw } = req.query;
-  const image = typeof raw === "string" ? proxiedImageUrl(raw) : null;
-  if (!image) return res.status(400).send("Only TMDB images can be fetched through MyTV.");
-  const { url, ext } = image;
+  const { url } = req.query;
+  const ext = typeof url === "string" ? tmdbImageExtension(url) : null;
+  if (typeof url !== "string" || !ext) {
+    return res.status(400).send("Only TMDB images can be fetched through MyTV.");
+  }
 
   const hash = crypto.createHash("md5").update(url).digest("hex");
   const fileName = `${hash}.${ext}`;

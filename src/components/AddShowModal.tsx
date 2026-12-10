@@ -33,6 +33,7 @@ import type { RecommenderEntry } from "../lib/recommenders";
 import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
 import { isSameTmdbTitle, type MediaType } from "../lib/titleIdentity";
 import { MediaTypeBadge, MediaTypeChoice } from "./MediaType";
+import { PosterImage } from "./PosterImage";
 
 const EMPTY_CUSTOM_INFO = {
   season: 1,
@@ -465,13 +466,10 @@ export default function AddShowModal({
                               )}
                             >
                               <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded overflow-hidden flex-shrink-0">
-                                {s.posterUrl && (
-                                  <img
-                                    src={s.posterUrl}
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                )}
+                                <PosterImage
+                                  url={s.posterUrl}
+                                  className="w-full h-full object-cover"
+                                />
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p
@@ -541,13 +539,10 @@ export default function AddShowModal({
                   <div className="space-y-4">
                     <div className="flex gap-4 p-3 bg-zinc-50 dark:bg-zinc-900/40 rounded-2xl border border-zinc-100 dark:border-zinc-800">
                       <div className="w-14 h-20 bg-zinc-200 dark:bg-zinc-700 rounded-lg overflow-hidden flex-shrink-0 shadow-sm">
-                        {details?.posterUrl && (
-                          <img
-                            src={details.posterUrl}
-                            className="w-full h-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        )}
+                        <PosterImage
+                          url={details?.posterUrl}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
                       <div className="flex-1 min-w-0 flex flex-col justify-center">
                         <h3 className="font-bold text-base truncate text-zinc-900 dark:text-zinc-100 uppercase tracking-tight leading-none mb-1">

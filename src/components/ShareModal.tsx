@@ -19,6 +19,7 @@ import { countSentToFriend, sentSummary, type SentRecord } from "../lib/sentReco
 import type { HouseholdRecipient, ShareBundle } from "../lib/types";
 import { MediaTypeBadge } from "./MediaType";
 import { copyText } from "../lib/clipboard";
+import { PosterImage } from "./PosterImage";
 
 export const ShareModal = ({
   isOpen,
@@ -450,13 +451,7 @@ export const ShareModal = ({
                       )}
                     >
                       <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0 relative">
-                        {s.posterUrl && (
-                          <img
-                            src={s.posterUrl}
-                            className="w-full h-full object-cover"
-                            referrerPolicy="no-referrer"
-                          />
-                        )}
+                        <PosterImage url={s.posterUrl} className="w-full h-full object-cover" />
                         <div
                           className={cn(
                             "absolute inset-0 flex items-center justify-center transition-opacity",
@@ -577,14 +572,10 @@ export const ShareModal = ({
                               className="flex items-center gap-3"
                             >
                               <div className="w-10 h-14 bg-zinc-100 dark:bg-zinc-700 rounded-lg overflow-hidden shrink-0">
-                                {show.posterUrl && (
-                                  <img
-                                    src={show.posterUrl}
-                                    alt=""
-                                    className="w-full h-full object-cover"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                )}
+                                <PosterImage
+                                  url={show.posterUrl}
+                                  className="w-full h-full object-cover"
+                                />
                               </div>
                               <div className="flex-1 min-w-0">
                                 <p className="font-bold text-sm truncate text-zinc-900 dark:text-zinc-100">

@@ -1,0 +1,40 @@
+{
+  "description": "Which poster addresses MyTV keeps and loads: a TMDB image address, or the server's image proxy for one, each exactly as built. Read by server/tests/posterUrl.test.ts (src/lib/posterUrl.ts) and clients/flutter/test/show_payload_helper_test.dart (ShowPayloadHelper.readPosterUrl).",
+  "loaded": [
+    "https://image.tmdb.org/t/p/w500/abc123.jpg",
+    "https://image.tmdb.org/t/p/w92/a_b-C.png",
+    "https://image.tmdb.org/t/p/original/poster.webp",
+    "https://image.tmdb.org/t/p/w500/logo.svg",
+    "/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc123.jpg"
+  ],
+  "refused": [
+    "",
+    "http://192.168.1.1/",
+    "http://127.0.0.1:2019/config/",
+    "https://example.com/poster.jpg",
+    "http://image.tmdb.org/t/p/w500/poster.jpg",
+    "https://IMAGE.TMDB.ORG/t/p/w500/poster.jpg",
+    "https://image.tmdb.org.example.com/t/p/w500/poster.jpg",
+    "https://image.tmdb.org:443/t/p/w500/poster.jpg",
+    "https://image.tmdb.org:8443/t/p/w500/poster.jpg",
+    "https://user@image.tmdb.org/t/p/w500/poster.jpg",
+    "https://image.tmdb.org/t/p/w500/poster.jpg?copy=2",
+    "https://image.tmdb.org/t/p/w500/poster.jpg#top",
+    "https://image.tmdb.org/t/p/w500/poster.html",
+    "https://image.tmdb.org/t/p/w500/../../admin.jpg",
+    "https://image.tmdb.org/t/p/w500/%2e%2e/poster.jpg",
+    "https://image.tmdb.org/3/movie/1.jpg",
+    "//example.com/poster.jpg",
+    "/poster.jpg",
+    "/api/profiles",
+    "javascript:alert(1)",
+    "data:image/svg+xml,<svg/>",
+    "/api/image-proxy?url=http%3A%2F%2F192.168.1.1%2Fposter.jpg",
+    "/api/image-proxy?url=https://image.tmdb.org/t/p/w500/abc123.jpg",
+    "/api/image-proxy?url=https%3a%2f%2fimage.tmdb.org%2ft%2fp%2fw500%2fabc123.jpg",
+    "/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc123.jpg&next=1",
+    "/api/image-proxy?url=%E0%A4%A",
+    "//192.168.1.1/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc123.jpg",
+    "http://192.168.1.1/api/image-proxy?url=https%3A%2F%2Fimage.tmdb.org%2Ft%2Fp%2Fw500%2Fabc123.jpg"
+  ]
+}

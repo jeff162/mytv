@@ -111,11 +111,12 @@ class ShowPayloadHelper {
 
   /// The poster address to load for a show, or null for the placeholder.
   ///
-  /// Shows created by the web server store `posterUrl` as a path on that
-  /// server (`/api/image-proxy?url=<TMDB address>`), which only works in a
-  /// browser served from it. Flutter must work with no server, so it unwraps
-  /// the TMDB address instead of prefixing the server's. Any other path with
-  /// no host cannot be loaded and falls through to the TMDB `poster_path`.
+  /// Only TMDB image addresses are loaded ([readPosterUrl] says why); any
+  /// other stored address falls through to the TMDB `poster_path`. Shows
+  /// created by the web server store `posterUrl` as a path on that server
+  /// (`/api/image-proxy?url=<TMDB address>`), which only works in a browser
+  /// served from it. Flutter must work with no server, so it unwraps the
+  /// TMDB address instead of prefixing the server's.
   ///
   /// [tmdbSize] rewrites a TMDB address to that image width (for example
   /// [cardPosterSize]), because stored addresses are usually `w500`, about
@@ -157,16 +158,44 @@ class ShowPayloadHelper {
   }
 
   static String? _loadableImageUrl(String? value) {
-    if (value == null || value.isEmpty) return null;
+    if (value == null) return null;
+    if (_tmdbImageUrl.hasMatch(value)) return value;
+    // The proxy's own host is never contacted, so any server's proxy will do.
     final uri = Uri.tryParse(value);
-    if (uri == null) return null;
-    if (uri.hasScheme && (uri.scheme == 'http' || uri.scheme == 'https')) {
-      return value;
+    if (uri == null || !uri.path.endsWith('/api/image-proxy')) return null;
+    final inner = uri.queryParameters['url'];
+    return inner != null && _tmdbImageUrl.hasMatch(inner) ? inner : null;
+  }
+
+  // TMDB's image base, a size and a `poster_path`, matched as the address is
+  // built, so nothing that parses differently gets through.
+  static final _tmdbImageUrl = RegExp(
+    r'^https://image\.tmdb\.org/t/p/[a-z0-9_]+/[A-Za-z0-9_-]+\.(jpe?g|png|webp|svg)$',
+  );
+
+  static const _imageProxyPrefix = '/api/image-proxy?url=';
+
+  /// [value] when it is a poster address MyTV keeps, otherwise null: a TMDB
+  /// image address, or the server's image proxy for one, exactly as built.
+  /// A share code or household send carries the sender's poster address, and
+  /// every device would load whatever they chose, including addresses on the
+  /// household network. Mirrors the web's `readPosterUrl`
+  /// (src/lib/posterUrl.ts); test/fixtures/poster-addresses.json holds both.
+  static String? readPosterUrl(String? value) {
+    if (value == null) return null;
+    if (!value.startsWith(_imageProxyPrefix)) {
+      return _tmdbImageUrl.hasMatch(value) ? value : null;
     }
-    if (uri.path.endsWith('/api/image-proxy')) {
-      return _loadableImageUrl(uri.queryParameters['url']);
+    final String inner;
+    try {
+      inner = Uri.decodeComponent(value.substring(_imageProxyPrefix.length));
+    } on ArgumentError {
+      return null;
+    } on FormatException {
+      return null;
     }
-    return null;
+    final exact = value == _imageProxyPrefix + Uri.encodeComponent(inner);
+    return exact && _tmdbImageUrl.hasMatch(inner) ? value : null;
   }
 
   static int? extractTmdbIdFromShow(LocalShow show) {

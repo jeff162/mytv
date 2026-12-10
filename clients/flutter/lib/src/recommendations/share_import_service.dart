@@ -357,7 +357,8 @@ class ShareImportService {
         notes: null,
         mediaType: show.mediaType,
         tmdbId: show.tmdbId,
-        posterUrl: show.posterUrl,
+        // The sender chose the address.
+        posterUrl: ShowPayloadHelper.readPosterUrl(show.posterUrl),
       );
       await recordSender('recommendation', recommendationId);
       context.addRecommendation(show, recommendationId);

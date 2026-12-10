@@ -23,17 +23,14 @@ check its report gives before it is worth fixing.
 The trust model is that anything on the household network is trusted (SECURITY.md). These are the
 ways around that boundary, or into the server, that a reader of the public source would find.
 
-- **Poster addresses from share codes are not checked.** `readIncomingShows` in
-  `server/services/shareImport.ts` stores `posterUrl` as sent, and both clients load it, so the sender
-  chooses an address every household device fetches, including addresses on the household network.
-  Accept only TMDB image addresses or the server's own image-proxy form (`proxiedImageUrl` already
-  has the rule), on import in both clients and when rendering. The AI fallback in
-  `server/routes/search.ts` returns an unchecked `posterUrl` the same way.
 - **Smaller hardening.**
   - The Electron control window (`nodeIntegration` on, already noted in `code-review-electron.md`) has
     no `will-navigate` or `setWindowOpenHandler` guard, so a file dragged onto it navigates the window
     with Node available; and `userDataPath` goes into `innerHTML` unescaped.
   - The 50 MB JSON limit in `server/api.ts` applies to every route; only backup import needs it.
+    Check which other routes take large bodies before lowering it (a whole-profile upload through
+    `POST /api/sync/profiles`, sync push). A share code is about 330 characters per show, so a 1 MB
+    default leaves sharing plenty of room.
   - Flutter's "Details on TMDB" link launches any stored `tmdbLink` with a scheme; limit it to https.
   - `x-account-id` is still honoured by profile create and list (`server/routes/profiles.ts`),
     although `server/auth.ts` says it is ignored, so a profile can be made that no screen lists and the

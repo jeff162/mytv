@@ -17,6 +17,7 @@ import { recommendationPayload } from "./recommendationDetails";
 import { recordRecommender } from "./recommenders";
 import type { ShareBundleData } from "./share";
 import { recordServerSyncOperation } from "./syncLog";
+import { readPosterUrl } from "../../src/lib/posterUrl";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
 export type IncomingShow = Omit<ShareBundleData["shows"][number], "mediaType"> & {
@@ -207,7 +208,8 @@ export function importIncomingShows(input: ImportIncomingShowsInput): number {
       show.service ?? null,
       show.mediaType,
       show.tmdbId ?? null,
-      show.posterUrl ?? null,
+      // The sender chose the address (src/lib/posterUrl.ts).
+      readPosterUrl(show.posterUrl),
     );
     const row = db.prepare("SELECT * FROM recommendations WHERE id = ?").get(recId) as
       RecommendationRow | undefined;

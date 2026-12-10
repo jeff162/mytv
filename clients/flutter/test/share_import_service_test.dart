@@ -240,6 +240,42 @@ void main() {
     });
   });
 
+  // The same case as the server's "an accepted send keeps only poster
+  // addresses MyTV loads" route test.
+  test('an import keeps only poster addresses MyTV loads', () async {
+    final (service, profileId) = await seed();
+    const tmdbPoster = 'https://image.tmdb.org/t/p/w500/dark.jpg';
+    final shareCode = await buildShareCode(
+      senderId: 'alice-profile',
+      bundle: const ShareBundle(
+        senderName: 'Alice',
+        shows: [
+          ShareBundleShow(
+            title: 'Dark',
+            mediaType: MediaType.tv,
+            tmdbId: 70523,
+            posterUrl: tmdbPoster,
+          ),
+          ShareBundleShow(
+            title: 'Andor',
+            mediaType: MediaType.tv,
+            tmdbId: 83867,
+            posterUrl: 'http://192.168.1.1/admin',
+          ),
+        ],
+        timestamp: 0,
+      ),
+    );
+
+    final preview = await service.check(shareCode) as ShareImportPreview;
+    expect(await service.import(preview), 2);
+    final posters = {
+      for (final rec in await database.getRecommendations(profileId: profileId))
+        rec.title: jsonDecode(rec.rawJson!)['posterUrl'],
+    };
+    expect(posters, {'Dark': tmdbPoster, 'Andor': null});
+  });
+
   test('a code holding a title of no known media type is refused', () async {
     final (service, _) = await seed();
     // Shows written as given, as another version of MyTV might send them.

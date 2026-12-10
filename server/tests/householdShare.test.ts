@@ -301,6 +301,38 @@ test("a private profile sends to the household, and the household accepts on the
   }
 });
 
+// The sender chooses each poster address, and every device of the recipient's would load it.
+test("an accepted send keeps only poster addresses MyTV loads", async () => {
+  const { server, baseUrl } = await startApp([shareRoutes]);
+  try {
+    const tmdbPoster = "https://image.tmdb.org/t/p/w500/dark.jpg";
+    await register(baseUrl, "dana", { name: "Dana" });
+    await post(baseUrl, "/api/share/send-local", "dana", {
+      shows: [
+        { ...deviceShow("d1", "Dark", 70523), posterUrl: tmdbPoster },
+        { ...deviceShow("d2", "Andor", 83867), posterUrl: "http://192.168.1.1/admin" },
+      ],
+      recipientProfileIds: ["bob"],
+    });
+    const [item] = await inboxOf(baseUrl, "bob");
+    const accept = await post(baseUrl, `/api/share/inbox/${item.id}/accept`, "bob");
+    assert.equal(accept.status, 200);
+    assert.deepEqual(
+      db
+        .prepare(
+          "SELECT title, posterUrl FROM recommendations WHERE profileId = 'bob' ORDER BY title",
+        )
+        .all(),
+      [
+        { title: "Andor", posterUrl: null },
+        { title: "Dark", posterUrl: tmdbPoster },
+      ],
+    );
+  } finally {
+    server.close();
+  }
+});
+
 test("a movie is not the TV show with its TMDB id or title", async () => {
   const { server, baseUrl } = await startApp([shareRoutes]);
   try {
