@@ -1,10 +1,10 @@
-// Points git at the repository's hooks (.githooks: pre-commit and pre-push)
-// by setting core.hooksPath. Run by npm's `prepare` on every install, so it
-// must never fail the install or surprise whoever runs it:
+// Points git at the repository's hooks (.githooks: pre-commit) by setting
+// core.hooksPath. Run by npm's `prepare` on every install, so it must never
+// fail the install or surprise whoever runs it:
 // - Outside a git checkout (a tarball, CI) there is nothing to do.
 // - A core.hooksPath set to something else is someone's own setup, and is
 //   left alone with a note.
-// - Hooks already in .git/hooks would stop running once core.hooksPath is
+// - A hook already in .git/hooks would stop running once core.hooksPath is
 //   set, so then nothing changes and the note says how to switch.
 
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 const HOOKS_PATH = ".githooks";
-const HOOKS = ["pre-commit", "pre-push"];
+const HOOKS = ["pre-commit"];
 
 function git(...args) {
   return execFileSync("git", args, {
@@ -50,7 +50,7 @@ function install() {
     return;
   }
   git("config", "core.hooksPath", HOOKS_PATH);
-  console.log(`Git hooks: using ${HOOKS_PATH} (pre-commit and pre-push).`);
+  console.log(`Git hooks: using ${HOOKS_PATH} (pre-commit).`);
 }
 
 try {

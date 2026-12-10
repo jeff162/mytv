@@ -1,9 +1,10 @@
 #!/bin/sh
 # Fast checks on the files being committed, the ones CI fails on most:
 # formatting, Markdown style and Flutter analysis. Typecheck and tests take
-# longer and run before a push (.githooks/pre-push), then in CI.
+# longer and run only in CI.
 #
-# - Each check runs only when its kind of file is staged.
+# - Each check runs only when its kind of file is staged, except the
+#   personal-data check, which reads every staged file.
 # - Files are read from the working tree, so a file staged in part is checked
 #   as it stands on disk.
 # - A tool that is not installed is skipped with a note rather than blocking

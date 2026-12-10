@@ -312,18 +312,14 @@ tests, plus Flutter formatting, analysis, and tests, and the cross-client sync
 test. The release workflow runs
 them before packaging.
 
-Git hooks in `.githooks/` run the same checks earlier, so a failure shows up
-before CI. `npm install` turns them on (`scripts/install-hooks.js` sets
+A pre-commit hook in `.githooks/` runs the fast checks earlier, so a failure
+shows up before CI: Prettier, markdownlint, `dart format` and
+`flutter analyze`, each only when its kind of file is staged, and the
+personal-data check on every staged file. It takes a few seconds. Typecheck
+and tests run only in CI, which also runs them before a release is packaged.
+`npm install` turns the hook on (`scripts/install-hooks.js` sets
 `core.hooksPath`), unless the clone already has its own hooks.
-
-- **pre-commit**, a few seconds: Prettier, markdownlint, `dart format` and
-  `flutter analyze`, each only when its kind of file is staged, and the
-  personal-data check on every staged file.
-- **pre-push**, about a minute: typecheck and server tests when the pushed
-  commits touch anything outside `clients/` and the docs, and Flutter tests
-  when they touch `clients/flutter/` or the shared `test/fixtures/`.
-
-`--no-verify` on `git commit` or `git push` skips them.
+`git commit --no-verify` skips it.
 
 The personal-data check (`scripts/check-personal-data.js`) keeps the owner's
 names, email addresses, host names and home paths out of tracked files. Its
