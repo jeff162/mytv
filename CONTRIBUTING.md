@@ -43,7 +43,7 @@ Contributions made with the help of AI tools are welcome. [AGENTS.md](./AGENTS.m
 
 ## Code of Conduct
 
-This project follows the [Contributor Covenant](./docs/CODE_OF_CONDUCT.md). Be respectful, assume good faith, focus on the work.
+This project follows the [Contributor Covenant](./CODE_OF_CONDUCT.md). Be respectful, assume good faith, focus on the work.
 
 ## Questions?
 

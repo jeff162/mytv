@@ -68,6 +68,8 @@ jobs:
           path: release/*.tar.gz
           retention-days: 7
 
+      # This job runs before the others that attach files, so it creates the release and is the
+      # only one that generates its notes: each job that asks for notes adds another copy.
       - name: Attach Flutter Web Tarball to Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
@@ -119,7 +121,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
           files: |
             release/mytv-server-*.tar.gz
             release/mytv-server_*.deb
@@ -182,12 +183,11 @@ jobs:
             release/*.deb
           retention-days: 7
 
-      - name: Create GitHub Release
+      - name: Attach Packages to Release
         # Only run this step if the workflow was triggered by a tag
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
           files: |
             release/*.exe
             release/*.dmg
