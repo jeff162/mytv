@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import type { SyncDeviceRow, SyncOperationRow } from "../db/types";
@@ -46,7 +46,7 @@ interface IncomingSyncOperation {
   };
 }
 
-const router = Router();
+const router = apiRouter();
 
 // Sync carries one profile's data, so it is refused for a profile this
 // server does not have. Without this a device-only profile's data was

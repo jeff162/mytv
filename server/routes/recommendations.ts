@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -21,7 +21,7 @@ import {
 } from "../services/recommendationDetails";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
-const router = Router();
+const router = apiRouter();
 
 router.get("/api/recommendations", authMiddleware, (req: AuthedRequest, res) => {
   res.json(listRecommendations(req.profileId));

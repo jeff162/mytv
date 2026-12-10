@@ -49,7 +49,7 @@
 // `/api/export/recommendations` is a share code (server/services/share.ts)
 // of the user's whole library rather than a hand-picked selection.
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { compactDatabase, db } from "../db";
 import { LATEST_SCHEMA_VERSION } from "../../database-migrations";
@@ -95,7 +95,7 @@ const MERGED_SHOW_FIELDS = [
   "watchingSpecials",
 ];
 
-const router = Router();
+const router = apiRouter();
 
 interface BackupSettings {
   householdSources?: boolean;

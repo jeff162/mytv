@@ -11,6 +11,7 @@
 
 import express from "express";
 
+import { apiRouter } from "./apiRouter";
 import { refuseOtherServer } from "./instance";
 import { refuseOtherProtocol } from "./protocol";
 
@@ -31,7 +32,7 @@ import accountSettingsRoutes from "./routes/accountSettings";
 import syncRoutes from "./routes/sync";
 
 export function buildApi(): express.Router {
-  const api = express.Router();
+  const api = apiRouter();
   api.use(express.json({ limit: "50mb" }));
   // Express 5 leaves req.body undefined when a request has no JSON body,
   // where Express 4 gave {}. Route handlers destructure req.body directly,

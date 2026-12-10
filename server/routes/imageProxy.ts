@@ -19,14 +19,15 @@
 // - The on-disk filename is `md5(url).<ext>`, with the extension from the TMDB path; imageCache.ts
 //   derives the same name to clean the file up.
 
-import { Router, type Response as ExpressResponse } from "express";
+import type { Response as ExpressResponse } from "express";
+import { apiRouter } from "../apiRouter";
 import path from "path";
 import fs from "fs";
 import crypto from "crypto";
 import { CACHE_DIR } from "../imageCache";
 import { TMDB_IMAGE_BASE } from "../services/tmdb";
 
-const router = Router();
+const router = apiRouter();
 
 // Well above TMDB's largest original-size images, so the cap only stops something that isn't one.
 const MAX_IMAGE_BYTES = 25 * 1024 * 1024;

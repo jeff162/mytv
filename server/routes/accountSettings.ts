@@ -31,7 +31,7 @@
 // here so all "stuff in the backup but not per-profile" preferences
 // are managed through one endpoint.
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -44,7 +44,7 @@ import {
 } from "../sourceScope";
 import type { SourceRow } from "../db/types";
 
-const router = Router();
+const router = apiRouter();
 
 const KNOWN_KEYS: AccountSettingKey[] = ["householdSources", "enableAI", "showRecommendations"];
 

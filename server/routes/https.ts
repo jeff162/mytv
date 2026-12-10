@@ -10,7 +10,7 @@
 // current after the server is upgraded. `changed` says the certificate is not the one devices were
 // given, until the user acknowledges it (server/caddyRootChange.ts).
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 
 import { caddyLink } from "../bundledCaddy";
 import { describeServerBuild } from "../buildInfo";
@@ -19,7 +19,7 @@ import { flutterWebUrl } from "../caddyLink";
 import { readCaddyRoot, rememberCaddyRoot } from "../caddyRootChange";
 import { DATA_DIR } from "../db";
 
-const router = Router();
+const router = apiRouter();
 
 // Null when the bundled Caddy's admin interface cannot be placed, in which case it was not started.
 function link(): CaddyLink | null {

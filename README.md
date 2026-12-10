@@ -133,6 +133,7 @@ MyTV advertises itself as `mytv.local` on the local network (or at whatever mDNS
   - Ensure the server's firewall allows **mDNS (UDP Port 5353)**.
   - Ensure the server's firewall allows incoming connections on port **3000**.
   - If `mytv.local` fails, try using the server's IP address directly (shown in the server console or debug log on startup).
+  - If the browser says the server doesn't answer to the name you used, add that name to `ALLOWED_HOSTS` in `.env` and restart the server. MyTV answers to its IP address, its `.local` and `.home.arpa` names, its HTTPS name and the computer's own name, and refuses the rest so a web page can't use a name of its own to reach your data.
 
 ### Data Storage Locations & Backups
 

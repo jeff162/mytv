@@ -103,3 +103,26 @@ test("config, posters, the certificate and pages outside the API need no header"
     }
   });
 });
+
+// Express matches routes regardless of case unless told otherwise, while the
+// checks before the routes compare the path as written, so a path in other
+// capitals once skipped the protocol check and still reached its route.
+test("a path in other capitals reaches no route", async () => {
+  await withApi(async (baseUrl) => {
+    const unversioned = await fetch(`${baseUrl}/API/export?type=full`);
+    assert.equal(unversioned.status, 404);
+    const versioned = await fetch(`${baseUrl}/Api/profiles`, {
+      headers: withProtocol(API_PROTOCOL_VERSION),
+    });
+    assert.equal(versioned.status, 404);
+  });
+});
+
+test("every router in the API matches paths case-sensitively", () => {
+  type Layer = { handle: { stack?: Layer[]; caseSensitive?: boolean } };
+  const api = buildApi() as unknown as { stack: Layer[]; caseSensitive?: boolean };
+  const routers = api.stack.map((layer) => layer.handle).filter((handle) => handle.stack);
+  assert.ok(routers.length > 10, "the API's routers were found");
+  assert.equal(api.caseSensitive, true);
+  for (const router of routers) assert.equal(router.caseSensitive, true);
+});

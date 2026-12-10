@@ -23,16 +23,6 @@ check its report gives before it is worth fixing.
 The trust model is that anything on the household network is trusted (SECURITY.md). These are the
 ways around that boundary, or into the server, that a reader of the public source would find.
 
-- **Requests under any host name are answered (DNS rebinding).** The server accepts any `Host` header,
-  so a web page someone in the household opens can point its own name at the server and use the whole
-  API from their browser: export everything, read the TMDB key when it is provided to clients, wipe the
-  data. Refuse requests whose `Host` is not one of the server's own names, its addresses or the Caddy
-  names, on the API and the static files alike.
-- **The protocol check is case-sensitive, Express routing is not.** `refuseOtherProtocol` in
-  `server/protocol.ts` tests `req.path.startsWith("/api/")`, so `/API/...` skips it, and the instance
-  check with it. That also removes the cross-site barrier the required header gives today (a custom
-  header forces a preflight the server never answers). Compare case-insensitively, or turn on
-  case-sensitive routing.
 - **The share-code regex is slow on long whitespace.** The armored-block pattern in
   `server/services/share.ts`, `src/lib/bundleUtils.ts` and Flutter's `share_bundle.dart` backtracks
   quadratically on a run of spaces with no end marker, so one pasted message freezes the server, the

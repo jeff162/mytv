@@ -11,7 +11,7 @@
 // All the queries keep the same `WHERE profileId = ?` shape; they
 // just receive the scoped value.
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -28,7 +28,7 @@ import { recordServerSyncOperation } from "../services/syncLog";
 import { listSources } from "../services/profileSnapshot";
 import { findInvalidTimestampField } from "../timestamps";
 
-const router = Router();
+const router = apiRouter();
 
 router.get("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
   try {

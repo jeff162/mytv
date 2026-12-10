@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -13,7 +13,7 @@ import { recordServerSyncOperation } from "../services/syncLog";
 import { listContacts } from "../services/profileSnapshot";
 import { editedFields, recordFieldEdits } from "../services/fieldEdits";
 
-const router = Router();
+const router = apiRouter();
 
 // Suggest contact additions: the names recommenders are recorded under as
 // text (no friend linked) that no friend has, ignoring case, each once.

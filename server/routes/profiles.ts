@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { compactDatabase, db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -18,7 +18,7 @@ import {
   readPictureFields,
 } from "../services/profileCreation";
 
-const router = Router();
+const router = apiRouter();
 
 router.get("/api/profiles", (req, res) => {
   const accountId = req.headers["x-account-id"] || "local";

@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import express from "express";
 import fs from "node:fs";
+import http from "node:http";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
+import { refuseOtherHost } from "../hostCheck";
 import {
   createFlutterWebApp,
   findFlutterWebDir,
@@ -32,7 +34,8 @@ async function start(app: express.Express) {
 test("the Flutter web port answers the API and serves the build uncached", async () => {
   const api = express.Router();
   api.get("/api/config", (_req, res) => res.json({ ok: true }));
-  const { server, baseUrl } = await start(createFlutterWebApp(api, buildDir));
+  const hostCheck = refuseOtherHost(new Set(["localhost"]));
+  const { server, baseUrl } = await start(createFlutterWebApp(hostCheck, api, buildDir));
   try {
     const apiResponse = await fetch(`${baseUrl}/api/config`);
     assert.equal(apiResponse.status, 200);
@@ -42,6 +45,23 @@ test("the Flutter web port answers the API and serves the build uncached", async
       const response = await fetch(`${baseUrl}${file}`);
       assert.equal(response.status, 200, file);
       assert.equal(response.headers.get("cache-control"), "no-cache", file);
+    }
+
+    // The same names as the main port: a request made to another is refused.
+    const { port } = server.address() as AddressInfo;
+    for (const route of ["/api/config", "/main.dart.js"]) {
+      const status = await new Promise<number | undefined>((resolve, reject) => {
+        http
+          .get(
+            { host: "127.0.0.1", port, path: route, headers: { host: "elsewhere.example" } },
+            (res) => {
+              res.resume();
+              resolve(res.statusCode);
+            },
+          )
+          .on("error", reject);
+      });
+      assert.equal(status, 403, route);
     }
   } finally {
     server.close();

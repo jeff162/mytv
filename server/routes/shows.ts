@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
@@ -35,7 +35,7 @@ import {
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
 
-const router = Router();
+const router = apiRouter();
 
 // Re-fetch TMDB metadata for every show, movie and recommendation in the
 // active profile. A movie's season and episode columns stay empty, so the

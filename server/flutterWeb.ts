@@ -21,6 +21,8 @@
 //   Without it Safari guesses freshness from the file's age and can keep an
 //   old `main.dart.js` for hours, and the build's service worker fetches
 //   through that same cache.
+// - The same host check as the main port (server/hostCheck.ts), since it
+//   answers the same API.
 
 import express from "express";
 import fs from "fs";
@@ -80,8 +82,13 @@ export function describeFlutterWebBuild(dir: string): string | null {
   return `${build} (built ${info.id})`;
 }
 
-export function createFlutterWebApp(api: express.Router, dir: string): express.Express {
+export function createFlutterWebApp(
+  hostCheck: express.RequestHandler,
+  api: express.Router,
+  dir: string,
+): express.Express {
   const app = express();
+  app.use(hostCheck);
   app.use(api);
   app.use(
     express.static(dir, {
@@ -93,7 +100,11 @@ export function createFlutterWebApp(api: express.Router, dir: string): express.E
 
 // A failure here leaves the main server running: the React app and the
 // native clients do not need this port.
-export function startFlutterWebServer(api: express.Router, rootPath: string) {
+export function startFlutterWebServer(
+  hostCheck: express.RequestHandler,
+  api: express.Router,
+  rootPath: string,
+) {
   const dir = findFlutterWebDir(rootPath);
   if (!dir) {
     console.log(missingFlutterWebBuildMessage());
@@ -102,15 +113,19 @@ export function startFlutterWebServer(api: express.Router, rootPath: string) {
   const port = Number(process.env.FLUTTER_WEB_PORT) || DEFAULT_FLUTTER_WEB_PORT;
   // Express 5 calls this on a failed listen too, which the handler below
   // reports (see server.ts).
-  const server = createFlutterWebApp(api, dir).listen(port, "127.0.0.1", (err?: Error) => {
-    if (err) return;
-    const build = describeFlutterWebBuild(dir);
-    console.log(
-      build
-        ? `📱 Flutter web build ${build} on http://localhost:${port} (from ${dir})`
-        : `📱 Flutter web build on http://localhost:${port} (from ${dir}). It has no build id (build.json from \`npm run build:flutter-web\`), so installed apps are not offered it as an update.`,
-    );
-  });
+  const server = createFlutterWebApp(hostCheck, api, dir).listen(
+    port,
+    "127.0.0.1",
+    (err?: Error) => {
+      if (err) return;
+      const build = describeFlutterWebBuild(dir);
+      console.log(
+        build
+          ? `📱 Flutter web build ${build} on http://localhost:${port} (from ${dir})`
+          : `📱 Flutter web build on http://localhost:${port} (from ${dir}). It has no build id (build.json from \`npm run build:flutter-web\`), so installed apps are not offered it as an update.`,
+      );
+    },
+  );
   server.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(

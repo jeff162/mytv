@@ -3,7 +3,7 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import crypto from "crypto";
 import { db } from "../db";
 import { SHARED_MESSAGES } from "../../src/lib/sharedMessages";
@@ -39,7 +39,7 @@ import type {
   ShowRow,
 } from "../db/types";
 
-const router = Router();
+const router = apiRouter();
 
 /**
  * The sent record for the active profile: every show the user said they

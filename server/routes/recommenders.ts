@@ -8,7 +8,7 @@
 // whole list, and the server works out which rows to add and remove, so a
 // save queued offline still means "these people" when it is replayed.
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import { db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { isRecommenderParentKind } from "../../src/lib/recommenders";
@@ -19,7 +19,7 @@ import {
   type RecommenderEntry,
 } from "../services/recommenders";
 
-const router = Router();
+const router = apiRouter();
 
 router.get("/api/recommenders", authMiddleware, (req: AuthedRequest, res) => {
   res.json(listRecommenders(req.profileId));

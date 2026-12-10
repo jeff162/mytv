@@ -20,6 +20,8 @@ Installed-client direction: Flutter is the installed client everywhere: native b
 
 There is no login. Anyone reachable on the network is treated as the single `local` account and picks from SQLite-backed profiles; the household network is the trust boundary. This is the right setup for household self-hosting; pair it with Tailscale or similar for remote access without exposing the LAN. It is not suitable for untrusted or internet-facing hosting (ADR-013). Any device on the network can join and sync a profile, with no enrollment step (ADR-011).
 
+The boundary holds only if a browser inside the network can't be turned against it. A web page someone in the household opens can point a domain name of its own at the server's address (DNS rebinding), and the browser then treats the page and the server as one site. So the server answers only requests made to one of its own names (`refuseOtherHost` in [server/hostCheck.ts](../server/hostCheck.ts)), on every port that serves the API or a web app: any IP address, `localhost`, `MDNS_NAME` and the machine's own name under both `.local` and `.home.arpa` (both reserved for home networks, so no outside page can own a name there), the HTTPS names, and anything listed in `ALLOWED_HOSTS`. API routers match paths case-sensitively (`server/apiRouter.ts`), so the checks that run before the routes, such as the protocol check, see the same path the routes match.
+
 The server refuses to start if the removed `AUTHORIZATION_REQUIRED=true` or `MYTV_DEVICE_JOIN_PASSWORD` setting is present, because an operator who set one expects protection that no longer exists.
 
 ## Major Subsystems

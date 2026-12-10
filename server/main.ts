@@ -21,6 +21,7 @@ import { watchCaddyRoot } from "./caddyRootChange";
 import { DEFAULT_PORT } from "./caddy";
 import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
+import { allowedHostNames, refuseOtherHost } from "./hostCheck";
 
 // Run the orphaned-image sweep a few seconds after startup so the
 // migrations and any first-request work have a chance to settle.
@@ -67,8 +68,11 @@ async function startServer() {
     );
   }
 
+  // Before anything else is served, the API and the web app's files alike.
   // Shared with the Flutter web build's port (server/flutterWeb.ts) so both
-  // addresses answer the same API.
+  // addresses answer the same API to the same names.
+  const hostCheck = refuseOtherHost(allowedHostNames());
+  app.use(hostCheck);
   const api = buildApi();
   app.use(api);
 
@@ -99,7 +103,11 @@ async function startServer() {
 
     const viteServer = await vite.createServer({
       root: rootPath,
-      server: { middlewareMode: true },
+      // The host check above has already run, and Vite's own list
+      // (vite.config.ts) would refuse names it answers, such as the
+      // machine's name and ALLOWED_HOSTS, so dev would answer fewer names
+      // than a release.
+      server: { middlewareMode: true, allowedHosts: true },
       appType: "spa",
       configFile: path.resolve(rootPath, "vite.config.ts"),
     });
@@ -127,7 +135,7 @@ async function startServer() {
     // Announced only once it answers, so a server that cannot take its port
     // never tells the network it is there.
     startMdnsAdvertising(PORT);
-    startFlutterWebServer(api, rootPath);
+    startFlutterWebServer(hostCheck, api, rootPath);
     void startBundledCaddy(DATA_DIR);
     watchCaddyRoot();
   });

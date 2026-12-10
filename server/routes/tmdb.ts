@@ -10,7 +10,7 @@
 //
 // These are stateless — they don't read or write the local database.
 
-import { Router } from "express";
+import { apiRouter } from "../apiRouter";
 import { authMiddleware } from "../auth";
 import {
   fetchBasicShowDetails,
@@ -20,7 +20,7 @@ import {
   tmdbApiKey,
 } from "../services/tmdb";
 
-const router = Router();
+const router = apiRouter();
 
 // Search suggestions: TV and movies, as TMDB ranks them.
 router.get("/api/tmdb/search", authMiddleware, async (req, res) => {

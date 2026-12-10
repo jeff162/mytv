@@ -10,7 +10,8 @@
 // blob (and a season list for TV); Gemini returns a minimal stub.
 // Callers branch on the returned `source` field, and on `mediaType`.
 
-import { Router, type Response } from "express";
+import type { Response } from "express";
+import { apiRouter } from "../apiRouter";
 import { Type } from "@google/genai";
 import { ai } from "../ai";
 import { authMiddleware } from "../auth";
@@ -23,7 +24,7 @@ import {
 } from "../services/tmdb";
 import { readMediaType, type MediaType } from "../../src/lib/titleIdentity";
 
-const router = Router();
+const router = apiRouter();
 
 router.post("/api/search", authMiddleware, async (req, res) => {
   const { title } = req.body;
