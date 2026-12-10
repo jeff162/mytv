@@ -23,6 +23,7 @@ Each of these has its own file because it carries a plan, a design or open quest
 | [flutter-web.md](flutter-web.md) | The Flutter app's web build, the installed client on phones: the smaller gaps left (first open of each screen, household sources starting off). |
 | [laptop-provisioning.md](laptop-provisioning.md) | A household with no always-on server sets up its devices from a laptop running the desktop package, which bundles Caddy for HTTPS. Open questions: what replacing the laptop means, and a device's first save. |
 | [web-freshness.md](web-freshness.md) | Keep an open web page current with edits from other devices: conditional list loads (ETag), fetch a show when its dialog opens, and send only the fields a dialog changed, since today a stale review save overwrites text edited elsewhere. |
+| [code-review-2026-12.md](code-review-2026-12.md) | Findings from six whole-codebase reviews before going public: security first, then the web offline queue, server write paths, Flutter writes, missing guards, web UI consistency, comments and stale docs. |
 
 ## Smaller items
 
