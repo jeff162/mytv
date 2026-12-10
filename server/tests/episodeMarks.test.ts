@@ -11,7 +11,7 @@ const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-episode-marks-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
 const { db } = await import("../db");
-const { applyMigrations, buildBaseSchema } = await import("../../database-migrations");
+const { buildBaseSchema } = await import("../../database-migrations");
 const { getNewReleaseBadge } = await import("../../src/lib/utils");
 const { computeIntegrityHash } = await import("../routes/dataIO");
 const routes = [
@@ -199,12 +199,9 @@ test("the new episode count leaves out marked episodes", () => {
   assert.equal(count([{ seasonNumber: 1, episodeNumber: 4, state: "skipped" }]), undefined);
 });
 
-test("migration 38 adds the table, and a show's delete takes its marks", () => {
+test("a show's delete takes its marks in the database", () => {
   const old = new Database(":memory:");
   buildBaseSchema(old);
-  old.exec("DROP TRIGGER episode_marks_show_deleted; DROP TABLE episode_marks;");
-  old.pragma("user_version = 37");
-  applyMigrations(old, 38);
   old.exec(`
     INSERT INTO shows (id, userId, profileId, title) VALUES ('a', 'local', 'p', 'A'), ('b', 'local', 'p', 'B');
     INSERT INTO episode_marks VALUES ('a:1:1', 'local', 'p', 'a', 1, 1, 'watched', NULL, 1), ('b:1:1', 'local', 'p', 'b', 1, 1, 'watched', NULL, 1);
@@ -424,29 +421,6 @@ test("a backup's season 0 position becomes marks", async () => {
   }
 });
 
-test("migration 39 converts season 0 positions and no other", () => {
-  const old = new Database(":memory:");
-  buildBaseSchema(old);
-  old.exec(`
-    INSERT INTO shows (id, userId, profileId, title, currentSeason, currentEpisode, updatedAt)
-    VALUES ('a', 'local', 'p', 'A', 0, 2, 7), ('b', 'local', 'p', 'B', 2, 3, 7);
-  `);
-  old.pragma("user_version = 38");
-  applyMigrations(old, 39);
-  assert.deepEqual(
-    old.prepare("SELECT id, currentSeason, currentEpisode FROM shows ORDER BY id").all(),
-    [
-      { id: "a", currentSeason: 1, currentEpisode: 0 },
-      { id: "b", currentSeason: 2, currentEpisode: 3 },
-    ],
-  );
-  assert.deepEqual(old.prepare("SELECT id, state, updatedAt FROM episode_marks").all(), [
-    { id: "a:0:1", state: "watched", updatedAt: 7 },
-    { id: "a:0:2", state: "watched", updatedAt: 7 },
-  ]);
-  old.close();
-});
-
 // --- Going through the specials ---
 
 test("whether the user is going through the specials is a show field that syncs", async () => {
@@ -468,17 +442,4 @@ test("whether the user is going through the specials is a show field that syncs"
   const { operations } = await get("/api/sync/pull?since=0&deviceId=other");
   const sent = operations.filter((op: any) => op.entityType === "show").at(-1);
   assert.equal(sent.payload.watchingSpecials, true);
-});
-
-test("migration 43 adds whether the user is going through the specials, unset", () => {
-  const old = new Database(":memory:");
-  buildBaseSchema(old);
-  old.exec("ALTER TABLE shows DROP COLUMN watchingSpecials");
-  old.exec("INSERT INTO shows (id, userId, profileId, title) VALUES ('a', 'local', 'p', 'A')");
-  old.pragma("user_version = 42");
-  applyMigrations(old, 43);
-  assert.deepEqual(old.prepare("SELECT watchingSpecials FROM shows").all(), [
-    { watchingSpecials: 0 },
-  ]);
-  old.close();
 });

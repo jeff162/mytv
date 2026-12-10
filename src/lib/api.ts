@@ -6,6 +6,7 @@ import {
   clearOfflineQueue,
   createLocalEntityId,
   queueOfflineRequest,
+  queuedRequestProtocol,
   readOfflineQueue,
   writeOfflineQueue,
   type OfflineRequestOptions,
@@ -46,6 +47,7 @@ import type {
 import type { RecommenderEntry, RecommenderParentKind, RecommenderRow } from "./recommenders";
 import type { EpisodeMarkEdit } from "./episodeMarks";
 import type { MediaType } from "./titleIdentity";
+import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "./protocol";
 
 // --- API Client Strategy ---
 // There is no login: every request carries the fixed `local` account
@@ -53,6 +55,11 @@ import type { MediaType } from "./titleIdentity";
 
 let isServerReachable = true;
 let pingInterval: any = null;
+// Set while the server speaks another API protocol (src/lib/protocol.ts):
+// which side needs updating. The page then works as if the server were
+// unreachable, writes queued and reads from saved answers, until a reload
+// brings the server's build or the server is updated.
+let protocolRefusal: "client" | "server" | null = null;
 const MUTATING_METHODS = ["POST", "PATCH", "PUT", "DELETE"];
 // For requests the server can take minutes over: backups and restores.
 const SLOW_REQUEST_TIMEOUT_MS = 120_000;
@@ -84,10 +91,21 @@ async function checkServerPing(): Promise<boolean> {
     });
     clearTimeout(pingTimeout);
     ok = res.ok;
+    if (ok) {
+      // A server from before the protocol header counts as older.
+      const served = Number(res.headers.get(API_PROTOCOL_HEADER));
+      setProtocolRefusal(
+        served === API_PROTOCOL_VERSION
+          ? null
+          : served > API_PROTOCOL_VERSION
+            ? "client"
+            : "server",
+      );
+    }
   } catch {
     ok = false;
   }
-  if (!ok) {
+  if (!ok || protocolRefusal) {
     setServerReachable(false);
     return false;
   }
@@ -104,6 +122,26 @@ window.addEventListener("online", () => {
     checkServerPing();
   }
 });
+
+function setProtocolRefusal(update: "client" | "server" | null) {
+  if (protocolRefusal === update) return;
+  protocolRefusal = update;
+  window.dispatchEvent(new CustomEvent("protocol-refusal", { detail: { update } }));
+  if (update) setServerReachable(false);
+}
+
+// The side a refusal says needs updating, or null when the answer is not the
+// server's protocol refusal (refuseOtherProtocol in server/protocol.ts).
+function protocolRefusalIn(status: number, text: string): "client" | "server" | null {
+  if (status !== 409) return null;
+  try {
+    const body = JSON.parse(text);
+    if (body?.protocolMismatch !== true) return null;
+    return body.update === "server" ? "server" : "client";
+  } catch {
+    return null;
+  }
+}
 
 function setServerReachable(reachable: boolean) {
   if (isServerReachable === reachable) return;
@@ -196,6 +234,7 @@ async function fetchWithAuth(
 
   headers["x-account-id"] = accountId;
   if (profileId) headers["x-profile-id"] = profileId;
+  headers[API_PROTOCOL_HEADER] = String(API_PROTOCOL_VERSION);
 
   const isGet = !options.method || options.method === "GET";
   const fallbackKey = offlineCopyKey(profileId, url);
@@ -244,6 +283,15 @@ async function fetchWithAuth(
   }
 
   const text = await response.text();
+
+  // The server speaks another protocol: nothing was done, so the request is
+  // handled as if the server were unreachable, and the bar offers the fix.
+  const refusal = protocolRefusalIn(response.status, text);
+  if (refusal) {
+    setProtocolRefusal(refusal);
+    if (onlineOnly) throw new Error(JSON.parse(text).error);
+    return unreachableResult();
+  }
 
   // A 502, 503 or 504 without the server's JSON error is not from MyTV: a
   // reverse proxy such as Caddy answering while MyTV is down, or the
@@ -342,8 +390,27 @@ export const api = {
         try {
           const controller = new AbortController();
           const timeoutId = setTimeout(() => controller.abort(), 6000);
-          await fetch(item.url, { ...item.options, signal: controller.signal });
+          // Sent as the protocol it was written under, which reading the
+          // queue has brought up to this build's where a conversion exists
+          // (upgradeQueuedRequest). One still older is refused by the server
+          // rather than read in the wrong shape.
+          const headers = {
+            ...item.options.headers,
+            [API_PROTOCOL_HEADER]: String(queuedRequestProtocol(item)),
+          };
+          const response = await fetch(item.url, {
+            ...item.options,
+            headers,
+            signal: controller.signal,
+          });
           clearTimeout(timeoutId);
+          if (response.status === 409) {
+            const refusal = protocolRefusalIn(409, await response.text());
+            if (refusal) {
+              setProtocolRefusal(refusal);
+              throw new Error("The server speaks another protocol");
+            }
+          }
         } catch (e: any) {
           console.error("Failed to sync queued item:", item, e);
           const currentQueue = readOfflineQueue();
@@ -742,6 +809,10 @@ export const api = {
 
   isServerReachable(): boolean {
     return isServerReachable;
+  },
+  // Which side needs updating while the server speaks another protocol.
+  protocolRefusal(): "client" | "server" | null {
+    return protocolRefusal;
   },
   // Checks now instead of waiting for the next scheduled ping, for the
   // offline bar's retry. Resolves whether the server answered.

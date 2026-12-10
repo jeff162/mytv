@@ -34,8 +34,8 @@ typedef RecommenderEntry = ({String? contactId, String name});
 /// The friend a name means: the one friend with that name, ignoring case
 /// and surrounding spaces, or null when none or several have it, so a name
 /// several friends share stays text rather than being guessed. Used where a
-/// name arrives without anyone choosing the friend: converting old text and
-/// Import as Recommendations. The server's `matchFriendByName`.
+/// name arrives without anyone choosing the friend: Import as
+/// Recommendations. The server's `matchFriendByName`.
 T? matchFriendByName<T>(
   String name,
   Iterable<T> contacts,

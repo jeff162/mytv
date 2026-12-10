@@ -47,25 +47,4 @@ class ShowStatus {
     if (caughtUp) return hasAired ? watching : ShowStatus.caughtUp;
     return moved ? watching : status;
   }
-
-  /// A status from before want-to-watch (local database 13, backup format 8).
-  static String converted({
-    String? status,
-    bool isArchived = false,
-    bool isMovie = false,
-    bool hasAired = false,
-    int? currentSeason,
-    int? currentEpisode,
-    int? lastWatchedAt,
-  }) {
-    final from = status ?? watching;
-    if (isArchived) return from == caughtUp ? completed : from;
-    if (isMovie) return wantToWatch;
-    if (from == caughtUp) return hasAired ? watching : caughtUp;
-    final started =
-        (currentEpisode ?? 0) > 0 ||
-        (currentSeason ?? 1) > 1 ||
-        (lastWatchedAt ?? 0) != 0;
-    return started ? watching : wantToWatch;
-  }
 }

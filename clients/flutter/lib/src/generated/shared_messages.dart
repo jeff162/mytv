@@ -50,6 +50,10 @@ abstract final class SharedMessages {
   static const certificateChangedBody =
       "The server has a new certificate. Phones and other devices will not connect until they install the new certificate: use the QR code from Set Up Another Device to get them to connect so the new certificate can be loaded. In the unlikely case this is unexpected, investigate the cause before installing a new certificate.";
   static const certificateChangedAcknowledge = "Dismiss";
+  static const protocolClientOlder =
+      "This copy of MyTV is older than the server. Reload or update it to continue.";
+  static const protocolServerOlder =
+      "The MyTV server is older than this copy of MyTV. Update the server to continue.";
 
   /// Every message as written in shared/messages.json, for the test that
   /// checks this file against it.
@@ -77,5 +81,7 @@ abstract final class SharedMessages {
     'certificateChangedTitle': certificateChangedTitle,
     'certificateChangedBody': certificateChangedBody,
     'certificateChangedAcknowledge': certificateChangedAcknowledge,
+    'protocolClientOlder': protocolClientOlder,
+    'protocolServerOlder': protocolServerOlder,
   };
 }

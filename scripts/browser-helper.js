@@ -29,6 +29,12 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { build, loadConfigFromFile } from "vite";
 
+// Every API request names the protocol the server speaks (src/lib/protocol.ts).
+const PROTOCOL = JSON.parse(
+  fs.readFileSync(new URL("../shared/protocol.json", import.meta.url), "utf8"),
+);
+const PROTOCOL_HEADERS = { [PROTOCOL.header]: String(PROTOCOL.version) };
+
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 async function freePort() {
@@ -113,7 +119,9 @@ async function startServer(dir) {
   for (let attempt = 0; attempt < 120; attempt++) {
     if (server.exitCode !== null) break;
     try {
-      if ((await fetch(`${url}/api/profiles`)).ok) return { server, url };
+      if ((await fetch(`${url}/api/profiles`, { headers: PROTOCOL_HEADERS })).ok) {
+        return { server, url };
+      }
     } catch {
       // Not listening yet.
     }
@@ -170,6 +178,7 @@ async function seed(url, { sources, shows }) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        ...PROTOCOL_HEADERS,
         ...(profileId ? { "x-profile-id": profileId } : {}),
       },
       body: JSON.stringify(body),

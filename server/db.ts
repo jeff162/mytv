@@ -92,10 +92,9 @@ const isFreshInstall =
 //   - Fresh install: `buildBaseSchema(db)` creates every table and
 //     index in their latest shape, we stamp `user_version` at LATEST
 //     directly, and `applyMigrations` is skipped.
-//   - Existing install (any version): `applyMigrations` brings it
-//     up to LATEST. No schema bootstrap here — every migration that
-//     creates a new table or column already uses IF NOT EXISTS, so
-//     the ladder is self-contained.
+//   - Existing install: `applyMigrations` brings it up to LATEST,
+//     or refuses one from before the migration baseline. No schema
+//     bootstrap here, because the ladder is self-contained.
 if (isFreshInstall) {
   buildBaseSchema(db);
   db.pragma(`user_version = ${LATEST_SCHEMA_VERSION}`);
@@ -103,10 +102,9 @@ if (isFreshInstall) {
   // Seed `householdSources=true` for the synthetic `local` account
   // on no-auth installs. The no-auth deployment is the "everyone in
   // this house is the same group" model, so shared sources is the
-  // friendly default. Existing installs upgrading past this change
-  // hit `applyMigrations` instead and so don't get this row written;
-  // their absence of an explicit value means `isHouseholdMode` falls
-  // back to `false`, preserving their per-profile source data.
+  // friendly default. An existing install takes the
+  // `applyMigrations` path and never gets this row written; without
+  // an explicit value `isHouseholdMode` falls back to `false`.
   db.prepare(
     `
     INSERT INTO account_settings (accountId, key, value)

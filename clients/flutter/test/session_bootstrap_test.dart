@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_models.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/discovery/server_discovery_service.dart';
@@ -53,7 +54,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -104,7 +105,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"hasTmdb":false,"instanceId":"server-1","serverName":"Den"}',
+                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","serverName":"Den"}',
                 200,
               );
             case '/api/profiles':
@@ -148,7 +149,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -187,7 +188,7 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                  '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                   200,
                 );
               case '/api/profiles':
@@ -270,7 +271,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
+                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-1","mdnsName":"mytv","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -373,7 +374,11 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  jsonEncode({'instanceId': instanceId, 'serverName': 'Den'}),
+                  jsonEncode({
+                    'instanceId': instanceId,
+                    'serverName': 'Den',
+                    'protocol': ApiProtocol.version,
+                  }),
                   200,
                 );
               case '/api/profiles':
@@ -574,7 +579,7 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  '{"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
+                  '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
                   200,
                 );
               case '/api/profiles':
@@ -615,7 +620,7 @@ void main() {
           switch (request.url.path) {
             case '/api/config':
               return http.Response(
-                '{"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
+                '{"protocol":${ApiProtocol.version},"hasTmdb":false,"instanceId":"server-new","serverName":"Living Room MyTV"}',
                 200,
               );
             case '/api/profiles':
@@ -652,7 +657,11 @@ void main() {
             switch (request.url.path) {
               case '/api/config':
                 return http.Response(
-                  jsonEncode({'instanceId': 'server-1', 'serverName': 'Den'}),
+                  jsonEncode({
+                    'instanceId': 'server-1',
+                    'serverName': 'Den',
+                    'protocol': ApiProtocol.version,
+                  }),
                   200,
                 );
               case '/api/profiles':

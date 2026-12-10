@@ -52,24 +52,3 @@ export function statusAfterProgress(progress: {
   if (progress.caughtUp) return progress.hasAired ? "watching" : "caught-up";
   return progress.moved ? "watching" : progress.status;
 }
-
-// A status from before want-to-watch (server migration 37, Flutter database
-// 13, backup format 8). Copies of it there and here must not change after
-// the fact, so a later change of meaning is a new conversion.
-export function convertedStatus(show: {
-  status: string | null | undefined;
-  isArchived: boolean;
-  isMovie: boolean;
-  hasAired: boolean;
-  currentSeason: number | null | undefined;
-  currentEpisode: number | null | undefined;
-  lastWatchedAt: number | null | undefined;
-}): string {
-  const status = show.status ?? "watching";
-  if (show.isArchived) return status === "caught-up" ? "completed" : status;
-  if (show.isMovie) return "want-to-watch";
-  if (status === "caught-up") return show.hasAired ? "watching" : "caught-up";
-  const started =
-    (show.currentEpisode ?? 0) > 0 || (show.currentSeason ?? 1) > 1 || !!show.lastWatchedAt;
-  return started ? "watching" : "want-to-watch";
-}

@@ -224,8 +224,7 @@ missed checks, or when a request fails outright, so a slow answer alone does not
 ### Remove the browser-storage timestamp converter at 1.0
 
 (ADR-014) `src/lib/storageUpgrade.ts` exists only to read text timestamps that browser storage wrote
-before schema 20. Drop it once pre-1.0 browsers are no longer supported. `convertLegacyTimestampFields`
-stays, because migration 20 uses it.
+before schema 20. Drop it once pre-1.0 browsers are no longer supported.
 
 ### Server test coverage gaps
 
@@ -233,10 +232,6 @@ Server tests live under `server/tests/` using Node's built-in runner (`npm test`
 Flutter client has its own suite under `clients/flutter/test/`. Still untested from the May 2026
 code-review list:
 
-- `database-migrations.ts` — especially the v5 split-account/profile path and the v6
-  `contacts.profileId` rename, since those touch existing rows. Only migration 20 has an upgrade test
-  (`server/tests/timestampMigration.test.ts`, from a schema-19 database); older upgrade paths are not
-  exercised.
 - `src/lib/utils.ts` — `parseTmdbData` normalization against fixture TMDB blobs.
 - `server/updateClause.ts` — `buildUpdateClause` allow-list filtering, including the dropped-keys
   console.warn path.

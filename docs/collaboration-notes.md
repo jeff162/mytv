@@ -40,12 +40,6 @@ looks right goes to the user, with what to click and what correct looks like.
 - **Avoid runtime code that fixes up old data indefinitely**, because nothing ever says when it is no
   longer needed. Where old data matters, a one-time migration runs once and is done. Where carrying
   code is still right, give it an expiry (a version, a date or both).
-- **Until the first public release, there is no old data or old install to support.** The app is
-  private while its design settles: the only production database holds test data, and its server and
-  clients are kept in step. So a schema change can drop and recreate a table instead of converting
-  rows, and nothing needs to handle a newer client against an older server. Hedges about old databases
-  or old servers already in the docs can be removed when touched. Remove this entry at the first public
-  release, because from then on real households hold data worth migrating.
 - **When refusing an action is right, explain it in the app** rather than renaming or repairing
   silently, so the user understands what happened.
 - **A rule that applies across entry points is validated on the server.** The web app, Flutter clients

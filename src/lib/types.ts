@@ -256,7 +256,6 @@ export interface RecommendationInput {
 // share bundle, from the receiver's perspective). It used to be
 // called `profileId`, which collided with every other table's
 // `profileId` meaning "the owner's profile this row belongs to."
-// Renamed in DB migration v6 — see database-migrations.ts.
 //
 // On the wire, friend-invite payloads (`mytv-friend-invite`) carry
 // a top-level `profileId` field that is the *sender's* own profile
@@ -266,10 +265,9 @@ export interface RecommendationInput {
 export interface Contact {
   id: string;
   userId?: AccountId;
-  // The owning profile id. Contacts moved from account-scope to
-  // profile-scope in DB migration v12 — each profile keeps its own
-  // friends list. Optional on the wire shape because some response
-  // projections still omit it.
+  // The owning profile id: each profile keeps its own friends list.
+  // Optional on the wire shape because some response projections
+  // still omit it.
   profileId?: ProfileId;
   name: string;
   friendProfileId: ProfileId | null;

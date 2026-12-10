@@ -1002,7 +1002,6 @@ function importFullBackup(
           r.title ?? null,
         );
       }
-      fillReceivedFriendProfileIds();
       for (const r of sentRecommendations) insertSentRaw(r);
       for (const r of pendingRecommendations) {
         db.prepare(
@@ -1177,7 +1176,6 @@ function importFullBackup(
         r.title ?? null,
       );
     }
-    fillReceivedFriendProfileIds();
     for (const r of sentRecommendations) insertSentRaw(r);
     for (const r of pendingRecommendations) {
       db.prepare(
@@ -1323,21 +1321,6 @@ function backupPicture(profile: { initials?: unknown; color?: unknown }): {
       typeof profile.initials === "string" ? (normalizeInitials(profile.initials) ?? null) : null,
     color: typeof profile.color === "string" ? (normalizeColor(profile.color) ?? null) : null,
   };
-}
-
-// Backups written before schema 22 carry received rows without the
-// friend's profile id. Fill it in from the restored contacts, as
-// migration 22 does for an upgraded database.
-function fillReceivedFriendProfileIds(): void {
-  db.prepare(
-    `
-    UPDATE received_recommendations
-    SET friendProfileId = (
-      SELECT c.friendProfileId FROM contacts c WHERE c.id = received_recommendations.contactId
-    )
-    WHERE friendProfileId IS NULL
-  `,
-  ).run();
 }
 
 // Where each backup show, recommendation and friend id points after an

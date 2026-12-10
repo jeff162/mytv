@@ -10,6 +10,8 @@
 //   give.
 // - shared/certificate-panel.json, the certificate panel's text, which is
 //   long and the same in both apps.
+// - shared/protocol.json, the API protocol version every request carries
+//   (src/lib/protocol.ts).
 //
 // The server and web import the JSON itself (src/lib/sharedMessages.ts). The
 // Dart files are committed, like app_metadata.dart, and
@@ -147,7 +149,29 @@ class CertificateDeviceText {
 `,
 );
 
-for (const file of [out, panelOut]) {
+const protocol = JSON.parse(readFileSync("shared/protocol.json", "utf8"));
+const protocolOut = "clients/flutter/lib/src/generated/protocol.dart";
+writeFileSync(
+  protocolOut,
+  `// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// SPDX-FileCopyrightText: 2026 Jeffrey Orlin
+// Generated from shared/protocol.json by \`npm run gen:shared-messages\`.
+// Do not edit by hand.
+
+/// The API protocol this build speaks, sent on every request
+/// (src/lib/protocol.ts says when the version goes up).
+abstract final class ApiProtocol {
+  static const version = ${protocol.version};
+  static const header = ${dartString(protocol.header)};
+
+  /// As shared/protocol.json holds it, for the test that checks this file
+  /// against it.
+  static Map<String, Object> toJson() => {'version': version, 'header': header};
+}
+`,
+);
+
+for (const file of [out, panelOut, protocolOut]) {
   try {
     execFileSync("dart", ["format", file], { stdio: "inherit" });
   } catch {

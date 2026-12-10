@@ -4,12 +4,14 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:flutter/foundation.dart' show ValueNotifier, visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../auth/auth_models.dart';
 import '../config/client_config.dart';
 import '../discovery/server_discovery_service.dart';
+import '../generated/protocol.dart';
+import '../generated/shared_messages.dart';
 import '../local/local_database.dart';
 import '../session/session_models.dart';
 
@@ -40,6 +42,12 @@ class ServerConnectionService {
   /// [negotiate] or its client: its caller, loading the session, asks
   /// itself.
   void Function(ServerIdentityChange change)? onServerChanged;
+
+  /// Set while the server speaks another API protocol (`ApiProtocol`):
+  /// which side needs updating. Requests are refused until it matches, so
+  /// nothing syncs and queued changes wait. Cleared when a connection finds
+  /// the protocols match again.
+  final ValueNotifier<ProtocolMismatch?> protocolMismatch = ValueNotifier(null);
 
   static const String serverInstanceIdKey = 'server.instanceId';
   static const String serverNameKey = 'server.name';
@@ -128,6 +136,10 @@ class ServerConnectionService {
         forget();
         if (notify) _serverChanged(error);
       },
+      onProtocolRefused: (error) {
+        forget();
+        protocolMismatch.value = error.mismatch;
+      },
     ),
   );
 
@@ -169,6 +181,21 @@ class ServerConnectionService {
       );
     }
     final config = await negotiating;
+    // The protocol before anything else the config says: a server that
+    // speaks another one is not connected to at all. One from before the
+    // protocol existed gives none and counts as older.
+    final protocol = config['protocol'];
+    if (protocol != ApiProtocol.version) {
+      forget();
+      final error = ProtocolMismatchException(
+        protocol is int && protocol > ApiProtocol.version
+            ? ProtocolMismatch.clientOlder
+            : ProtocolMismatch.serverOlder,
+      );
+      protocolMismatch.value = error.mismatch;
+      throw error;
+    }
+    protocolMismatch.value = null;
     final instanceId = (config['instanceId'] as String?) ?? '';
     final serverName = (config['serverName'] as String?)?.trim();
     final expected = await expectedInstanceId();
@@ -310,17 +337,41 @@ class ServerClient {
 }
 
 class _InstanceCheckingClient extends http.BaseClient {
-  _InstanceCheckingClient(this._inner, this._instanceId, {this.onRefused});
+  _InstanceCheckingClient(
+    this._inner,
+    this._instanceId, {
+    this.onRefused,
+    this.onProtocolRefused,
+  });
 
   final http.Client _inner;
   final String _instanceId;
   final void Function(ServerIdentityMismatchException error)? onRefused;
+  final void Function(ProtocolMismatchException error)? onProtocolRefused;
 
   @override
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     const header = ServerConnectionService.instanceIdHeader;
     if (_instanceId.isNotEmpty) request.headers[header] = _instanceId;
+    request.headers[ApiProtocol.header] = '${ApiProtocol.version}';
     final response = await _inner.send(request);
+    // The server's protocol refusal (`refuseOtherProtocol` in
+    // server/protocol.ts) names its own version. It is an exception rather
+    // than an answer, so no caller reads it as a refusal of the request
+    // itself, such as a profile the server won't add.
+    final served = response.headers[ApiProtocol.header];
+    if (response.statusCode == 409 &&
+        served != null &&
+        served != '${ApiProtocol.version}') {
+      await response.stream.drain<void>();
+      final error = ProtocolMismatchException(
+        (int.tryParse(served) ?? 0) > ApiProtocol.version
+            ? ProtocolMismatch.clientOlder
+            : ProtocolMismatch.serverOlder,
+      );
+      onProtocolRefused?.call(error);
+      throw error;
+    }
     final answeredAs = response.headers[header];
     if (response.statusCode != 409 ||
         answeredAs == null ||
@@ -386,4 +437,20 @@ class ServerIdentityMismatchException extends SessionBootstrapException {
   final String expectedInstanceId;
   final String actualInstanceId;
   final String serverName;
+}
+
+/// Which side is older when the server speaks another API protocol.
+enum ProtocolMismatch { clientOlder, serverOlder }
+
+/// The server speaks another API protocol (`ApiProtocol`), so it refused
+/// the request or was not connected to. Nothing was done on the server.
+class ProtocolMismatchException extends SessionBootstrapException {
+  ProtocolMismatchException(this.mismatch)
+    : super(
+        mismatch == ProtocolMismatch.clientOlder
+            ? SharedMessages.protocolClientOlder
+            : SharedMessages.protocolServerOlder,
+      );
+
+  final ProtocolMismatch mismatch;
 }

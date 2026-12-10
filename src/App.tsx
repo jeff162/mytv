@@ -61,10 +61,12 @@ const subscribeToOnline = (callback: () => void) => {
   window.addEventListener("online", enhancedCallback);
   window.addEventListener("offline", enhancedCallback);
   window.addEventListener("server-reachable-status", callback);
+  window.addEventListener("protocol-refusal", callback);
   return () => {
     window.removeEventListener("online", enhancedCallback);
     window.removeEventListener("offline", enhancedCallback);
     window.removeEventListener("server-reachable-status", callback);
+    window.removeEventListener("protocol-refusal", callback);
   };
 };
 
@@ -79,6 +81,13 @@ function OfflineIndicator() {
     () => true, // fallback for server
   );
   const isOffline = !isOnline;
+  // The server speaks another protocol (src/lib/protocol.ts). This page is
+  // older when the server was updated, and a reload brings the server's build.
+  const protocolRefusal = React.useSyncExternalStore(
+    subscribeToOnline,
+    () => api.protocolRefusal(),
+    () => null,
+  );
 
   const [showToast, setShowToast] = useState(false);
   const [showSyncToast, setShowSyncToast] = useState(false);
@@ -128,7 +137,7 @@ function OfflineIndicator() {
         {isOffline && (
           <motion.button
             type="button"
-            onClick={retry}
+            onClick={protocolRefusal === "client" ? () => window.location.reload() : retry}
             disabled={checking}
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: "auto", opacity: 1 }}
@@ -138,9 +147,13 @@ function OfflineIndicator() {
             {checking ? <Loader2 size={12} className="animate-spin" /> : <WifiOff size={12} />}
             {checking
               ? "Checking…"
-              : stillOffline
-                ? "Still offline · Tap to retry"
-                : "Offline Mode · Tap to retry"}
+              : protocolRefusal === "client"
+                ? "MyTV was updated · Tap to reload"
+                : protocolRefusal === "server"
+                  ? "The server needs updating · Tap to retry"
+                  : stillOffline
+                    ? "Still offline · Tap to retry"
+                    : "Offline Mode · Tap to retry"}
           </motion.button>
         )}
       </AnimatePresence>

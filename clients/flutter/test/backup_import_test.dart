@@ -657,83 +657,12 @@ void main() {
         await refusal(await withFormat(oldestRestorableBackupFormat - 1)),
         contains('older version'),
       );
-      // Format 3 changed only full backups, so a format 2 profile backup
-      // still restores.
-      expect(await refusal(await withFormat(2)), isNull);
     });
 
     Future<Map<String, Object?>> signed(Map<String, Object?> payload) async => {
       ...payload,
       'integrityHash': await backupIntegrityHash(payload),
     };
-
-    test('maps a format 3 backup\'s ratings out of 5 to out of 3', () async {
-      final file = await readImportFile(
-        jsonEncode(
-          await signed({
-            'type': 'mytv-backup-shows',
-            'backupFormat': 3,
-            'shows': [
-              {'title': 'A', 'rating': 5},
-              {'title': 'B', 'rating': 3},
-              {'title': 'C', 'rating': 2},
-              {'title': 'D', 'rating': null},
-            ],
-          }),
-        ),
-      );
-      final shows = (file as BackupImportFile).backup['shows'] as List;
-      expect(shows.map((show) => (show as Map)['rating']), [3, 2, 1, null]);
-    });
-
-    test(
-      "sets aside the specials of a format 10 backup's caught-up shows",
-      () async {
-        final tmdbData = jsonEncode({
-          'seasons': [
-            {
-              'season_number': 0,
-              'episode_count': 1,
-              'episodes': [
-                {'episode_number': 1, 'air_date': '2022-06-01'},
-              ],
-            },
-            {
-              'season_number': 1,
-              'episode_count': 2,
-              'episodes': [
-                {'episode_number': 1, 'air_date': '2020-01-01'},
-                {'episode_number': 2, 'air_date': '2020-01-08'},
-              ],
-            },
-          ],
-        });
-        final file = await readImportFile(
-          jsonEncode(
-            await signed({
-              'type': 'mytv-backup-shows',
-              'backupFormat': 10,
-              'shows': [
-                for (final (id, episode) in [('done', 2), ('partway', 1)])
-                  {
-                    'id': id,
-                    'title': id,
-                    'status': 'watching',
-                    'currentSeason': 1,
-                    'currentEpisode': episode,
-                    'tmdbData': tmdbData,
-                  },
-              ],
-            }),
-          ),
-        );
-        final shows = (file as BackupImportFile).backup['shows'] as List;
-        expect(
-          [for (final show in shows) (show as Map)['lastAcknowledgedEpisode']],
-          ['S0E1', null],
-        );
-      },
-    );
 
     test('refuses a rating outside 0 to 3', () async {
       final payload = {

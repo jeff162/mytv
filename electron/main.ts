@@ -25,6 +25,7 @@ import {
   type InstanceOwnership,
 } from "../shared/instanceLock";
 import messages from "../shared/messages.json";
+import protocol from "../shared/protocol.json";
 import { qrCodeSvg } from "../shared/qrCode";
 import type { HttpsInfo } from "../src/lib/types";
 
@@ -680,6 +681,7 @@ ipcMain.handle("device-setup", async () => {
   if (!serverStarted || currentPort === null) return null;
   try {
     const response = await fetch(`http://127.0.0.1:${currentPort}/api/https`, {
+      headers: { [protocol.header]: String(protocol.version) },
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) return null;
@@ -704,7 +706,10 @@ ipcMain.handle("acknowledge-certificate", async (_event, sha256: unknown) => {
       `http://127.0.0.1:${currentPort}/api/https/acknowledge-certificate`,
       {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: {
+          "content-type": "application/json",
+          [protocol.header]: String(protocol.version),
+        },
         body: JSON.stringify({ sha256 }),
         signal: AbortSignal.timeout(10_000),
       },

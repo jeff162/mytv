@@ -435,3 +435,48 @@ nothing known to have aired, where only its user can say.
 Turning a source on no longer unarchives shows with something new. It relied on
 the stored caught-up status, New Releases lists those shows already, and
 archiving is the user's decision to reverse.
+
+## ADR-025: Migrations start from a baseline at the first public release
+
+**Status:** Accepted
+
+When MyTV went public, the migrations were dropped and the latest schema became
+the starting point: server schema 47, Flutter's local database 20, and backup
+format 11 as the oldest a restore reads. Every database and backup before then
+held test data, so the conversions that built up to that schema had nothing
+left to convert, and keeping them meant carrying their code, tests and shared
+fixtures for good.
+
+A server database older than the baseline is refused at startup rather than
+reset, because it may be the only copy of a household's data and its operator
+can move it aside. A device database older than its baseline starts again
+empty, because a phone has no operator to act on a refusal and a device that
+can't open its database can't run.
+
+From here on a schema change is a migration: real households hold data worth
+converting, and nothing drops and recreates a table to avoid writing one. A
+later reset needs the same condition, no database left that predates it.
+
+## ADR-026: The API protocol is an exact match, and a request without one is refused
+
+**Status:** Accepted
+
+Every request names the API protocol version it speaks, and the server refuses
+any other version, or none. The client then says which side needs updating:
+reload or update the client when the server is newer, update the server when
+it is older.
+
+A newer client meeting an older server is unusual, since it means a server was
+restored from an older copy or an older release was installed, but it costs
+nothing to handle once the version is on every request. Accepting a range of
+versions would mean code on both sides that reads old shapes, kept for as long
+as an old copy might still be running. An exact match keeps one shape in the
+code: when the version goes up, each side converts what it stores, and an
+out-of-date copy stops syncing with a clear message instead of reading data
+wrong.
+
+A missing header is refused rather than treated as the current version, so a
+client from before the protocol existed is told to update instead of writing
+rows in shapes the server no longer expects. `/api/config`, the image proxy and
+the Caddy root certificate answer any version, so a client can learn what it's
+talking to.

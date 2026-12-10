@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
@@ -864,7 +865,11 @@ class _FakeServer {
     http.Response json(Object body) => http.Response(jsonEncode(body), 200);
     switch (request.url.path) {
       case '/api/config':
-        return json({'instanceId': 'server-1', 'serverName': 'Den'});
+        return json({
+          'instanceId': 'server-1',
+          'serverName': 'Den',
+          'protocol': ApiProtocol.version,
+        });
       case '/api/sync/generations':
         return json({
           'success': true,

@@ -21,13 +21,3 @@ bool isValidRating(Object? value) =>
         value == value.roundToDouble() &&
         value >= 0 &&
         value <= maxRating);
-
-/// A rating out of 5, as stored before local database version 9 and backup
-/// format 4, out of 3: 1-2 become 1, 3 becomes 2 and 4-5 become 3. The
-/// server's migration 32 maps its rows the same way.
-int? threePointRating(num rating) {
-  if (rating >= 4) return 3;
-  if (rating >= 3) return 2;
-  if (rating >= 1) return 1;
-  return rating == 0 ? 0 : null;
-}

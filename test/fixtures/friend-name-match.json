@@ -1,0 +1,25 @@
+{
+  "description": "Linking a recommender name to a friend (matchFriendByName in src/lib/recommenders.ts, clients/flutter/lib/src/recommendations/recommender_rows.dart): a name links to a friend when exactly one friend of the profile has it, ignoring case and surrounding spaces. Each case is a name, the friends' names, and the index of the one it links to, or null.",
+  "match": [
+    {
+      "name": "sid",
+      "friends": ["Sid", "Alex"],
+      "match": 0
+    },
+    {
+      "name": " Dave ",
+      "friends": ["Dave", "Dave R", "dave"],
+      "match": null
+    },
+    {
+      "name": "Dave R",
+      "friends": ["Dave", "Dave R"],
+      "match": 1
+    },
+    {
+      "name": "Uncle Bob",
+      "friends": ["Sid"],
+      "match": null
+    }
+  ]
+}

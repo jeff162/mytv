@@ -3,10 +3,12 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/generated/certificate_panel_text.dart';
+import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/generated/shared_messages.dart';
 
 // shared_messages.dart and certificate_panel_text.dart are generated from
-// shared/messages.json and shared/certificate-panel.json, which the server and
+// shared/messages.json and shared/certificate-panel.json (and protocol.dart
+// from shared/protocol.json), which the server and
 // web app read directly. This fails when the JSON changed and
 // `npm run gen:shared-messages` wasn't run, or a Dart file was edited by hand.
 void main() {
@@ -16,6 +18,10 @@ void main() {
 
   test('the certificate panel text matches shared/certificate-panel.json', () {
     expect(CertificatePanelText.toJson(), _loadJson('certificate-panel.json'));
+  });
+
+  test('the protocol matches shared/protocol.json', () {
+    expect(ApiProtocol.toJson(), _loadJson('protocol.json'));
   });
 
   test('a message fills its placeholders', () {

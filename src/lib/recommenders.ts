@@ -53,8 +53,8 @@ export function recommenderId(
  * The friend a name means: the one friend with that name, ignoring case
  * and surrounding spaces, or null when none or several have it, so a name
  * several friends share stays text rather than being guessed. Used where a
- * name arrives without anyone choosing the friend: converting old text and
- * Import as Recommendations. A wrong link is undone in the "Recommended
+ * name arrives without anyone choosing the friend: Import as
+ * Recommendations. A wrong link is undone in the "Recommended
  * by" field.
  */
 export function matchFriendByName<T extends { id: string; name: string }>(

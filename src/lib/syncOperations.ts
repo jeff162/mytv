@@ -3,6 +3,8 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "./protocol";
+
 export type SyncEntityType =
   | "accountSettings"
   | "contact"
@@ -274,12 +276,60 @@ function normalizeQueueItem(item: unknown): QueuedOfflineRequest | null {
   if (typeof candidate.url !== "string" || !candidate.options) return null;
 
   const options = normalizeOptions(candidate.options);
-  return {
+  return upgradeQueuedRequest({
     url: candidate.url,
     options,
     timestamp: typeof candidate.timestamp === "number" ? candidate.timestamp : Date.now(),
     operation: candidate.operation || createSyncOperation(candidate.url, options, ""),
-  };
+  });
+}
+
+// Converts a queued request to the next API protocol, keyed by the version it
+// converts from: the step for 1 takes a request written under protocol 1 to
+// protocol 2. A bump that changes a request the web app can queue adds its
+// step here (src/lib/protocol.ts says when to bump). A step rewrites the
+// request's url and body, and the operation's payload and request, to the new
+// shapes; it may return null for a request the new protocol has no
+// counterpart for, which drops it.
+const QUEUED_REQUEST_UPGRADES: Record<
+  number,
+  (item: QueuedOfflineRequest) => QueuedOfflineRequest | null
+> = {};
+
+// The protocol a queued request was written under, from the header it was
+// queued with. Requests queued before the protocol existed have none, and are
+// in protocol 1's shapes.
+export function queuedRequestProtocol(item: QueuedOfflineRequest): number {
+  const recorded = Number(item.options.headers?.[API_PROTOCOL_HEADER]);
+  return Number.isInteger(recorded) && recorded > 0 ? recorded : 1;
+}
+
+// Brings a queued request up to this build's protocol, one step per version.
+// Without a step for some version the request keeps the version it reached,
+// and the server refuses it rather than reading an old shape as a new one.
+export function upgradeQueuedRequest(
+  item: QueuedOfflineRequest,
+  upgrades = QUEUED_REQUEST_UPGRADES,
+  target = API_PROTOCOL_VERSION,
+): QueuedOfflineRequest | null {
+  let current: QueuedOfflineRequest | null = item;
+  let version = queuedRequestProtocol(item);
+  while (current && version < target) {
+    const step = upgrades[version];
+    if (!step) break;
+    current = step(current);
+    version += 1;
+    if (current) {
+      current = {
+        ...current,
+        options: {
+          ...current.options,
+          headers: { ...current.options.headers, [API_PROTOCOL_HEADER]: String(version) },
+        },
+      };
+    }
+  }
+  return current;
 }
 
 function normalizeOptions(options: unknown): OfflineRequestOptions {

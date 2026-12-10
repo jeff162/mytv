@@ -255,7 +255,7 @@ function findMark<T extends EpisodeMarkLike>(
 // A position is never in season 0, whose episodes have marks. One from before
 // that (an old page, its offline queue, an older device or a backup) says the
 // specials up to it were watched, and nothing about the seasons. Flutter's
-// `specialsWatched` is the same. Migration 39 has its own copy.
+// `specialsWatched` is the same.
 
 // More specials than any show has, so a wrong number cannot write without end.
 const MOST_SPECIALS = 1000;

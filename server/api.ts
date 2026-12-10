@@ -12,6 +12,7 @@
 import express from "express";
 
 import { refuseOtherServer } from "./instance";
+import { refuseOtherProtocol } from "./protocol";
 
 import configRoutes from "./routes/config";
 import httpsRoutes from "./routes/https";
@@ -40,6 +41,9 @@ export function buildApi(): express.Router {
     req.body ??= {};
     next();
   });
+  // The protocol first: a client that speaks another one may not read the
+  // other refusals either.
+  api.use(refuseOtherProtocol);
   api.use(refuseOtherServer);
 
   // Order matters for the auth middleware: routes that don't

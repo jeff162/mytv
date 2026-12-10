@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
 import 'package:mytv_flutter/src/local/local_models.dart';
-import 'package:mytv_flutter/src/recommendations/recommender_conversion.dart';
 import 'package:mytv_flutter/src/recommendations/recommender_rows.dart';
 
 import 'support/test_database.dart';
@@ -33,16 +32,8 @@ void main() {
     }
   });
 
-  test('the text conversion follows the shared fixture', () {
-    final fixture = _loadFixture('recommender-conversion.json');
-    for (final c in (fixture['split'] as List).cast<Map>()) {
-      expect(splitRecommenderNames(c['text'] as String?), c['names']);
-    }
-    for (final c in (fixture['notes'] as List).cast<Map>()) {
-      final converted = convertAcceptNotes(c['comments'] as String?);
-      expect(converted.names, c['names'], reason: '${c['comments']}');
-      expect(converted.comments, c['result'], reason: '${c['comments']}');
-    }
+  test('a name links to a friend by the shared fixture', () {
+    final fixture = _loadFixture('friend-name-match.json');
     for (final c in (fixture['match'] as List).cast<Map>()) {
       final friends = (c['friends'] as List).cast<String>();
       final match = matchFriendByName(

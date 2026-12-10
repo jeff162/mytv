@@ -8,10 +8,7 @@ import test from "node:test";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-recommenders-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
-const { default: Database } = await import("better-sqlite3");
 const { db } = await import("../db");
-const { applyMigrations, buildBaseSchema } = await import("../../database-migrations");
-const { upgradeBackupFormat } = await import("../backupFormat");
 const { recommenderId } = await import("../../src/lib/recommenders");
 const recommendationsRoutes = (await import("../routes/recommendations")).default;
 const syncRoutes = (await import("../routes/sync")).default;
@@ -96,75 +93,19 @@ test("ids follow the shared fixture", () => {
   }
 });
 
-// A schema-32 database with the two old link tables.
-function buildVersion32Database() {
-  const old = new Database(":memory:");
-  buildBaseSchema(old);
-  old.exec(`
-    DROP TRIGGER recommenders_show_deleted;
-    DROP TRIGGER recommenders_recommendation_deleted;
-    DROP TRIGGER recommenders_contact_deleted;
-    DROP TRIGGER recommenders_contact_renamed;
-    DROP TRIGGER recommenders_contact_stored;
-    DROP TABLE recommenders;
-    CREATE TABLE show_recommenders (showId TEXT NOT NULL, contactId TEXT NOT NULL, PRIMARY KEY (showId, contactId));
-    CREATE TABLE recommendation_recommenders (recommendationId TEXT NOT NULL, contactId TEXT NOT NULL, PRIMARY KEY (recommendationId, contactId));
-    INSERT INTO shows (id, userId, profileId, title) VALUES ('s1', 'local', 'p', 'Severance');
-    INSERT INTO recommendations (id, userId, profileId, title) VALUES ('r1', 'local', 'p', 'Shogun');
-    INSERT INTO contacts (id, userId, profileId, name) VALUES ('c1', 'local', 'p', 'Sid'), ('other', 'local', 'q', 'Pat');
-    INSERT INTO show_recommenders VALUES ('s1', 'c1'), ('gone-show', 'c1'), ('s1', 'gone-contact'), ('s1', 'other');
-    INSERT INTO recommendation_recommenders VALUES ('r1', 'c1'), ('r1', 'sender-profile-id');
-  `);
-  old.pragma("user_version = 32");
-  return old;
-}
-
-test("migration 33 moves links that point at a show or recommendation and a friend, and drops the rest", () => {
-  const upgraded = buildVersion32Database();
-  applyMigrations(upgraded, 33);
-  assert.deepEqual(
-    upgraded
-      .prepare(
-        "SELECT id, profileId, parentKind, parentId, contactId, name FROM recommenders ORDER BY id",
-      )
-      .all(),
-    [
-      {
-        id: "recommendation:r1:contact:c1",
-        profileId: "p",
-        parentKind: "recommendation",
-        parentId: "r1",
-        contactId: "c1",
-        name: "Sid",
-      },
-      {
-        id: "show:s1:contact:c1",
-        profileId: "p",
-        parentKind: "show",
-        parentId: "s1",
-        contactId: "c1",
-        name: "Sid",
-      },
-    ],
-  );
-  // The migration writes the ids the clients derive.
-  for (const row of upgraded.prepare("SELECT * FROM recommenders").all() as Row[]) {
+test("a name links to a friend by the shared fixture", async () => {
+  const { matchFriendByName } = await import("../../src/lib/recommenders");
+  const fixture = JSON.parse(
+    fs.readFileSync(new URL("../../test/fixtures/friend-name-match.json", import.meta.url), "utf8"),
+  ) as { match: Array<{ name: string; friends: string[]; match: number | null }> };
+  for (const c of fixture.match) {
+    const friends = c.friends.map((name, i) => ({ id: String(i), name }));
     assert.equal(
-      row.id,
-      recommenderId(row.parentKind as "show", row.parentId as string, row.contactId as string, ""),
+      matchFriendByName(c.name, friends)?.id ?? null,
+      c.match === null ? null : String(c.match),
+      c.name,
     );
   }
-  const tables = (
-    upgraded.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Row[]
-  ).map((t) => t.name);
-  assert.ok(!tables.includes("show_recommenders"));
-  assert.ok(!tables.includes("recommendation_recommenders"));
-
-  // The triggers came with it.
-  upgraded.exec("DELETE FROM shows WHERE id = 's1'");
-  assert.deepEqual(upgraded.prepare("SELECT parentId FROM recommenders").all(), [
-    { parentId: "r1" },
-  ]);
 });
 
 test("rows follow their parent's delete and their friend's rename and delete", () => {
@@ -381,54 +322,6 @@ test("Accept gives the show the service the client picked and adds no source", a
   }
 });
 
-test("a format 4 full backup's link tables become recommender rows", () => {
-  const result = upgradeBackupFormat({
-    type: "mytv-backup-full",
-    backupFormat: 4,
-    exportedAt: 1234,
-    shows: [{ id: "s1", userId: "local", profileId: "p" }],
-    recommendations: [{ id: "r1", userId: "local", profileId: "p" }],
-    contacts: [
-      { id: "c1", profileId: "p", name: "Sid" },
-      { id: "c2", profileId: "q", name: "Pat" },
-    ],
-    showRecommenders: [
-      { showId: "s1", contactId: "c1" },
-      { showId: "gone", contactId: "c1" },
-      { showId: "s1", contactId: "c2" },
-    ],
-    recommendationRecommenders: [
-      { recommendationId: "r1", contactId: "c1" },
-      { recommendationId: "r1", contactId: "profile-id" },
-    ],
-  });
-  assert.ok(result.ok);
-  assert.equal(result.backup.showRecommenders, undefined);
-  assert.equal(result.backup.recommendationRecommenders, undefined);
-  assert.deepEqual(result.backup.recommenders, [
-    {
-      id: "show:s1:contact:c1",
-      userId: "local",
-      profileId: "p",
-      parentKind: "show",
-      parentId: "s1",
-      contactId: "c1",
-      name: "Sid",
-      createdAt: 1234,
-    },
-    {
-      id: "recommendation:r1:contact:c1",
-      userId: "local",
-      profileId: "p",
-      parentKind: "recommendation",
-      parentId: "r1",
-      contactId: "c1",
-      name: "Sid",
-      createdAt: 1234,
-    },
-  ]);
-});
-
 test("backups carry recommender rows: full keeps them, shows-only keeps links to friends still there", async () => {
   const { server, baseUrl } = await startApp([dataIORoutes]);
   try {
@@ -474,165 +367,6 @@ test("backups carry recommender rows: full keeps them, shows-only keeps links to
   } finally {
     server.close();
   }
-});
-
-test("the text conversion follows the shared fixture", async () => {
-  const { convertAcceptNotes, splitRecommenderNames } =
-    await import("../../src/lib/recommenderConversion");
-  const { matchFriendByName } = await import("../../src/lib/recommenders");
-  const fixture = JSON.parse(
-    fs.readFileSync(
-      new URL("../../test/fixtures/recommender-conversion.json", import.meta.url),
-      "utf8",
-    ),
-  ) as {
-    split: Array<{ text: string | null; names: string[] }>;
-    notes: Array<{ comments: string | null; names: string[]; result: string | null }>;
-    match: Array<{ name: string; friends: string[]; match: number | null }>;
-  };
-  for (const c of fixture.split) {
-    assert.deepEqual(splitRecommenderNames(c.text), c.names, JSON.stringify(c.text));
-  }
-  for (const c of fixture.notes) {
-    assert.deepEqual(
-      convertAcceptNotes(c.comments),
-      { names: c.names, comments: c.result },
-      JSON.stringify(c.comments),
-    );
-  }
-  for (const c of fixture.match) {
-    const friends = c.friends.map((name, i) => ({ id: String(i), name }));
-    assert.equal(
-      matchFriendByName(c.name, friends)?.id ?? null,
-      c.match === null ? null : String(c.match),
-      c.name,
-    );
-  }
-});
-
-// A schema-33 database, with recommenders kept as text.
-function buildVersion33Database() {
-  const old = new Database(":memory:");
-  buildBaseSchema(old);
-  old.exec(`
-    ALTER TABLE recommendations ADD COLUMN recommender TEXT;
-    INSERT INTO contacts (id, userId, profileId, name) VALUES
-      ('c-sid', 'local', 'p', 'Sid'), ('c-dave1', 'local', 'p', 'Dave'), ('c-dave2', 'local', 'p', 'dave'),
-      ('c-other', 'local', 'q', 'Alex');
-    INSERT INTO recommendations (id, userId, profileId, title, recommender, createdAt) VALUES
-      ('r1', 'local', 'p', 'Shogun', 'sid, Uncle Bob', 5),
-      ('r2', 'local', 'p', 'Silo', 'Dave', 6),
-      ('r3', 'local', 'p', 'Dark', 'Alex', 7),
-      ('r4', 'local', 'p', 'Andor', NULL, 8);
-    INSERT INTO shows (id, userId, profileId, title, comments, createdAt) VALUES
-      ('s1', 'local', 'p', 'Severance', 'Recommended by Sid' || char(10) || char(10) || '"Watch it"' || char(10) || 'Mine.', 9),
-      ('s2', 'local', 'p', 'Lost', 'Just my notes', 10);
-    INSERT INTO recommenders (id, userId, profileId, parentKind, parentId, contactId, name, createdAt) VALUES
-      ('recommendation:r1:contact:c-sid', 'local', 'p', 'recommendation', 'r1', 'c-sid', 'Sid', 1);
-  `);
-  old
-    .prepare(
-      `INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt)
-       VALUES ('op-show', 'local', 'p', 'd', 'show', 's1', 'update', ?, 1)`,
-    )
-    .run(JSON.stringify({ id: "s1", comments: 'Recommended by Sid\n\n"Watch it"\n' }));
-  old.pragma("user_version = 33");
-  return old;
-}
-
-test("migration 34 turns recommenders kept as text into rows and drops the column", () => {
-  const upgraded = buildVersion33Database();
-  applyMigrations(upgraded, 34);
-  assert.deepEqual(
-    upgraded
-      .prepare("SELECT id, parentId, contactId, name, createdAt FROM recommenders ORDER BY id")
-      .all(),
-    [
-      // Already a row from an import: the same row, left alone.
-      {
-        id: "recommendation:r1:contact:c-sid",
-        parentId: "r1",
-        contactId: "c-sid",
-        name: "Sid",
-        createdAt: 1,
-      },
-      {
-        id: "recommendation:r1:name:uncle bob",
-        parentId: "r1",
-        contactId: null,
-        name: "Uncle Bob",
-        createdAt: 5,
-      },
-      // Two friends are called Dave, so the name stays text.
-      {
-        id: "recommendation:r2:name:dave",
-        parentId: "r2",
-        contactId: null,
-        name: "Dave",
-        createdAt: 6,
-      },
-      // Alex is another profile's friend.
-      {
-        id: "recommendation:r3:name:alex",
-        parentId: "r3",
-        contactId: null,
-        name: "Alex",
-        createdAt: 7,
-      },
-      {
-        id: "show:s1:contact:c-sid",
-        parentId: "s1",
-        contactId: "c-sid",
-        name: "Sid",
-        createdAt: 9,
-      },
-    ],
-  );
-  assert.deepEqual(upgraded.prepare("SELECT id, comments FROM shows ORDER BY id").all(), [
-    { id: "s1", comments: "Watch it\nMine." },
-    { id: "s2", comments: "Just my notes" },
-  ]);
-  const payload = upgraded.prepare("SELECT payload FROM sync_operations").get() as {
-    payload: string;
-  };
-  assert.deepEqual(JSON.parse(payload.payload), { id: "s1", comments: "Watch it" });
-  const columns = (upgraded.prepare("PRAGMA table_info(recommendations)").all() as Row[]).map(
-    (c) => c.name,
-  );
-  assert.ok(!columns.includes("recommender"));
-});
-
-test("a format 5 backup's recommenders kept as text become rows", () => {
-  const result = upgradeBackupFormat({
-    type: "mytv-backup-all",
-    backupFormat: 5,
-    exportedAt: 1234,
-    contacts: [{ id: "c1", profileId: "p", name: "Sid" }],
-    recommendations: [
-      { id: "r1", userId: "local", profileId: "p", recommender: "Sid, Pat", createdAt: 7 },
-    ],
-    shows: [
-      { id: "s1", userId: "local", profileId: "p", comments: "Recommended by Pat\n" },
-      { id: "s2", userId: "local", profileId: "p", comments: "Mine" },
-    ],
-  });
-  assert.ok(result.ok);
-  const backup = result.backup as Record<string, Row[]>;
-  assert.deepEqual(backup.recommendations, [
-    { id: "r1", userId: "local", profileId: "p", createdAt: 7 },
-  ]);
-  assert.deepEqual(
-    backup.shows.map((show) => show.comments),
-    [null, "Mine"],
-  );
-  assert.deepEqual(
-    backup.recommenders.map((row) => [row.id, row.contactId, row.name, row.createdAt]),
-    [
-      ["recommendation:r1:contact:c1", "c1", "Sid", 7],
-      ["recommendation:r1:name:pat", null, "Pat", 7],
-      ["show:s1:name:pat", null, "Pat", 1234],
-    ],
-  );
 });
 
 test("the web saves a parent's list, relinks rows, and suggests text names as friends", async () => {

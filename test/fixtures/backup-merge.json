@@ -1,5 +1,5 @@
 {
-  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. The backup is format 5, so its free-text recommenders become rows on the way in (backup format 6). Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
+  "description": "Merge (additive) restore of a profile backup into a profile that already has data. The server's POST /api/import and Flutter's device restore must both turn `target` plus `backup` into `expected`. Rows match by media type and TMDB id together (shows, recommendations; a show without a TMDB id by row id, then by title ignoring case and surrounding spaces among shows of its media type), so the target's movies match none of the backup's TV titles; show titles and services are trimmed on the way in or by name ignoring case (sources, friends); a show from the backup replaces the profile's only when the backup's is newer. Expected rows leave out ids, which are new; links are given by source name, lists are sorted by title or name, ignoring case, then by media type. `expectedReplace` is the result of a Replace instead: the backup's rows alone, with a second same-named source folded into the first. Recommender rows follow their show, recommendation and friend to the row each matched or became, are given as parent title, friend name and name, sorted by parent title then name, and a row the profile already has is not added twice; one whose parent is not in the backup is dropped, and one whose friend is neither in the backup nor the profile keeps only the name. Episode marks follow their show, the newest edit of each wins whichever copy of the show did, and one whose show is missing or that has no known state is dropped.",
   "target": {
     "shows": [
       {
@@ -262,7 +262,7 @@
   },
   "backup": {
     "type": "mytv-backup-all",
-    "backupFormat": 5,
+    "backupFormat": 11,
     "schemaVersion": 23,
     "exportedAt": 6000,
     "instanceId": "other-install",
@@ -543,7 +543,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Shogun",
-        "recommender": "Alex",
         "notes": null,
         "service": null,
         "tmdbId": 126308,
@@ -557,7 +556,6 @@
         "userId": "local",
         "profileId": "backup-profile",
         "title": "Slow Horses",
-        "recommender": "Alex",
         "notes": "Watch it",
         "service": "Apple TV+",
         "tmdbId": 95480,
@@ -602,6 +600,16 @@
         "profileId": "backup-profile",
         "parentKind": "show",
         "parentId": "b-andor",
+        "contactId": "b-alex",
+        "name": "Alex",
+        "createdAt": 1000
+      },
+      {
+        "id": "recommendation:b-slow:contact:b-alex",
+        "userId": "local",
+        "profileId": "backup-profile",
+        "parentKind": "recommendation",
+        "parentId": "b-slow",
         "contactId": "b-alex",
         "name": "Alex",
         "createdAt": 1000
@@ -653,7 +661,7 @@
       "enableAI": true,
       "showRecommendations": true
     },
-    "integrityHash": "29ccbbf1b946da978211622e80a0d38a8807d3d20ca4eb301262c57d728885b3",
+    "integrityHash": "df219d33cc3e88798fe5530bdd4ef8aa66650c1b6ff04c1328a30904013e52b8",
     "episodeMarks": [
       {
         "showId": "b-severance",

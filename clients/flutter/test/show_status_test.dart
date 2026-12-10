@@ -10,30 +10,6 @@ void main() {
   List<Map<String, dynamic>> rows(String key) =>
       (fixture[key] as List<dynamic>).cast<Map<String, dynamic>>();
 
-  test('show status fixture: converted', () {
-    for (final row in rows('converted')) {
-      final show = row['show'] as Map<String, dynamic>;
-      expect(
-        ShowPayloadHelper.convertedStatus({
-          ...show,
-          'mediaType': show['isMovie'] == true ? 'movie' : 'tv',
-          if (show['hasAired'] == true)
-            'tmdbData': {
-              'seasons': [
-                {
-                  'season_number': 1,
-                  'episode_count': 3,
-                  'air_date': '2020-01-01',
-                },
-              ],
-            },
-        }),
-        row['expected'],
-        reason: row['id'] as String,
-      );
-    }
-  });
-
   test('show status fixture: added', () {
     for (final row in rows('added')) {
       final added = row['added'] as Map<String, dynamic>;

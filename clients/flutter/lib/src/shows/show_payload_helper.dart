@@ -586,19 +586,6 @@ class ShowPayloadHelper {
     return (watchProgress(payload)?.unwatched ?? 0) == 0;
   }
 
-  /// [ShowStatus.converted] for a whole show row: a stored payload, a backup's
-  /// row or a queued create.
-  static String convertedStatus(Map<String, Object?> row) =>
-      ShowStatus.converted(
-        status: asStringValue(row['status']),
-        isArchived: asBoolValue(row['isArchived']) ?? false,
-        isMovie: mediaTypeOf(row) == MediaType.movie,
-        hasAired: hasAiredSeasonData(extractTmdbData(row)),
-        currentSeason: asIntValue(row['currentSeason']),
-        currentEpisode: asIntValue(row['currentEpisode']),
-        lastWatchedAt: asIntValue(row['lastWatchedAt']),
-      );
-
   /// Whether every regular episode that has aired has been watched or
   /// skipped, which is what archiving calls completed. The web's
   /// `isFullyWatched` explains the rule, an unwatched special included; the

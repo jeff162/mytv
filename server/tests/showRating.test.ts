@@ -8,10 +8,7 @@ import test from "node:test";
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "mytv-show-rating-"));
 process.env.DB_NAME = path.join(tempDir, "test.db");
 
-const { default: Database } = await import("better-sqlite3");
 const { db } = await import("../db");
-const { applyMigrations, buildBaseSchema } = await import("../../database-migrations");
-const { upgradeBackupFormat } = await import("../backupFormat");
 const showsRoutes = (await import("../routes/shows")).default;
 const syncRoutes = (await import("../routes/sync")).default;
 
@@ -19,108 +16,6 @@ const syncRoutes = (await import("../routes/sync")).default;
 // profile, and sync refuses an unknown profile, so it has to exist.
 db.prepare("INSERT INTO profiles (id, name) VALUES ('primary-user', 'Primary')").run();
 const count = (sql: string) => (db.prepare(sql).get() as { n: number }).n;
-
-// A schema-31 database: ratings out of 5 and no "Suggest to others".
-function buildVersion31Database() {
-  const old = new Database(":memory:");
-  buildBaseSchema(old);
-  old.exec("ALTER TABLE shows DROP COLUMN suggestToOthers");
-  old.pragma("user_version = 31");
-  const insert = old.prepare(
-    "INSERT INTO shows (id, userId, profileId, title, rating) VALUES (?, 'local', 'p', ?, ?)",
-  );
-  for (const [id, rating] of [
-    ["unrated-null", null],
-    ["unrated-zero", 0],
-    ["r1", 1],
-    ["r2", 2],
-    ["r3", 3],
-    ["r4", 4],
-    ["r5", 5],
-  ] as const) {
-    insert.run(id, id, rating);
-  }
-  const log = old.prepare(
-    `INSERT INTO sync_operations (operationId, accountId, profileId, deviceId, entityType, entityId, action, payload, createdAt)
-     VALUES (?, 'local', 'p', 'd', ?, ?, ?, ?, 1)`,
-  );
-  log.run("op-rated", "show", "r5", "update", JSON.stringify({ id: "r5", rating: 5 }));
-  log.run("op-two", "show", "r2", "update", JSON.stringify({ id: "r2", rating: 2 }));
-  log.run("op-comment", "show", "r1", "update", JSON.stringify({ id: "r1", comments: "hi" }));
-  log.run("op-delete", "show", "r1", "delete", JSON.stringify({ id: "r1" }));
-  return old;
-}
-
-test("migration 32 maps ratings out of 5 to out of 3, in rows and the sync log", () => {
-  const upgraded = buildVersion31Database();
-  applyMigrations(upgraded, 32);
-
-  assert.deepEqual(
-    upgraded.prepare("SELECT id, rating, suggestToOthers FROM shows ORDER BY id").all(),
-    [
-      { id: "r1", rating: 1, suggestToOthers: 0 },
-      { id: "r2", rating: 1, suggestToOthers: 0 },
-      { id: "r3", rating: 2, suggestToOthers: 0 },
-      { id: "r4", rating: 3, suggestToOthers: 0 },
-      { id: "r5", rating: 3, suggestToOthers: 0 },
-      { id: "unrated-null", rating: null, suggestToOthers: 0 },
-      { id: "unrated-zero", rating: 0, suggestToOthers: 0 },
-    ],
-  );
-  const payloads = Object.fromEntries(
-    (
-      upgraded.prepare("SELECT operationId, payload FROM sync_operations").all() as Array<{
-        operationId: string;
-        payload: string;
-      }>
-    ).map((row) => [row.operationId, JSON.parse(row.payload)]),
-  );
-  assert.deepEqual(payloads, {
-    "op-rated": { id: "r5", rating: 3 },
-    "op-two": { id: "r2", rating: 1 },
-    "op-comment": { id: "r1", comments: "hi" },
-    "op-delete": { id: "r1" },
-  });
-});
-
-test("an upgraded database ends with the same shows table as a fresh one", () => {
-  const upgraded = buildVersion31Database();
-  applyMigrations(upgraded, 32);
-  const fresh = new Database(":memory:");
-  buildBaseSchema(fresh);
-  const shape = (database: InstanceType<typeof Database>) =>
-    (
-      database.prepare("PRAGMA table_info(shows)").all() as Array<{
-        name: string;
-        type: string;
-        notnull: number;
-        dflt_value: unknown;
-      }>
-    )
-      .map((column) => `${column.name} ${column.type} ${column.notnull} ${column.dflt_value}`)
-      .sort();
-  assert.deepEqual(shape(upgraded), shape(fresh));
-});
-
-test("a format 3 backup's ratings are mapped to out of 3", () => {
-  const result = upgradeBackupFormat({
-    type: "mytv-backup-all",
-    backupFormat: 3,
-    shows: [
-      { id: "a", rating: 5 },
-      { id: "b", rating: 3 },
-      { id: "c", rating: 2 },
-      { id: "d", rating: 0 },
-      { id: "e", rating: null },
-      { id: "f" },
-    ],
-  });
-  assert.ok(result.ok);
-  assert.deepEqual(
-    (result.backup.shows as Array<Record<string, unknown>>).map((show) => show.rating),
-    [3, 2, 1, 0, null, undefined],
-  );
-});
 
 // Every entry point refuses a rating the dialog cannot show.
 test("routes and sync push refuse a rating outside 0 to 3", async () => {

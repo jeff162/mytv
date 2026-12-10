@@ -15,14 +15,10 @@ import '../shows/show_payload_helper.dart';
 /// test/fixtures/backup-export.json holds both sides to it.
 const backupFormatVersion = 11;
 
-/// The oldest format a device restores. Format 3 changed only household
-/// sends, which a full backup alone carries and which a device does not
-/// restore, so a format 2 profile backup reads as format 3. Format 4 rates
-/// shows out of 3, and restore maps older ratings (`readImportFile`).
-/// Format 5 changed only a full backup's recommender links, so an older
-/// profile backup reads as format 5. Format 6 makes recommenders kept as
-/// text into rows, and restore converts older ones (`readImportFile`).
-const oldestRestorableBackupFormat = 2;
+/// The oldest format a device restores, as on the server
+/// (`OLDEST_RESTORABLE_BACKUP_FORMAT`). Older formats came from test
+/// installs before MyTV went public.
+const oldestRestorableBackupFormat = 11;
 
 /// What a device can back up: the active profile's view of its data, in the
 /// server's `mytv-backup-all` / `mytv-backup-shows` format. A server-wide

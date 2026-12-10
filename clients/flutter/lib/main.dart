@@ -272,6 +272,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
       authState: () => _authService.currentState,
       onServerChanged: _offerServerSwitch,
     );
+    _serverConnectionService.protocolMismatch.addListener(
+      _onProtocolMismatchChanged,
+    );
     _deviceSettingsService = DeviceSettingsService(
       database: LocalDatabase.instance,
       secureSettings: _secureSettingsService,
@@ -663,11 +666,15 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
   /// the banner does not open them twice.
   bool _reviewingCollisions = false;
 
+  /// A server that speaks another protocol refuses everything, so its
+  /// banner wins over the rest, which can't be settled until it is fixed.
   /// A profile kept apart after a reset is not syncing at all, so its
   /// banner wins over held collisions, which wait until it syncs again.
   /// Both need the user to act on their data, so they win over a newer
   /// build, which waits behind them.
   Widget? _syncBanner(HomeSnapshot data) {
+    final protocolBanner = _protocolMismatchBanner();
+    if (protocolBanner != null) return protocolBanner;
     if (data.keptOnDevice) {
       return SyncBanner(
         message: "This profile isn't syncing · Tap to reload",
@@ -955,6 +962,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     _householdInbox.dispose();
     _pageFilters.dispose();
     _webBuildUpdate.dispose();
+    _serverConnectionService.protocolMismatch.removeListener(
+      _onProtocolMismatchChanged,
+    );
     _opportunisticSyncService.dispose();
     _reloadSpinnerTimer?.cancel();
     _serverUrlController.dispose();
@@ -2196,6 +2206,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
         : address;
     // A server that answered but not as MyTV expects (a wrong port, say):
     // the reason helps. A timeout or network error says nothing more useful.
+    if (error is ProtocolMismatchException) {
+      return 'Could not connect to $tried. ${error.message}';
+    }
     if (error is SessionBootstrapException) {
       return 'Could not connect to $tried: ${error.message}.';
     }
@@ -3665,6 +3678,35 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     if (mounted) setState(() {});
   }
 
+  void _onProtocolMismatchChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The server speaks another API protocol, so nothing syncs and changes
+  /// wait on the device. The web build reloads into the server's build; a
+  /// native build has to be updated, and an older server too.
+  Widget? _protocolMismatchBanner() {
+    switch (_serverConnectionService.protocolMismatch.value) {
+      case null:
+        return null;
+      case ProtocolMismatch.clientOlder when kIsWeb:
+        return SyncBanner(
+          message: 'MyTV was updated · Tap to reload',
+          onTap: () => unawaited(_reloadToNewBuild(evenIfCurrent: true)),
+        );
+      case ProtocolMismatch.clientOlder:
+        return SyncBanner(
+          message: 'Update this app to sync with the server',
+          onTap: () {},
+        );
+      case ProtocolMismatch.serverOlder:
+        return SyncBanner(
+          message: 'The server needs updating to sync with this app',
+          onTap: () {},
+        );
+    }
+  }
+
   Widget? _webBuildBanner() {
     final update = _webBuildUpdate;
     if (!update.showBanner) return null;
@@ -3678,9 +3720,9 @@ class _HomeScreenState extends State<_HomeScreen> with WidgetsBindingObserver {
     );
   }
 
-  Future<void> _reloadToNewBuild() async {
+  Future<void> _reloadToNewBuild({bool evenIfCurrent = false}) async {
     try {
-      await _webBuildUpdate.reload();
+      await _webBuildUpdate.reload(evenIfCurrent: evenIfCurrent);
     } catch (error) {
       final host = Uri.tryParse(
         (await _serverConnectionService.stableConfig()).serverBaseUrl,

@@ -36,6 +36,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:uuid/uuid.dart';
 
+import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/contacts/contact_mutation_service.dart';
@@ -238,6 +239,7 @@ class WebClient {
   }) async {
     final request = http.Request(method, Uri.parse('$_serverUrl$path'));
     request.headers['content-type'] = 'application/json';
+    request.headers[ApiProtocol.header] = '${ApiProtocol.version}';
     if (profileId != null) request.headers['x-profile-id'] = profileId;
     if (body != null) request.body = jsonEncode(body);
     final response = await http.Response.fromStream(

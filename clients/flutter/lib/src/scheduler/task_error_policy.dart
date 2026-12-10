@@ -29,6 +29,9 @@ class TaskErrorPolicy {
     // A different server at the address: this device is not connected to
     // its own until the user agrees to switch, so it is handled as offline.
     if (error is ServerIdentityMismatchException) return true;
+    // A server that speaks another protocol refuses every request until one
+    // side is updated, so it is handled as offline and nothing is dropped.
+    if (error is ProtocolMismatchException) return true;
 
     if (error is http.ClientException) {
       final message = error.message.toLowerCase();

@@ -6,6 +6,7 @@
 import { Router } from "express";
 import { BACKUP_FORMAT_VERSION } from "../backupFormat";
 import { getInstanceId, getMdnsName, getServerName } from "../instance";
+import { API_PROTOCOL_HEADER, API_PROTOCOL_VERSION } from "../../src/lib/protocol";
 
 const router = Router();
 
@@ -15,6 +16,8 @@ router.get("/api/config", (_req, res) => {
   const canProvideTmdbKey =
     process.env.PROVIDE_TMDB_KEY_TO_CLIENTS === "true" && !!process.env.TMDB_API_KEY;
 
+  // In a header too, which the web app's HEAD check reads.
+  res.setHeader(API_PROTOCOL_HEADER, String(API_PROTOCOL_VERSION));
   res.json({
     hasTmdb: !!process.env.TMDB_API_KEY,
     canProvideTmdbKey,
@@ -22,6 +25,7 @@ router.get("/api/config", (_req, res) => {
     mdnsName,
     serverName,
     backupFormat: BACKUP_FORMAT_VERSION,
+    protocol: API_PROTOCOL_VERSION,
   });
 });
 

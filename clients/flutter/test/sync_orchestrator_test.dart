@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'package:mytv_flutter/src/generated/protocol.dart';
 import 'package:mytv_flutter/src/auth/auth_service.dart';
 import 'package:mytv_flutter/src/config/client_config.dart';
 import 'package:mytv_flutter/src/local/local_database.dart';
@@ -163,7 +164,11 @@ void main() {
       sent.add(request.url.path);
       if (request.url.path == '/api/config') {
         return http.Response(
-          jsonEncode({'instanceId': 'restored', 'serverName': 'Den'}),
+          jsonEncode({
+            'instanceId': 'restored',
+            'serverName': 'Den',
+            'protocol': ApiProtocol.version,
+          }),
           200,
         );
       }
@@ -222,7 +227,11 @@ void main() {
         sent.add((request.url.path, meantFor));
         if (request.url.path == '/api/config') {
           return http.Response(
-            jsonEncode({'instanceId': serverId, 'serverName': 'Den'}),
+            jsonEncode({
+              'instanceId': serverId,
+              'serverName': 'Den',
+              'protocol': ApiProtocol.version,
+            }),
             200,
           );
         }
@@ -323,7 +332,11 @@ void main() {
       final client = MockClient((request) async {
         if (request.url.path == '/api/config') {
           return http.Response(
-            jsonEncode({'instanceId': 'home', 'serverName': 'Den'}),
+            jsonEncode({
+              'instanceId': 'home',
+              'serverName': 'Den',
+              'protocol': ApiProtocol.version,
+            }),
             200,
           );
         }

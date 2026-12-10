@@ -8,7 +8,6 @@ import 'package:uuid/uuid.dart';
 import '../generated/shared_messages.dart';
 import '../local/local_database.dart';
 import '../local/local_models.dart';
-import '../recommendations/recommender_conversion.dart';
 import '../recommendations/recommender_rows.dart';
 import '../recommendations/share_bundle.dart';
 import '../shows/episode_marks.dart';
@@ -115,18 +114,12 @@ Future<ImportFile> readImportFile(String text) async {
       'A Full Server Backup restores on the server. Use Import Data in the web app.',
     );
   }
-  final rated = format < 4 ? _withThreePointRatings(backup) : backup;
-  final upgraded = format < 6 ? _withRecommenderRows(rated) : rated;
-  final converted = format < 8 ? _withConvertedStatuses(upgraded) : upgraded;
-  final current = format < 11 ? _withSpecialsSetAside(converted) : converted;
-  if (_list(current['shows']).any((show) => !isValidRating(show['rating']))) {
+  if (_list(backup['shows']).any((show) => !isValidRating(show['rating']))) {
     return RefusedImportFile(SharedMessages.backupRatingInvalid(maxRating));
   }
-  // Format 7 gives titles a media type. An older backup holds only TV, and
-  // a title without one reads as TV, so it needs no upgrade step. One that
-  // is not a media type is refused, as the server's
-  // `readBackupMediaTypes` refuses it.
-  final titles = _withMediaTypes(current);
+  // A title without a media type reads as TV. One that is not a media type
+  // is refused, as the server's `readBackupMediaTypes` refuses it.
+  final titles = _withMediaTypes(backup);
   if (titles == null) {
     return const RefusedImportFile(SharedMessages.backupUnreadableTitle);
   }
@@ -153,165 +146,6 @@ Map<String, Object?>? _withMediaTypes(Map<String, Object?> backup) {
     ...backup,
     if (backup['shows'] is List) 'shows': shows,
     if (backup['recommendations'] is List) 'recommendations': recommendations,
-  };
-}
-
-/// Format 8 holds what the user decided in a show's status, converted as the
-/// server's backup upgrade (`BACKUP_FORMAT_UPGRADES` in
-/// server/backupFormat.ts) and local database version 13 convert it.
-Map<String, Object?> _withConvertedStatuses(Map<String, Object?> backup) {
-  final shows = backup['shows'];
-  if (shows is! List) return backup;
-  return {
-    ...backup,
-    'shows': [
-      for (final show in shows)
-        if (show is Map)
-          {
-            ...show.cast<String, Object?>(),
-            'status': ShowPayloadHelper.convertedStatus(
-              show.cast<String, Object?>(),
-            ),
-          }
-        else
-          show,
-    ],
-  };
-}
-
-/// Format 11 sets a caught-up show's unwatched specials aside by recording
-/// the newest thing that has aired ([ShowPayloadHelper.caughtUpRecord]). A
-/// show an older backup has with no regular episode left records it on the
-/// way in, as the server's backup upgrade (`BACKUP_FORMAT_UPGRADES` in
-/// server/backupFormat.ts) and local database version 17 record it.
-Map<String, Object?> _withSpecialsSetAside(Map<String, Object?> backup) {
-  final shows = backup['shows'];
-  if (shows is! List) return backup;
-  final marks = _list(backup['episodeMarks']);
-  return {
-    ...backup,
-    'shows': [
-      for (final show in shows)
-        if (show is Map &&
-            show['mediaType'] != 'movie' &&
-            show['tmdbData'] != null)
-          () {
-            final row = show.cast<String, Object?>();
-            final acknowledged = ShowPayloadHelper.caughtUpRecord({
-              ...row,
-              // Backups hold TMDB data as JSON text.
-              'tmdbData': _decodedJson(row['tmdbData']),
-              'marks': [
-                for (final mark in marks)
-                  if (mark['showId'] == row['id']) mark,
-              ],
-            });
-            return acknowledged == null
-                ? row
-                : {...row, 'lastAcknowledgedEpisode': acknowledged};
-          }()
-        else
-          show,
-    ],
-  };
-}
-
-/// Format 4 rates shows out of 3 instead of 5, mapped as the server's
-/// backup upgrade (`BACKUP_FORMAT_UPGRADES` in server/backupFormat.ts) and
-/// local database version 9 map them.
-Map<String, Object?> _withThreePointRatings(Map<String, Object?> backup) {
-  final shows = backup['shows'];
-  if (shows is! List) return backup;
-  return {
-    ...backup,
-    'shows': [
-      for (final show in shows)
-        if (show is Map && show['rating'] is num)
-          {
-            ...show.cast<String, Object?>(),
-            'rating': threePointRating(show['rating'] as num),
-          }
-        else
-          show,
-    ],
-  };
-}
-
-/// Format 6 makes recommenders kept as text into rows: a recommendation's
-/// `recommender`, and the "Recommended by" line Accept wrote into a show's
-/// `comments`, converted as the server's backup upgrade
-/// (`BACKUP_FORMAT_UPGRADES` in server/backupFormat.ts) and local database
-/// version 11 convert them. A name links to a friend in the backup when
-/// exactly one friend has it.
-Map<String, Object?> _withRecommenderRows(Map<String, Object?> backup) {
-  final contacts = _list(backup['contacts']);
-  final recommenders = _list(backup['recommenders']);
-  final exportedAt = backup['exportedAt'];
-  void add(String kind, Map<String, Object?> parent, List<String> names) {
-    final parentId = parent['id'];
-    if (parentId is! String) return;
-    for (final name in names) {
-      final friend = matchFriendByName(
-        name,
-        contacts.where(
-          (contact) => contact['profileId'] == parent['profileId'],
-        ),
-        (contact) => '${contact['name']}',
-      );
-      final contactId = friend?['id'] as String?;
-      final rowName = (friend?['name'] as String?) ?? name;
-      final id = recommenderId(
-        parentKind: kind,
-        parentId: parentId,
-        contactId: contactId,
-        name: rowName,
-      );
-      if (recommenders.any((row) => row['id'] == id)) continue;
-      recommenders.add({
-        'id': id,
-        'userId': parent['userId'] ?? 'local',
-        'profileId': parent['profileId'],
-        'parentKind': kind,
-        'parentId': parentId,
-        'contactId': contactId,
-        'name': rowName,
-        'createdAt': parent['createdAt'] is int
-            ? parent['createdAt']
-            : exportedAt is int
-            ? exportedAt
-            : DateTime.now().millisecondsSinceEpoch,
-      });
-    }
-  }
-
-  final recommendations = [
-    for (final rec in _list(backup['recommendations']))
-      () {
-        final text = rec['recommender'];
-        add(
-          'recommendation',
-          rec,
-          splitRecommenderNames(text is String ? text : null),
-        );
-        return {...rec}..remove('recommender');
-      }(),
-  ];
-  final shows = [
-    for (final show in _list(backup['shows']))
-      () {
-        final comments = show['comments'];
-        if (comments is! String) return show;
-        final converted = convertAcceptNotes(comments);
-        if (converted.names.isEmpty) return show;
-        add('show', show, converted.names);
-        return {...show, 'comments': converted.comments};
-      }(),
-  ];
-  return {
-    ...backup,
-    if (backup['shows'] is List) 'shows': shows,
-    if (backup['recommendations'] is List) 'recommendations': recommendations,
-    'recommenders': recommenders,
   };
 }
 
