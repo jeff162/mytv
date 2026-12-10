@@ -82,6 +82,27 @@ void main() {
     );
   });
 
+  // A block found with one pattern backtracked on a run of spaces with no
+  // END marker, taking time that grew with the square of its length.
+  test('a long run of spaces with no end marker is read at once', () {
+    final pasted = '-----BEGIN MYTV BUNDLE-----A${' ' * 200000}';
+    final stopwatch = Stopwatch()..start();
+    expect(readImportedBundle(pasted), isA<UnreadableBundle>());
+    expect(stopwatch.elapsedMilliseconds, lessThan(1000));
+  });
+
+  test(
+    'a block with something other than base64 between its markers is damaged',
+    () {
+      expect(
+        readImportedBundle(
+          '-----BEGIN MYTV BUNDLE-----\nnot a code!\n-----END MYTV BUNDLE-----',
+        ),
+        isA<DamagedBundle>(),
+      );
+    },
+  );
+
   test('pasted text is read as a share code, invite or backup', () {
     expect(
       readImportedBundle('Watch these!\n$message'),

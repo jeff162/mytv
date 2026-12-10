@@ -13,7 +13,9 @@
 //   - the cache directory (created on first import)
 //   - `cleanupCachedImage(url)` — drop a file if no row still
 //     references it (called after a row is deleted)
-//   - `runCacheSweep()` — periodic GC for orphans
+//   - `runCacheSweep()` — removes orphans, shortly after startup and then
+//     daily (`startCacheSweeps`). Without the daily sweep, distinct TMDB
+//     images requested through the proxy piled up until the next restart.
 
 import path from "path";
 import fs from "fs";
@@ -58,10 +60,23 @@ export function cleanupCachedImage(imageUrl?: string | null) {
   }, 100);
 }
 
-// Periodic sweep for orphaned cache files. Walks every file in
-// CACHE_DIR and deletes anything whose md5 hash isn't referenced
-// by a current row in shows / recommendations.
-export function runCacheSweep() {
+// Up to date within a day is enough: the sweep only keeps the cache from
+// growing without end.
+const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
+// A poster in search results or a dialog is cached before any row refers to
+// it, so an orphan this new may still be on someone's screen.
+const ORPHAN_MIN_AGE_MS = 60 * 60 * 1000;
+
+export function startCacheSweeps() {
+  // A few seconds after startup, so the migrations and any first-request
+  // work have a chance to settle.
+  setTimeout(runCacheSweep, 5000);
+  setInterval(runCacheSweep, SWEEP_INTERVAL_MS).unref();
+}
+
+// Walks every file in CACHE_DIR and deletes those that no current row in
+// shows / recommendations refers to and that are older than ORPHAN_MIN_AGE_MS.
+export function runCacheSweep(now = Date.now()) {
   try {
     if (!fs.existsSync(CACHE_DIR)) return;
     const files = fs.readdirSync(CACHE_DIR);
@@ -100,7 +115,9 @@ export function runCacheSweep() {
 
       if (!validFileNames.has(file)) {
         try {
-          fs.unlinkSync(path.join(CACHE_DIR, file));
+          const filePath = path.join(CACHE_DIR, file);
+          if (now - fs.statSync(filePath).mtimeMs < ORPHAN_MIN_AGE_MS) continue;
+          fs.unlinkSync(filePath);
           deletedCount++;
         } catch (e) {}
       }

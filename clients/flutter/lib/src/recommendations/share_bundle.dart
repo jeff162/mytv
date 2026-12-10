@@ -26,10 +26,24 @@ const int shareCodeVersion = 2;
 
 // Chat apps often turn the markers' dashes into em or en dashes, so accept
 // any of the three, as the server does.
-final RegExp _envelopePattern = RegExp(
-  r'[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*'
-  r'[-—–]{5}END MYTV BUNDLE[-—–]{5}',
-);
+final RegExp _beginPattern = RegExp(r'[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}');
+final RegExp _endPattern = RegExp(r'[-—–]{5}END MYTV BUNDLE[-—–]{5}');
+final RegExp _whitespace = RegExp(r'\s+');
+
+/// The armored block's payload in pasted text: what is between the first
+/// BEGIN marker and the first END marker after it, without the line breaks
+/// and spaces chat apps add. Null when there is no block. Follows
+/// `findArmoredBlock` in src/lib/bundleUtils.ts, which says why the markers
+/// are found first rather than matching the whole block with one pattern
+/// (that pattern froze the app on a long run of spaces). A payload that is
+/// not base64 is refused by `base64Decode`.
+String? _armoredPayload(String text) {
+  final begin = _beginPattern.firstMatch(text);
+  if (begin == null) return null;
+  final end = text.indexOf(_endPattern, begin.end);
+  if (end == -1) return null;
+  return text.substring(begin.end, end).replaceAll(_whitespace, '');
+}
 
 class ShareBundleShow {
   const ShareBundleShow({
@@ -231,21 +245,17 @@ class UnreadableBundle extends ImportedBundle {
 /// bundle may also be bare JSON, as a recommendations file is and the web
 /// accepts.
 ImportedBundle readImportedBundle(String text) {
-  final match = _envelopePattern.firstMatch(text);
+  final payload = _armoredPayload(text);
   final Object? decoded;
   try {
     decoded = jsonDecode(
-      match == null
-          ? text.trim()
-          : utf8.decode(
-              base64Decode(match.group(1)!.replaceAll(RegExp(r'\s+'), '')),
-            ),
+      payload == null ? text.trim() : utf8.decode(base64Decode(payload)),
     );
   } on FormatException {
-    return match == null ? const UnreadableBundle() : const DamagedBundle();
+    return payload == null ? const UnreadableBundle() : const DamagedBundle();
   }
   if (decoded is! Map) {
-    return match == null ? const UnreadableBundle() : const DamagedBundle();
+    return payload == null ? const UnreadableBundle() : const DamagedBundle();
   }
   final json = decoded.cast<String, Object?>();
   final type = json['type'];

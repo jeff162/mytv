@@ -13,7 +13,7 @@ import fs from "fs";
 import path from "path";
 
 import { DATA_DIR, PIDFILE_PATH, writePidfile } from "./db"; // schema bootstrap + migrations
-import { runCacheSweep } from "./imageCache";
+import { startCacheSweeps } from "./imageCache";
 import { startMdnsAdvertising } from "./mdns";
 import { startFlutterWebServer } from "./flutterWeb";
 import { startBundledCaddy } from "./bundledCaddy";
@@ -23,9 +23,7 @@ import { describeServerBuild } from "./buildInfo";
 import { buildApi } from "./api";
 import { allowedHostNames, refuseOtherHost } from "./hostCheck";
 
-// Run the orphaned-image sweep a few seconds after startup so the
-// migrations and any first-request work have a chance to settle.
-setTimeout(runCacheSweep, 5000);
+startCacheSweeps();
 
 // Served as /sw.js (see where it is served for why).
 const SELF_REMOVING_SERVICE_WORKER = `

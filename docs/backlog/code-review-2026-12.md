@@ -23,26 +23,13 @@ check its report gives before it is worth fixing.
 The trust model is that anything on the household network is trusted (SECURITY.md). These are the
 ways around that boundary, or into the server, that a reader of the public source would find.
 
-- **The share-code regex is slow on long whitespace.** The armored-block pattern in
-  `server/services/share.ts`, `src/lib/bundleUtils.ts` and Flutter's `share_bundle.dart` backtracks
-  quadratically on a run of spaces with no end marker, so one pasted message freezes the server, the
-  web tab or the app. Find the markers with `indexOf`, or allow whitespace only between payload
-  characters, and cap the payload length.
 - **Poster addresses from share codes are not checked.** `readIncomingShows` in
   `server/services/shareImport.ts` stores `posterUrl` as sent, and both clients load it, so the sender
   chooses an address every household device fetches, including addresses on the household network.
   Accept only TMDB image addresses or the server's own image-proxy form (`proxiedImageUrl` already
   has the rule), on import in both clients and when rendering. The AI fallback in
   `server/routes/search.ts` returns an unchecked `posterUrl` the same way.
-- **The TMDB key can reach the logs.** TMDB URLs carry `api_key=`, and `fetchJson` in
-  `server/services/tmdb.ts` logs the whole URL when a request fails. Send the key in a header or
-  redact it before logging.
-- **The image cache is swept only at startup.** `runCacheSweep` runs once after start, although
-  `imageCache.ts` calls it periodic, so distinct TMDB images requested from the network accumulate until
-  the next restart. Sweep on a timer and cap the cache's size.
 - **Smaller hardening.**
-  - TMDB show and season ids in `server/routes/tmdb.ts` go into the TMDB path unchecked; validate them
-    as integers as `/api/search/:mediaType/:tmdbId` does.
   - The Electron control window (`nodeIntegration` on, already noted in `code-review-electron.md`) has
     no `will-navigate` or `setWindowOpenHandler` guard, so a file dragged onto it navigates the window
     with Node available; and `userDataPath` goes into `innerHTML` unescaped.

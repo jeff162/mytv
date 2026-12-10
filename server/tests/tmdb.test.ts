@@ -108,3 +108,25 @@ test("season 0's dates are fetched too, without taking a regular season's place"
     else process.env.TMDB_API_KEY = previousKey;
   }
 });
+
+test("a failed TMDB request is logged without the key", async () => {
+  const realFetch = globalThis.fetch;
+  const realError = console.error;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "secret-test-key";
+  const logged: string[] = [];
+  globalThis.fetch = (async () => {
+    throw new TypeError("fetch failed");
+  }) as typeof fetch;
+  console.error = (...args: unknown[]) => logged.push(args.map(String).join(" "));
+  try {
+    assert.equal(await fetchShowDetailsWithProviders(7), null);
+    assert.ok(logged.length > 0, "the failure was logged");
+    for (const line of logged) assert.ok(!line.includes("secret-test-key"), line);
+  } finally {
+    globalThis.fetch = realFetch;
+    console.error = realError;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+  }
+});

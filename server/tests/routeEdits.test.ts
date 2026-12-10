@@ -1907,6 +1907,43 @@ test("sync is refused for a profile the server does not have", async () => {
   }
 });
 
+// The ids go into the path of a request to TMDB with the household's key,
+// so `..%2F` once reached other TMDB endpoints.
+test("TMDB show and season ids that aren't numbers are refused before TMDB is asked", async () => {
+  const { server, baseUrl } = await startApp([tmdbRoutes]);
+  const realFetch = globalThis.fetch;
+  const previousKey = process.env.TMDB_API_KEY;
+  process.env.TMDB_API_KEY = "test-key";
+  const tmdbRequests: string[] = [];
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input instanceof Request ? input.url : input);
+    if (!url.startsWith("https://api.themoviedb.org/")) return realFetch(input, init);
+    tmdbRequests.push(url);
+    return Response.json({ episodes: [], seasons: [] });
+  }) as typeof fetch;
+  try {
+    for (const route of [
+      "/api/tmdb/show/..%2F..%2Fconfiguration",
+      "/api/tmdb/show/0",
+      "/api/tmdb/show/7.5",
+      "/api/tmdb/show/7/season/..%2F..%2Fconfiguration",
+      "/api/tmdb/show/7/season/-1",
+    ]) {
+      assert.equal((await fetch(`${baseUrl}${route}`)).status, 400, route);
+    }
+    assert.deepEqual(tmdbRequests, []);
+    assert.equal((await fetch(`${baseUrl}/api/tmdb/show/7/season/0`)).status, 200);
+    assert.equal(tmdbRequests.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+    if (previousKey === undefined) delete process.env.TMDB_API_KEY;
+    else process.env.TMDB_API_KEY = previousKey;
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+  }
+});
+
 test("Update Progress's season list is one TMDB request", async () => {
   const { server, baseUrl } = await startApp([tmdbRoutes]);
   const realFetch = globalThis.fetch;

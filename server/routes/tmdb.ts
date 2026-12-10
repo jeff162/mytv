@@ -50,12 +50,24 @@ router.get("/api/tmdb/client-key", authMiddleware, (_req, res) => {
   res.json({ tmdbApiKey: key });
 });
 
+// A TMDB id from the path, or null when it is not one. The ids go into the
+// path of a request to TMDB, so anything else could reach another TMDB
+// endpoint with the household's key. Season 0 holds the specials.
+function readTmdbNumber(value: string, min: 0 | 1): number | null {
+  if (!/^\d+$/.test(value)) return null;
+  const number = Number(value);
+  return Number.isSafeInteger(number) && number >= min ? number : null;
+}
+
 // Get Season details (episodes)
 router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
+  const tmdbId = readTmdbNumber(req.params.id, 1);
+  const season = readTmdbNumber(req.params.season, 0);
+  if (tmdbId === null || season === null) return res.status(400).json({ error: "Invalid season" });
 
   try {
-    const data = await fetchSeasonDetails(req.params.id, req.params.season);
+    const data = await fetchSeasonDetails(tmdbId, season);
     if (!data) return res.status(404).json({ error: "Season details not found on TMDB" });
 
     res.json({
@@ -75,10 +87,12 @@ router.get("/api/tmdb/show/:id/season/:season", authMiddleware, async (req, res)
 
 router.get("/api/tmdb/show/:id", authMiddleware, async (req, res) => {
   if (!tmdbApiKey()) return res.status(400).json({ error: "TMDB not configured" });
+  const tmdbId = readTmdbNumber(req.params.id, 1);
+  if (tmdbId === null) return res.status(400).json({ error: "Invalid title" });
 
   try {
     // The season list only: episodes come from the season route.
-    const details = await fetchBasicShowDetails(req.params.id);
+    const details = await fetchBasicShowDetails(tmdbId);
     if (!details) throw new Error("TMDB Fetch Failed");
 
     res.json({

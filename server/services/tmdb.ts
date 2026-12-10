@@ -42,13 +42,23 @@ export function tmdbPosterProxyUrl(
   return `/api/image-proxy?url=${encodeURIComponent(raw)}`;
 }
 
-async function fetchJson<T = any>(url: string): Promise<T | null> {
+// Every TMDB API request goes through here, which adds the key, so the
+// address it logs never carries it: the logs (the desktop app's debug.log,
+// the Linux journal) are readable more widely than the settings file that
+// holds the key. `pathAndQuery` is the address after TMDB_BASE, without the
+// key. Null when no key is set, or on any failure.
+async function fetchTmdb<T = any>(pathAndQuery: string): Promise<T | null> {
+  const key = tmdbApiKey();
+  if (!key) return null;
+  const separator = pathAndQuery.includes("?") ? "&" : "?";
   try {
-    const res = await fetch(url);
+    const res = await fetch(
+      `${TMDB_BASE}${pathAndQuery}${separator}api_key=${encodeURIComponent(key)}`,
+    );
     if (!res.ok) return null;
     return (await res.json()) as T;
   } catch (e) {
-    console.error(`TMDB fetch failed for ${url}:`, e);
+    console.error(`TMDB fetch failed for ${pathAndQuery}:`, e);
     return null;
   }
 }
@@ -56,10 +66,8 @@ async function fetchJson<T = any>(url: string): Promise<T | null> {
 // Just the `/tv/:id` response, one request, without providers or the
 // per-season episode dates `fetchShowDetailsWithProviders` adds. Enough
 // for Update Progress's season list.
-export async function fetchBasicShowDetails(tmdbId: number | string): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US`);
+export async function fetchBasicShowDetails(tmdbId: number): Promise<any | null> {
+  return fetchTmdb(`/tv/${tmdbId}?language=en-US`);
 }
 
 async function enrichShowDetailsWithEpisodeDates(
@@ -179,11 +187,9 @@ export async function fetchShowDetailsWithProviders(
   region = tmdbWatchRegion(),
   currentSeason?: number | null,
 ): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
   // Providers come appended to the details: one request, not two.
-  const response = await fetchJson(
-    `${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US&append_to_response=watch/providers`,
+  const response = await fetchTmdb(
+    `/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`,
   );
   if (!response) return null;
   const { "watch/providers": watchProviders, ...details } = response;
@@ -200,23 +206,14 @@ export async function fetchShowDetailsWithProviders(
   };
 }
 
-export async function fetchSeasonDetails(
-  tmdbId: number | string,
-  season: number | string,
-): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  return fetchJson(`${TMDB_BASE}/tv/${tmdbId}/season/${season}?api_key=${key}&language=en-US`);
+export async function fetchSeasonDetails(tmdbId: number, season: number): Promise<any | null> {
+  return fetchTmdb(`/tv/${tmdbId}/season/${season}?language=en-US`);
 }
 
 // TV and movies in one list, as TMDB ranks them. `/search/multi` also
 // returns people, which `readSearchSuggestions` drops.
 export async function searchTitles(query: string): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  return fetchJson(
-    `${TMDB_BASE}/search/multi?api_key=${key}&query=${encodeURIComponent(query)}&language=en-US`,
-  );
+  return fetchTmdb(`/search/multi?query=${encodeURIComponent(query)}&language=en-US`);
 }
 
 export interface TmdbSearchSuggestion {
@@ -258,10 +255,8 @@ export async function fetchMovieDetailsWithProviders(
   tmdbId: number | string,
   region = tmdbWatchRegion(),
 ): Promise<any | null> {
-  const key = tmdbApiKey();
-  if (!key) return null;
-  const response = await fetchJson(
-    `${TMDB_BASE}/movie/${tmdbId}?api_key=${key}&language=en-US&append_to_response=release_dates,watch/providers`,
+  const response = await fetchTmdb(
+    `/movie/${tmdbId}?language=en-US&append_to_response=release_dates,watch/providers`,
   );
   return response ? movieDetailsAsStored(response, region) : null;
 }
@@ -317,10 +312,8 @@ export async function fetchRecommendationDetails(
   region = tmdbWatchRegion(),
 ): Promise<any | null> {
   if (mediaType === "movie") return fetchMovieDetailsWithProviders(tmdbId, region);
-  const key = tmdbApiKey();
-  if (!key) return null;
-  const response = await fetchJson(
-    `${TMDB_BASE}/tv/${tmdbId}?api_key=${key}&language=en-US&append_to_response=watch/providers`,
+  const response = await fetchTmdb(
+    `/tv/${tmdbId}?language=en-US&append_to_response=watch/providers`,
   );
   if (!response) return null;
   const { "watch/providers": watchProviders, ...details } = response;

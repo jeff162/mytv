@@ -23,6 +23,7 @@
 //   share code").
 
 import { computeIntegrityHash } from "../integrityHash";
+import { findArmoredBlock } from "../../src/lib/bundleUtils";
 import type { MediaType } from "../../src/lib/titleIdentity";
 
 export interface ShareShow {
@@ -56,12 +57,6 @@ export interface ShareCode {
 
 const BEGIN_MARKER = "-----BEGIN MYTV BUNDLE-----";
 const END_MARKER = "-----END MYTV BUNDLE-----";
-
-// Match the BEGIN/END markers tolerantly — different OSes and
-// keyboards substitute em-dashes / en-dashes for the literal `-`
-// when the payload is copied through chat apps.
-const ENVELOPE_RE =
-  /[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*[-—–]{5}END MYTV BUNDLE[-—–]{5}/;
 
 // Field order is the order both clients write, which the shared fixture's
 // text depends on; the hash does not.
@@ -113,11 +108,11 @@ export type ReadShareCode =
 export function readShareCode(payload: unknown): ReadShareCode {
   let candidate: unknown = payload;
   if (typeof payload === "string") {
-    const match = payload.match(ENVELOPE_RE);
-    if (!match) return { ok: false, reason: "notACode" };
+    const block = findArmoredBlock(payload);
+    if (!block) return { ok: false, reason: "notACode" };
+    if (block === "damaged") return { ok: false, reason: "damaged" };
     try {
-      const base64 = match[1].replace(/\s+/g, "");
-      candidate = JSON.parse(Buffer.from(base64, "base64").toString("utf-8"));
+      candidate = JSON.parse(Buffer.from(block.base64, "base64").toString("utf-8"));
     } catch {
       return { ok: false, reason: "damaged" };
     }

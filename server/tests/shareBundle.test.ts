@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { findArmoredBlock, parseImportBundle } from "../../src/lib/bundleUtils";
 import {
   buildShareCode,
   readShareCode,
@@ -74,4 +75,22 @@ test("a code that is not this version's, or was changed, is refused", () => {
     ok: false,
     reason: "damaged",
   });
+});
+
+// A block found with one pattern backtracked on a run of spaces with no END
+// marker, taking time that grew with the square of its length: 150,000 spaces
+// held the server for seconds. The web app reads pasted text with the same
+// function (src/lib/bundleUtils.ts).
+test("a long run of spaces with no end marker is read at once, by the server and the web app", () => {
+  const pasted = `-----BEGIN MYTV BUNDLE-----A${" ".repeat(200_000)}`;
+  const started = performance.now();
+  assert.deepEqual(readShareCode(pasted), { ok: false, reason: "notACode" });
+  assert.equal(parseImportBundle(pasted), null);
+  assert.ok(performance.now() - started < 1000, `took ${performance.now() - started} ms`);
+});
+
+test("a block with something other than base64 between its markers is damaged", () => {
+  const pasted = "-----BEGIN MYTV BUNDLE-----\nnot a code!\n-----END MYTV BUNDLE-----";
+  assert.deepEqual(readShareCode(pasted), { ok: false, reason: "damaged" });
+  assert.equal(findArmoredBlock(pasted), "damaged");
 });

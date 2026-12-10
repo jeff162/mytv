@@ -3,18 +3,42 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 
+// Chat apps often turn the markers' dashes into em or en dashes, so accept
+// any of the three.
+const BEGIN_MARKER = /[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}/;
+const END_MARKER = /[-—–]{5}END MYTV BUNDLE[-—–]{5}/;
+const BASE64 = /^[A-Za-z0-9+/=]*$/;
+
+/**
+ * The armored block in pasted text: the base64 between the first BEGIN
+ * marker and the first END marker after it, without the line breaks and
+ * spaces chat apps add. `damaged` when something other than base64 is
+ * between them, and null when there is no block.
+ *
+ * The markers are found first and the payload checked after, rather than
+ * with one pattern for the whole block, because such a pattern backtracks:
+ * with no END marker, its time grows with the square of a run of spaces, so
+ * one pasted message froze the server or the app. Each step here reads the
+ * text once. The server reads codes with this too (server/services/share.ts);
+ * Flutter's `_armoredPayload` in share_bundle.dart follows it.
+ */
+export function findArmoredBlock(text: string): { base64: string } | "damaged" | null {
+  const begin = BEGIN_MARKER.exec(text);
+  if (!begin) return null;
+  const start = begin.index + begin[0].length;
+  const end = END_MARKER.exec(text.slice(start));
+  if (!end) return null;
+  const payload = text.slice(start, start + end.index).replace(/\s+/g, "");
+  return BASE64.test(payload) ? { base64: payload } : "damaged";
+}
+
 export const parseImportBundle = (text: string) => {
   try {
-    let payloadStr = text;
-    // Normalize dashes as users might use different ones or OS might replace them
-    const match = text.match(
-      /[-—–]{5}BEGIN MYTV BUNDLE[-—–]{5}\s*([A-Za-z0-9+/=\s]+?)\s*[-—–]{5}END MYTV BUNDLE[-—–]{5}/,
-    );
+    const block = findArmoredBlock(text);
+    if (block === "damaged") return null;
     let parsed: any;
-    if (match) {
-      const base64 = match[1].replace(/\s+/g, "");
-      payloadStr = decodeURIComponent(escape(atob(base64)));
-      parsed = JSON.parse(payloadStr);
+    if (block) {
+      parsed = JSON.parse(decodeURIComponent(escape(atob(block.base64))));
     } else {
       parsed = JSON.parse(text);
     }
