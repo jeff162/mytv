@@ -1,6 +1,6 @@
 # MyTV Development Guide
 
-> **Note:** If you just want to run the app without setting up a build environment, download the latest release and follow the [User Setup Guide](./USER_GUIDE.md).
+> **Note:** This describes how to set up a development environment. To run the app without setting up a build environment, download the latest release and follow the [User Setup Guide](./USER_GUIDE.md).
 
 ## Prerequisites
 
@@ -25,7 +25,7 @@
 
    # Optional: Region used for TMDB watch-provider suggestions
    TMDB_WATCH_REGION=US
-   
+
    # Optional: Try to Gemini if TMDB is not available
    GEMINI_API_KEY="your_gemini_api_key"
    ```
@@ -65,16 +65,15 @@ To build standalone packages for your operating system:
 
 Built executables will be located in the `release/` directory.
 
-> **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you should run the build command on the actual operating system you are targeting to ensure native bindings are correctly compiled. For Windows, run `npm install` and `npm run pack:win` in a checkout on Windows, not in WSL.
+> **Note**: Because MyTV uses a native database driver (`better-sqlite3`), you can cross-build arm64 and x64 for Linux, but Windows and macOS need to be built on the respective platforms.
 > **Runtime Note**: Packaged Electron builds do not rely on ambient `NODE_ENV`. The launcher sets `APP_ROOT_PATH` and `MYTV_ELECTRON_RUNTIME` before importing `server.ts`, and the server uses those values to force static `dist/` serving instead of trying to start Vite middleware from inside the packaged app.
 
 ### Pack options and the Flutter check
 
-Every `pack:*` command runs `scripts/pack.js`, so they take their options the same way, after `--`
-(`npm run pack:win -- --skip-build`), and one a command does not take stops it with the list of those
-it does:
+The `pack:*` commands run `scripts/pack.js`, and they take various options after a trailing `--`
+(`npm run pack:win -- --skip-build`). An invalid option (for example `--help`) displays the list of valid options.
 
-- `--skip-build`: package what is already built (`dist/`, `dist-electron/`, `dist-server/`, or the
+- `--skip-build`: package what is already built from `npm run build` (`dist/`, `dist-electron/`, `dist-server/`, or the
   Flutter web build for `pack:flutter-web`) without building it again.
 - `--allow-stale-flutter-web`: pack the Flutter web build even if it is behind the code.
 - `--arch x64|arm64`: `pack:server` only.

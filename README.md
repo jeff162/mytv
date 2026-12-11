@@ -2,12 +2,13 @@
 
 [![Download Latest Release](https://img.shields.io/github/v/release/jeff162/mytv?label=Download&style=for-the-badge)](https://github.com/jeff162/mytv/releases/latest)
 
-MyTV is a personal show tracker designed to help manage your library across multiple streaming services. It monitors episode availability and signals when new content or seasons are released. Built with a "local-first" mindset, it allows you to make updates while offline or away from your home network, syncing changes once you reconnect to your household server.
+MyTV is a personal show tracker designed to help manage what you are watching across streaming services. It monitors episode availability and signals when new content or seasons are released. MyTV is designed to run on a phone or tablet either as a standalone application or in conjunction with a household server it can use for synchronization, backups, household sharing and software updates.
 
-MyTV runs on a household server, which can be the desktop app on a Windows or Mac computer. Phones (iPhone and Android) install the app from the server through the browser, and computers use the web app in a browser. A native Flutter app is an option where it can be installed.
+A household server can be any machine running Windows, macOS or Linux. On macOS MyTV is installed into the Applications folder the same as other applications on an Apple computer. On Windows and Linux MyTV is available either as a portable version, which can be run from any directory and keeps everything in that directory, or as an application installed in the system directories, which keeps its data in the user's directory. Phones and tablets obtain a copy of the application from a server. After installing on a phone or tablet, the server can be shut down and only started when needed or left running. The server version publishes an address which can be used to run the app in a browser.
 
-For a project-level description of the product direction, local-first design,
-current Flutter work, and remaining work, see
+Each user creates their own profile which tracks what shows they are watching. If a user wants their profile on multiple devices it is easiest to leave the server running and the server will synchronize the profiles when the devices connect. The server also supports sending recommendations to other people who are connected and it acts as a backup should the device decide to evict the application due to space constraints (this is unlikely once the app is installed on the home screen but possible).
+
+For a project-level description of the product direction, current Flutter work, and remaining work, see
 [Project Overview](./docs/PROJECT_OVERVIEW.md).
 
 <div align="center">
@@ -22,12 +23,12 @@ current Flutter work, and remaining work, see
 
 ## Trust Model & Deployment Assumptions
 
-MyTV is designed for **household-LAN deployment** and assumes physical-presence trust by default. Before deploying, know what that means for your data:
+MyTV is designed for **household-LAN deployment** and assumes physical-presence trust by default, and the data it handles is not considered sensitive. Before deploying, know what that means for your data:
 
-- **No authentication** — Anyone reachable on your local network can pick from the SQLite-backed profiles and use the app. This is the right setup for household self-hosting paired with Tailscale or a similar VPN for remote access; it is **not** appropriate for an internet-facing deployment.
-- **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash detects tampering and accidental corruption; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
-- **Friend-share messages are not encrypted.** A share message lists its shows in plain text and ends in a block MyTV imports, with a SHA-256 integrity hash that catches damage on the way. Anyone who sees the message can read what was recommended, and anyone who knows a profile ID could send recommendations in that profile's name.
-- **Installing the server's certificate trusts it for every website.** HTTPS uses a certificate issued by the Caddy on your server. Adding this certificate as a trusted root certificate means that the device/browser will trust any site signed by this certificate, so the private key should be treated with care. MyTV keeps Caddy's private key readable only by the MyTV installation and allows only MyTV to reconfigure Caddy. Use `mytv --check-certificate` on the server to validate the fingerprint of the certificate displayed on the device/browser.
+- **No authentication** — Anyone on your local network can connect, download the app, and pick from the profiles on the server. This is **not** appropriate for an internet-facing deployment.
+- **Backups are not encrypted.** Exported `mytv-backup-*` files are plain JSON with a SHA-256 integrity hash. The hash validates integrity; it is not authentication. Store backups somewhere you'd be comfortable storing your watch history.
+- **Friend-share messages are plain text.** A share message lists its shows in plain text and ends in a MyTV sharing block which has a SHA-256 integrity hash to detect any damage. Anyone who sees the message can read what was recommended, and anyone who knows a profile ID could send recommendations in that profile's name.
+- **Installing the server's certificate trusts it for every website.** For a device to install a PWA, the app must be served over a valid HTTPS connection. This means there must be a trusted certificate on the device. MyTV uses Caddy to serve HTTPS and Caddy generates a certificate which must be installed before the PWA app can be saved to/installed on the home screen. Adding this certificate as a trusted root certificate means that the device/browser will trust any site signed by this certificate, so the private key for this certificate should be treated with care. MyTV keeps Caddy's private key readable only by the MyTV installation and allows only MyTV to reconfigure Caddy. Use `mytv --check-certificate` on the server to validate the fingerprint of the certificate displayed on the device/browser. MyTV can also be configured to use an existing Caddy installation if one exists. In this case MyTV does not have control over access to Caddy's private key so it is up to the system maintainer to treat it with care.
 
 ## Quick Start
 
@@ -39,36 +40,41 @@ MyTV is designed for **household-LAN deployment** and assumes physical-presence 
 ### Option 2: Build from Source
 
 1. Clone the repo.
-2. Run `npm install` and `npm run dev`.
+2. Run `npm install`, `npm run pack:flutter-web` and `npm run dev`.
 3. See [Development Docs](./docs/DEVELOPMENT.md) for details.
 
 ## How Devices Use MyTV
 
-One machine in the household runs the MyTV server: the [desktop app](./docs/USER_GUIDE.md) on Windows, macOS or Linux, or the [server package](./docs/USER_GUIDE.md#linux-server-no-desktop) on a Linux machine or Raspberry Pi without a desktop. Every other device uses the MyTV app from that server.
+One machine on the network runs the MyTV server: the [desktop app](./docs/USER_GUIDE.md) on Windows, macOS or Linux, or the [server package](./docs/USER_GUIDE.md#linux-server-no-desktop) on a Linux machine or Raspberry Pi. The other devices obtain the MyTV app from that server.
 
-- **Phones and tablets** install the MyTV app from the server's HTTPS address, `https://mytv.local:3001` by default. The app keeps its own copy of the household's shows, works without a connection, and syncs with the server when it is back on the home network.
+- **Phones and tablets** install the MyTV app from the server's HTTPS address, `https://mytv.local:3001` (by default). The downloaded app keeps its own copy of the shows, works without a connection, and syncs with the server when it is back on the home network.
 - **Laptops and desktops** install it the same way from Chrome, Edge or Safari, or just open the HTTPS address in a browser.
 - **Any browser** can open MyTV at `http://mytv.local:3000` with nothing to set up, as long as it can reach the server. This is the web app; it needs the server, and is not installed on the device. On the machine running the desktop app, it is the app's own address.
+- Generally laptops and desktops use the `http://` address unless they have a need to run disconnected.
 
 ### Why HTTPS
 
-The MyTV app is a web app that installs to the Home Screen, rather than a native app from an app store, which would need store accounts and signing for each platform. Browsers only let a web app install and run without a connection when it comes from an HTTPS address, so the server runs [Caddy](https://caddyserver.com/) to give it one. That is the only reason for HTTPS: it is not there to protect MyTV's data (see [Trust Model](#trust-model--deployment-assumptions)).
+The MyTV app is a web app that installs to the Home Screen, rather than a native app from an app store. Browsers only let a web app install and run disconnected when it comes from an HTTPS address. The server uses a program called [Caddy](https://caddyserver.com/) to provide the HTTPS connection. This is the only reason for HTTPS: it is not there to protect MyTV's data (see [Trust Model](#trust-model--deployment-assumptions)).
 
-Caddy issues the certificate itself, so no device trusts it at first, and each device trusts it once before installing the app.
+Caddy generates a certificate for the installation, and it needs to be loaded onto whatever will be using the HTTPS version of the app before installing the app.
 
 ### Installing the App on a Device
 
-1. Open the HTTPS address in the device's browser: Safari on an iPhone or iPad, Chrome on Android. The first time, the browser warns about the certificate; continue past the warning.
-2. The first screen, **Install MyTV**, lists the steps. Choose **Show the Steps** and follow them for that kind of device. Then close the browser and open the address again. The warning is gone.
-3. Install the app:
+1. Open a browser via http on the system running the downloaded copy (or connect a browser to a server if it is running in server mode), for example `http://mytv.local:3000`.
+2. Go to the settings tab and scroll down to the bottom and click on **Set Up Another Device**. This will display a QR code with the HTTPS address the devices need.
+3. Scan the QR code on the device and follow the link. This will open a page to help you download the certificate and install it as trusted on the device. You will have to continue past the untrusted certificate warning to get to the first page.
+4. Download the certificate to the device, add it to the certificate store, and mark it as trusted. Once that is done, close the browser and open the address again. The app should load without the certificate warning.
+5. The final step is to "Install" the app:
    - **iPhone/iPad**: tap **Share**, then **Add to Home Screen**.
    - **Android**: in Chrome's menu, tap **Add to Home screen**, then **Install**.
    - **PC/Mac**: in Chrome or Edge, choose the install button at the right of the address bar. In Safari on a Mac, choose **File**, then **Add to Dock**.
-4. Open the installed app and choose a profile there. On an iPhone, a profile set up in Safari doesn't carry over to the installed app.
+6. Open the installed app and create a profile or choose an existing profile there.
 
-If the app is already installed and the server's certificate changed, do steps 1 and 2, then go back to the installed app.
+To get started it may be easier to create the profile in a browser on a laptop, add the various shows you are watching with your current progress (if desired) and create the list of streaming services you are using. This can all be done from the phone/tablet as well.
 
-Trust the certificate before installing: on an iPhone, an app added before the certificate is trusted shows a letter in place of MyTV's icon.
+If the server's certificate changes, the app on a device will stop working without any error or notice. It simply presents a blank screen and will refuse to load if a connection to the server can be made (it will work disconnected but not connected). If you connect to the `http://mytv.local:3000` page and go to settings you will probably see a note that the server's certificate has changed. If this is not expected you should investigate the cause. Otherwise you can dismiss the warning and use the QR code to repeat the certificate download and installation process on a device. The installed app on the device is fine: once the new certificate is loaded as trusted, it will start working again.
+
+If after adding the app to your home screen on an iPhone the icon is the letter M rather than MyTV's icon, then the certificate is not installed as trusted. Remove the app from the home screen, follow the steps to get the certificate installed/trusted, and add it to the home screen again.
 
 ## Getting Started
 

@@ -1,6 +1,6 @@
 # MyTV Flutter Client
 
-The Flutter client is the version of MyTV which runs on an iOS or Android device. It is built as a PWA app to be "added to" or "installed" on the home screen. The flutter app can also be accessed by a web browser on a computer instead of the web page version if disconnected access is desired from a computer which is not the server. The flutter app has its own sqlite database for on-device storage and is designed to run disconnected from the server it synchronizes with. The server provides software updates, "household" sharing support, serves  as a backup, and keeps a profile synchronized across multiple devices such as a table and a phone. The flutter web app and the react web app are intended to be equivalent both from a functional and from a ui perspective. Slight differences may be required due to the different ecosystems.
+The Flutter client is the version of MyTV which runs on an iOS or Android device. It is built as a PWA app to be "added to" or "installed" on the home screen. The flutter app can also be accessed by a web browser on a computer instead of the web page version if disconnected access is desired from a computer which is not the server. The flutter app has its own sqlite database for on-device storage and is designed to run disconnected from the server it synchronizes with. The server provides software updates, "household" sharing support, serves as a backup, and keeps a profile synchronized across multiple devices such as a tablet and a phone. The flutter web app and the react web app are intended to be equivalent both from a functional and from a ui perspective. Slight differences may be required due to the different ecosystems.
 
 For current status see
 [docs/PROJECT_OVERVIEW.md](../../docs/PROJECT_OVERVIEW.md). Synchronization details
@@ -57,7 +57,7 @@ If a Linux build fails with a missing path under `/snap/flutter/...` after the
 Flutter SDK changed, run `flutter clean` and build again.
 
 For Android, iOS, and Windows targets, use normal Flutter platform setup on a
-compatible host. 
+compatible host.
 
 The web build is made from the repository root with
 `npm run build:flutter-web`. See [docs/DEVELOPMENT.md](../../docs/DEVELOPMENT.md) for
