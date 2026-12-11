@@ -39,7 +39,7 @@ import React, {
 import { useAuth } from "./AuthContext";
 import { useLibrary } from "./LibraryContext";
 import { api, saveOfflineCopy } from "./api";
-import { createLocalEntityId } from "./syncOperations";
+import { createLocalEntityId } from "./offlineQueue";
 import type { Contact, ContactInput, Recommendation, RecommendationInput } from "./types";
 import type { MediaType } from "./titleIdentity";
 import {

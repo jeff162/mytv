@@ -57,6 +57,15 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
     const trimmedName = String(name || "").trim();
     if (!trimmedName) return res.status(400).json({ error: "Source name is required." });
 
+    // The same create arriving again from an offline replay is answered with
+    // the row it made, rather than refused for its own name.
+    const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+    const created = selectSourceForSync(id, scopeId);
+    if (created) {
+      const { userId: _userId, profileId: _profileId, updatedAt: _updatedAt, ...source } = created;
+      return res.json(source);
+    }
+
     const existing = db
       .prepare("SELECT id FROM sources WHERE profileId = ? AND LOWER(name) = LOWER(?)")
       .get(scopeId, trimmedName);
@@ -64,7 +73,6 @@ router.post("/api/sources", authMiddleware, (req: AuthedRequest, res) => {
       return res.status(400).json({ error: `Source \"${trimmedName}\" already exists.` });
     }
 
-    const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
     const allSources = db
       .prepare("SELECT * FROM sources WHERE profileId = ?")
       .all(scopeId) as SourceRow[];

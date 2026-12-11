@@ -53,7 +53,7 @@ import {
 } from "./episodeMarks";
 import { getEffectiveActive } from "./sourceGraph";
 import { annotateShows, type AnnotatedShow } from "./libraryGroups";
-import { createLocalEntityId } from "./syncOperations";
+import { createLocalEntityId } from "./offlineQueue";
 import type { Show, ShowInput, ShowUpdate, Source, SourceInput, SourceUpdate } from "./types";
 
 export type { AnnotatedShow };

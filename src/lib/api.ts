@@ -3,14 +3,18 @@
  * SPDX-FileCopyrightText: 2026 Jeffrey Orlin
  */
 import {
-  clearOfflineQueue,
+  claimQueue,
   createLocalEntityId,
+  isQueueRelease,
   queueOfflineRequest,
   queuedRequestProtocol,
   readOfflineQueue,
-  writeOfflineQueue,
+  releaseQueue,
+  rememberGenerations,
+  removeQueuedRequest,
   type OfflineRequestOptions,
-} from "./syncOperations";
+  type QueuedOfflineRequest,
+} from "./offlineQueue";
 import type {
   AccountSettings,
   ApiSuccess,
@@ -83,7 +87,6 @@ async function checkServerPing(): Promise<boolean> {
   try {
     const pingController = new AbortController();
     const pingTimeout = setTimeout(() => pingController.abort(), 2000);
-    // Use HEAD to bypass the ServiceWorker GET cache route configuration
     const res = await fetch("/api/config?t=" + Date.now(), {
       method: "HEAD",
       signal: pingController.signal,
@@ -112,7 +115,6 @@ async function checkServerPing(): Promise<boolean> {
   if (!isServerReachable) {
     console.log("Server is reachable again!");
     setServerReachable(true);
-    api.processSyncQueue();
   }
   return true;
 }
@@ -157,6 +159,9 @@ function setServerReachable(reachable: boolean) {
       clearInterval(pingInterval);
       pingInterval = null;
     }
+    // However it was found reachable again, by a ping or by another
+    // request's answer, what was queued meanwhile goes first.
+    void api.processSyncQueue();
   }
 }
 
@@ -184,15 +189,6 @@ function writeOfflineCopy(key: string, data: unknown) {
   } catch (e) {
     // Storage full: the answer or change still shows; a reload offline may not.
     console.warn(`Could not save the offline copy ${key}`, e);
-  }
-}
-
-function isJsonObject(text: string): boolean {
-  try {
-    const parsed = JSON.parse(text);
-    return typeof parsed === "object" && parsed !== null;
-  } catch {
-    return false;
   }
 }
 
@@ -226,6 +222,7 @@ async function fetchWithAuth(
 ) {
   const accountId = "local";
   const profileId = localStorage.getItem("mytv_profile_id") || "";
+  const startedAt = Date.now();
 
   const headers: any = {
     ...options.headers,
@@ -245,9 +242,9 @@ async function fetchWithAuth(
     if (onlineOnly) throw new ServerUnreachableError();
     if (isMutatingRequest(options.method)) {
       console.log("Queueing offline request:", url);
-      const item = queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId);
+      const item = queueRequest();
       window.dispatchEvent(new CustomEvent("offline-action-queued"));
-      return { success: true, offline: true, id: item.operation.operationId };
+      return { success: true, offline: true, id: item.id };
     }
     const cached = localStorage.getItem(fallbackKey);
     if (cached) {
@@ -261,8 +258,19 @@ async function fetchWithAuth(
     return [];
   };
 
+  const queueRequest = () =>
+    queueOfflineRequest(url, serializeOfflineOptions(options, headers), profileId, startedAt);
+
   if (!navigator.onLine || !isServerReachable) {
     if (onlineOnly || isMutatingRequest(options.method) || isGet) return unreachableResult();
+  }
+
+  // While older writes wait in the queue, a new one waits behind them, so it
+  // can't be overtaken by an older edit of the same thing.
+  if (!onlineOnly && isMutatingRequest(options.method) && readOfflineQueue().length > 0) {
+    const item = queueRequest();
+    void api.processSyncQueue();
+    return { success: true, offline: true, id: item.id };
   }
 
   let response;
@@ -282,6 +290,7 @@ async function fetchWithAuth(
     throw e;
   }
 
+  if (profileId) rememberGenerations(profileId, response.headers);
   const text = await response.text();
 
   // The server speaks another protocol: nothing was done, so the request is
@@ -294,10 +303,10 @@ async function fetchWithAuth(
   }
 
   // A 502, 503 or 504 without the server's JSON error is not from MyTV: a
-  // reverse proxy such as Caddy answering while MyTV is down, or the
-  // service worker offline with nothing cached. Treat it as unreachable.
-  // The server's own errors are JSON, such as its 502 when TMDB fails.
-  if ([502, 503, 504].includes(response.status) && !isJsonObject(text)) {
+  // reverse proxy such as Caddy answering while MyTV is down. Treat it as
+  // unreachable. The server's own errors are JSON, such as its 502 when TMDB
+  // fails.
+  if ([502, 503, 504].includes(response.status) && !parseJsonObject(text)) {
     console.log(`Gateway error ${response.status}, entering unreachable state`);
     setServerReachable(false);
     if (onlineOnly || isMutatingRequest(options.method) || isGet) return unreachableResult(true);
@@ -351,15 +360,109 @@ async function fetchWithAuth(
   }
 }
 
-// Re-entrancy guard for `processSyncQueue`. Multiple paths can
-// trigger a flush concurrently — `OfflineIndicator`'s mount effect,
-// its `subscribeToOnline` callback, and the module-level `online`
-// listener that fires through `checkServerPing`. Without this flag,
-// two concurrent invocations could both read the same queue before
-// either clears it (the LocalStorage read+clear isn't atomic),
-// causing every queued item to replay twice. The flag is set
-// immediately on entry and cleared in `finally`.
+// How long one queued request may take on replay before the server counts
+// as unreachable again. A tab holds the queue for twice that, renewed per
+// request, so a tab closed mid-replay frees it soon after.
+const REPLAY_TIMEOUT_MS = 6000;
+const QUEUE_CLAIM_MS = REPLAY_TIMEOUT_MS * 2;
+
+// Set while this tab replays; claimQueue keeps other tabs out.
 let isProcessingQueue = false;
+
+// Why the server refused a queued change, which the user is told.
+//   stale: a progress or Want to Watch change, made from a position another
+//     device has moved since (ADR-006).
+//   restored: made before the profile's data, or the household source list,
+//     was restored or wiped on the server.
+//   outdated: made under an older API protocol with no conversion step.
+//   refused: any other refusal.
+export type ReplayRefusal = "stale" | "restored" | "outdated" | "refused";
+
+// What became of one replayed request: sent (or already applied before),
+// refused, or left queued, because the server can't be reached or wants an
+// update first.
+type ReplayOutcome = "sent" | "unreachable" | "held" | ReplayRefusal;
+
+// What `offline-sync-complete` carries: how many queued changes were
+// refused, by reason.
+export type ReplayRefusals = Partial<Record<ReplayRefusal, number>>;
+
+// Another tab finishing its replay may leave changes this tab queued while
+// it held the queue.
+window.addEventListener("storage", (event) => {
+  if (isQueueRelease(event) && readOfflineQueue().length > 0) void api.processSyncQueue();
+});
+
+async function replayQueuedRequest(item: QueuedOfflineRequest): Promise<ReplayOutcome> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REPLAY_TIMEOUT_MS);
+  let response: Response;
+  let text: string;
+  try {
+    // Sent as the protocol it was written under, which reading the queue has
+    // brought up to this build's where a conversion exists
+    // (upgradeQueuedRequest).
+    response = await fetch(item.url, {
+      ...item.options,
+      headers: {
+        ...item.options.headers,
+        [API_PROTOCOL_HEADER]: String(queuedRequestProtocol(item)),
+      },
+      signal: controller.signal,
+    });
+    text = await response.text();
+  } catch {
+    return "unreachable";
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  const body = parseJsonObject(text);
+  if (!body) {
+    // MyTV answers in JSON. A gateway error or a success without it came
+    // from something else, a proxy answering while MyTV is down, so the
+    // request has not been seen; any other error without it is MyTV
+    // failing on the request, which sending it again won't change.
+    return response.ok || [502, 503, 504].includes(response.status) ? "unreachable" : "refused";
+  }
+  if (response.ok) return "sent";
+
+  const refusal = protocolRefusalIn(response.status, text);
+  if (refusal) {
+    // The server speaks this build's protocol but the request is older, so
+    // no reload can bring a conversion for it. Otherwise one side needs
+    // updating, and the request waits for it.
+    if (refusal === "client" && body.protocol === API_PROTOCOL_VERSION) return "outdated";
+    setProtocolRefusal(refusal);
+    return "held";
+  }
+  if (body.generationChanged === true) return "restored";
+  if (body.error === "stale show progress version" || body.error === "stale show watch later") {
+    return alreadyApplied(item, body.show) ? "sent" : "stale";
+  }
+  console.error(`Queued ${item.options.method} ${item.url} was refused:`, text.slice(0, 500));
+  return "refused";
+}
+
+// A stale refusal of a change the show already holds: its first send was
+// applied but not answered in time, and this is the same change again.
+function alreadyApplied(item: QueuedOfflineRequest, show: unknown): boolean {
+  const sent = parseJsonObject(item.options.body ?? "");
+  if (!sent || !show || typeof show !== "object") return false;
+  const held = show as Record<string, unknown>;
+  return ["currentSeason", "currentEpisode", "status"].every(
+    (field) => sent[field] === undefined || sent[field] === held[field],
+  );
+}
+
+function parseJsonObject(text: string): Record<string, any> | null {
+  try {
+    const parsed = JSON.parse(text);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 
 // The fields a household send carries, without the rest of the show row.
 function offeredShow({
@@ -374,68 +477,41 @@ function offeredShow({
 }
 
 export const api = {
+  // Sends the offline queue in order (src/lib/offlineQueue.ts), each request
+  // removed once the server has answered it, until it is empty or the server
+  // can't be reached. Runs whenever the server is found reachable, and when
+  // a write is queued behind others while it is. `offline-sync-complete`
+  // then tells the page to refetch, with what was refused.
   async processSyncQueue() {
-    if (isProcessingQueue) return;
+    if (isProcessingQueue || !claimQueue(QUEUE_CLAIM_MS)) return;
     isProcessingQueue = true;
+    const refused: ReplayRefusals = {};
+    let answered = 0;
     try {
-      const queueJson = localStorage.getItem("mytv_sync_queue");
-      if (!queueJson) return;
-      const queue = readOfflineQueue();
-      if (queue.length === 0) return;
-      console.log(`Processing ${queue.length} queued offline actions...`);
-      clearOfflineQueue();
-
-      let allSuccess = true;
-      for (const item of queue) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 6000);
-          // Sent as the protocol it was written under, which reading the
-          // queue has brought up to this build's where a conversion exists
-          // (upgradeQueuedRequest). One still older is refused by the server
-          // rather than read in the wrong shape.
-          const headers = {
-            ...item.options.headers,
-            [API_PROTOCOL_HEADER]: String(queuedRequestProtocol(item)),
-          };
-          const response = await fetch(item.url, {
-            ...item.options,
-            headers,
-            signal: controller.signal,
-          });
-          clearTimeout(timeoutId);
-          if (response.status === 409) {
-            const refusal = protocolRefusalIn(409, await response.text());
-            if (refusal) {
-              setProtocolRefusal(refusal);
-              throw new Error("The server speaks another protocol");
-            }
-          }
-        } catch (e: any) {
-          console.error("Failed to sync queued item:", item, e);
-          const currentQueue = readOfflineQueue();
-          currentQueue.push(item);
-          writeOfflineQueue(currentQueue);
-          setServerReachable(false); // Make sure it goes back to false!
-          // We must break to avoid re-queueing everything else out of order with waiting
-          const remaining = queue.slice(queue.indexOf(item) + 1);
-          if (remaining.length > 0) {
-            const upQueue = readOfflineQueue();
-            writeOfflineQueue([...upQueue, ...remaining]);
-          }
-          allSuccess = false;
+      const tried = new Set<string>();
+      for (let item = readOfflineQueue()[0]; item; item = readOfflineQueue()[0]) {
+        // Removing it failed (storage full, say): stop rather than resend.
+        if (tried.has(item.id)) break;
+        tried.add(item.id);
+        claimQueue(QUEUE_CLAIM_MS);
+        const outcome = await replayQueuedRequest(item);
+        if (outcome === "unreachable") {
+          setServerReachable(false);
           break;
         }
-      }
-
-      if (allSuccess) {
-        console.log("Offline queue synced successfully.");
-        window.dispatchEvent(new CustomEvent("offline-sync-complete"));
+        if (outcome === "held") break;
+        removeQueuedRequest(item.id);
+        answered += 1;
+        if (outcome !== "sent") refused[outcome] = (refused[outcome] ?? 0) + 1;
       }
     } catch (e) {
       console.error("Error processing sync queue", e);
     } finally {
       isProcessingQueue = false;
+      releaseQueue();
+    }
+    if (answered > 0) {
+      window.dispatchEvent(new CustomEvent("offline-sync-complete", { detail: { refused } }));
     }
   },
   async getShows(): Promise<Show[]> {

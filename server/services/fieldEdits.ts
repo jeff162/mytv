@@ -13,15 +13,19 @@
 // different fields.
 //
 // Every path that edits these fields records its times here: sync push
-// (syncApplier.ts), the web's edit routes, and backup Merge. A field with
-// no recorded time takes any edit, which only matters for a path that
-// forgot to record. TMDB refreshes do not record: that data is a cache,
-// and the newest refresh wins.
+// (syncApplier.ts), the web's edit routes, and backup Merge. A web edit made
+// live is the newest and applies whole; one the web queued offline names its
+// edit time (requestEditTime) and is judged field by field like a device's.
+// A field with no recorded time takes any edit, which only matters for a
+// path that forgot to record. TMDB refreshes do not record: that data is a
+// cache, and the newest refresh wins.
 //
 // The times live in their own table rather than on the rows, so backups,
 // which export rows whole, do not carry them.
 
+import type { Request } from "express";
 import { db } from "../db";
+import { EDITED_AT_HEADER } from "../../src/lib/replayHeaders";
 
 // A profile's own fields are recorded under the profile, with the profile's
 // id as the entity.
@@ -55,6 +59,18 @@ export function recordFieldEdits(
       editedAt = MAX(sync_field_edits.editedAt, excluded.editedAt)
   `);
   for (const field of fields) upsert.run(profileId, entityType, entityId, field, editedAt);
+}
+
+/**
+ * When a web edit was made: the time a replayed offline request names, never
+ * later than now, or now for a live one. `replayed` says which, since only a
+ * replayed edit can lose to a newer one.
+ */
+export function requestEditTime(req: Request): { editedAt: number; replayed: boolean } {
+  const now = Date.now();
+  const named = Number(req.get(EDITED_AT_HEADER));
+  if (!Number.isSafeInteger(named) || named <= 0) return { editedAt: now, replayed: false };
+  return { editedAt: Math.min(named, now), replayed: true };
 }
 
 /**

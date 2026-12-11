@@ -14,6 +14,7 @@ import express from "express";
 import { apiRouter } from "./apiRouter";
 import { refuseOtherServer } from "./instance";
 import { refuseOtherProtocol } from "./protocol";
+import { refuseReplayAfterRestore } from "./services/syncGenerations";
 
 import configRoutes from "./routes/config";
 import httpsRoutes from "./routes/https";
@@ -57,6 +58,7 @@ export function buildApi(): express.Router {
   // other refusals either.
   api.use(refuseOtherProtocol);
   api.use(refuseOtherServer);
+  api.use(refuseReplayAfterRestore);
 
   // Order matters for the auth middleware: routes that don't
   // require an authenticated profile are mounted first so the

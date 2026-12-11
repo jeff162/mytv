@@ -23,7 +23,7 @@ import protocol from "../../shared/protocol.json";
 // A bump converts what each side has stored, so old shapes never travel: a
 // server migration converts its rows and the sync log, a Flutter database
 // upgrade step converts the device's rows and its queued changes, and a step
-// in QUEUED_REQUEST_UPGRADES (src/lib/syncOperations.ts) converts the web
+// in QUEUED_REQUEST_UPGRADES (src/lib/offlineQueue.ts) converts the web
 // app's offline queue. Each queued request keeps the version it was written
 // under and is sent as that version, so without its step the server refuses
 // it instead of reading it wrong.

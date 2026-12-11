@@ -24,7 +24,7 @@ import DataManager from "./components/DataManager";
 import CertificatePanel from "./components/CertificatePanel";
 import CertificateChangedNotice from "./components/CertificateChangedNotice";
 import DeviceSetupPanel from "./components/DeviceSetupPanel";
-import { api } from "./lib/api";
+import { api, type ReplayRefusal, type ReplayRefusals } from "./lib/api";
 import { useAccountSettings } from "./lib/useAccountSettings";
 import { SHARED_MESSAGES } from "./lib/sharedMessages";
 import type { AccountSettings, HttpsInfo, ServerCertificate } from "./lib/types";
@@ -70,7 +70,26 @@ const subscribeToOnline = (callback: () => void) => {
   };
 };
 
+// What the user is told about queued changes the server refused on replay.
+function refusedChangesMessage(reason: ReplayRefusal, count: number): string {
+  const one = count === 1;
+  const subject = one
+    ? "A change made offline wasn't saved"
+    : `${count} changes made offline weren't saved`;
+  switch (reason) {
+    case "stale":
+      return `${subject}, because ${one ? "the title was" : "those titles were"} changed on another device first.`;
+    case "restored":
+      return `${subject}, because the data ${one ? "it" : "they"} changed was restored or cleared on the server.`;
+    case "outdated":
+      return `${subject}, because MyTV was updated since.`;
+    case "refused":
+      return `${subject}, because the server refused ${one ? "it" : "them"}.`;
+  }
+}
+
 function OfflineIndicator() {
+  const toast = useToast();
   useEffect(() => {
     if (navigator.onLine) api.processSyncQueue();
   }, []);
@@ -114,22 +133,28 @@ function OfflineIndicator() {
       setTimeout(() => setShowToast(false), 3000);
     };
 
-    const handleSyncComplete = () => {
-      setShowSyncToast(true);
+    const handleSyncComplete = (event: Event) => {
       window.dispatchEvent(new CustomEvent("mytv-force-refresh-data"));
+      const refused: ReplayRefusals = (event as CustomEvent).detail?.refused ?? {};
+      const reasons = Object.entries(refused) as Array<[ReplayRefusal, number]>;
+      if (reasons.length > 0) {
+        for (const [reason, count] of reasons) toast.error(refusedChangesMessage(reason, count));
+        return;
+      }
+      setShowSyncToast(true);
       setTimeout(() => {
         setShowSyncToast(false);
       }, 3000);
     };
 
     window.addEventListener("offline-action-queued", handleQueued as EventListener);
-    window.addEventListener("offline-sync-complete", handleSyncComplete as EventListener);
+    window.addEventListener("offline-sync-complete", handleSyncComplete);
 
     return () => {
       window.removeEventListener("offline-action-queued", handleQueued as EventListener);
-      window.removeEventListener("offline-sync-complete", handleSyncComplete as EventListener);
+      window.removeEventListener("offline-sync-complete", handleSyncComplete);
     };
-  }, []);
+  }, [toast]);
 
   return (
     <>

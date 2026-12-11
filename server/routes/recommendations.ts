@@ -14,7 +14,13 @@ import { buildUpdateClause, RECOMMENDATION_UPDATABLE_COLUMNS } from "../updateCl
 import { recordServerSyncOperation } from "../services/syncLog";
 import { recommendersOf, recordRecommender } from "../services/recommenders";
 import { listRecommendations } from "../services/profileSnapshot";
-import { editedFields, recordFieldEdits } from "../services/fieldEdits";
+import {
+  editedFields,
+  fieldEditTimes,
+  newerFields,
+  recordFieldEdits,
+  requestEditTime,
+} from "../services/fieldEdits";
 import {
   fillRecommendationDetails,
   recommendationPayload,
@@ -52,6 +58,10 @@ router.post("/api/recommendations", authMiddleware, (req: AuthedRequest, res) =>
   const mediaType = readMediaType(req.body.mediaType);
   if (!mediaType) return res.status(400).json({ error: "mediaType must be tv or movie" });
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  // The same create arriving again from an offline replay changes nothing.
+  if (selectRecommendationForSync(id, activeProfileId)) {
+    return res.json({ id, ...req.body, mediaType });
+  }
   const stmt = db.prepare(`
     INSERT INTO recommendations (id, userId, profileId, title, notes, service, mediaType, tmdbId, posterUrl)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -92,7 +102,7 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
     return res.status(400).json({ error: "title must be a non-empty string when provided" });
   }
 
-  const updates: Record<string, unknown> = { updatedAt: Date.now() };
+  const updates: Record<string, unknown> = {};
   if (payload.title !== undefined) {
     updates.title = typeof payload.title === "string" ? payload.title.trim() : payload.title;
   }
@@ -101,24 +111,31 @@ router.patch("/api/recommendations/:id", authMiddleware, (req: AuthedRequest, re
   if (payload.tmdbId !== undefined) updates.tmdbId = payload.tmdbId;
   if (payload.posterUrl !== undefined) updates.posterUrl = payload.posterUrl;
 
-  const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, updates);
+  if (!selectRecommendationForSync(req.params.id, activeProfileId)) {
+    return res.status(404).json({ error: "Recommendation not found" });
+  }
+  // A replayed offline edit keeps only the fields nobody has edited since.
+  const { editedAt, replayed } = requestEditTime(req);
+  const kept = replayed
+    ? newerFields(
+        updates,
+        fieldEditTimes(activeProfileId, "recommendation", req.params.id),
+        editedAt,
+      )
+    : updates;
+  const built = buildUpdateClause(RECOMMENDATION_UPDATABLE_COLUMNS, kept);
   if (!built) {
     return res.json({ success: true, status: "no updates" });
   }
 
-  const stmt = db.prepare(
-    `UPDATE recommendations SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
-  );
-  const editedAt = Date.now();
-  const result = stmt.run(...built.values, editedAt, req.params.id, activeProfileId);
-  if (result.changes === 0) {
-    return res.status(404).json({ error: "Recommendation not found" });
-  }
+  db.prepare(
+    `UPDATE recommendations SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
+  ).run(...built.values, editedAt, req.params.id, activeProfileId);
   recordFieldEdits(
     activeProfileId,
     "recommendation",
     req.params.id,
-    editedFields(updates, RECOMMENDATION_UPDATABLE_COLUMNS),
+    editedFields(kept, RECOMMENDATION_UPDATABLE_COLUMNS),
     editedAt,
   );
   const row = selectRecommendationForSync(req.params.id, activeProfileId);

@@ -18,34 +18,6 @@ repository in `notes/reviews/2026-12/`; the prompts that produced them are kept 
 Remove an item when it is done, and the file when it is empty. An item marked _unconfirmed_ needs the
 check its report gives before it is worth fixing.
 
-## 2. The web app's offline queue
-
-The web queue gives much weaker guarantees than Flutter's, and no scenario in `sync-scenarios.md` covers
-it. These are all in `processSyncQueue` (`src/lib/api.ts`) and the queue in `src/lib/syncOperations.ts`,
-so they are best fixed together.
-
-- **The queue is cleared before replay starts.** Closing or reloading the tab mid-replay loses every
-  change not yet sent, and two tabs can both read the queue and send everything twice. Remove each
-  item only once the server has accepted it.
-- **Every answer counts as sent.** Only a protocol refusal is handled. A 5xx (including the gateway
-  errors `fetchWithAuth` treats as unreachable), a 400, or a stale-progress refusal drops the change with
-  no message, where the live path tells the user and refetches. Treat 5xx as still offline and report
-  refusals.
-- **Replayed edits are stamped when they arrive.** The server's PATCH records field edit times as
-  arrival time and the queued request carries no edit time, so an edit made offline hours ago beats
-  every edit made elsewhere since, against "newest edit wins field by field". The sync envelope
-  `architecture.md` describes is built but never sent. Send the edit time with queued requests.
-- **Restores don't reach the queue.** The web app has no notion of generations, so after a profile
-  Replace or Delete All on the server, queued POSTs recreate rows in the wiped profile and PATCHes land
-  on the restored rows. Either check generations or record this as an accepted gap (ADR-016 speaks of
-  devices).
-- **Replay can run out of order.** When a timed-out request is queued and a later request succeeds,
-  reachability returns without a replay, so new edits go straight to the server and the older queued
-  one lands afterwards. A request that timed out but was applied is applied again later.
-- **A protocol bump with changes queued stalls the web app.** Each ping clears the refusal and replays,
-  the old request is refused again, and every new write queues behind it. Latent until the first bump;
-  the conversion step in `QUEUED_REQUEST_UPGRADES` is what prevents it.
-
 ## 3. Server write paths
 
 - **`DELETE /api/sources/:id` deletes in any scope.** When the id is not in the caller's scope it
@@ -85,6 +57,9 @@ so they are best fixed together.
   - Five hand-written `INSERT INTO shows` with different column lists (sources and recommendations
     likewise); a new column needs adding in each.
   - A server database newer than the code is not refused; `applyMigrations` skips it.
+  - Backup restore (both the full and the per-profile path in `dataIO.ts`) takes each profile's
+    `accountId` from the file and does not refuse the `__household__` scope id, so an edited backup
+    can make a profile no screen lists. The API paths use the `local` account and refuse that id.
 
 ## 4. Flutter
 
@@ -149,9 +124,9 @@ so they are best fixed together.
 
 ## 7. Comments
 
-- **Missing system comments** at three entry points a reader has to reverse-engineer:
-  `applySyncOperation` in `server/services/syncApplier.ts` (the conflict model), `LocalSyncService`
-  (cursor, generations, held changes) and the web offline queue in `syncOperations.ts`.
+- **Missing system comments** at two entry points a reader has to reverse-engineer:
+  `applySyncOperation` in `server/services/syncApplier.ts` (the conflict model) and `LocalSyncService`
+  (cursor, generations, held changes).
 - **A false comment.** `LibraryContext.tsx` says only that file subscribes to the refresh event and that
   `processSyncQueue` fires it; RecsContext subscribes too, and the queue fires `offline-sync-complete`.
 - **Change-log phrasing** to rewrite in the present tense: the "Background: before this context
@@ -169,8 +144,6 @@ so they are best fixed together.
   - device registration happens on pull and push, not only at acknowledgement;
   - the schema numbers cited from before the baseline ("server schema 23", "before server schema 20")
     no longer mean anything; cite the constant;
-  - the web request timeout is not 2 seconds; cite the constant;
-  - the "idempotent sync-operation envelope" is never sent (see section 2);
-  - the scaffold-stage wording about queue entries and DTO stubs, and the service-worker mention.
+  - the scaffold-stage wording about Flutter's DTO stubs.
 - `sync-scenarios.md` has two scenarios numbered 8b, and 8a comes between them.
 - `ui-patterns.md` "Show card actions" says the pencil opens the Notes dialog twice.

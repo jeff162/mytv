@@ -69,8 +69,9 @@ frontend, but it should not be required for the installed app to open or manage 
 
 ## Implementation sequence
 
-1. Define operation types and capture them beside today's offline HTTP replay queue. **Started:**
-   `src/lib/syncOperations.ts` now generates stable device IDs and sync operation envelopes.
+1. Define operation types. **Done** in the Flutter client, which queues sync operations. The web app's
+   offline queue stays an HTTP replay queue, judged by the same rules through headers
+   ([architecture.md](../architecture.md), _Offline Sync & Request Queuing_).
 2. Add server-side operation storage and push/pull endpoints. **Started:** `sync_operations`,
    `POST /api/sync/push`, and `GET /api/sync/pull?since=...` exist as an optional companion-server
    transport.

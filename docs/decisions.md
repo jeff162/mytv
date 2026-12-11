@@ -227,6 +227,12 @@ keep syncing.
 Asking rather than reloading automatically, because the device's copy may be
 the only good one left when the wrong backup was restored on the server.
 
+The web app's offline queue is checked against the same generations, sent as
+headers with each replayed request, but a refused change is dropped and the
+user told rather than asked: the web app keeps no copy of its own that could be
+kept apart, so the only choices would be to drop the change or apply it to rows
+the user never saw.
+
 ## ADR-017: A full restore from another system makes a new system
 
 **Status:** Accepted

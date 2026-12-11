@@ -11,7 +11,13 @@ import type { ContactRow } from "../db/types";
 import { buildUpdateClause, CONTACT_UPDATABLE_COLUMNS } from "../updateClause";
 import { recordServerSyncOperation } from "../services/syncLog";
 import { listContacts } from "../services/profileSnapshot";
-import { editedFields, recordFieldEdits } from "../services/fieldEdits";
+import {
+  editedFields,
+  fieldEditTimes,
+  newerFields,
+  recordFieldEdits,
+  requestEditTime,
+} from "../services/fieldEdits";
 
 const router = apiRouter();
 
@@ -52,6 +58,10 @@ router.post("/api/contacts", authMiddleware, (req: AuthedRequest, res) => {
   const friendId =
     typeof friendProfileId === "string" && friendProfileId.trim() ? friendProfileId.trim() : null;
   const id = typeof requestedId === "string" && requestedId ? requestedId : crypto.randomUUID();
+  // The same create arriving again from an offline replay changes nothing.
+  if (selectContactForSync(id, activeProfileId)) {
+    return res.json({ id, name, friendProfileId: friendId });
+  }
   db.prepare(
     "INSERT INTO contacts (id, userId, profileId, name, friendProfileId) VALUES (?, ?, ?, ?, ?)",
   ).run(id, accountId, activeProfileId, name, friendId);
@@ -80,7 +90,7 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
     return res.status(400).json({ error: "name must be a non-empty string when provided" });
   }
 
-  const updates: Record<string, unknown> = { updatedAt: Date.now() };
+  const updates: Record<string, unknown> = {};
   if (payload.name !== undefined) {
     updates.name = typeof payload.name === "string" ? payload.name.trim() : payload.name;
   }
@@ -91,23 +101,27 @@ router.patch("/api/contacts/:id", authMiddleware, (req: AuthedRequest, res) => {
         : null;
   }
 
-  const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, updates);
+  if (!selectContactForSync(req.params.id, activeProfileId)) {
+    return res.status(404).json({ error: "Contact not found" });
+  }
+  // A replayed offline edit keeps only the fields nobody has edited since.
+  const { editedAt, replayed } = requestEditTime(req);
+  const kept = replayed
+    ? newerFields(updates, fieldEditTimes(activeProfileId, "contact", req.params.id), editedAt)
+    : updates;
+  const built = buildUpdateClause(CONTACT_UPDATABLE_COLUMNS, kept);
   if (!built) {
     return res.json({ success: true, status: "no updates" });
   }
 
-  const editedAt = Date.now();
-  const result = db
-    .prepare(`UPDATE contacts SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`)
-    .run(...built.values, editedAt, req.params.id, activeProfileId);
-  if (result.changes === 0) {
-    return res.status(404).json({ error: "Contact not found" });
-  }
+  db.prepare(
+    `UPDATE contacts SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
+  ).run(...built.values, editedAt, req.params.id, activeProfileId);
   recordFieldEdits(
     activeProfileId,
     "contact",
     req.params.id,
-    editedFields(updates, CONTACT_UPDATABLE_COLUMNS),
+    editedFields(kept, CONTACT_UPDATABLE_COLUMNS),
     editedAt,
   );
   const row = selectContactForSync(req.params.id, activeProfileId);

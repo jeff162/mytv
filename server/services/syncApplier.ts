@@ -9,6 +9,7 @@ import {
   isStaleWatchLater,
   STALE_SHOW_PROGRESS,
   STALE_WATCH_LATER,
+  VERSIONED_PROGRESS_FIELDS,
   watchedBeatsWatchLater,
 } from "../showProgress";
 import { isValidRating } from "../../src/lib/showRating";
@@ -907,13 +908,6 @@ function clearOperationTombstone(
     clearFieldEdits(context.profileId, entityType, entityId);
   }
 }
-
-// The progress version decides these, so the newest-edit rule leaves them.
-const VERSIONED_PROGRESS_FIELDS: ReadonlySet<string> = new Set([
-  "currentSeason",
-  "currentEpisode",
-  "lastWatchedAt",
-]);
 
 function pickColumns(
   payload: Record<string, unknown>,

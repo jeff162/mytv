@@ -21,7 +21,13 @@ import {
 import { listShows, listSources } from "../services/profileSnapshot";
 import { availableSinceAfterRefresh } from "../../src/lib/movieAvailability";
 import { todayCalendarDate } from "../../src/lib/utils";
-import { editedFields, recordFieldEdits } from "../services/fieldEdits";
+import {
+  editedFields,
+  fieldEditTimes,
+  newerFields,
+  recordFieldEdits,
+  requestEditTime,
+} from "../services/fieldEdits";
 import type { ShowRow } from "../db/types";
 import { specialsWatched, type EpisodeMark } from "../../src/lib/episodeMarks";
 import type { Source } from "../../src/lib/types";
@@ -31,6 +37,7 @@ import {
   isStaleWatchLater,
   STALE_SHOW_PROGRESS,
   STALE_WATCH_LATER,
+  VERSIONED_PROGRESS_FIELDS,
 } from "../showProgress";
 import { isValidRating, RATING_FORMAT_ERROR } from "../../src/lib/showRating";
 import { readMediaType } from "../../src/lib/titleIdentity";
@@ -177,6 +184,13 @@ router.post("/api/shows", authMiddleware, (req: AuthedRequest, res) => {
       ? `/api/image-proxy?url=${encodeURIComponent(posterUrl)}`
       : posterUrl || "";
 
+  // The same create arriving again, from an offline replay whose first send
+  // the server applied but never answered, is answered as before and
+  // changes nothing.
+  if (selectShowForSync(id, req.profileId)) {
+    return res.json({ id, ...req.body, mediaType, posterUrl: posterProxy });
+  }
+
   const specials = specialsWatched(currentSeason, currentEpisode, Date.now());
   const stmt = db.prepare(`
     INSERT INTO shows (id, userId, profileId, title, service, mediaType, tmdbId, currentSeason, currentEpisode, status, posterUrl, nextEpisodeReleaseDate, lastAiredDate, totalSeasons, totalEpisodes, tmdbData, isArchived, lastAcknowledgedEpisode, rating, suggestToOthers, comments)
@@ -256,11 +270,12 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
   delete updates.baseVersions;
   delete updates.progressVersion;
 
+  const { editedAt, replayed } = requestEditTime(req);
   const marks = readEpisodeMarkEdits(id, updates.marks);
   if (!marks) return res.status(400).json({ error: "marks must be episode marks" });
   delete updates.marks;
   // Not a position, so it moves nothing (see specialsWatched).
-  const specials = specialsWatched(updates.currentSeason, updates.currentEpisode, Date.now());
+  const specials = specialsWatched(updates.currentSeason, updates.currentEpisode, editedAt);
   if (specials) {
     marks.push(...specials);
     delete updates.currentSeason;
@@ -283,39 +298,46 @@ router.patch("/api/shows/:id", authMiddleware, (req: AuthedRequest, res) => {
     }
   }
 
-  // Watching something or archiving also sets lastWatchedAt. An undo sends
-  // its own, which may be null.
+  const profileId = req.profileId ?? "";
+  if (!hasMarkedShow(profileId, id)) return res.json({ success: true });
+
+  // An edit replayed from the web's offline queue keeps only the fields
+  // nobody has edited since it was made, as a device's pushed edit does; a
+  // versioned progress edit was judged above.
+  const kept = replayed
+    ? newerFields(
+        updates,
+        fieldEditTimes(profileId, "show", id),
+        editedAt,
+        changesProgress && baseProgressVersion != null ? VERSIONED_PROGRESS_FIELDS : undefined,
+      )
+    : updates;
+
+  // Watching something or archiving also sets lastWatchedAt, which a
+  // replayed edit never moves back. An undo sends its own, which may be null.
   if (
-    updates.currentEpisode !== undefined ||
-    updates.currentSeason !== undefined ||
-    updates.isArchived === 1 ||
+    kept.currentEpisode !== undefined ||
+    kept.currentSeason !== undefined ||
+    kept.isArchived === 1 ||
     marks.some((mark) => mark.state === "watched")
   ) {
     if (updates.lastWatchedAt === undefined) {
-      updates.lastWatchedAt = Date.now();
+      kept.lastWatchedAt = sqlExpression(`MAX(COALESCE(lastWatchedAt, 0), ${editedAt})`);
     }
   }
-  if (changesProgress) {
-    updates.progressVersion = sqlExpression("progressVersion + 1");
+  if (kept.currentEpisode !== undefined || kept.currentSeason !== undefined) {
+    kept.progressVersion = sqlExpression("progressVersion + 1");
   }
 
-  const profileId = req.profileId ?? "";
-  if (!hasMarkedShow(profileId, id)) return res.json({ success: true });
-  const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, updates);
+  const built = buildUpdateClause(SHOW_UPDATABLE_COLUMNS, kept);
   if (!built && marks.length === 0) return res.json({ success: true, status: "no updates" });
   const refusedMarks = db.transaction(() => {
     if (built) {
-      const editedAt = Date.now();
+      // updatedAt never goes back, as in sync: a replayed edit is older.
       db.prepare(
-        `UPDATE shows SET ${built.setClause}, updatedAt = ? WHERE id = ? AND profileId = ?`,
+        `UPDATE shows SET ${built.setClause}, updatedAt = MAX(COALESCE(updatedAt, 0), ?) WHERE id = ? AND profileId = ?`,
       ).run(...built.values, editedAt, id, profileId);
-      recordFieldEdits(
-        profileId,
-        "show",
-        id,
-        editedFields(updates, SHOW_UPDATABLE_COLUMNS),
-        editedAt,
-      );
+      recordFieldEdits(profileId, "show", id, editedFields(kept, SHOW_UPDATABLE_COLUMNS), editedAt);
       const row = selectShowForSync(id, profileId);
       if (row) {
         recordServerSyncOperation({

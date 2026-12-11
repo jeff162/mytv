@@ -28,7 +28,7 @@ import { addedStatus } from "../lib/showStatus";
 import ServicePicker from "./ServicePicker";
 import RecommendedByField from "./RecommendedByField";
 import { useRecs } from "../lib/RecsContext";
-import { createLocalEntityId } from "../lib/syncOperations";
+import { createLocalEntityId } from "../lib/offlineQueue";
 import type { RecommenderEntry } from "../lib/recommenders";
 import { suggestServices, type ServiceSuggestions } from "../lib/sourceGraph";
 import { isSameTmdbTitle, type MediaType } from "../lib/titleIdentity";

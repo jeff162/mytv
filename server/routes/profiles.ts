@@ -8,7 +8,12 @@ import crypto from "crypto";
 import { compactDatabase, db } from "../db";
 import { authMiddleware, type AuthedRequest } from "../auth";
 import { cleanupCachedImage } from "../imageCache";
-import { recordFieldEdits } from "../services/fieldEdits";
+import {
+  fieldEditTimes,
+  newerFields,
+  recordFieldEdits,
+  requestEditTime,
+} from "../services/fieldEdits";
 import { buildUpdateClause, PROFILE_UPDATABLE_COLUMNS } from "../updateClause";
 import type { ProfileRow, RecommendationRow, ShowRow } from "../db/types";
 import { deleteProfileRows } from "../services/profileDeletion";
@@ -28,6 +33,14 @@ router.get("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
 });
 
 router.post("/api/profiles", authMiddleware, (req: AuthedRequest, res) => {
+  // The same create arriving again from an offline replay changes nothing.
+  const requestedId = (req.body ?? {}).id;
+  if (typeof requestedId === "string" && requestedId) {
+    const existing = db
+      .prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ? AND accountId = ?`)
+      .get(requestedId, req.accountId);
+    if (existing) return res.json(existing);
+  }
   const result = insertProfile(req.accountId!, req.body ?? {});
   if (!result.ok) return res.status(400).json({ error: result.error });
   res.json(result.profile);
@@ -56,13 +69,22 @@ router.patch("/api/profiles/:id", authMiddleware, (req: AuthedRequest, res) => {
   if (picture.initials !== undefined) changes.initials = picture.initials;
   if (picture.color !== undefined) changes.color = picture.color;
 
-  const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, changes);
-  if (!built) return res.status(400).json({ error: "No fields to update" });
-
-  db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+  if (Object.keys(changes).length === 0) {
+    return res.status(400).json({ error: "No fields to update" });
+  }
   // Devices edit these fields offline and sync them, newest edit winning
   // field by field (services/syncApplier.ts), so this edit counts as one.
-  recordFieldEdits(id, "profile", id, Object.keys(changes), Date.now());
+  // One replayed from the web's offline queue keeps only the fields nobody
+  // has edited since.
+  const { editedAt, replayed } = requestEditTime(req);
+  const kept = replayed
+    ? newerFields(changes, fieldEditTimes(id, "profile", id), editedAt)
+    : changes;
+  const built = buildUpdateClause(PROFILE_UPDATABLE_COLUMNS, kept);
+  if (built) {
+    db.prepare(`UPDATE profiles SET ${built.setClause} WHERE id = ?`).run(...built.values, id);
+    recordFieldEdits(id, "profile", id, Object.keys(kept), editedAt);
+  }
 
   const updated = db.prepare(`SELECT ${PUBLIC_PROFILE_COLUMNS} FROM profiles WHERE id = ?`).get(id);
   res.json(updated);

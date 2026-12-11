@@ -49,6 +49,13 @@ export function watchedBeatsWatchLater(
   );
 }
 
+// The progress version decides these, so the newest-edit rule leaves them.
+export const VERSIONED_PROGRESS_FIELDS: ReadonlySet<string> = new Set([
+  "currentSeason",
+  "currentEpisode",
+  "lastWatchedAt",
+]);
+
 export const STALE_SHOW_PROGRESS = "stale show progress version";
 
 export interface ShowProgressState {

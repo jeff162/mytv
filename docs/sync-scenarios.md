@@ -324,6 +324,27 @@ this device's copy. A profile the device used that server A's backup lacks
 stays on the device as a private profile, with its data. A full Merge, or a Replace from server B's own backup,
 keeps B's id and asks nothing at connect.
 
+### 17. The web app's offline queue
+
+**Setup:** The web app open on a profile that a Flutter device also syncs.
+Stop the server, or block it from the browser, so the web app shows Offline
+Mode.
+
+**Action:** In the web app, rate a show, mark an episode watched on a second
+show and add a third. Then, on the Flutter device, change the first show's
+notes and move the second show's progress further, and sync. Bring the server
+back, and close the web tab while the queue is still replaying once.
+
+**Expected:** Nothing queued is lost by closing the tab: reopening it sends
+what was left, in the order it was made. The rating and the new show arrive;
+the device's notes stay, because each field goes to its newest edit and the
+web edit carries the time it was made. The watched episode is refused because
+the device moved that show first, and the web app says one change wasn't
+saved. A queued change made before a Replace or Delete All My Data on the
+server is refused the same way and reported, rather than applied to the
+restored rows. A queued request that fails because the server is still down,
+or a proxy answers for it, stays queued.
+
 ## Useful diagnostics when a scenario fails
 
 1. Capture the active profile ID, Flutter device ID, server instance ID, and
